@@ -4,8 +4,15 @@
     modal run bench/ggml/ggml_modal.py::frontend    # DPC++ front-end check of the translated backend (CPU)
     modal run bench/ggml/ggml_modal.py::kernels     # build (CPU) + run (L4) the 5-kernel harness
 
+Backend pipeline (translated ggml-cuda as a real ggml backend, see
+bench/ggml/README.md "Backend build and test pipeline"):
+
+    modal run bench/ggml/ggml_modal.py::build_host      # llama.cpp host build + nvcc ggml-cuda (CPU) -> Volume
+    modal run bench/ggml/ggml_modal.py::build_cu2sycl   # translated ggml-cuda with DPC++ (CPU) -> Volume
+    modal run bench/ggml/ggml_modal.py::run_backends    # test-backend-ops / llama-bench / llama-completion (L4)
+
 Same image as bench/hecbench/hec_modal.py: CUDA 12.9 devel + DPC++ 7.2 with
-the CUDA backend.  Results go to bench/ggml/_work/{frontend,kernels}.json.
+the CUDA backend.  Results go to bench/ggml/_work/*.json.
 """
 from __future__ import annotations
 
@@ -251,3 +258,372 @@ def profile(only: str = "rms_norm,quantize_q8_1,rope", iters: int = 200):
     (WORK / "profile.json").write_text(json.dumps(res, indent=1), encoding="utf-8")
     for key, txt in res.items():
         print(f"===== {key}\n{txt}")
+
+
+# ---------------------------------------------------------------------------
+# backend pipeline: llama.cpp with GGML_BACKEND_DL=ON, the CUDA backend slot
+# filled either by nvcc's libggml-cuda.so (baseline) or by the DPC++ build of
+# cu2sycl's translation (bench/ggml/backend/CMakeLists.txt)
+#
+# Volume layout (cu2sycl-ggml-build):
+#   host/bin/                 host tools + libggml-base/ggml/llama/ggml-cpu (no CUDA backend)
+#   host/info.json            cmake options, nvcc ggml-cuda compile definitions
+#   backends/cuda/            nvcc libggml-cuda.so
+#   backends/cu2sycl/         translated libggml-cuda.so (once it links)
+#   backends/probe/           DPC++ toolchain probe module
+#   models/                   pinned GGUF model(s)
+#   ccache/, logs/
+
+build_image = image.apt_install("cmake", "ninja-build", "ccache", "git")
+VOL = "/vol"
+vol = modal.Volume.from_name("cu2sycl-ggml-build", create_if_missing=True)
+
+MODEL = {
+    "name": "qwen2.5-0.5b-instruct-q4_0.gguf",
+    "url": "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/"
+           "9217f5db79a29953eb74d5343926648285ec7e67/qwen2.5-0.5b-instruct-q4_0.gguf",
+    "sha256": "7671c0c304e6ce5a7fc577bcb12aba01e2c155cc2efd29b2213c95b18edaf6ed",
+}
+# Same CUDA backend configuration for the nvcc baseline and the translation:
+# no VMM (driver API), no CUDA graphs, no NCCL, one real arch.
+HOST_CMAKE = [
+    "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release", "-DBUILD_SHARED_LIBS=ON",
+    "-DGGML_BACKEND_DL=ON", "-DGGML_NATIVE=OFF", "-DGGML_CPU=ON",
+    "-DGGML_CUDA=ON", f"-DCMAKE_CUDA_ARCHITECTURES={SM}-real",
+    "-DGGML_CUDA_NO_VMM=ON", "-DGGML_CUDA_GRAPHS=OFF", "-DGGML_CUDA_NCCL=OFF",
+    "-DLLAMA_BUILD_TESTS=ON", "-DLLAMA_BUILD_TOOLS=ON", "-DLLAMA_BUILD_SERVER=OFF",
+    "-DLLAMA_BUILD_EXAMPLES=OFF", "-DLLAMA_BUILD_APP=OFF", "-DLLAMA_OPENSSL=OFF",
+    "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
+    "-DCMAKE_C_COMPILER_LAUNCHER=ccache", "-DCMAKE_CXX_COMPILER_LAUNCHER=ccache",
+    "-DCMAKE_CUDA_COMPILER_LAUNCHER=ccache",
+]
+HOST_TARGETS = ["test-backend-ops", "llama-bench", "llama-completion", "ggml-cpu", "ggml-cuda"]
+# llama.cpp top-level entries that the build does not need
+LLAMA_SKIP = {".git", ".github", ".devops", "docs", "models", "media", "ui", "benches", "conversion",
+              "gguf-py", "app", "pocs", "examples", "skills", ".pi", ".gemini"}
+# ops on the LLM inference path (a quick filter for translated-backend runs)
+CORE_OPS = ("ADD,MUL,SCALE,RMS_NORM,NORM,ROPE,SOFT_MAX,GET_ROWS,SET_ROWS,CPY,CONT,GLU,UNARY,"
+            "MUL_MAT,MUL_MAT_ID,FLASH_ATTN_EXT,ARGSORT,TOP_K,SUM_ROWS,ARGMAX")
+
+
+def _sh(cmd, cwd=None, env=None, timeout=None, log=None) -> tuple[int, str]:
+    import subprocess
+    try:
+        r = subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, timeout=timeout,
+                           shell=isinstance(cmd, str), stdin=subprocess.DEVNULL)
+        rc, out = r.returncode, (r.stdout + r.stderr).decode(errors="replace")
+    except subprocess.TimeoutExpired as e:
+        rc, out = -9, ((e.stdout or b"") + (e.stderr or b"")).decode(errors="replace") + "\n<timeout>"
+    if log:
+        pathlib.Path(log).parent.mkdir(parents=True, exist_ok=True)
+        with open(log, "a") as f:
+            f.write(f"$ {cmd if isinstance(cmd, str) else ' '.join(cmd)}\n{out}\n[rc={rc}]\n")
+    return rc, out
+
+
+def _fetch_model(dst: pathlib.Path) -> str:
+    import hashlib
+    import urllib.request
+    path = dst / MODEL["name"]
+    if not path.exists():
+        dst.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".part")
+        urllib.request.urlretrieve(MODEL["url"], tmp)
+        tmp.rename(path)
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 24), b""):
+            h.update(chunk)
+    if h.hexdigest() != MODEL["sha256"]:
+        path.unlink()
+        raise RuntimeError(f"{MODEL['name']}: sha256 mismatch {h.hexdigest()}")
+    return str(path)
+
+
+@app.function(image=build_image, cpu=16.0, memory=32768, timeout=3600, volumes={VOL: vol})
+def build_llama(src_tgz: bytes) -> dict:
+    """Host build of llama.cpp (gcc) + nvcc ggml-cuda, stored on the Volume."""
+    import shlex
+    import shutil
+    import time
+
+    vroot = pathlib.Path(VOL)
+    src, bld = pathlib.Path("/tmp/llama"), pathlib.Path("/tmp/build")
+    _untar(src_tgz, src)
+    log = vroot / "logs" / "host.log"
+    log.unlink(missing_ok=True)
+    env = {**os.environ, "CCACHE_DIR": f"{VOL}/ccache", "CCACHE_MAXSIZE": "5G", "CCACHE_COMPRESS": "1",
+           "CCACHE_BASEDIR": "/tmp"}
+    t0 = time.time()
+    rc, out = _sh(["cmake", "-S", str(src), "-B", str(bld), *HOST_CMAKE], env=env, log=log)
+    res = {"cmake_rc": rc, "cmake_args": HOST_CMAKE}
+    if rc == 0:
+        rc, out = _sh(["ninja", "-C", str(bld), "-j16", *HOST_TARGETS], env=env, log=log)
+    res |= {"build_rc": rc, "build_s": round(time.time() - t0), "log_tail": out[-6000:]}
+    _, res["ccache"] = _sh("ccache -s", env=env)
+    if rc != 0:
+        vol.commit()
+        return res
+
+    # compile definitions nvcc used for ggml-cuda, for the translated build to reuse
+    cc = json.loads((bld / "compile_commands.json").read_text())
+    ent = next(e for e in cc if e["file"].endswith("ggml-cuda/ggml-cuda.cu"))
+    res["cuda_defines"] = [a[2:] for a in shlex.split(ent["command"]) if a.startswith("-D")]
+    res["cuda_command"] = ent["command"]
+
+    hostbin, cudadir = vroot / "host" / "bin", vroot / "backends" / "cuda"
+    for d in (hostbin, cudadir):
+        shutil.rmtree(d, ignore_errors=True)
+        d.mkdir(parents=True)
+    for p in (bld / "bin").iterdir():
+        if p.is_file() or p.is_symlink():
+            dst = cudadir if p.name.startswith("libggml-cuda") else hostbin
+            shutil.copy2(p, dst / p.name, follow_symlinks=False)
+    res["host_files"] = sorted(p.name for p in hostbin.iterdir())
+    res["cuda_files"] = sorted(p.name for p in cudadir.iterdir())
+    _, res["ldd_cuda"] = _sh(f"ldd {cudadir}/libggml-cuda.so")
+    res["model"] = _fetch_model(vroot / "models")
+    (vroot / "host" / "info.json").write_text(json.dumps({k: res[k] for k in ("cmake_args", "cuda_defines")}))
+    vol.commit()
+    return res
+
+
+# clang diagnostics -> categories; the first five are being fixed in the
+# translator in parallel, the rest are what this pipeline is meant to surface
+ERROR_CATEGORIES = [
+    ("cuBLAS", r"cublas|CUBLAS|cudaDataType|CUDA_R_\d|cublasLt"),
+    ("CUB / CCCL", r"\bcub\b|cub::|\bcuda::|thrust"),
+    ("__CUDA_ARCH__ policy", r"__CUDA_ARCH__|NO_DEVICE_CODE|no_device_code|__CUDA_ARCH_LIST__"),
+    ("launch wrapper", r"std::forward|ggml_cuda_kernel_launch"),
+    ("mmq function pointers", r"mmq_util|vec_dot_mmq|load_tiles|mmq_write_back|ggml_cuda_mmq|function pointer"),
+    ("int8 SIMD intrinsics", r"__vsub4|__vcmp\w*4|__dp4a|__byte_perm|__vabsdiff|__vsubss4|__vadd\w*4"),
+    ("host runtime API", r"'cuda[A-Z]\w*'|'cu[A-Z]\w*'|'CU_\w+'|'CU[a-z]\w*'|cudaDevAttr|MemPerBlockOptin|"
+                         r"'cudaError|'__trap'|'device_prop'|cu2sycl::\w+"),
+]
+
+
+def _parse_build_log(text: str) -> dict:
+    import re
+    from collections import Counter
+    failed = sorted({ln.split("FAILED: ", 1)[1].strip() for ln in text.splitlines() if ln.startswith("FAILED: ")})
+    rx = re.compile(r"^(/\S+?):(\d+):(\d+): (?:fatal )?error: (.*)$")
+    locs, by_cat, msgs, per_file = {}, Counter(), Counter(), Counter()
+    for ln in text.splitlines():
+        m = rx.match(ln)
+        if not m:
+            continue
+        f, line, _, msg = m.groups()
+        f = f.split("/out/")[-1].split("/llama/")[-1]
+        cat = next((c for c, pat in ERROR_CATEGORIES if re.search(pat, msg)), "other")
+        by_cat[cat] += 1
+        per_file[f] += 1
+        key = (f, int(line), msg)
+        if key not in locs:
+            locs[key] = cat
+            msgs[(cat, msg)] += 1
+    link_errors = [ln for ln in text.splitlines() if "undefined reference" in ln or "undefined symbol" in ln
+                   or "ld: error" in ln or "ld.lld: error" in ln][:200]
+    return {"failed_objects": failed, "errors_by_category": dict(by_cat.most_common()),
+            "distinct_locations": len(locs),
+            "distinct_locations_by_category": dict(Counter(locs.values()).most_common()),
+            "top_messages": [[c, m, n] for (c, m), n in msgs.most_common(300)],
+            "errors_by_file": dict(per_file.most_common(80)), "link_errors": link_errors}
+
+
+@app.function(image=build_image, cpu=16.0, memory=32768, timeout=3600, volumes={VOL: vol})
+def build_translated(tgz: bytes, targets: list[str], extra_defines: list[str]) -> dict:
+    """DPC++ build of the translated ggml-cuda (and the probe) against the
+    host build's libggml-base.so; ninja -k 0 so every failing TU is reported."""
+    import shutil
+    import time
+
+    vol.reload()
+    vroot = pathlib.Path(VOL)
+    info = json.loads((vroot / "host" / "info.json").read_text())
+    work, bld = pathlib.Path("/tmp/w"), pathlib.Path("/tmp/w/build")
+    _untar(tgz, work)
+    log = vroot / "logs" / "cu2sycl.log"
+    log.unlink(missing_ok=True)
+    defines = [d for d in info["cuda_defines"] if not d.startswith(("GGML_USE_NCCL", "GGML_CUDA_USE_GRAPHS"))]
+    defines += extra_defines
+    t0 = time.time()
+    rc, out = _sh(["cmake", "-S", str(work / "backend"), "-B", str(bld), "-G", "Ninja",
+                   "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_CXX_COMPILER=clang++",
+                   f"-DCU2SYCL_OUT={work}/out", f"-DLLAMA_SRC={work}/llama", f"-DCU2SYCL_STUBS={work}/stubs",
+                   f"-DGGML_BASE_LIB={VOL}/host/bin/libggml-base.so", f"-DSYCL_ARCH=sm_{SM}",
+                   "-DSYCL_EXTRA_FLAGS=-ferror-limit=0 -w", "-DGGML_CUDA_DEFINES=" + ";".join(defines)], log=log)
+    res = {"cmake_rc": rc, "cmake_log": out[-3000:], "defines": defines, "targets": {}}
+    if rc == 0:
+        for t in targets:
+            rc, out = _sh(["ninja", "-C", str(bld), "-k", "0", "-j16", t], log=log, timeout=3000)
+            r = {"rc": rc, **_parse_build_log(out), "log_tail": out[-3000:]}
+            so = bld / f"lib{t}.so"
+            if rc == 0 and so.exists():
+                dst = vroot / "backends" / ("cu2sycl" if t == "ggml-cuda" else "probe")
+                shutil.rmtree(dst, ignore_errors=True)
+                dst.mkdir(parents=True)
+                shutil.copy2(so, dst / so.name)
+                _, r["ldd"] = _sh(f"ldd {dst / so.name}")
+            res["targets"][t] = r
+        _, ntus = _sh(f"ninja -C {bld} -t targets all | grep -c '\\.cpp\\.o:'")
+        res["n_objects"] = ntus.strip()
+    res["seconds"] = round(time.time() - t0)
+    vol.commit()
+    return res
+
+
+def _parse_tbo(text: str) -> dict:
+    import re
+    from collections import defaultdict
+    text = re.sub(r"\x1b\[[0-9;]*m", "", text)
+    per_op = defaultdict(lambda: {"ok": 0, "fail": 0, "unsupported": 0, "skipped": 0})
+    fails = []
+    for ln in text.splitlines():
+        m = re.match(r"^  ([A-Z][A-Z0-9_]*)\((.*)\): (.*)$", ln)
+        if not m:
+            continue
+        op, rest = m.group(1), m.group(3).strip()
+        if rest.startswith("not supported"):
+            per_op[op]["unsupported"] += 1
+        elif rest.startswith("skipping"):
+            per_op[op]["skipped"] += 1
+        elif rest.endswith("OK"):
+            per_op[op]["ok"] += 1
+        else:
+            per_op[op]["fail"] += 1
+            fails.append(ln.strip()[:300])
+    summ = re.findall(r"^\s+(\d+)/(\d+) tests passed", text, re.M)
+    passed, total = (int(summ[-1][0]), int(summ[-1][1])) if summ else (None, None)
+    return {"passed": passed, "total": total, "backend_ok": "Backend CUDA0: OK" in text,
+            "ok": sum(v["ok"] for v in per_op.values()), "fail": sum(v["fail"] for v in per_op.values()),
+            "unsupported": sum(v["unsupported"] for v in per_op.values()),
+            "per_op": dict(sorted(per_op.items())), "fails": fails[:200]}
+
+
+@app.function(image=build_image, gpu=GPU, cpu=8.0, memory=32768, timeout=3600, volumes={VOL: vol})
+def run_suite(variants: list[str], ops: str, jobs: int, bench: bool, probe: bool) -> dict:
+    """One GPU session: for each backend variant present on the Volume, run
+    test-backend-ops on CUDA0, llama-bench and a greedy llama-completion.
+    The host tools are shared; the variant's libggml-cuda.so is found by
+    ggml's loader in the current directory."""
+    import shutil
+    import time
+
+    vol.reload()
+    vroot = pathlib.Path(VOL)
+    run = pathlib.Path("/tmp/run")
+    shutil.copytree(vroot / "host" / "bin", run / "bin", symlinks=True)
+    model = run / MODEL["name"]
+    shutil.copy2(vroot / "models" / MODEL["name"], model)
+    binp = run / "bin"
+    env = {**os.environ, "LD_LIBRARY_PATH": f"{binp}:{os.environ.get('LD_LIBRARY_PATH', '')}"}
+    out = {"gpu": _sh("nvidia-smi --query-gpu=name,driver_version --format=csv,noheader")[1].strip(),
+           "model": MODEL, "ops": ops, "variants": {}}
+
+    def stage(v):
+        cwd = run / f"be-{v}"
+        shutil.rmtree(cwd, ignore_errors=True)
+        cwd.mkdir()
+        shutil.copy2(vroot / "backends" / v / "libggml-cuda.so", cwd)
+        return cwd
+
+    if probe and (vroot / "backends/probe").exists():
+        so = next((vroot / "backends/probe").glob("*.so"))
+        rc, txt = _sh([str(binp / "test-backend-ops"), "-b", "CUDA0", "-o", "ADD"], cwd=stage("cuda"),
+                      env={**env, "GGML_BACKEND_PATH": str(so)}, timeout=600)
+        out["probe"] = {"rc": rc, "lines": [ln for ln in txt.splitlines() if "probe" in ln.lower()][:20],
+                        "tbo": {k: v for k, v in _parse_tbo(txt).items() if k != "per_op"}}
+
+    for v in variants:
+        if not (vroot / "backends" / v / "libggml-cuda.so").exists():
+            out["variants"][v] = {"missing": True}
+            continue
+        cwd = stage(v)
+        r = {}
+        t0 = time.time()
+        args = [str(binp / "test-backend-ops"), "-b", "CUDA0", "-j", str(jobs)] + (["-o", ops] if ops else [])
+        rc, txt = _sh(args, cwd=cwd, env=env, timeout=2400)
+        r["test_backend_ops"] = {"rc": rc, "seconds": round(time.time() - t0), **_parse_tbo(txt),
+                                 "head": txt[:1500], "tail": txt[-1500:]}
+        if bench:
+            rc, txt = _sh([str(binp / "llama-bench"), "-m", str(model), "-ngl", "99", "-p", "512", "-n", "128",
+                           "-r", "5", "-o", "json"], cwd=cwd, env=env, timeout=900)
+            try:
+                rows = json.loads(txt[txt.index("["):txt.rindex("]") + 1])
+                r["llama_bench"] = [{k: row.get(k) for k in ("n_prompt", "n_gen", "avg_ts", "stddev_ts", "flash_attn",
+                                                            "backends", "gpu_info", "model_type", "build_commit")}
+                                    for row in rows]
+            except ValueError:
+                r["llama_bench"] = {"rc": rc, "log": txt[-3000:]}
+            rc, txt = _sh([str(binp / "llama-completion"), "-m", str(model), "-ngl", "99", "-no-cnv", "--temp", "0",
+                           "--seed", "1", "-n", "48", "-p", "The capital of France is"],
+                          cwd=cwd, env=env, timeout=600)
+            r["completion"] = {"rc": rc, "text": txt[-2500:]}
+        out["variants"][v] = r
+    return out
+
+
+def _llama_items(llama: pathlib.Path) -> list[tuple[pathlib.Path, str]]:
+    return [(p, p.name) for p in sorted(llama.iterdir()) if p.name not in LLAMA_SKIP]
+
+
+@app.local_entrypoint()
+def build_host():
+    llama = pathlib.Path(os.environ.get("LLAMA_CPP", "../llamacpp-src/llama.cpp"))
+    tgz = _tar(_llama_items(llama))
+    print(f"llama.cpp source tarball {len(tgz) / 1e6:.1f} MB")
+    res = build_llama.remote(tgz)
+    WORK.mkdir(exist_ok=True)
+    (WORK / "backend_host.json").write_text(json.dumps(res, indent=1), encoding="utf-8")
+    print(f"cmake rc={res['cmake_rc']} build rc={res.get('build_rc')} in {res.get('build_s')} s")
+    if res.get("build_rc") or res["cmake_rc"]:
+        print(res["log_tail"][-4000:])
+    else:
+        print("host:", " ".join(res["host_files"]))
+        print("cuda:", " ".join(res["cuda_files"]))
+        print("ggml-cuda defines:", " ".join(res["cuda_defines"]))
+
+
+@app.local_entrypoint()
+def build_cu2sycl(targets: str = "ggml-cu2sycl-probe,ggml-cuda", defines: str = "", tag: str = ""):
+    """defines: extra -D's for the translated TUs, comma separated (e.g. CUDART_VERSION=12000)."""
+    llama = pathlib.Path(os.environ.get("LLAMA_CPP", "../llamacpp-src/llama.cpp"))
+    items = [(WORK / "ggml-sycl-out", "out"), (WORK / "stubs", "stubs"), (HERE / "backend", "backend"),
+             (llama / "ggml/include", "llama/ggml/include")]
+    items += [(p, f"llama/ggml/src/{p.name}") for p in (llama / "ggml/src").glob("*.h")]
+    res = build_translated.remote(_tar(items), targets.split(","), [d for d in defines.split(",") if d])
+    (WORK / f"backend_cu2sycl{'_' + tag if tag else ''}.json").write_text(json.dumps(res, indent=1),
+                                                                        encoding="utf-8")
+    print(f"cmake rc={res['cmake_rc']} objects={res.get('n_objects')} in {res['seconds']} s")
+    if res["cmake_rc"]:
+        print(res["cmake_log"])
+    for t, r in res["targets"].items():
+        print(f"== {t}: rc={r['rc']} failed objects={len(r['failed_objects'])} "
+              f"distinct error locations={r['distinct_locations']}")
+        print("   by category:", r["distinct_locations_by_category"])
+        if r["rc"] and not r["failed_objects"]:
+            print(r["log_tail"])
+
+
+@app.local_entrypoint()
+def run_backends(variants: str = "cuda,cu2sycl", ops: str = "", jobs: int = 8, bench: bool = True,
+                 probe: bool = True):
+    """ops: test-backend-ops -o filter ('' = every op, 'core' = CORE_OPS)."""
+    res = run_suite.remote(variants.split(","), CORE_OPS if ops == "core" else ops, jobs, bench, probe)
+    (WORK / "backend_run.json").write_text(json.dumps(res, indent=1), encoding="utf-8")
+    print(res["gpu"])
+    if "probe" in res:
+        print("probe:", res["probe"])
+    for v, r in res["variants"].items():
+        if r.get("missing"):
+            print(f"== {v}: no libggml-cuda.so on the Volume")
+            continue
+        t = r["test_backend_ops"]
+        print(f"== {v}: test-backend-ops rc={t['rc']} {t['passed']}/{t['total']} passed "
+              f"(ok {t['ok']}, fail {t['fail']}, unsupported {t['unsupported']}) in {t['seconds']} s")
+        lb = r.get("llama_bench")
+        for row in lb if isinstance(lb, list) else []:
+            print(f"   llama-bench pp{row['n_prompt']} tg{row['n_gen']}: {row['avg_ts']:.1f} t/s "
+                  f"(sd {row['stddev_ts']:.1f})")
+        if "completion" in r:
+            print("   completion:", r["completion"]["text"][-400:].replace("\n", " | "))
