@@ -12,6 +12,7 @@ from functools import lru_cache
 from pathlib import Path
 import re
 
+from . import fnptr
 from .diagnostics import Diagnostics
 from .parse import Function, GlobalVar, Launch, SharedDecl, Unit
 from .source import SourceFile
@@ -191,9 +192,11 @@ class Project:
             for fn in self.funcs[name]:
                 if fn.body and fn.is_device_code:
                     self._facts(fn)
+        fnptr.link(self)
         self._decide_hoisting()
         self._propagate()
         self._dimensions()
+        fnptr.check(self)
 
     # ------------------------------------------------------------------
     def _facts(self, fn: Function) -> None:
@@ -251,8 +254,9 @@ class Project:
                 if s != "warpSize":
                     ff.uses_item = True
                 ff.uses_sg = True
-            elif s in self.device_names and s != fn.name and (f.t(p + 1) == "(" or f.t(p + 1) == "<") and \
-                    s not in lambdas:
+            elif s in self.device_names and s != fn.name and (f.t(p + 1) == "(" or f.t(p + 1) == "<") and                     s not in lambdas:
+                if f.t(p + 1) == "<" and f.t(f.skip_angles(p + 1)) in fnptr.VALUE_END:
+                    continue                          # 'f<T>' as a value (function pointer), not a call
                 ff.calls.add(s)
             elif s in self.ctor_names and s != fn.name and f.is_ident(p + 1) and f.t(p + 2) in ("(", "{", ";"):
                 ff.calls.add(s)                       # 'Local l(p);' constructs a device class
@@ -400,7 +404,7 @@ class Project:
         for name, lst in result.items():
             lst.sort(key=lambda i: (order[i.kind], i.key))
             self.implicits[name] = lst
-            for fn in self.funcs[name]:
+            for fn in self.funcs.get(name, []):            # (function-pointer type nodes have none)
                 if lst and fn.is_host_device:
                     self.diags.warn(fn.file, fn.name_p, "HD-IMPLICIT",
                                     f"__host__ __device__ function '{name}' uses device-only state; "

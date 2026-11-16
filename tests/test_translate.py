@@ -1567,3 +1567,67 @@ def test_host_runtime_gaps():
                  "*(v) = cu2sycl::device_properties(0).cooperativeLaunch;",
                  "cu2sycl::stream_t ps = nullptr;")
     assert "UNSUPPORTED-API" not in t.codes and "NOOP" not in t.codes
+FNPTR_TABLE = (
+    "typedef void (*load_t)(int *x, int i);\n"
+    "__device__ void load_a(int *x, int i) { x[i] = threadIdx.x; }\n"
+    "__device__ void load_b(int *x, int i) { x[i] = 0; }\n"
+    "struct fns { int n; load_t load; constexpr __host__ __device__ fns(int n, load_t l) : n(n), load(l) {} };\n"
+    "template <int k> static constexpr __device__ fns get() { return k ? fns(1, load_a) : fns(2, load_b); }\n"
+    "template <int k> static constexpr __device__ load_t get_load() { return get<k>().load; }\n"
+    "template <int k> __global__ void kern(int *x) {\n"
+    "  constexpr load_t load = get_load<k>();\n"
+    "  load(x, 0);\n"
+    "}\n"
+    "void h(int *x) { kern<1><<<1, 32>>>(x); }\n")
+
+
+def test_fnptr_constexpr_table_threads_item():
+    t = T(FNPTR_TABLE)
+    n = t.norm()
+    assert "typedef void (*load_t)(int *x, int i, const sycl::nd_item<1>& item);" in n
+    assert "void load_b(int *x, int i, const sycl::nd_item<1>& item)" in n     # same type as load_a
+    assert "load(x, 0, item);" in n
+    assert "static constexpr fns get()" in n                 # taking an address is not a call
+    assert "FNPTR-RUNTIME" not in t.codes
+
+
+def test_fnptr_template_parameter_and_inline_declarator():
+    t = T("using op_t = float (*)(float);\n"
+          "__device__ float lane(float v) { return v + threadIdx.x; }\n"
+          "__device__ float neg(float v) { return -v; }\n"
+          "__device__ void st(int *o) { o[threadIdx.x] = 1; }\n"
+          "template <op_t F, void (*G)(int *)> __global__ void k(float *x, int *o) { x[0] = F(x[0]); G(o); }\n"
+          "void h(float *x, int *o) { k<lane, st><<<1, 32>>>(x, o); k<neg, st><<<1, 32>>>(x, o); }\n")
+    n = t.norm()
+    assert "using op_t = float (*)(float, const sycl::nd_item<1>& item);" in n
+    assert "float neg(float v, const sycl::nd_item<1>& item)" in n
+    assert "void (*G)(int *, const sycl::nd_item<1>& item)" in n
+    assert "x[0] = F(x[0], item); G(o, item);" in n
+    assert "FNPTR-RUNTIME" not in t.codes
+
+
+def test_fnptr_untouched_without_implicits():
+    t = T("typedef float (*op_t)(float);\n"
+          "__device__ float twice(float v) { return 2 * v; }\n"
+          "template <op_t F> __global__ void k(float *x) { x[threadIdx.x] = F(x[threadIdx.x]); }\n"
+          "void h(float *x) { k<twice><<<1, 32>>>(x); }\n")
+    assert "typedef float (*op_t)(float);" in t.text
+    assert "F(x[unsigned(item.get_local_id(0))])" in t.text
+
+
+def test_fnptr_runtime_pointers_are_diagnosed():
+    t = T("typedef int (*op_t)(int);\n"
+          "__device__ int lane(int v) { return v + threadIdx.x; }\n"
+          "__device__ op_t d_op = lane;\n"
+          "__device__ int apply(op_t f, int v) { return f(v); }\n"
+          "__global__ void k(int *x) { x[0] = apply(lane, x[0]); }\n")
+    assert t.codes.count("FNPTR-RUNTIME") == 2
+    assert any(d.level == "error" and d.code == "FNPTR-RUNTIME" for d in t.diags.items)   # the __device__ variable
+    assert "return f(v, item);" in t.text                    # still type-correct
+
+
+def test_kernel_pointer_typedef_is_not_extended():
+    t = T("typedef void (*kern_t)(float *);\n"
+          "__global__ void ka(float *o) { o[threadIdx.x] = 1; }\n"
+          "void h(float *o) { kern_t k = ka; k<<<1, 32>>>(o); }\n")
+    assert "typedef void (*kern_t)(float *);" in t.text

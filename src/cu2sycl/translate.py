@@ -4,6 +4,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
+from types import SimpleNamespace
 
 from .analysis import GROUP_FUNCS, WARP_FUNCS, Implicit, Options, Project, global_scope, qualifier, resolved
 from .diagnostics import Diagnostics
@@ -185,6 +186,7 @@ class FileTranslator:
                     self._host_body(fn)
         for g in self.unit.globals:
             self._global_var(g)
+        self._fnptr_decls()
         # tokens outside any function body: type renames + API calls in
         # initializers
         inside = sorted(self.covered_bodies)
@@ -333,6 +335,21 @@ class FileTranslator:
                 rw.insert_before(params[k][0], ", ".join(decls) + ", ")
             else:
                 rw.insert_before(fn.rparen, ", " + ", ".join(decls))
+
+    def _fnptr_decls(self) -> None:
+        """Function-pointer declarators in this file whose pointees take
+        implicit parameters: 'typedef R (*T)(A)' -> 'typedef R (*T)(A, item)'."""
+        f = self.f
+        for t in getattr(self.proj, "fnptr_types", ()):
+            imps = self.proj.implicit_of(t.node)
+            if t.file is not f or t.kernel or not imps:
+                continue
+            node = SimpleNamespace(name=t.node, qualname=t.node)
+            decls = ", ".join(self._param_decl(node, i) for i in imps)
+            if not t.params:
+                self.rw.replace(t.lparen + 1, t.rparen, decls)
+            else:
+                self.rw.insert_before(t.rparen, ", " + decls)
 
     def _first_default(self, name: str) -> int | None:
         """Index of the first defaulted parameter over all declarations of `name`."""
@@ -681,6 +698,11 @@ class FileTranslator:
             self.diags.error(f, p, "DYN-PARALLELISM", "kernel launch from device code (dynamic parallelism) is not supported in SYCL")
             return p + 1
         if not f.is_ident(p):
+            return p + 1
+        ct = getattr(proj, "fnptr_calls", {}).get((f, p)) if ctx.fn is not None else None
+        if ct is not None and proj.implicit_of(ct.node):     # call through a device function pointer
+            extra = ", ".join(self._imp_arg(ctx.fn, i) for i in proj.implicit_of(ct.node))
+            rw.insert_before(ct.rparen, extra if ct.empty else ", " + extra)
             return p + 1
         if s == "cooperative_groups":
             rw.replace(p, p + 1, "cu2sycl::cg")
