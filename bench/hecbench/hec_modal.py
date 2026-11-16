@@ -108,38 +108,62 @@ def run(src_tgz: bytes, b: dict, rounds: int, variants: list[str] | None = None)
         if src.exists():
             (work / f"{b['name']}-{v}").mkdir(exist_ok=True)
             shutil.copy2(src, work / f"{b['name']}-{v}" / "main")
-    def wait_idle(limit=90.0):
-        """After a killed (timed-out) run the GPU may still be draining work and
-        hot; let it settle so the next variant is not penalized."""
+    def gpu_temp() -> int:
+        q = subprocess.run(["nvidia-smi", "--query-gpu=temperature.gpu", "--format=csv,noheader,nounits"],
+                           capture_output=True, text=True).stdout.strip()
+        try:
+            return int(q.splitlines()[0])
+        except (ValueError, IndexError):
+            return 0
+
+    def cool_down(limit=240.0):
+        """A long (or killed) run leaves the GPU hot and clock-throttled, which
+        slows whatever runs next; wait until it is back near its starting
+        temperature (and idle) before measuring the next variant."""
         t0 = time.monotonic()
         while time.monotonic() - t0 < limit:
             q = subprocess.run(["nvidia-smi", "--query-gpu=utilization.gpu", "--format=csv,noheader,nounits"],
                                capture_output=True, text=True).stdout.strip()
-            if q.splitlines() and q.splitlines()[0].strip() == "0":
+            idle = q.splitlines() and q.splitlines()[0].strip() == "0"
+            if idle and gpu_temp() <= base_temp + 4:
                 break
-            time.sleep(1.0)
-        time.sleep(3.0)
+            time.sleep(2.0)
+        time.sleep(2.0)
 
+    def run_one(v):
+        d = work / f"{b['name']}-{v}"
+        (d / "main").chmod(0o755)
+        t0 = time.monotonic()
+        try:
+            r = subprocess.run(f"./main {b['args']}", shell=True, cwd=d, capture_output=True, timeout=240)
+            rc, txt, to = r.returncode, (r.stdout + r.stderr).decode(errors="replace"), False
+        except subprocess.TimeoutExpired as e:
+            rc, txt, to = -9, ((e.stdout or b"") + (e.stderr or b"")).decode(errors="replace"), True
+        wall = time.monotonic() - t0
+        res.setdefault(v, []).append({"rc": rc, "out": txt[-8000:], "wall": wall, "timed_out": to})
+        if to or rc < 0 or wall > 60:
+            cool_down()
+
+    base_temp = gpu_temp()
+    # The native port runs last in round 1: a killed (timed-out) process leaves
+    # its queued kernels running on the GPU, which would slow whatever follows.
+    order = [v for v in ("cuda", "cu2sycl", "sycl") if v in variants]
+    present = [v for v in order if (work / f"{b['name']}-{v}" / "main").exists()]
     for rnd in range(rounds):
-        # long programs are stable enough with one round; keeps GPU time bounded
-        if rnd > 0 and any(x["wall"] > 30 for xs in res.values() for x in xs):
+        long_ = any(x["wall"] > 30 for xs in res.values() for x in xs)
+        if rnd > 0 and long_:
+            # long programs: one round each, except that short variants measured
+            # after a long one are repeated now that the GPU has cooled down
+            for v in present:
+                xs = res.get(v, [])
+                if xs and not xs[0]["timed_out"] and xs[0]["wall"] <= 60:
+                    run_one(v)
             break
         # alternate the order so no variant always runs right after another
-        for v in (variants if rnd % 2 == 0 else list(reversed(variants))):
-            d = work / f"{b['name']}-{v}"
-            if not (d / "main").exists() or any(x["timed_out"] for x in res.get(v, [])):
+        for v in (present if rnd % 2 == 0 else list(reversed(present))):
+            if any(x["timed_out"] for x in res.get(v, [])):
                 continue
-            (d / "main").chmod(0o755)
-            t0 = time.monotonic()
-            try:
-                r = subprocess.run(f"./main {b['args']}", shell=True, cwd=d, capture_output=True, timeout=240)
-                rc, txt, to = r.returncode, (r.stdout + r.stderr).decode(errors="replace"), False
-            except subprocess.TimeoutExpired as e:
-                rc, txt, to = -9, ((e.stdout or b"") + (e.stderr or b"")).decode(errors="replace"), True
-            res.setdefault(v, []).append({"rc": rc, "out": txt[-8000:], "wall": time.monotonic() - t0,
-                                          "timed_out": to})
-            if to or rc < 0:
-                wait_idle()
+            run_one(v)
     return {"gpu": gpu, "name": b["name"], "runs": res, "host_gpu": gpu}
 
 
