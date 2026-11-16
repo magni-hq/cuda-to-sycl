@@ -1,0 +1,1665 @@
+{
+ "gpu": "NVIDIA L4, 610.57.04",
+ "hecbench_commit": "4426c9fbdbb5e54b3776bf04a72774f8da4973b3",
+ "rounds": 2,
+ "benchmarks": [
+  {
+   "name": "atomicAggregate",
+   "args": "1000",
+   "gpu": "NVIDIA L4, 610.57.04",
+   "cuda": {
+    "built": true,
+    "build_log": "",
+    "passed": true,
+    "rc": [
+     0,
+     0
+    ],
+    "timed_out": false,
+    "metrics": {
+     "total  time (# locations): # (s)": 32.0,
+     "total  time (# locations): # (s)#2": 16.0,
+     "total  time (# locations): # (s)#3": 8.0,
+     "total  time (# locations): # (s)#4": 4.0,
+     "total  time (# locations): # (s)#5": 2.0,
+     "total  time (# locations): # (s)#6": 1.0
+    },
+    "wall_s": 4.714763248,
+    "output": "Total kernel time (32 locations): 1.470484 (s)\nPASS\nTotal kernel time (16 locations): 0.882764 (s)\nPASS\nTotal kernel time (8 locations): 0.589004 (s)\nPASS\nTotal kernel time (4 locations): 0.588949 (s)\nPASS\nTotal kernel time (2 locations): 0.588916 (s)\nPASS\nTotal kernel time (1 locations): 0.344169 (s)\nPASS\n"
+   },
+   "sycl": {
+    "built": true,
+    "build_log": "",
+    "passed": true,
+    "rc": [
+     0,
+     0
+    ],
+    "timed_out": false,
+    "metrics": {
+     "total  time (# locations): # (s)": 32.0,
+     "total  time (# locations): # (s)#2": 16.0,
+     "total  time (# locations): # (s)#3": 8.0,
+     "total  time (# locations): # (s)#4": 4.0,
+     "total  time (# locations): # (s)#5": 2.0,
+     "total  time (# locations): # (s)#6": 1.0
+    },
+    "wall_s": 4.919070574000003,
+    "output": "Total kernel time (32 locations): 1.601585 (s)\nPASS\nTotal kernel time (16 locations): 0.933869 (s)\nPASS\nTotal kernel time (8 locations): 0.598534 (s)\nPASS\nTotal kernel time (4 locations): 0.589570 (s)\nPASS\nTotal kernel time (2 locations): 0.589108 (s)\nPASS\nTotal kernel time (1 locations): 0.344226 (s)\nPASS\n"
+   },
+   "cu2sycl": {
+    "built": true,
+    "build_log": "",
+    "passed": true,
+    "rc": [
+     0,
+     0
+    ],
+    "timed_out": false,
+    "metrics": {
+     "total  time (# locations): # (s)": 32.0,
+     "total  time (# locations): # (s)#2": 16.0,
+     "total  time (# locations): # (s)#3": 8.0,
+     "total  time (# locations): # (s)#4": 4.0,
+     "total  time (# locations): # (s)#5": 2.0,
+     "total  time (# locations): # (s)#6": 1.0
+    },
+    "wall_s": 5.857433999000001,
+    "output": "Total kernel time (32 locations): 1.472098 (s)\nPASS\nTotal kernel time (16 locations): 0.938491 (s)\nPASS\nTotal kernel time (8 locations): 0.791741 (s)\nPASS\nTotal kernel time (4 locations): 0.799749 (s)\nPASS\nTotal kernel time (2 locations): 0.801802 (s)\nPASS\nTotal kernel time (1 locations): 0.803606 (s)\nPASS\n"
+   },
+   "agent": {
+    "built": true,
+    "build_log": "",
+    "passed": true,
+    "rc": [
+     0,
+     0
+    ],
+    "timed_out": false,
+    "metrics": {
+     "total  time (# locations): # (s)": 32.0,
+     "total  time (# locations): # (s)#2": 16.0,
+     "total  time (# locations): # (s)#3": 8.0,
+     "total  time (# locations): # (s)#4": 4.0,
+     "total  time (# locations): # (s)#5": 2.0,
+     "total  time (# locations): # (s)#6": 1.0
+    },
+    "wall_s": 4.7584355569999985,
+    "output": "Total kernel time (32 locations): 1.494902 (s)\nPASS\nTotal kernel time (16 locations): 0.884422 (s)\nPASS\nTotal kernel time (8 locations): 0.589715 (s)\nPASS\nTotal kernel time (4 locations): 0.589304 (s)\nPASS\nTotal kernel time (2 locations): 0.589066 (s)\nPASS\nTotal kernel time (1 locations): 0.344187 (s)\nPASS\n"
+   }
+  },
+  {
+   "name": "atomicReduction",
+   "args": "",
+   "gpu": "NVIDIA L4, 610.57.04",
+   "cuda": {
+    "built": true,
+    "build_log": "",
+    "passed": true,
+    "rc": [
+     0,
+     0
+    ],
+    "timed_out": false,
+    "metrics": {},
+    "wall_s": 3.0239234649999993,
+    "output": "Array size: 200 MB\nRepeat the kernel execution: 100 times\nDevice name: NVIDIA L4\nThread block size: 128, The average performance of reduction is 259.436 GBytes/sec\nVERIFICATION: PASS\n\nThread block size: 128, The average performance of reduction is 261.63 GBytes/sec\nVERIFICATION: PASS\n\nThread block size: 128, The average performance of reduction is 267.196 GBytes/sec\nVERIFICATION: PASS\n\nThread block size: 128, The average performance of reduction is 263.923 GBytes/sec\nVERIFICATION: PASS\n\nThread block size: 128, The average performance of reduction is 259.204 GBytes/sec\nVERIFICATION: PASS\n\nThread block size: 256, The average performance of reduction is 258.496 GBytes/sec\nVERIFICATION: PASS\n\nThread block size: 256, The average performance of reduction is 260.853 GBytes/sec\nVERIFICATION: PASS\n\nThread block size: 256, The average performance of reduction is 259.709 GBytes/sec\nVERIFICATION: PASS\n\nThread block size: 256, The average performance of reduction is 262.178 GBytes/sec\nVERIFICATION: PASS\n\nThread block size: 256, The average performance of reduction is 246.962 GBytes/sec\nVERIFICATION: PASS\n\nThread block size: 512, The average performance of reduction is 259.654 GBytes/sec\nVERIFICATION: PASS\n\nThread block size: 512, The average performance of reduction is 261.189 GBytes/sec\nVERIFICATION: PASS\n\nThread block size: 512, The average performance of reduction is 258.841 GBytes/sec\nVERIFICATION: PASS\n\nThread block size: 512, The average performance of reduction is 262.103 GBytes/sec\nVERIFICATION: PASS\n\nThread block size: 512, The average performance of reduction is 239.445 GBytes/sec\nVERIFICATION: PASS\n\nThread block size: 1024, The average performance of reduction is 261.852 GBytes/sec\nVERIFICATION: PASS\n\nThread block size: 1024, The average performance of reduction is 265.699 GBytes/sec\nVERIFICATION: PASS\n\nThread block size: 1024, The average performance of reduction is 264.756 GBytes/sec\nVERIFICATION: PASS\n\nThread block size: 1024, The average performance of reduction is 262.494 GBytes/sec\nVERIFICATION: PASS\n\nThread block size: 1024, The average performance of reduction is 233.077 GBytes/sec\nVERIFICATION: PASS\n\n"
+   },
+   "sycl": {
+    "built": true,
+    "build_log": "",
+    "passed": true,
+    "rc": [
+     0,
+     0
+    ],
+    "timed_out": false,
+    "metrics": {},
+    "wall_s": 3.0279595130000008,
+    "output": "Array size: 200 MB\nRepeat the kernel execution: 100 times\nDevice name: NVIDIA L4\nThread block size: 128, The average performance of reduction is 259.435 GBytes/sec\nVERIFICATION: PASS\n\nThread block size: 128, The average performance of reduction is 261.982 GBytes/sec\nVERIFICATION: PASS\n\nThread block size: 128, The average performance of reduction is 268.188 GBytes/sec\nVERIFICATION: PASS\n\nThread block size: 128, The average performance of reduction is 263.937 GBytes/sec\nVERIFICATION: PASS\n\nThread block size: 128, The average performance of reduction is 259.368 GBytes/sec\nVERIFICATION: PASS\n\nThread block size: 256, The average performance of reduction is 258.363 GBytes/sec\nVERIFICATION: PASS\n\nThread block size: 256, The average performance of reduction is 260.878 GBytes/sec\nVERIFICATION: PASS\n\nThread block size: 256, The average performance of reduction is 259.655 GBytes/sec\nVERIFICATION: PASS\n\nThread block size: 256, The average performance of reduction is 262.195 GBytes/sec\nVERIFICATION: PASS\n\nThread block size: 256, The average performance of reduction is 247.375 GBytes/sec\nVERIFICATION: PASS\n\nThread block size: 512, The average performance of reduction is 259.606 GBytes/sec\nVERIFICATION: PASS\n\nThread block size: 512, The average performance of reduction is 261.181 GBytes/sec\nVERIFICATION: PASS\n\nThread block size: 512, The average performance of reduction is 258.783 GBytes/sec\nVERIFICATION: PASS\n\nThread block size: 512, The average performance of reduction is 262.102 GBytes/sec\nVERIFICATION: PASS\n\nThread block size: 512, The average performance of reduction is 239.705 GBytes/sec\nVERIFICATION: PASS\n\nThread block size: 1024, The average performance of reduction is 261.802 GBytes/sec\nVERIFICATION: PASS\n\nThread block size: 1024, The average performance of reduction is 265.603 GBytes/sec\nVERIFICATION: PASS\n\nThread block size: 1024, The average performance of reduction is 264.75 GBytes/sec\nVERIFICATION: PASS\n\nThread block size: 1024, The average performance of reduction is 262.536 GBytes/sec\nVERIFICATION: PASS\n\nThread block size: 1024, The average performance of reduction is 233.087 GBytes/sec\nVERIFICATION: PASS\n\n"
+   },
+   "cu2sycl": {
+    "built": true,
+    "build_log": "",
+    "passed": true,
+    "rc": [
+     0,
+     0
+    ],
+    "timed_out": false,
+    "metrics": {},
+    "wall_s": 3.027744236,
+    "output": "Array size: 200 MB\nRepeat the kernel execution: 100 times\nDevice name: NVIDIA L4\nThread block size: 128, The average performance of reduction is 259.33 GBytes/sec\nVERIFICATION: PASS\n\nThread block size: 128, The average performance of reduction is 262.017 GBytes/sec\nVERIFICATION: PASS\n\nThread block size: 128, The average performance of reduction is 268.106 GBytes/sec\nVERIFICATION: PASS\n\nThread block size: 128, The average performance of reduction is 263.903 GBytes/sec\nVERIFICATION: PASS\n\nThread block size: 128, The average performance of reduction is 259.481 GBytes/sec\nVERIFICATION: PASS\n\nThread block size: 256, The average performance of reduction is 258.347 GBytes/sec\nVERIFICATION: PASS\n\nThread block size: 256, The average performance of reduction is 260.861 GBytes/sec\nVERIFICATION: PASS\n\nThread block size: 256, The average performance of reduction is 259.822 GBytes/sec\nVERIFICATION: PASS\n\nThread block size: 256, The average performance of reduction is 262.229 GBytes/sec\nVERIFICATION: PASS\n\nThread block size: 256, The average performance of reduction is 247.358 GBytes/sec\nVERIFICATION: PASS\n\nThread block size: 512, The average performance of reduction is 259.644 GBytes/sec\nVERIFICATION: PASS\n\nThread block size: 512, The average performance of reduction is 261.257 GBytes/sec\nVERIFICATION: PASS\n\nThread block size: 512, The average performance of reduction is 258.854 GBytes/sec\nVERIFICATION: PASS\n\nThread block size: 512, The average performance of reduction is 262.139 GBytes/sec\nVERIFICATION: PASS\n\nThread block size: 512, The average performance of reduction is 238.982 GBytes/sec\nVERIFICATION: PASS\n\nThread block size: 1024, The average performance of reduction is 261.763 GBytes/sec\nVERIFICATION: PASS\n\nThread block size: 1024, The average performance of reduction is 265.672 GBytes/sec\nVERIFICATION: PASS\n\nThread block size: 1024, The average performance of reduction is 264.572 GBytes/sec\nVERIFICATION: PASS\n\nThread block size: 1024, The average performance of reduction is 262.502 GBytes/sec\nVERIFICATION: PASS\n\nThread block size: 1024, The average performance of reduction is 232.93 GBytes/sec\nVERIFICATION: PASS\n\n"
+   },
+   "agent": {
+    "built": true,
+    "build_log": "",
+    "passed": true,
+    "rc": [
+     0,
+     0
+    ],
+    "timed_out": false,
+    "metrics": {},
+    "wall_s": 3.0378314149999994,
+    "output": "Array size: 200 MB\nRepeat the kernel execution: 100 times\nDevice name: NVIDIA L4\nThread block size: 128, The average performance of reduction is 259.282 GBytes/sec\nVERIFICATION: PASS\n\nThread block size: 128, The average performance of reduction is 261.814 GBytes/sec\nVERIFICATION: PASS\n\nThread block size: 128, The average performance of reduction is 267.257 GBytes/sec\nVERIFICATION: PASS\n\nThread block size: 128, The average performance of reduction is 264.033 GBytes/sec\nVERIFICATION: PASS\n\nThread block size: 128, The average performance of reduction is 259.648 GBytes/sec\nVERIFICATION: PASS\n\nThread block size: 256, The average performance of reduction is 258.629 GBytes/sec\nVERIFICATION: PASS\n\nThread block size: 256, The average performance of reduction is 260.898 GBytes/sec\nVERIFICATION: PASS\n\nThread block size: 256, The average performance of reduction is 259.618 GBytes/sec\nVERIFICATION: PASS\n\nThread block size: 256, The average performance of reduction is 262.21 GBytes/sec\nVERIFICATION: PASS\n\nThread block size: 256, The average performance of reduction is 244.537 GBytes/sec\nVERIFICATION: PASS\n\nThread block size: 512, The average performance of reduction is 259.772 GBytes/sec\nVERIFICATION: PASS\n\nThread block size: 512, The average performance of reduction is 261.085 GBytes/sec\nVERIFICATION: PASS\n\nThread block size: 512, The average performance of reduction is 258.771 GBytes/sec\nVERIFICATION: PASS\n\nThread block size: 512, The average performance of reduction is 262.158 GBytes/sec\nVERIFICATION: PASS\n\nThread block size: 512, The average performance of reduction is 237.501 GBytes/sec\nVERIFICATION: PASS\n\nThread block size: 1024, The average performance of reduction is 261.905 GBytes/sec\nVERIFICATION: PASS\n\nThread block size: 1024, The average performance of reduction is 265.652 GBytes/sec\nVERIFICATION: PASS\n\nThread block size: 1024, The average performance of reduction is 264.499 GBytes/sec\nVERIFICATION: PASS\n\nThread block size: 1024, The average performance of reduction is 262.531 GBytes/sec\nVERIFICATION: PASS\n\nThread block size: 1024, The average performance of reduction is 232.474 GBytes/sec\nVERIFICATION: PASS\n\n"
+   }
+  },
+  {
+   "name": "bh",
+   "args": "100000 100",
+   "gpu": "NVIDIA L4, 610.57.04",
+   "cuda": {
+    "built": true,
+    "build_log": "",
+    "passed": true,
+    "rc": [
+     0,
+     0
+    ],
+    "timed_out": false,
+    "metrics": {
+     "total  execution time: # s": 3.4059
+    },
+    "wall_s": 3.627872758999999,
+    "output": "ECL-BH v4.5\nCopyright (c) 2010-2020 Texas State University\nconfiguration: 100000 bodies, 100 time steps\nTotal kernel execution time: 7.1447 s\n"
+   },
+   "sycl": {
+    "built": true,
+    "build_log": "",
+    "passed": false,
+    "rc": [
+     -9
+    ],
+    "timed_out": true,
+    "metrics": {},
+    "wall_s": 240.002198976,
+    "output": ""
+   },
+   "cu2sycl": {
+    "built": true,
+    "build_log": "",
+    "passed": true,
+    "rc": [
+     0,
+     0
+    ],
+    "timed_out": false,
+    "metrics": {
+     "total  execution time: # s": 3.4358
+    },
+    "wall_s": 3.6859912109999975,
+    "output": "ECL-BH v4.5\nCopyright (c) 2010-2020 Texas State University\nconfiguration: 100000 bodies, 100 time steps\nTotal kernel execution time: 6.2457 s\n"
+   },
+   "agent": {
+    "built": true,
+    "build_log": "",
+    "passed": true,
+    "rc": [
+     0,
+     0
+    ],
+    "timed_out": false,
+    "metrics": {
+     "total  execution time: # s": 3.4315
+    },
+    "wall_s": 3.6539241119999133,
+    "output": "ECL-BH v4.5\nCopyright (c) 2010-2020 Texas State University\nconfiguration: 100000 bodies, 100 time steps\nTotal kernel execution time: 3.4315 s\n"
+   }
+  },
+  {
+   "name": "bincount",
+   "args": "10000000 100",
+   "gpu": "NVIDIA L4, 610.57.04",
+   "cuda": {
+    "built": true,
+    "build_log": "",
+    "passed": true,
+    "rc": [
+     0,
+     0
+    ],
+    "timed_out": false,
+    "metrics": {
+     "average execution time of bincount : # (us)": 2594.957764,
+     "average execution time of bincount : # (us)#2": 446.8479,
+     "average execution time of bincount : # (us)#3": 1897.601196,
+     "average execution time of bincount : # (us)#4": 448.158722,
+     "average execution time of bincount : # (us)#5": 1317.105103,
+     "average execution time of bincount : # (us)#6": 885.445496,
+     "average execution time of bincount : # (us)#7": 716.089355,
+     "average execution time of bincount : # (us)#8": 1324.633789,
+     "average execution time of bincount : # (us)#9": 571.192749,
+     "average execution time of bincount : # (us)#10": 2200.297119,
+     "average execution time of bincount : # (us)#11": 401.055786
+    },
+    "wall_s": 17.482957403999997,
+    "output": "Input min, max values: (-5.951013 16.297764)\nMaximum shared local memory size per block in bytes: 49152\n\nNumber of bins: 768\nbincount using global atomics\nAverage execution time of bincount kernel: 2594.957764 (us)\nPASS\n\nbincount using global and local atomics\nAverage execution time of bincount kernel: 448.323608 (us)\nPASS\n\nNumber of bins: 1536\nbincount using global atomics\nAverage execution time of bincount kernel: 1905.279053 (us)\nPASS\n\nbincount using global and local atomics\nAverage execution time of bincount kernel: 449.021576 (us)\nPASS\n\nNumber of bins: 3072\nbincount using global atomics\nAverage execution time of bincount kernel: 1317.105103 (us)\nPASS\n\nbincount using global and local atomics\nAverage execution time of bincount kernel: 885.445496 (us)\nPASS\n\nNumber of bins: 6144\nbincount using global atomics\nAverage execution time of bincount kernel: 716.089355 (us)\nPASS\n\nbincount using global and local atomics\nAverage execution time of bincount kernel: 1329.030151 (us)\nPASS\n\nNumber of bins: 12288\nbincount using global atomics\nAverage execution time of bincount kernel: 571.192749 (us)\nPASS\n\nbincount using global and local atomics\nAverage execution time of bincount kernel: 2200.297119 (us)\nPASS\n\nNumber of bins: 24576\nbincount using global atomics\nAverage execution time of bincount kernel: 401.055786 (us)\nPASS\n"
+   },
+   "sycl": {
+    "built": true,
+    "build_log": "",
+    "passed": true,
+    "rc": [
+     0,
+     0
+    ],
+    "timed_out": false,
+    "metrics": {
+     "average execution time of bincount : # (us)": 2597.58667,
+     "average execution time of bincount : # (us)#2": 447.388092,
+     "average execution time of bincount : # (us)#3": 1897.694214,
+     "average execution time of bincount : # (us)#4": 448.391968,
+     "average execution time of bincount : # (us)#5": 1317.266846,
+     "average execution time of bincount : # (us)#6": 885.14624,
+     "average execution time of bincount : # (us)#7": 716.549438,
+     "average execution time of bincount : # (us)#8": 1323.785522,
+     "average execution time of bincount : # (us)#9": 571.637024,
+     "average execution time of bincount : # (us)#10": 2229.44043,
+     "average execution time of bincount : # (us)#11": 401.240387,
+     "average execution time of bincount : # (us)#12": 4789.120117
+    },
+    "wall_s": 18.516054697999976,
+    "output": "Input min, max values: (-5.951013 16.297764)\nMaximum shared local memory size per block in bytes: 101376\n\nNumber of bins: 768\nbincount using global atomics\nAverage execution time of bincount kernel: 2597.586670 (us)\nPASS\n\nbincount using global and local atomics\nAverage execution time of bincount kernel: 447.388092 (us)\nPASS\n\nNumber of bins: 1536\nbincount using global atomics\nAverage execution time of bincount kernel: 1897.694214 (us)\nPASS\n\nbincount using global and local atomics\nAverage execution time of bincount kernel: 448.391968 (us)\nPASS\n\nNumber of bins: 3072\nbincount using global atomics\nAverage execution time of bincount kernel: 1317.266846 (us)\nPASS\n\nbincount using global and local atomics\nAverage execution time of bincount kernel: 885.146240 (us)\nPASS\n\nNumber of bins: 6144\nbincount using global atomics\nAverage execution time of bincount kernel: 718.739380 (us)\nPASS\n\nbincount using global and local atomics\nAverage execution time of bincount kernel: 1323.813965 (us)\nPASS\n\nNumber of bins: 12288\nbincount using global atomics\nAverage execution time of bincount kernel: 571.637024 (us)\nPASS\n\nbincount using global and local atomics\nAverage execution time of bincount kernel: 2229.440430 (us)\nPASS\n\nNumber of bins: 24576\nbincount using global atomics\nAverage execution time of bincount kernel: 401.240387 (us)\nPASS\n\nbincount using global and local atomics\nAverage execution time of bincount kernel: 4789.120117 (us)\nPASS\n"
+   },
+   "cu2sycl": {
+    "built": true,
+    "build_log": "",
+    "passed": true,
+    "rc": [
+     0,
+     0
+    ],
+    "timed_out": false,
+    "metrics": {
+     "average execution time of bincount : # (us)": 2599.02417,
+     "average execution time of bincount : # (us)#2": 447.376343,
+     "average execution time of bincount : # (us)#3": 1897.72583,
+     "average execution time of bincount : # (us)#4": 449.328857,
+     "average execution time of bincount : # (us)#5": 1317.288574,
+     "average execution time of bincount : # (us)#6": 888.488098,
+     "average execution time of bincount : # (us)#7": 716.262573,
+     "average execution time of bincount : # (us)#8": 1324.881714,
+     "average execution time of bincount : # (us)#9": 571.593933,
+     "average execution time of bincount : # (us)#10": 2200.539795,
+     "average execution time of bincount : # (us)#11": 401.26651,
+     "average execution time of bincount : # (us)#12": 4142.049316
+    },
+    "wall_s": 18.41652485200001,
+    "output": "Input min, max values: (-5.951013 16.297764)\nMaximum shared local memory size per block in bytes: 101376\n\nNumber of bins: 768\nbincount using global atomics\nAverage execution time of bincount kernel: 2601.894287 (us)\nPASS\n\nbincount using global and local atomics\nAverage execution time of bincount kernel: 447.632660 (us)\nPASS\n\nNumber of bins: 1536\nbincount using global atomics\nAverage execution time of bincount kernel: 1897.725830 (us)\nPASS\n\nbincount using global and local atomics\nAverage execution time of bincount kernel: 449.368744 (us)\nPASS\n\nNumber of bins: 3072\nbincount using global atomics\nAverage execution time of bincount kernel: 1317.288574 (us)\nPASS\n\nbincount using global and local atomics\nAverage execution time of bincount kernel: 888.728149 (us)\nPASS\n\nNumber of bins: 6144\nbincount using global atomics\nAverage execution time of bincount kernel: 718.965332 (us)\nPASS\n\nbincount using global and local atomics\nAverage execution time of bincount kernel: 1329.273560 (us)\nPASS\n\nNumber of bins: 12288\nbincount using global atomics\nAverage execution time of bincount kernel: 571.607361 (us)\nPASS\n\nbincount using global and local atomics\nAverage execution time of bincount kernel: 2200.668701 (us)\nPASS\n\nNumber of bins: 24576\nbincount using global atomics\nAverage execution time of bincount kernel: 401.279297 (us)\nPASS\n\nbincount using global and local atomics\nAverage execution time of bincount kernel: 4142.261230 (us)\nPASS\n"
+   },
+   "agent": {
+    "built": true,
+    "build_log": "",
+    "passed": true,
+    "rc": [
+     0,
+     0
+    ],
+    "timed_out": false,
+    "metrics": {
+     "average execution time of bincount : # (us)": 2596.344482,
+     "average execution time of bincount : # (us)#2": 448.303589,
+     "average execution time of bincount : # (us)#3": 1897.713623,
+     "average execution time of bincount : # (us)#4": 449.197235,
+     "average execution time of bincount : # (us)#5": 1317.261597,
+     "average execution time of bincount : # (us)#6": 885.407715,
+     "average execution time of bincount : # (us)#7": 716.248352,
+     "average execution time of bincount : # (us)#8": 1323.742554,
+     "average execution time of bincount : # (us)#9": 571.373962,
+     "average execution time of bincount : # (us)#10": 2230.621094,
+     "average execution time of bincount : # (us)#11": 401.162415
+    },
+    "wall_s": 18.026641593000008,
+    "output": "Input min, max values: (-5.951013 16.297764)\nMaximum shared local memory size per block in bytes: 49152\n\nNumber of bins: 768\nbincount using global atomics\nAverage execution time of bincount kernel: 2596.344482 (us)\nPASS\n\nbincount using global and local atomics\nAverage execution time of bincount kernel: 448.303589 (us)\nPASS\n\nNumber of bins: 1536\nbincount using global atomics\nAverage execution time of bincount kernel: 1897.713623 (us)\nPASS\n\nbincount using global and local atomics\nAverage execution time of bincount kernel: 449.552490 (us)\nPASS\n\nNumber of bins: 3072\nbincount using global atomics\nAverage execution time of bincount kernel: 1317.322388 (us)\nPASS\n\nbincount using global and local atomics\nAverage execution time of bincount kernel: 888.263611 (us)\nPASS\n\nNumber of bins: 6144\nbincount using global atomics\nAverage execution time of bincount kernel: 718.820007 (us)\nPASS\n\nbincount using global and local atomics\nAverage execution time of bincount kernel: 1328.069580 (us)\nPASS\n\nNumber of bins: 12288\nbincount using global atomics\nAverage execution time of bincount kernel: 571.373962 (us)\nPASS\n\nbincount using global and local atomics\nAverage execution time of bincount kernel: 2230.621094 (us)\nPASS\n\nNumber of bins: 24576\nbincount using global atomics\nAverage execution time of bincount kernel: 401.210968 (us)\nPASS\n"
+   }
+  },
+  {
+   "name": "bn",
+   "args": "result 10",
+   "gpu": "NVIDIA L4, 610.57.04",
+   "cuda": {
+    "built": true,
+    "build_log": "",
+    "passed": false,
+    "rc": [
+     -9
+    ],
+    "timed_out": true,
+    "metrics": {},
+    "wall_s": 240.00347199,
+    "output": ""
+   },
+   "sycl": {
+    "built": true,
+    "build_log": "",
+    "passed": false,
+    "rc": [
+     -9
+    ],
+    "timed_out": true,
+    "metrics": {},
+    "wall_s": 240.0030964,
+    "output": ""
+   },
+   "cu2sycl": {
+    "built": true,
+    "build_log": "",
+    "passed": false,
+    "rc": [
+     -9
+    ],
+    "timed_out": true,
+    "metrics": {},
+    "wall_s": 240.00346060199996,
+    "output": ""
+   },
+   "agent": {
+    "built": true,
+    "build_log": "",
+    "passed": false,
+    "rc": [
+     -9
+    ],
+    "timed_out": true,
+    "metrics": {},
+    "wall_s": 240.00317087400003,
+    "output": ""
+   }
+  },
+  {
+   "name": "concurrentKernels",
+   "args": "4",
+   "gpu": "NVIDIA L4, 610.57.04",
+   "cuda": {
+    "built": true,
+    "build_log": "",
+    "passed": true,
+    "rc": [
+     0,
+     0
+    ],
+    "timed_out": false,
+    "metrics": {
+     "time clocks = #": 40800000.0,
+     "measured time for sample = #s": 0.38
+    },
+    "wall_s": 0.6793180049999998,
+    "output": "[./main] - Starting...\ntime clocks = 40800000\nMeasured time for sample = 0.380s\nPASS\n"
+   },
+   "sycl": {
+    "built": true,
+    "build_log": "",
+    "passed": true,
+    "rc": [
+     0,
+     0
+    ],
+    "timed_out": false,
+    "metrics": {
+     "time clocks = #": 40800000.0,
+     "measured time for sample = #s": 1.11
+    },
+    "wall_s": 1.3968466360000003,
+    "output": "[./main] - Starting...\ntime clocks = 40800000\nMeasured time for sample = 1.110s\nPASS\n"
+   },
+   "cu2sycl": {
+    "built": true,
+    "build_log": "",
+    "passed": true,
+    "rc": [
+     0,
+     0
+    ],
+    "timed_out": false,
+    "metrics": {
+     "time clocks = #": 40800000.0,
+     "measured time for sample = #s": 0.278
+    },
+    "wall_s": 0.5394342619999999,
+    "output": "[./main] - Starting...\ntime clocks = 40800000\nMeasured time for sample = 0.278s\nPASS\n"
+   },
+   "agent": {
+    "built": true,
+    "build_log": "",
+    "passed": true,
+    "rc": [
+     0,
+     0
+    ],
+    "timed_out": false,
+    "metrics": {
+     "time clocks = #": 40800000.0,
+     "measured time for sample = #s": 0.278
+    },
+    "wall_s": 0.55626541,
+    "output": "[./main] - Starting...\ntime clocks = 40800000\nMeasured time for sample = 0.278s\nPASS\n"
+   }
+  },
+  {
+   "name": "heat2d",
+   "args": "4096 4096 1000",
+   "gpu": "NVIDIA L4, 610.57.04",
+   "cuda": {
+    "built": true,
+    "build_log": "",
+    "passed": true,
+    "rc": [
+     0
+    ],
+    "timed_out": false,
+    "metrics": {
+     ": iters = #, (lx,ly) = #, #, t = # usec/iter, bw = # gb/s, p = # gflop/s": 185.275
+    },
+    "wall_s": 113.07931994100001,
+    "output": " Ly,Lx = 4096,4096\n niter = 1000\nDevice: iters =     1000, (Lx,Ly) =   4096,   4096, t =    543.3 usec/iter, BW = 247.033 GB/s, P = 185.275 Gflop/s\nPASS\n"
+   },
+   "sycl": {
+    "built": true,
+    "build_log": "",
+    "passed": true,
+    "rc": [
+     0
+    ],
+    "timed_out": false,
+    "metrics": {
+     ": iters = #, (lx,ly) = #, #, t = # usec/iter, bw = # gb/s, p = # gflop/s": 185.129
+    },
+    "wall_s": 71.951485991,
+    "output": " Ly,Lx = 4096,4096\n niter = 1000\nDevice: iters =     1000, (Lx,Ly) =   4096,   4096, t =    543.7 usec/iter, BW = 246.839 GB/s, P = 185.129 Gflop/s\nPASS\n"
+   },
+   "cu2sycl": {
+    "built": true,
+    "build_log": "",
+    "passed": true,
+    "rc": [
+     0
+    ],
+    "timed_out": false,
+    "metrics": {
+     ": iters = #, (lx,ly) = #, #, t = # usec/iter, bw = # gb/s, p = # gflop/s": 184.764
+    },
+    "wall_s": 72.882386048,
+    "output": " Ly,Lx = 4096,4096\n niter = 1000\nDevice: iters =     1000, (Lx,Ly) =   4096,   4096, t =    544.8 usec/iter, BW = 246.352 GB/s, P = 184.764 Gflop/s\nPASS\n"
+   },
+   "agent": {
+    "built": true,
+    "build_log": "",
+    "passed": true,
+    "rc": [
+     0
+    ],
+    "timed_out": false,
+    "metrics": {
+     ": iters = #, (lx,ly) = #, #, t = # usec/iter, bw = # gb/s, p = # gflop/s": 184.965
+    },
+    "wall_s": 70.84736359600004,
+    "output": " Ly,Lx = 4096,4096\n niter = 1000\nDevice: iters =     1000, (Lx,Ly) =   4096,   4096, t =    544.2 usec/iter, BW = 246.619 GB/s, P = 184.965 Gflop/s\nPASS\n"
+   }
+  },
+  {
+   "name": "histogram",
+   "args": "--i=100",
+   "gpu": "NVIDIA L4, 610.57.04",
+   "cuda": {
+    "built": true,
+    "build_log": "",
+    "passed": true,
+    "rc": [
+     0,
+     0
+    ],
+    "timed_out": false,
+    "metrics": {
+     "avg time # us (# iterations)": 36.14,
+     "avg time # us (# iterations)#2": 80.659,
+     "# smem atomics (# gb/s, #% peak)": 139.945,
+     "# gmem atomics (# gb/s, #% peak)": 62.703,
+     "avg time # us (# iterations)#3": 36.297,
+     "avg time # us (# iterations)#4": 197.76,
+     "# smem atomics (# gb/s, #% peak)#2": 557.354,
+     "# gmem atomics (# gb/s, #% peak)#2": 102.297,
+     "avg time # us (# iterations)#5": 42.842,
+     "avg time # us (# iterations)#6": 201.912,
+     "# smem atomics (# gb/s, #% peak)#3": 1888.827,
+     "# gmem atomics (# gb/s, #% peak)#3": 400.774
+    },
+    "wall_s": 1.5198870749999998,
+    "output": "Random image: entropy-reduction(0) width(1920) height(1080)\n\n1 channel uchar1 tests (256-bin):\n\nShared memory atomics \tPASS\nAvg time 36.140 us (100 iterations)\nGlobal memory atomics \tPASS\nAvg time 80.659 us (100 iterations)\nTimings (us):\n\t 36.140 smem atomics (57.378 GB/s, 139.945% peak)\n\t 80.659 gmem atomics (25.708 GB/s, 62.703% peak)\n\n3/4 channel uchar4 tests (256-bin):\n\nShared memory atomics \tPASS\nAvg time 36.385 us (100 iterations)\nGlobal memory atomics \tPASS\nAvg time 197.760 us (100 iterations)\nTimings (us):\n\t 36.385 smem atomics (227.960 GB/s, 556.001% peak)\n\t 197.760 gmem atomics (41.942 GB/s, 102.297% peak)\n\n3/4 channel float4 tests (256-bin):\n\nShared memory atomics \tPASS\nAvg time 43.028 us (100 iterations)\nGlobal memory atomics \tPASS\nAvg time 201.912 us (100 iterations)\nTimings (us):\n\t 43.028 smem atomics (771.073 GB/s, 1880.666% peak)\n\t 201.912 gmem atomics (164.317 GB/s, 400.774% peak)\n\n\n\n"
+   },
+   "sycl": {
+    "built": true,
+    "build_log": "",
+    "passed": true,
+    "rc": [
+     0,
+     0
+    ],
+    "timed_out": false,
+    "metrics": {
+     "avg time # us (# iterations)": 37.162,
+     "avg time # us (# iterations)#2": 74.969,
+     "# smem atomics (# gb/s, #% peak)": 136.093,
+     "# gmem atomics (# gb/s, #% peak)": 67.462,
+     "avg time # us (# iterations)#3": 38.996,
+     "avg time # us (# iterations)#4": 205.874,
+     "# smem atomics (# gb/s, #% peak)#2": 518.772,
+     "# gmem atomics (# gb/s, #% peak)#2": 98.265,
+     "avg time # us (# iterations)#5": 47.368,
+     "avg time # us (# iterations)#6": 209.298,
+     "# smem atomics (# gb/s, #% peak)#3": 1708.361,
+     "# gmem atomics (# gb/s, #% peak)#3": 386.63
+    },
+    "wall_s": 0.505059481,
+    "output": "Random image: entropy-reduction(0) width(1920) height(1080)\n\n1 channel unsigned char tests (256-bin):\n\nShared memory atomics \tPASS\nAvg time 41.357 us (100 iterations)\nGlobal memory atomics \tPASS\nAvg time 77.952 us (100 iterations)\nTimings (us):\n\t 41.357 smem atomics (50.139 GB/s, 122.290% peak)\n\t 77.952 gmem atomics (26.601 GB/s, 64.881% peak)\n\n3/4 channel uchar4 tests (256-bin):\n\nShared memory atomics \tPASS\nAvg time 38.996 us (100 iterations)\nGlobal memory atomics \tPASS\nAvg time 205.942 us (100 iterations)\nTimings (us):\n\t 38.996 smem atomics (212.697 GB/s, 518.772% peak)\n\t 205.942 gmem atomics (40.275 GB/s, 98.233% peak)\n\n3/4 channel float4 tests (256-bin):\n\nShared memory atomics \tPASS\nAvg time 47.368 us (100 iterations)\nGlobal memory atomics \tPASS\nAvg time 209.375 us (100 iterations)\nTimings (us):\n\t 47.368 smem atomics (700.428 GB/s, 1708.361% peak)\n\t 209.375 gmem atomics (158.460 GB/s, 386.488% peak)\n\n\n\n"
+   },
+   "cu2sycl": {
+    "built": true,
+    "build_log": "",
+    "passed": true,
+    "rc": [
+     0,
+     0
+    ],
+    "timed_out": false,
+    "metrics": {
+     "avg time # us (# iterations)": 36.193,
+     "avg time # us (# iterations)#2": 80.664,
+     "# smem atomics (# gb/s, #% peak)": 139.739,
+     "# gmem atomics (# gb/s, #% peak)": 62.699,
+     "avg time # us (# iterations)#3": 33.794,
+     "avg time # us (# iterations)#4": 195.614,
+     "# smem atomics (# gb/s, #% peak)#2": 598.635,
+     "# gmem atomics (# gb/s, #% peak)#2": 103.419,
+     "avg time # us (# iterations)#5": 40.356,
+     "avg time # us (# iterations)#6": 198.479,
+     "# smem atomics (# gb/s, #% peak)#3": 2005.16,
+     "# gmem atomics (# gb/s, #% peak)#3": 407.705
+    },
+    "wall_s": 1.0473260510000006,
+    "output": "Random image: entropy-reduction(0) width(1920) height(1080)\n\n1 channel uchar1 tests (256-bin):\n\nShared memory atomics \tPASS\nAvg time 36.193 us (100 iterations)\nGlobal memory atomics \tPASS\nAvg time 80.664 us (100 iterations)\nTimings (us):\n\t 36.193 smem atomics (57.293 GB/s, 139.739% peak)\n\t 80.664 gmem atomics (25.707 GB/s, 62.699% peak)\n\n3/4 channel uchar4 tests (256-bin):\n\nShared memory atomics \tPASS\nAvg time 34.453 us (100 iterations)\nGlobal memory atomics \tPASS\nAvg time 195.614 us (100 iterations)\nTimings (us):\n\t 34.453 smem atomics (240.748 GB/s, 587.191% peak)\n\t 195.614 gmem atomics (42.402 GB/s, 103.419% peak)\n\n3/4 channel float4 tests (256-bin):\n\nShared memory atomics \tPASS\nAvg time 40.356 us (100 iterations)\nGlobal memory atomics \tPASS\nAvg time 198.479 us (100 iterations)\nTimings (us):\n\t 40.356 smem atomics (822.116 GB/s, 2005.160% peak)\n\t 198.479 gmem atomics (167.159 GB/s, 407.705% peak)\n\n\n\n"
+   },
+   "agent": {
+    "built": true,
+    "build_log": "",
+    "passed": true,
+    "rc": [
+     0,
+     0
+    ],
+    "timed_out": false,
+    "metrics": {
+     "avg time # us (# iterations)": 38.565,
+     "avg time # us (# iterations)#2": 74.595,
+     "# smem atomics (# gb/s, #% peak)": 131.143,
+     "# gmem atomics (# gb/s, #% peak)": 67.8,
+     "avg time # us (# iterations)#3": 29.694,
+     "avg time # us (# iterations)#4": 190.247,
+     "# smem atomics (# gb/s, #% peak)#2": 681.295,
+     "# gmem atomics (# gb/s, #% peak)#2": 106.337,
+     "avg time # us (# iterations)#5": 36.218,
+     "avg time # us (# iterations)#6": 195.014,
+     "# smem atomics (# gb/s, #% peak)#3": 2234.289,
+     "# gmem atomics (# gb/s, #% peak)#3": 414.949
+    },
+    "wall_s": 0.5290684970000008,
+    "output": "Random image: entropy-reduction(0) width(1920) height(1080)\n\n1 channel uchar1 tests (256-bin):\n\nShared memory atomics \tPASS\nAvg time 38.771 us (100 iterations)\nGlobal memory atomics \tPASS\nAvg time 75.019 us (100 iterations)\nTimings (us):\n\t 38.771 smem atomics (53.483 GB/s, 130.446% peak)\n\t 75.019 gmem atomics (27.641 GB/s, 67.417% peak)\n\n3/4 channel uchar4 tests (256-bin):\n\nShared memory atomics \tPASS\nAvg time 31.225 us (100 iterations)\nGlobal memory atomics \tPASS\nAvg time 190.574 us (100 iterations)\nTimings (us):\n\t 31.225 smem atomics (265.638 GB/s, 647.896% peak)\n\t 190.574 gmem atomics (43.523 GB/s, 106.154% peak)\n\n3/4 channel float4 tests (256-bin):\n\nShared memory atomics \tPASS\nAvg time 36.218 us (100 iterations)\nGlobal memory atomics \tPASS\nAvg time 195.014 us (100 iterations)\nTimings (us):\n\t 36.218 smem atomics (916.058 GB/s, 2234.289% peak)\n\t 195.014 gmem atomics (170.129 GB/s, 414.949% peak)\n\n\n\n"
+   }
+  },
+  {
+   "name": "is",
+   "args": "256 256 256",
+   "gpu": "NVIDIA L4, 610.57.04",
+   "cuda": {
+    "built": true,
+    "build_log": "",
+    "passed": true,
+    "rc": [
+     0,
+     0
+    ],
+    "timed_out": false,
+    "metrics": {
+     "average execution time of the rank  # (s)": 2.5e-05
+    },
+    "wall_s": 0.24564184000000022,
+    "output": "\n\n NAS Parallel Benchmarks 4.1 IS Benchmark\n\n Size:  65536  (class S)\n Iterations:   24\nAverage execution time of the rank kernels 0.000036 (s)\nPASS\n"
+   },
+   "sycl": {
+    "built": true,
+    "build_log": "",
+    "passed": true,
+    "rc": [
+     0,
+     0
+    ],
+    "timed_out": false,
+    "metrics": {
+     "average execution time of the rank  # (s)": 6.4e-05
+    },
+    "wall_s": 0.25858630599999977,
+    "output": "\n\n NAS Parallel Benchmarks 4.1 IS Benchmark\n\n Size:  65536  (class S)\n Iterations:   24\nAverage execution time of the rank kernels 0.000064 (s)\nPASS\n"
+   },
+   "cu2sycl": {
+    "built": true,
+    "build_log": "",
+    "passed": true,
+    "rc": [
+     0,
+     0
+    ],
+    "timed_out": false,
+    "metrics": {
+     "average execution time of the rank  # (s)": 5e-05
+    },
+    "wall_s": 0.2447543250000006,
+    "output": "\n\n NAS Parallel Benchmarks 4.1 IS Benchmark\n\n Size:  65536  (class S)\n Iterations:   24\nAverage execution time of the rank kernels 0.000050 (s)\nPASS\n"
+   },
+   "agent": {
+    "built": true,
+    "build_log": "",
+    "passed": true,
+    "rc": [
+     0,
+     0
+    ],
+    "timed_out": false,
+    "metrics": {
+     "average execution time of the rank  # (s)": 6.2e-05
+    },
+    "wall_s": 0.24603071900000018,
+    "output": "\n\n NAS Parallel Benchmarks 4.1 IS Benchmark\n\n Size:  65536  (class S)\n Iterations:   24\nAverage execution time of the rank kernels 0.000066 (s)\nPASS\n"
+   }
+  },
+  {
+   "name": "jacobi",
+   "args": "",
+   "gpu": "NVIDIA L4, 610.57.04",
+   "cuda": {
+    "built": true,
+    "build_log": "",
+    "passed": true,
+    "rc": [
+     0,
+     0
+    ],
+    "timed_out": false,
+    "metrics": {
+     "average execution time per iteration: # (s)": 9.48266e-05,
+     "total elapsed time: # seconds": 0.7554
+    },
+    "wall_s": 0.8328696790000008,
+    "output": "Error after iteration 0 = 0.00781059\nError after iteration 1000 = 3.91151e-05\nError after iteration 2000 = 2.32109e-05\nError after iteration 3000 = 1.70863e-05\nError after iteration 4000 = 1.37387e-05\nError after iteration 5000 = 1.15946e-05\nError after iteration 6000 = 1.00892e-05\nAverage execution time per iteration: 9.53996e-05 (s)\nPASS\nTotal elapsed time: 0.7585 seconds\n"
+   },
+   "sycl": {
+    "built": true,
+    "build_log": "",
+    "passed": true,
+    "rc": [
+     0,
+     0
+    ],
+    "timed_out": false,
+    "metrics": {
+     "average execution time per iteration: # (s)": 0.00174207,
+     "total elapsed time: # seconds": 10.76
+    },
+    "wall_s": 10.842297922,
+    "output": "Error after iteration 0 = 0.00781059\nError after iteration 1000 = 3.91152e-05\nError after iteration 2000 = 2.32109e-05\nError after iteration 3000 = 1.70863e-05\nError after iteration 4000 = 1.37387e-05\nError after iteration 5000 = 1.15946e-05\nError after iteration 6000 = 1.00892e-05\nAverage execution time per iteration: 0.00174321 (s)\nPASS\nTotal elapsed time: 10.77 seconds\n"
+   },
+   "cu2sycl": {
+    "built": true,
+    "build_log": "",
+    "passed": true,
+    "rc": [
+     0,
+     0
+    ],
+    "timed_out": false,
+    "metrics": {
+     "average execution time per iteration: # (s)": 0.000113598,
+     "total elapsed time: # seconds": 0.7109
+    },
+    "wall_s": 0.9654953570000018,
+    "output": "Error after iteration 0 = 0.00781059\nError after iteration 1000 = 3.91151e-05\nError after iteration 2000 = 2.32109e-05\nError after iteration 3000 = 1.70863e-05\nError after iteration 4000 = 1.37387e-05\nError after iteration 5000 = 1.15946e-05\nError after iteration 6000 = 1.00892e-05\nAverage execution time per iteration: 0.000115678 (s)\nPASS\nTotal elapsed time: 0.725 seconds\n"
+   },
+   "agent": {
+    "built": true,
+    "build_log": "",
+    "passed": true,
+    "rc": [
+     0,
+     0
+    ],
+    "timed_out": false,
+    "metrics": {
+     "average execution time per iteration: # (s)": 0.00174163,
+     "total elapsed time: # seconds": 10.75
+    },
+    "wall_s": 10.824755132999996,
+    "output": "Error after iteration 0 = 0.00781059\nError after iteration 1000 = 3.91151e-05\nError after iteration 2000 = 2.32109e-05\nError after iteration 3000 = 1.70863e-05\nError after iteration 4000 = 1.37387e-05\nError after iteration 5000 = 1.15946e-05\nError after iteration 6000 = 1.00892e-05\nAverage execution time per iteration: 0.00174182 (s)\nPASS\nTotal elapsed time: 10.75 seconds\n"
+   }
+  },
+  {
+   "name": "keccaktreehash",
+   "args": "",
+   "gpu": "NVIDIA L4, 610.57.04",
+   "cuda": {
+    "built": true,
+    "build_log": "",
+    "passed": true,
+    "rc": [
+     0,
+     0
+    ],
+    "timed_out": false,
+    "metrics": {
+     "time : # s": 0.16614
+    },
+    "wall_s": 21.401412610999998,
+    "output": "\nNumber of threads per block             NB_THREADS           64 \nNumber of thread blocks                 NB_THREADS_BLOCKS    64 \n\nInput block size of Keccak (in Byte)    INPUT_BLOCK_SIZE_B   32 \nOutput block size of Keccak (in Byte)   OUTPUT_BLOCK_SIZE_B  32 \n\nNumber of input blocks                  NB_INPUT_BLOCK       1024 \n\nCPU speed test started \n\n506f1eca ab60120a b402f830 ea46f6c2 75d8b317 0f7944a5 60b36a16 64d38a43 \nCPU speed : 51189.68 kB/s \n\nCPU time : 20.97575 s \n\nGPU speed test started\n\n506f1eca ab60120a b402f830 ea46f6c2 75d8b317 0f7944a5 60b36a16 64d38a43 \nGPU speed : 3894796.24 kB/s \n\nGPU time : 0.27569 s \n\nPASS\n"
+   },
+   "sycl": {
+    "built": true,
+    "build_log": "",
+    "passed": true,
+    "rc": [
+     0,
+     0
+    ],
+    "timed_out": false,
+    "metrics": {
+     "time : # s": 0.26994
+    },
+    "wall_s": 20.242741444999993,
+    "output": "\nNumber of threads per block             NB_THREADS           64 \nNumber of thread blocks                 NB_THREADS_BLOCKS    64 \n\nInput block size of Keccak (in Byte)    INPUT_BLOCK_SIZE_B   32 \nOutput block size of Keccak (in Byte)   OUTPUT_BLOCK_SIZE_B  32 \n\nNumber of input blocks                  NB_INPUT_BLOCK       1024 \n\nCPU speed test started \n\n506f1eca ab60120a b402f830 ea46f6c2 75d8b317 0f7944a5 60b36a16 64d38a43 \nCPU speed : 54634.54 kB/s \n\nCPU time : 19.65317 s \n\nGPU speed test started\n\n506f1eca ab60120a b402f830 ea46f6c2 75d8b317 0f7944a5 60b36a16 64d38a43 \nGPU speed : 3977647.26 kB/s \n\nGPU time : 0.26994 s \n\nPASS\n"
+   },
+   "cu2sycl": {
+    "built": true,
+    "build_log": "",
+    "passed": true,
+    "rc": [
+     0,
+     0
+    ],
+    "timed_out": false,
+    "metrics": {
+     "time : # s": 0.16168
+    },
+    "wall_s": 20.409376832,
+    "output": "\nNumber of threads per block             NB_THREADS           64 \nNumber of thread blocks                 NB_THREADS_BLOCKS    64 \n\nInput block size of Keccak (in Byte)    INPUT_BLOCK_SIZE_B   32 \nOutput block size of Keccak (in Byte)   OUTPUT_BLOCK_SIZE_B  32 \n\nNumber of input blocks                  NB_INPUT_BLOCK       1024 \n\nCPU speed test started \n\n506f1eca ab60120a b402f830 ea46f6c2 75d8b317 0f7944a5 60b36a16 64d38a43 \nCPU speed : 53337.05 kB/s \n\nCPU time : 20.13126 s \n\nGPU speed test started\n\n506f1eca ab60120a b402f830 ea46f6c2 75d8b317 0f7944a5 60b36a16 64d38a43 \nGPU speed : 6641051.53 kB/s \n\nGPU time : 0.16168 s \n\nPASS\n"
+   },
+   "agent": {
+    "built": true,
+    "build_log": "",
+    "passed": true,
+    "rc": [
+     0,
+     0
+    ],
+    "timed_out": false,
+    "metrics": {
+     "time : # s": 0.26649
+    },
+    "wall_s": 20.486878000000004,
+    "output": "\nNumber of threads per block             NB_THREADS           64 \nNumber of thread blocks                 NB_THREADS_BLOCKS    64 \n\nInput block size of Keccak (in Byte)    INPUT_BLOCK_SIZE_B   32 \nOutput block size of Keccak (in Byte)   OUTPUT_BLOCK_SIZE_B  32 \n\nNumber of input blocks                  NB_INPUT_BLOCK       1024 \n\nCPU speed test started \n\n506f1eca ab60120a b402f830 ea46f6c2 75d8b317 0f7944a5 60b36a16 64d38a43 \nCPU speed : 53737.46 kB/s \n\nCPU time : 19.98125 s \n\nGPU speed test started\n\n506f1eca ab60120a b402f830 ea46f6c2 75d8b317 0f7944a5 60b36a16 64d38a43 \nGPU speed : 4013361.95 kB/s \n\nGPU time : 0.26754 s \n\nPASS\n"
+   }
+  },
+  {
+   "name": "lfib4",
+   "args": "2000000000",
+   "gpu": "NVIDIA L4, 610.57.04",
+   "cuda": {
+    "built": true,
+    "build_log": "",
+    "passed": true,
+    "rc": [
+     0
+    ],
+    "timed_out": false,
+    "metrics": {},
+    "wall_s": 65.337923481,
+    "output": "n=2000000000 r=17 s=124999936\nr = 17 | host time = 2.766174 | device time = 0.877966 | speedup = 3.2 check = PASS\nn=2000000000 r=35 s=58823424\nr = 35 | host time = 1.002425 | device time = 0.293371 | speedup = 3.4 check = PASS\nn=2000000000 r=71 s=28571392\nr = 71 | host time = 1.282703 | device time = 0.148048 | speedup = 8.7 check = PASS\nn=2000000000 r=143 s=14084352\nr = 143 | host time = 1.121817 | device time = 0.071810 | speedup = 15.6 check = PASS\nn=2000000000 r=287 s=6992896\nr = 287 | host time = 1.121888 | device time = 0.053710 | speedup = 20.9 check = PASS\nn=2000000000 r=575 s=3484160\nr = 575 | host time = 1.343422 | device time = 0.047305 | speedup = 28.4 check = PASS\nn=2000000000 r=1151 s=1739008\nr = 1151 | host time = 1.283437 | device time = 0.042447 | speedup = 30.2 check = PASS\nn=2000000000 r=2303 s=868608\nr = 2303 | host time = 1.294750 | device time = 0.044713 | speedup = 29.0 check = PASS\n"
+   },
+   "sycl": {
+    "built": true,
+    "build_log": "",
+    "passed": true,
+    "rc": [
+     0
+    ],
+    "timed_out": false,
+    "metrics": {},
+    "wall_s": 64.49937530099999,
+    "output": "n=2000000000 r=17 s=124999936\nr = 17 | host time = 3.870466 | device time = 0.878454 | speedup = 4.4 check = PASS\nn=2000000000 r=35 s=58823424\nr = 35 | host time = 1.895636 | device time = 0.415732 | speedup = 4.6 check = PASS\nn=2000000000 r=71 s=28571392\nr = 71 | host time = 1.884773 | device time = 0.201459 | speedup = 9.4 check = PASS\nn=2000000000 r=143 s=14084352\nr = 143 | host time = 1.885251 | device time = 0.106447 | speedup = 17.7 check = PASS\nn=2000000000 r=287 s=6992896\nr = 287 | host time = 1.865237 | device time = 0.068085 | speedup = 27.4 check = PASS\nn=2000000000 r=575 s=3484160\nr = 575 | host time = 1.921253 | device time = 0.053671 | speedup = 35.8 check = PASS\nn=2000000000 r=1151 s=1739008\nr = 1151 | host time = 1.903167 | device time = 0.045981 | speedup = 41.4 check = PASS\nn=2000000000 r=2303 s=868608\nr = 2303 | host time = 1.880245 | device time = 0.046597 | speedup = 40.4 check = PASS\n"
+   },
+   "cu2sycl": {
+    "built": true,
+    "build_log": "",
+    "passed": true,
+    "rc": [
+     0
+    ],
+    "timed_out": false,
+    "metrics": {},
+    "wall_s": 73.14294310999999,
+    "output": "n=2000000000 r=17 s=124999936\nr = 17 | host time = 3.870758 | device time = 0.874197 | speedup = 4.4 check = PASS\nn=2000000000 r=35 s=58823424\nr = 35 | host time = 1.903863 | device time = 0.290202 | speedup = 6.6 check = PASS\nn=2000000000 r=71 s=28571392\nr = 71 | host time = 1.864784 | device time = 0.143677 | speedup = 13.0 check = PASS\nn=2000000000 r=143 s=14084352\nr = 143 | host time = 1.848096 | device time = 0.075148 | speedup = 24.6 check = PASS\nn=2000000000 r=287 s=6992896\nr = 287 | host time = 1.920279 | device time = 0.053209 | speedup = 36.1 check = PASS\nn=2000000000 r=575 s=3484160\nr = 575 | host time = 1.857636 | device time = 0.045662 | speedup = 40.7 check = PASS\nn=2000000000 r=1151 s=1739008\nr = 1151 | host time = 1.854553 | device time = 0.042549 | speedup = 43.6 check = PASS\nn=2000000000 r=2303 s=868608\nr = 2303 | host time = 1.913398 | device time = 0.047808 | speedup = 40.0 check = PASS\n"
+   },
+   "agent": {
+    "built": true,
+    "build_log": "",
+    "passed": true,
+    "rc": [
+     0
+    ],
+    "timed_out": false,
+    "metrics": {},
+    "wall_s": 64.08458605099997,
+    "output": "n=2000000000 r=17 s=124999936\nr = 17 | host time = 3.948549 | device time = 0.890815 | speedup = 4.4 check = PASS\nn=2000000000 r=35 s=58823424\nr = 35 | host time = 1.866587 | device time = 0.299328 | speedup = 6.2 check = PASS\nn=2000000000 r=71 s=28571392\nr = 71 | host time = 1.889760 | device time = 0.145758 | speedup = 13.0 check = PASS\nn=2000000000 r=143 s=14084352\nr = 143 | host time = 1.873691 | device time = 0.073484 | speedup = 25.5 check = PASS\nn=2000000000 r=287 s=6992896\nr = 287 | host time = 1.870665 | device time = 0.053167 | speedup = 35.2 check = PASS\nn=2000000000 r=575 s=3484160\nr = 575 | host time = 1.872523 | device time = 0.046754 | speedup = 40.1 check = PASS\nn=2000000000 r=1151 s=1739008\nr = 1151 | host time = 1.867155 | device time = 0.042357 | speedup = 44.1 check = PASS\nn=2000000000 r=2303 s=868608\nr = 2303 | host time = 1.874090 | device time = 0.045279 | speedup = 41.4 check = PASS\n"
+   }
+  },
+  {
+   "name": "marchingCubes",
+   "args": "100",
+   "gpu": "NVIDIA L4, 610.57.04",
+   "cuda": {
+    "built": true,
+    "build_log": "",
+    "passed": true,
+    "rc": [
+     0,
+     0
+    ],
+    "timed_out": false,
+    "metrics": {
+     "average  execution time (generatingtriangles): # (s)": 0.074713
+    },
+    "wall_s": 8.078457711999988,
+    "output": "Block Lv1: 8296\nBlock Lv2: 240380\nVertices Size: 73075520\nTriangles Size: 227159100\nVertices: 4856560\nTriangles: 6101640\nAverage kernel execution time (generatingTriangles): 0.251976 (s)\nPASS\n"
+   },
+   "sycl": {
+    "built": true,
+    "build_log": "",
+    "passed": false,
+    "rc": [
+     -9
+    ],
+    "timed_out": true,
+    "metrics": {},
+    "wall_s": 240.01647786700002,
+    "output": ""
+   },
+   "cu2sycl": {
+    "built": true,
+    "build_log": "",
+    "passed": true,
+    "rc": [
+     0,
+     0
+    ],
+    "timed_out": false,
+    "metrics": {
+     "average  execution time (generatingtriangles): # (s)": 0.074751
+    },
+    "wall_s": 8.069199724000015,
+    "output": "Block Lv1: 8296\nBlock Lv2: 240380\nVertices Size: 73075520\nTriangles Size: 227159100\nVertices: 4856560\nTriangles: 6101640\nAverage kernel execution time (generatingTriangles): 0.252379 (s)\nPASS\n"
+   },
+   "agent": {
+    "built": true,
+    "build_log": "",
+    "passed": false,
+    "rc": [
+     -9
+    ],
+    "timed_out": true,
+    "metrics": {},
+    "wall_s": 240.00496276299998,
+    "output": ""
+   }
+  },
+  {
+   "name": "nbnxm",
+   "args": "10000",
+   "gpu": "NVIDIA L4, 610.57.04",
+   "cuda": {
+    "built": true,
+    "build_log": "",
+    "passed": true,
+    "rc": [
+     0,
+     0
+    ],
+    "timed_out": false,
+    "metrics": {
+     "average  execution time (w/o shift): # (us)": 40.008091,
+     "average  execution time (w/ shift): # (us)": 41.970158
+    },
+    "wall_s": 1.258425741,
+    "output": "Average kernel execution time (w/o shift): 40.789024 (us)\n[w/o shift] validation: PASS\nAverage kernel execution time (w/ shift): 42.597668 (us)\n[w/ shift] validation: PASS\n"
+   },
+   "sycl": {
+    "built": true,
+    "build_log": "",
+    "passed": true,
+    "rc": [
+     0,
+     0
+    ],
+    "timed_out": false,
+    "metrics": {
+     "average  execution time (w/o shift): # (us)": 52.779526,
+     "average  execution time (w/ shift): # (us)": 64.318375
+    },
+    "wall_s": 1.5304132599999996,
+    "output": "Average kernel execution time (w/o shift): 53.245380 (us)\n[w/o shift] validation: PASS\nAverage kernel execution time (w/ shift): 64.672676 (us)\n[w/ shift] validation: PASS\n"
+   },
+   "cu2sycl": {
+    "built": true,
+    "build_log": "",
+    "passed": true,
+    "rc": [
+     0,
+     0
+    ],
+    "timed_out": false,
+    "metrics": {
+     "average  execution time (w/o shift): # (us)": 64.562637,
+     "average  execution time (w/ shift): # (us)": 71.058266
+    },
+    "wall_s": 1.767486624,
+    "output": "Average kernel execution time (w/o shift): 65.313957 (us)\n[w/o shift] validation: PASS\nAverage kernel execution time (w/ shift): 72.071922 (us)\n[w/ shift] validation: PASS\n"
+   },
+   "agent": {
+    "built": true,
+    "build_log": "",
+    "passed": true,
+    "rc": [
+     0,
+     0
+    ],
+    "timed_out": false,
+    "metrics": {
+     "average  execution time (w/o shift): # (us)": 52.92667,
+     "average  execution time (w/ shift): # (us)": 64.479858
+    },
+    "wall_s": 1.5208218049999997,
+    "output": "Average kernel execution time (w/o shift): 53.042374 (us)\n[w/o shift] validation: PASS\nAverage kernel execution time (w/ shift): 64.479858 (us)\n[w/ shift] validation: PASS\n"
+   }
+  },
+  {
+   "name": "overlap",
+   "args": "",
+   "gpu": "NVIDIA L4, 610.57.04",
+   "cuda": {
+    "built": true,
+    "build_log": "",
+    "passed": true,
+    "rc": [
+     0,
+     0
+    ],
+    "timed_out": false,
+    "metrics": {
+     "avg. time when execution fully serialized : # ms": 2.710685,
+     "avg. time when overlapped using # streams : # ms": 4.0
+    },
+    "wall_s": 0.39111168900000237,
+    "output": "Length of the array = 4194304\n\nAverage measured timings over 10 repetitions:\n Avg. time when execution fully serialized\t: 2.710685 ms\n Avg. time when overlapped using 4 streams\t: 1.734143 ms\n Avg. speedup gained (serialized - overlapped)\t: 0.976542\n\nMeasured throughput:\n Fully serialized execution\t\t: 12.378581 GB/s\n Overlapped using 4 streams\t\t: 19.349285 GB/s\n\nPASS\n"
+   },
+   "sycl": {
+    "built": true,
+    "build_log": "",
+    "passed": true,
+    "rc": [
+     0,
+     0
+    ],
+    "timed_out": false,
+    "metrics": {
+     "avg. time when execution fully serialized : # ms": 2.729176,
+     "avg. time when overlapped using # streams : # ms": 4.0
+    },
+    "wall_s": 0.38808284599999965,
+    "output": "Length of the array = 4194304\n\nAverage measured timings over 10 repetitions:\n Avg. time when execution fully serialized\t: 2.731513 ms\n Avg. time when overlapped using 4 streams\t: 1.740952 ms\n Avg. speedup gained (serialized - overlapped)\t: 0.990561\n\nMeasured throughput:\n Fully serialized execution\t\t: 12.284192 GB/s\n Overlapped using 4 streams\t\t: 19.273610 GB/s\n\nPASS\n"
+   },
+   "cu2sycl": {
+    "built": true,
+    "build_log": "",
+    "passed": true,
+    "rc": [
+     0,
+     0
+    ],
+    "timed_out": false,
+    "metrics": {
+     "avg. time when execution fully serialized : # ms": 2.725972,
+     "avg. time when overlapped using # streams : # ms": 4.0
+    },
+    "wall_s": 0.3272120909999998,
+    "output": "Length of the array = 4194304\n\nAverage measured timings over 10 repetitions:\n Avg. time when execution fully serialized\t: 2.725972 ms\n Avg. time when overlapped using 4 streams\t: 1.739963 ms\n Avg. speedup gained (serialized - overlapped)\t: 0.986009\n\nMeasured throughput:\n Fully serialized execution\t\t: 12.309163 GB/s\n Overlapped using 4 streams\t\t: 19.284569 GB/s\n\nPASS\n"
+   },
+   "agent": {
+    "built": true,
+    "build_log": "",
+    "passed": true,
+    "rc": [
+     0,
+     0
+    ],
+    "timed_out": false,
+    "metrics": {
+     "avg. time when execution fully serialized : # ms": 2.722475,
+     "avg. time when overlapped using # streams : # ms": 4.0
+    },
+    "wall_s": 0.3360572669999975,
+    "output": "Length of the array = 4194304\n\nAverage measured timings over 10 repetitions:\n Avg. time when execution fully serialized\t: 2.722475 ms\n Avg. time when overlapped using 4 streams\t: 1.735234 ms\n Avg. speedup gained (serialized - overlapped)\t: 0.987241\n\nMeasured throughput:\n Fully serialized execution\t\t: 12.324976 GB/s\n Overlapped using 4 streams\t\t: 19.337126 GB/s\n\nPASS\n"
+   }
+  },
+  {
+   "name": "qem",
+   "args": "100",
+   "gpu": "NVIDIA L4, 610.57.04",
+   "cuda": {
+    "built": true,
+    "build_log": "",
+    "passed": true,
+    "rc": [
+     0,
+     0
+    ],
+    "timed_out": false,
+    "metrics": {
+     "execution time (ms): #": 183.509155,
+     "execution time (ms): ##2": 14.076299,
+     "execution time (ms): ##3": 13.183048
+    },
+    "wall_s": 21.505512734000007,
+    "output": "N = 1999999\ngenerating data...\n####################### Reference #############\nExecution time (ms): 183.509155\n####################### GPU (no streams) #############\nExecution time (ms): 14.076299\nPASS\n####################### GPU (streams) #############\nExecution time (ms): 13.644497\nPASS\n"
+   },
+   "sycl": {
+    "built": true,
+    "build_log": "",
+    "passed": true,
+    "rc": [
+     0,
+     0
+    ],
+    "timed_out": false,
+    "metrics": {
+     "execution time (ms): #": 164.494858,
+     "execution time (ms): ##2": 14.483778,
+     "execution time (ms): ##3": 13.839752
+    },
+    "wall_s": 19.677975778000004,
+    "output": "N = 1999999\ngenerating data...\n####################### Reference #############\nExecution time (ms): 164.494858\n####################### GPU (no streams) #############\nExecution time (ms): 14.728473\nPASS\n####################### GPU (streams) #############\nExecution time (ms): 13.881828\nPASS\n"
+   },
+   "cu2sycl": {
+    "built": true,
+    "build_log": "",
+    "passed": true,
+    "rc": [
+     0,
+     0
+    ],
+    "timed_out": false,
+    "metrics": {
+     "execution time (ms): #": 164.568848,
+     "execution time (ms): ##2": 13.59412,
+     "execution time (ms): ##3": 13.541112
+    },
+    "wall_s": 19.482418231999986,
+    "output": "N = 1999999\ngenerating data...\n####################### Reference #############\nExecution time (ms): 164.568848\n####################### GPU (no streams) #############\nExecution time (ms): 13.594120\nPASS\n####################### GPU (streams) #############\nExecution time (ms): 13.541112\nPASS\n"
+   },
+   "agent": {
+    "built": true,
+    "build_log": "",
+    "passed": true,
+    "rc": [
+     0,
+     0
+    ],
+    "timed_out": false,
+    "metrics": {
+     "execution time (ms): #": 161.681641,
+     "execution time (ms): ##2": 13.687797,
+     "execution time (ms): ##3": 13.339293
+    },
+    "wall_s": 19.301871884999997,
+    "output": "N = 1999999\ngenerating data...\n####################### Reference #############\nExecution time (ms): 164.024994\n####################### GPU (no streams) #############\nExecution time (ms): 13.872506\nPASS\n####################### GPU (streams) #############\nExecution time (ms): 13.339293\nPASS\n"
+   }
+  },
+  {
+   "name": "quicksort",
+   "args": "10 2048 2048",
+   "gpu": "NVIDIA L4, 610.57.04",
+   "cuda": {
+    "built": true,
+    "build_log": "",
+    "passed": true,
+    "rc": [
+     0,
+     0
+    ],
+    "timed_out": false,
+    "metrics": {
+     "time to sort: # ms": 390.294,
+     "time to sort: # ms#2": 405.872,
+     "time to sort: # ms#3": 145.343,
+     "time to sort: # ms#4": 21.5021,
+     "time to sort: # ms#5": 21.3583,
+     "time to sort: # ms#6": 20.9874,
+     "time to sort: # ms#7": 20.8878,
+     "time to sort: # ms#8": 21.1221,
+     "time to sort: # ms#9": 20.7329,
+     "time to sort: # ms#10": 20.6832,
+     "time to sort: # ms#11": 20.7942,
+     "time to sort: # ms#12": 21.2323,
+     "average time: # ms": 35.1452,
+     "min time: # ms": 20.6832,
+     "max time: # ms": 145.343,
+     "time to sort: # ms#13": 399.162,
+     "time to sort: # ms#14": 439.351,
+     "time to sort: # ms#15": 22.668,
+     "time to sort: # ms#16": 21.7899,
+     "time to sort: # ms#17": 22.1292,
+     "time to sort: # ms#18": 20.9842,
+     "time to sort: # ms#19": 21.5568,
+     "time to sort: # ms#20": 21.4679,
+     "time to sort: # ms#21": 21.5433,
+     "time to sort: # ms#22": 20.9162,
+     "time to sort: # ms#23": 21.2823,
+     "time to sort: # ms#24": 21.4573,
+     "average time: # ms#2": 22.0454,
+     "min time: # ms#2": 20.9162,
+     "max time: # ms#2": 23.6808,
+     "time to sort: # ms#25": 402.527,
+     "time to sort: # ms#26": 446.205,
+     "time to sort: # ms#27": 37.3975,
+     "time to sort: # ms#28": 37.6863,
+     "time to sort: # ms#29": 36.9729,
+     "time to sort: # ms#30": 37.6287,
+     "time to sort: # ms#31": 36.82,
+     "time to sort: # ms#32": 37.4428,
+     "time to sort: # ms#33": 37.4338,
+     "time to sort: # ms#34": 37.6976,
+     "time to sort: # ms#35": 37.1592,
+     "time to sort: # ms#36": 40.3961,
+     "average time: # ms#3": 38.1201,
+     "min time: # ms#3": 36.82,
+     "max time: # ms#3": 41.3896
+    },
+    "wall_s": 17.300619432999998,
+    "output": "ms\nverifying: true\nTime to sort: 21.9743 ms\nverifying: true\nTime to sort: 21.7988 ms\nverifying: true\nTime to sort: 25.5134 ms\nverifying: true\nTime to sort: 25.7897 ms\nverifying: true\n Number of failures: 0 out of 10\nAverage Time: 35.1452 ms\nStandard Deviation: 38.7528\n%error (3*stdDev)/Average: 330.794%\nmin time: 21.0046 ms\nmax time: 145.343 ms\nAverage speedup over CPU quicksort: 11.5719\nAverage speedup over CPU std::sort: 11.1456\n-------done--------------------------------------------------------\n\n\n\n--------------------------------------------------------------------\nAllocating array size of 4194304 (data type: float)\nSorting the regular way...\nTime to sort: 399.63 ms\nquicksort on the cpu: \nTime to sort: 439.926 ms\nverifying: true\nSorting with GPU quicksort: \nTime to sort: 22.668 ms\nverifying: true\nTime to sort: 25.3476 ms\nverifying: true\nTime to sort: 26.1819 ms\nverifying: true\nTime to sort: 20.9842 ms\nverifying: true\nTime to sort: 21.5801 ms\nverifying: true\nTime to sort: 21.4679 ms\nverifying: true\nTime to sort: 24.0878 ms\nverifying: true\nTime to sort: 21.5074 ms\nverifying: true\nTime to sort: 21.2823 ms\nverifying: true\nTime to sort: 21.4573 ms\nverifying: true\n Number of failures: 0 out of 10\nAverage Time: 22.6564 ms\nStandard Deviation: 1.87776\n%error (3*stdDev)/Average: 24.8639%\nmin time: 20.9842 ms\nmax time: 26.1819 ms\nAverage speedup over CPU quicksort: 19.4173\nAverage speedup over CPU std::sort: 17.6387\n-------done--------------------------------------------------------\n\n\n\n--------------------------------------------------------------------\nAllocating array size of 4194304 (data type: double)\nSorting the regular way...\nTime to sort: 404.323 ms\nquicksort on the cpu: \nTime to sort: 446.696 ms\nverifying: true\nSorting with GPU quicksort: \nTime to sort: 39.1513 ms\nverifying: true\nTime to sort: 42.5522 ms\nverifying: true\nTime to sort: 45.1686 ms\nverifying: true\nTime to sort: 42.9329 ms\nverifying: true\nTime to sort: 43.2287 ms\nverifying: true\nTime to sort: 37.4617 ms\nverifying: true\nTime to sort: 37.4734 ms\nverifying: true\nTime to sort: 37.6976 ms\nverifying: true\nTime to sort: 38.9405 ms\nverifying: true\nTime to sort: 40.3961 ms\nverifying: true\n Number of failures: 0 out of 10\nAverage Time: 40.5003 ms\nStandard Deviation: 2.78646\n%error (3*stdDev)/Average: 20.6403%\nmin time: 37.4617 ms\nmax time: 45.1686 ms\nAverage speedup over CPU quicksort: 11.0295\nAverage speedup over CPU std::sort: 9.98322\n-------done--------------------------------------------------------\n"
+   },
+   "sycl": {
+    "built": true,
+    "build_log": "",
+    "passed": true,
+    "rc": [
+     0,
+     0
+    ],
+    "timed_out": false,
+    "metrics": {
+     "time to sort: # ms": 369.275,
+     "time to sort: # ms#2": 406.33,
+     "time to sort: # ms#3": 25.1081,
+     "time to sort: # ms#4": 21.8255,
+     "time to sort: # ms#5": 21.8038,
+     "time to sort: # ms#6": 21.4182,
+     "time to sort: # ms#7": 21.9412,
+     "time to sort: # ms#8": 21.433,
+     "time to sort: # ms#9": 21.7346,
+     "time to sort: # ms#10": 21.5248,
+     "time to sort: # ms#11": 21.6185,
+     "time to sort: # ms#12": 22.6522,
+     "average time: # ms": 22.476,
+     "min time: # ms": 21.4182,
+     "max time: # ms": 25.1081,
+     "time to sort: # ms#13": 447.314,
+     "time to sort: # ms#14": 448.847,
+     "time to sort: # ms#15": 22.9482,
+     "time to sort: # ms#16": 23.5589,
+     "time to sort: # ms#17": 24.5459,
+     "time to sort: # ms#18": 22.8356,
+     "time to sort: # ms#19": 23.613,
+     "time to sort: # ms#20": 22.3794,
+     "time to sort: # ms#21": 21.98,
+     "time to sort: # ms#22": 24.8656,
+     "time to sort: # ms#23": 22.8102,
+     "time to sort: # ms#24": 22.5373,
+     "average time: # ms#2": 23.893,
+     "min time: # ms#2": 21.98,
+     "max time: # ms#2": 28.1152,
+     "time to sort: # ms#25": 418.059,
+     "time to sort: # ms#26": 442.001,
+     "time to sort: # ms#27": 40.7924,
+     "time to sort: # ms#28": 38.803,
+     "time to sort: # ms#29": 38.5537,
+     "time to sort: # ms#30": 37.8311,
+     "time to sort: # ms#31": 38.1299,
+     "time to sort: # ms#32": 37.9756,
+     "time to sort: # ms#33": 38.7734,
+     "time to sort: # ms#34": 38.6,
+     "time to sort: # ms#35": 38.4295,
+     "time to sort: # ms#36": 38.2313,
+     "average time: # ms#3": 40.5096,
+     "min time: # ms#3": 37.8311,
+     "max time: # ms#3": 51.412
+    },
+    "wall_s": 17.901641782,
+    "output": "05 ms\nverifying: true\nTime to sort: 21.9419 ms\nverifying: true\nTime to sort: 21.5248 ms\nverifying: true\nTime to sort: 21.8118 ms\nverifying: true\nTime to sort: 24.7816 ms\nverifying: true\n Number of failures: 0 out of 10\nAverage Time: 22.6914 ms\nStandard Deviation: 1.32332\n%error (3*stdDev)/Average: 17.4954%\nmin time: 21.5248 ms\nmax time: 25.1081 ms\nAverage speedup over CPU quicksort: 17.9068\nAverage speedup over CPU std::sort: 16.2784\n-------done--------------------------------------------------------\n\n\n\n--------------------------------------------------------------------\nAllocating array size of 4194304 (data type: float)\nSorting the regular way...\nTime to sort: 447.54 ms\nquicksort on the cpu: \nTime to sort: 448.847 ms\nverifying: true\nSorting with GPU quicksort: \nTime to sort: 23.2082 ms\nverifying: true\nTime to sort: 23.5589 ms\nverifying: true\nTime to sort: 24.5459 ms\nverifying: true\nTime to sort: 22.8356 ms\nverifying: true\nTime to sort: 23.8471 ms\nverifying: true\nTime to sort: 22.3794 ms\nverifying: true\nTime to sort: 22.4933 ms\nverifying: true\nTime to sort: 25.1356 ms\nverifying: true\nTime to sort: 22.8102 ms\nverifying: true\nTime to sort: 28.1152 ms\nverifying: true\n Number of failures: 0 out of 10\nAverage Time: 23.893 ms\nStandard Deviation: 1.7295\n%error (3*stdDev)/Average: 21.7156%\nmin time: 22.3794 ms\nmax time: 28.1152 ms\nAverage speedup over CPU quicksort: 18.7858\nAverage speedup over CPU std::sort: 18.7311\n-------done--------------------------------------------------------\n\n\n\n--------------------------------------------------------------------\nAllocating array size of 4194304 (data type: double)\nSorting the regular way...\nTime to sort: 418.211 ms\nquicksort on the cpu: \nTime to sort: 442.465 ms\nverifying: true\nSorting with GPU quicksort: \nTime to sort: 40.7924 ms\nverifying: true\nTime to sort: 40.2636 ms\nverifying: true\nTime to sort: 39.7761 ms\nverifying: true\nTime to sort: 37.8311 ms\nverifying: true\nTime to sort: 38.3339 ms\nverifying: true\nTime to sort: 37.9756 ms\nverifying: true\nTime to sort: 38.7734 ms\nverifying: true\nTime to sort: 51.412 ms\nverifying: true\nTime to sort: 39.0352 ms\nverifying: true\nTime to sort: 40.9031 ms\nverifying: true\n Number of failures: 0 out of 10\nAverage Time: 40.5096 ms\nStandard Deviation: 3.98905\n%error (3*stdDev)/Average: 29.5415%\nmin time: 37.8311 ms\nmax time: 51.412 ms\nAverage speedup over CPU quicksort: 10.9225\nAverage speedup over CPU std::sort: 10.3237\n-------done--------------------------------------------------------\n"
+   },
+   "cu2sycl": {
+    "built": true,
+    "build_log": "",
+    "passed": true,
+    "rc": [
+     0,
+     0
+    ],
+    "timed_out": false,
+    "metrics": {
+     "time to sort: # ms": 369.56,
+     "time to sort: # ms#2": 406.041,
+     "time to sort: # ms#3": 158.187,
+     "time to sort: # ms#4": 22.2857,
+     "time to sort: # ms#5": 22.4031,
+     "time to sort: # ms#6": 22.601,
+     "time to sort: # ms#7": 21.8153,
+     "time to sort: # ms#8": 22.1705,
+     "time to sort: # ms#9": 22.8066,
+     "time to sort: # ms#10": 24.6949,
+     "time to sort: # ms#11": 21.6881,
+     "time to sort: # ms#12": 22.6698,
+     "average time: # ms": 38.2936,
+     "min time: # ms": 21.6881,
+     "max time: # ms": 158.187,
+     "time to sort: # ms#13": 417.637,
+     "time to sort: # ms#14": 446.018,
+     "time to sort: # ms#15": 23.9759,
+     "time to sort: # ms#16": 23.4185,
+     "time to sort: # ms#17": 22.3294,
+     "time to sort: # ms#18": 23.0777,
+     "time to sort: # ms#19": 23.038,
+     "time to sort: # ms#20": 24.1021,
+     "time to sort: # ms#21": 24.0508,
+     "time to sort: # ms#22": 25.0064,
+     "time to sort: # ms#23": 23.4589,
+     "time to sort: # ms#24": 22.9893,
+     "average time: # ms#2": 23.6814,
+     "min time: # ms#2": 22.3294,
+     "max time: # ms#2": 25.0064,
+     "time to sort: # ms#25": 421.174,
+     "time to sort: # ms#26": 450.579,
+     "time to sort: # ms#27": 39.8101,
+     "time to sort: # ms#28": 46.2418,
+     "time to sort: # ms#29": 43.0923,
+     "time to sort: # ms#30": 42.2588,
+     "time to sort: # ms#31": 38.8403,
+     "time to sort: # ms#32": 38.6331,
+     "time to sort: # ms#33": 38.7215,
+     "time to sort: # ms#34": 39.1838,
+     "time to sort: # ms#35": 39.5406,
+     "time to sort: # ms#36": 39.7074,
+     "average time: # ms#3": 41.6774,
+     "min time: # ms#3": 38.6331,
+     "max time: # ms#3": 50.8835
+    },
+    "wall_s": 17.895535353,
+    "output": "ms\nverifying: true\nTime to sort: 22.8066 ms\nverifying: true\nTime to sort: 24.6949 ms\nverifying: true\nTime to sort: 25.4372 ms\nverifying: true\nTime to sort: 24.376 ms\nverifying: true\n Number of failures: 0 out of 10\nAverage Time: 41.7414 ms\nStandard Deviation: 56.5658\n%error (3*stdDev)/Average: 406.544%\nmin time: 21.8153 ms\nmax time: 202.668 ms\nAverage speedup over CPU quicksort: 9.75691\nAverage speedup over CPU std::sort: 8.89155\n-------done--------------------------------------------------------\n\n\n\n--------------------------------------------------------------------\nAllocating array size of 4194304 (data type: float)\nSorting the regular way...\nTime to sort: 508.712 ms\nquicksort on the cpu: \nTime to sort: 519.871 ms\nverifying: true\nSorting with GPU quicksort: \nTime to sort: 59.0494 ms\nverifying: true\nTime to sort: 24.1439 ms\nverifying: true\nTime to sort: 22.3294 ms\nverifying: true\nTime to sort: 23.1601 ms\nverifying: true\nTime to sort: 23.7624 ms\nverifying: true\nTime to sort: 25.7931 ms\nverifying: true\nTime to sort: 24.972 ms\nverifying: true\nTime to sort: 30.7415 ms\nverifying: true\nTime to sort: 23.4589 ms\nverifying: true\nTime to sort: 23.9612 ms\nverifying: true\n Number of failures: 0 out of 10\nAverage Time: 28.1372 ms\nStandard Deviation: 11.1094\n%error (3*stdDev)/Average: 118.449%\nmin time: 22.3294 ms\nmax time: 59.0494 ms\nAverage speedup over CPU quicksort: 18.4763\nAverage speedup over CPU std::sort: 18.0797\n-------done--------------------------------------------------------\n\n\n\n--------------------------------------------------------------------\nAllocating array size of 4194304 (data type: double)\nSorting the regular way...\nTime to sort: 421.631 ms\nquicksort on the cpu: \nTime to sort: 450.579 ms\nverifying: true\nSorting with GPU quicksort: \nTime to sort: 40.3227 ms\nverifying: true\nTime to sort: 46.2418 ms\nverifying: true\nTime to sort: 43.1042 ms\nverifying: true\nTime to sort: 54.4512 ms\nverifying: true\nTime to sort: 40.2967 ms\nverifying: true\nTime to sort: 38.6331 ms\nverifying: true\nTime to sort: 38.7215 ms\nverifying: true\nTime to sort: 39.1838 ms\nverifying: true\nTime to sort: 39.8269 ms\nverifying: true\nTime to sort: 39.7074 ms\nverifying: true\n Number of failures: 0 out of 10\nAverage Time: 42.0489 ms\nStandard Deviation: 4.94333\n%error (3*stdDev)/Average: 35.2684%\nmin time: 38.6331 ms\nmax time: 54.4512 ms\nAverage speedup over CPU quicksort: 10.7156\nAverage speedup over CPU std::sort: 10.0272\n-------done--------------------------------------------------------\n"
+   },
+   "agent": {
+    "built": true,
+    "build_log": "",
+    "passed": true,
+    "rc": [
+     0,
+     0
+    ],
+    "timed_out": false,
+    "metrics": {
+     "time to sort: # ms": 372.988,
+     "time to sort: # ms#2": 405.306,
+     "time to sort: # ms#3": 24.3339,
+     "time to sort: # ms#4": 22.5711,
+     "time to sort: # ms#5": 22.153,
+     "time to sort: # ms#6": 21.9644,
+     "time to sort: # ms#7": 21.8282,
+     "time to sort: # ms#8": 22.5821,
+     "time to sort: # ms#9": 22.0816,
+     "time to sort: # ms#10": 24.2066,
+     "time to sort: # ms#11": 21.8417,
+     "time to sort: # ms#12": 21.8155,
+     "average time: # ms": 23.454,
+     "min time: # ms": 21.8155,
+     "max time: # ms": 31.3127,
+     "time to sort: # ms#13": 418.109,
+     "time to sort: # ms#14": 440.354,
+     "time to sort: # ms#15": 23.5274,
+     "time to sort: # ms#16": 23.7543,
+     "time to sort: # ms#17": 22.8164,
+     "time to sort: # ms#18": 22.6765,
+     "time to sort: # ms#19": 22.7203,
+     "time to sort: # ms#20": 22.7736,
+     "time to sort: # ms#21": 22.5196,
+     "time to sort: # ms#22": 21.7914,
+     "time to sort: # ms#23": 22.9938,
+     "time to sort: # ms#24": 21.9531,
+     "average time: # ms#2": 23.652,
+     "min time: # ms#2": 21.7914,
+     "max time: # ms#2": 27.9527,
+     "time to sort: # ms#25": 449.065,
+     "time to sort: # ms#26": 443.156,
+     "time to sort: # ms#27": 38.4673,
+     "time to sort: # ms#28": 38.1904,
+     "time to sort: # ms#29": 37.7617,
+     "time to sort: # ms#30": 38.5248,
+     "time to sort: # ms#31": 38.8565,
+     "time to sort: # ms#32": 37.6711,
+     "time to sort: # ms#33": 37.8498,
+     "time to sort: # ms#34": 37.861,
+     "time to sort: # ms#35": 38.6312,
+     "time to sort: # ms#36": 38.4405,
+     "average time: # ms#3": 38.735,
+     "min time: # ms#3": 37.6711,
+     "max time: # ms#3": 41.0904
+    },
+    "wall_s": 17.887584448,
+    "output": "706 ms\nverifying: true\nTime to sort: 24.1911 ms\nverifying: true\nTime to sort: 36.2919 ms\nverifying: true\nTime to sort: 22.882 ms\nverifying: true\nTime to sort: 22.0231 ms\nverifying: true\n Number of failures: 0 out of 10\nAverage Time: 24.8191 ms\nStandard Deviation: 4.1749\n%error (3*stdDev)/Average: 50.4639%\nmin time: 22.0231 ms\nmax time: 36.2919 ms\nAverage speedup over CPU quicksort: 16.356\nAverage speedup over CPU std::sort: 15.0282\n-------done--------------------------------------------------------\n\n\n\n--------------------------------------------------------------------\nAllocating array size of 4194304 (data type: float)\nSorting the regular way...\nTime to sort: 418.737 ms\nquicksort on the cpu: \nTime to sort: 440.354 ms\nverifying: true\nSorting with GPU quicksort: \nTime to sort: 23.5274 ms\nverifying: true\nTime to sort: 33.0502 ms\nverifying: true\nTime to sort: 22.8164 ms\nverifying: true\nTime to sort: 22.6765 ms\nverifying: true\nTime to sort: 22.7203 ms\nverifying: true\nTime to sort: 22.8057 ms\nverifying: true\nTime to sort: 22.5702 ms\nverifying: true\nTime to sort: 34.2358 ms\nverifying: true\nTime to sort: 31.2477 ms\nverifying: true\nTime to sort: 22.5682 ms\nverifying: true\n Number of failures: 0 out of 10\nAverage Time: 25.8218 ms\nStandard Deviation: 4.90521\n%error (3*stdDev)/Average: 56.9891%\nmin time: 22.5682 ms\nmax time: 34.2358 ms\nAverage speedup over CPU quicksort: 17.0536\nAverage speedup over CPU std::sort: 16.2164\n-------done--------------------------------------------------------\n\n\n\n--------------------------------------------------------------------\nAllocating array size of 4194304 (data type: double)\nSorting the regular way...\nTime to sort: 449.065 ms\nquicksort on the cpu: \nTime to sort: 443.156 ms\nverifying: true\nSorting with GPU quicksort: \nTime to sort: 38.4673 ms\nverifying: true\nTime to sort: 38.5384 ms\nverifying: true\nTime to sort: 39.3579 ms\nverifying: true\nTime to sort: 41.0904 ms\nverifying: true\nTime to sort: 38.8565 ms\nverifying: true\nTime to sort: 39.7046 ms\nverifying: true\nTime to sort: 38.039 ms\nverifying: true\nTime to sort: 38.4581 ms\nverifying: true\nTime to sort: 39.577 ms\nverifying: true\nTime to sort: 39.067 ms\nverifying: true\n Number of failures: 0 out of 10\nAverage Time: 39.1156 ms\nStandard Deviation: 0.877667\n%error (3*stdDev)/Average: 6.73133%\nmin time: 38.039 ms\nmax time: 41.0904 ms\nAverage speedup over CPU quicksort: 11.3294\nAverage speedup over CPU std::sort: 11.4805\n-------done--------------------------------------------------------\n"
+   }
+  },
+  {
+   "name": "reverse",
+   "args": "100",
+   "gpu": "NVIDIA L4, 610.57.04",
+   "cuda": {
+    "built": true,
+    "build_log": "",
+    "passed": true,
+    "rc": [
+     0,
+     0
+    ],
+    "timed_out": false,
+    "metrics": {
+     "total  execution time: # (s)": 1.478933
+    },
+    "wall_s": 1.7228540899999985,
+    "output": "Total kernel execution time: 1.707091 (s)\nPASS\n"
+   },
+   "sycl": {
+    "built": true,
+    "build_log": "",
+    "passed": true,
+    "rc": [
+     0,
+     0
+    ],
+    "timed_out": false,
+    "metrics": {
+     "total  execution time: # (s)": 2.608934
+    },
+    "wall_s": 2.8752113560000225,
+    "output": "Total kernel execution time: 2.687174 (s)\nPASS\n"
+   },
+   "cu2sycl": {
+    "built": true,
+    "build_log": "",
+    "passed": true,
+    "rc": [
+     0,
+     0
+    ],
+    "timed_out": false,
+    "metrics": {
+     "total  execution time: # (s)": 1.604168
+    },
+    "wall_s": 1.8416122770000243,
+    "output": "Total kernel execution time: 1.604168 (s)\nPASS\n"
+   },
+   "agent": {
+    "built": true,
+    "build_log": "",
+    "passed": true,
+    "rc": [
+     0,
+     0
+    ],
+    "timed_out": false,
+    "metrics": {
+     "total  execution time: # (s)": 2.598702
+    },
+    "wall_s": 2.826525430000004,
+    "output": "Total kernel execution time: 2.936156 (s)\nPASS\n"
+   }
+  },
+  {
+   "name": "shuffle",
+   "args": "200000 100",
+   "gpu": "NVIDIA L4, 610.57.04",
+   "cuda": {
+    "built": true,
+    "build_log": "",
+    "passed": true,
+    "rc": [
+     0,
+     0
+    ],
+    "timed_out": false,
+    "metrics": {
+     "average  time (subgroup size = #): # (us)": 8.0,
+     "average  time (subgroup size = #): # (us)#2": 16.0,
+     "average  time (subgroup size = #): # (us)#3": 32.0,
+     "average  time (subgroup size = #): # (us)#4": 8.0,
+     "average  time (subgroup size = #): # (us)#5": 16.0,
+     "average  time (subgroup size = #): # (us)#6": 32.0,
+     "average  time (subgroup size = #): # (us)#7": 8.0,
+     "average  time (subgroup size = #): # (us)#8": 16.0,
+     "average  time (subgroup size = #): # (us)#9": 32.0
+    },
+    "wall_s": 12.75912133899999,
+    "output": "Broadcast using the shuffle xor function (subgroup sizes 8, 16, and 32) \nAverage kernel time (subgroup size = 8): 2.81297 (us)\nPASS\nAverage kernel time (subgroup size = 16): 2.72568 (us)\nPASS\nAverage kernel time (subgroup size = 32): 2.71784 (us)\nPASS\nBroadcast using the shuffle function (subgroup sizes 8, 16, and 32) \nAverage kernel time (subgroup size = 8): 2.73103 (us)\nPASS\nAverage kernel time (subgroup size = 16): 2.7702 (us)\nPASS\nAverage kernel time (subgroup size = 32): 2.80851 (us)\nPASS\nmatrix transpose using the shuffle function (subgroup sizes are 8, 16, and 32)\nAverage kernel time (subgroup size = 8): 12187.9 (us)\nPASS\nAverage kernel time (subgroup size = 16): 6692.92 (us)\nPASS\nAverage kernel time (subgroup size = 32): 4494.05 (us)\nPASS\n"
+   },
+   "sycl": {
+    "built": true,
+    "build_log": "",
+    "passed": true,
+    "rc": [
+     0,
+     0
+    ],
+    "timed_out": false,
+    "metrics": {
+     "average  time (subgroup size = #): #(us)": 8.0,
+     "average  time (subgroup size = #): #(us)#2": 16.0,
+     "average  time (subgroup size = #): #(us)#3": 32.0,
+     "average  time (subgroup size = #): #(us)#4": 8.0,
+     "average  time (subgroup size = #): #(us)#5": 16.0,
+     "average  time (subgroup size = #): #(us)#6": 32.0,
+     "average  time (subgroup size = #): #(us)#7": 8.0,
+     "average  time (subgroup size = #): #(us)#8": 16.0,
+     "average  time (subgroup size = #): #(us)#9": 32.0
+    },
+    "wall_s": 16.79105856299998,
+    "output": "Broadcast using the shuffle xor function (subgroup sizes 8, 16, and 32) \nAverage kernel time (subgroup size = 8): 4.36808(us)\nPASS\nAverage kernel time (subgroup size = 16): 4.36622(us)\nPASS\nAverage kernel time (subgroup size = 32): 4.39101(us)\nPASS\nBroadcast using the shuffle function (subgroup sizes 8, 16, and 32) \nAverage kernel time (subgroup size = 8): 4.30399(us)\nPASS\nAverage kernel time (subgroup size = 16): 4.28385(us)\nPASS\nAverage kernel time (subgroup size = 32): 4.38393(us)\nPASS\nmatrix transpose using the shuffle function (subgroup sizes are 8, 16, and 32)\nAverage kernel time (subgroup size = 8): 12199.6(us)\nPASS\nAverage kernel time (subgroup size = 16): 6754.89(us)\nPASS\nAverage kernel time (subgroup size = 32): 4495.57(us)\nPASS\n"
+   },
+   "cu2sycl": {
+    "built": true,
+    "build_log": "",
+    "passed": true,
+    "rc": [
+     0,
+     0
+    ],
+    "timed_out": false,
+    "metrics": {
+     "average  time (subgroup size = #): # (us)": 8.0,
+     "average  time (subgroup size = #): # (us)#2": 16.0,
+     "average  time (subgroup size = #): # (us)#3": 32.0,
+     "average  time (subgroup size = #): # (us)#4": 8.0,
+     "average  time (subgroup size = #): # (us)#5": 16.0,
+     "average  time (subgroup size = #): # (us)#6": 32.0,
+     "average  time (subgroup size = #): # (us)#7": 8.0,
+     "average  time (subgroup size = #): # (us)#8": 16.0,
+     "average  time (subgroup size = #): # (us)#9": 32.0
+    },
+    "wall_s": 13.859024859999977,
+    "output": "Broadcast using the shuffle xor function (subgroup sizes 8, 16, and 32) \nAverage kernel time (subgroup size = 8): 3.01893 (us)\nPASS\nAverage kernel time (subgroup size = 16): 2.93628 (us)\nPASS\nAverage kernel time (subgroup size = 32): 2.94046 (us)\nPASS\nBroadcast using the shuffle function (subgroup sizes 8, 16, and 32) \nAverage kernel time (subgroup size = 8): 3.0036 (us)\nPASS\nAverage kernel time (subgroup size = 16): 2.98206 (us)\nPASS\nAverage kernel time (subgroup size = 32): 2.97088 (us)\nPASS\nmatrix transpose using the shuffle function (subgroup sizes are 8, 16, and 32)\nAverage kernel time (subgroup size = 8): 13305.8 (us)\nPASS\nAverage kernel time (subgroup size = 16): 7443.11 (us)\nPASS\nAverage kernel time (subgroup size = 32): 4489.47 (us)\nPASS\n"
+   },
+   "agent": {
+    "built": true,
+    "build_log": "",
+    "passed": true,
+    "rc": [
+     0,
+     0
+    ],
+    "timed_out": false,
+    "metrics": {
+     "average  time (subgroup size = #): # (us)": 8.0,
+     "average  time (subgroup size = #): # (us)#2": 16.0,
+     "average  time (subgroup size = #): # (us)#3": 32.0,
+     "average  time (subgroup size = #): # (us)#4": 8.0,
+     "average  time (subgroup size = #): # (us)#5": 16.0,
+     "average  time (subgroup size = #): # (us)#6": 32.0,
+     "average  time (subgroup size = #): # (us)#7": 8.0,
+     "average  time (subgroup size = #): # (us)#8": 16.0,
+     "average  time (subgroup size = #): # (us)#9": 32.0
+    },
+    "wall_s": 15.954745000999992,
+    "output": "Broadcast using the shuffle xor function (subgroup sizes 8, 16, and 32) \nAverage kernel time (subgroup size = 8): 4.01961 (us)\nPASS\nAverage kernel time (subgroup size = 16): 4.17275 (us)\nPASS\nAverage kernel time (subgroup size = 32): 4.03491 (us)\nPASS\nBroadcast using the shuffle function (subgroup sizes 8, 16, and 32) \nAverage kernel time (subgroup size = 8): 4.08162 (us)\nPASS\nAverage kernel time (subgroup size = 16): 4.01716 (us)\nPASS\nAverage kernel time (subgroup size = 32): 3.99538 (us)\nPASS\nmatrix transpose using the shuffle function (subgroup sizes are 8, 16, and 32)\nAverage kernel time (subgroup size = 8): 12235.8 (us)\nPASS\nAverage kernel time (subgroup size = 16): 6799.43 (us)\nPASS\nAverage kernel time (subgroup size = 32): 4493.66 (us)\nPASS\n"
+   }
+  },
+  {
+   "name": "stencil3d",
+   "args": "512 100",
+   "gpu": "NVIDIA L4, 610.57.04",
+   "cuda": {
+    "built": true,
+    "build_log": "",
+    "passed": true,
+    "rc": [
+     0,
+     0
+    ],
+    "timed_out": false,
+    "metrics": {
+     "average  execution time: # (s)": 0.080017
+    },
+    "wall_s": 15.253453137999998,
+    "output": "Grid dimension: nx=512 ny=512 nz=512\nAverage kernel execution time: 0.080085 (s)\n"
+   },
+   "sycl": {
+    "built": true,
+    "build_log": "",
+    "passed": true,
+    "rc": [
+     0,
+     0
+    ],
+    "timed_out": false,
+    "metrics": {
+     "average  execution time: # (s)": 0.080113
+    },
+    "wall_s": 15.780809261999991,
+    "output": "Grid dimension: nx=512 ny=512 nz=512\nAverage kernel execution time: 0.080193 (s)\n"
+   },
+   "cu2sycl": {
+    "built": true,
+    "build_log": "",
+    "passed": true,
+    "rc": [
+     0,
+     0
+    ],
+    "timed_out": false,
+    "metrics": {
+     "average  execution time: # (s)": 0.08013
+    },
+    "wall_s": 15.743163320000008,
+    "output": "Grid dimension: nx=512 ny=512 nz=512\nAverage kernel execution time: 0.080206 (s)\n"
+   },
+   "agent": {
+    "built": true,
+    "build_log": "",
+    "passed": true,
+    "rc": [
+     0,
+     0
+    ],
+    "timed_out": false,
+    "metrics": {
+     "average  execution time: # (s)": 0.080145
+    },
+    "wall_s": 17.865419178000025,
+    "output": "Grid dimension: nx=512 ny=512 nz=512\nAverage kernel execution time: 0.080187 (s)\n"
+   }
+  },
+  {
+   "name": "wedford",
+   "args": "512 512 8192 100",
+   "gpu": "NVIDIA L4, 610.57.04",
+   "cuda": {
+    "built": true,
+    "build_log": "",
+    "passed": true,
+    "rc": [
+     0,
+     0
+    ],
+    "timed_out": false,
+    "metrics": {
+     "average  execution time # (ms)": 36.547653
+    },
+    "wall_s": 52.850953609999976,
+    "output": "Average kernel execution time 36.549625 (ms)\nPASS\n"
+   },
+   "sycl": {
+    "built": true,
+    "build_log": "",
+    "passed": true,
+    "rc": [
+     0,
+     0
+    ],
+    "timed_out": false,
+    "metrics": {
+     "average  execution time # (ms)": 36.553764
+    },
+    "wall_s": 52.29387025,
+    "output": "Average kernel execution time 36.553764 (ms)\nPASS\n"
+   },
+   "cu2sycl": {
+    "built": true,
+    "build_log": "",
+    "passed": true,
+    "rc": [
+     0,
+     0
+    ],
+    "timed_out": false,
+    "metrics": {
+     "average  execution time # (ms)": 36.553871
+    },
+    "wall_s": 52.94905379199997,
+    "output": "Average kernel execution time 36.553871 (ms)\nPASS\n"
+   },
+   "agent": {
+    "built": true,
+    "build_log": "",
+    "passed": true,
+    "rc": [
+     0,
+     0
+    ],
+    "timed_out": false,
+    "metrics": {
+     "average  execution time # (ms)": 36.554279
+    },
+    "wall_s": 52.28689787300004,
+    "output": "Average kernel execution time 36.554279 (ms)\nPASS\n"
+   }
+  }
+ ]
+}

@@ -1,0 +1,5 @@
+{
+ "_note": "Programs whose port changed verification, output format or problem size (PREREG 'rule fail'). Keys: set -> program -> variant -> reason. Reviewed from fmtcheck output plus a manual read of every flagged port.",
+ "tuned": {},
+ "holdout": {}
+}

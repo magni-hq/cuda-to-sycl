@@ -37,7 +37,7 @@ prompt from a file and follow it; the file is its only instruction.
   pre-registration. cu2sycl was developed against this suite, so it is reported
   separately and labelled as such. No agent + MCP arm on this set.
 
-## Budget per port
+## Limits per port
 
 - At most **3 compiler invocations** (DPC++ 7.2, `clang++ -fsycl -O2
   -std=c++17`, CPU/spir64 target) through `_tools/modal_compile.sh`, which

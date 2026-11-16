@@ -1,0 +1,632 @@
+{
+ "reverse": {
+  "agent": {
+   "native": {
+    "ratio": 0.784,
+    "run": 13,
+    "jaccard": 0.522
+   },
+   "cuda": {
+    "ratio": 0.747,
+    "run": 16,
+    "jaccard": 0.519
+   },
+   "native_specific_reproduced": 0.268,
+   "native_specific_lines": 41
+  },
+  "cu2sycl": {
+   "native": {
+    "ratio": 0.63,
+    "run": 8,
+    "jaccard": 0.373
+   },
+   "cuda": {
+    "ratio": 0.82,
+    "run": 16,
+    "jaccard": 0.6
+   },
+   "native_specific_reproduced": 0.049,
+   "native_specific_lines": 41
+  }
+ },
+ "heat2d": {
+  "agent": {
+   "native": {
+    "ratio": 0.93,
+    "run": 45,
+    "jaccard": 0.752
+   },
+   "cuda": {
+    "ratio": 0.911,
+    "run": 49,
+    "jaccard": 0.738
+   },
+   "native_specific_reproduced": 0.24,
+   "native_specific_lines": 25
+  },
+  "cu2sycl": {
+   "native": {
+    "ratio": 0.936,
+    "run": 35,
+    "jaccard": 0.757
+   },
+   "cuda": {
+    "ratio": 0.923,
+    "run": 40,
+    "jaccard": 0.768
+   },
+   "native_specific_reproduced": 0.24,
+   "native_specific_lines": 25
+  }
+ },
+ "atomicReduction": {
+  "agent": {
+   "native": {
+    "ratio": 0.801,
+    "run": 17,
+    "jaccard": 0.31
+   },
+   "cuda": {
+    "ratio": 0.777,
+    "run": 19,
+    "jaccard": 0.313
+   },
+   "native_specific_reproduced": 0.159,
+   "native_specific_lines": 82
+  },
+  "cu2sycl": {
+   "native": {
+    "ratio": 0.518,
+    "run": 17,
+    "jaccard": 0.211
+   },
+   "cuda": {
+    "ratio": 0.46,
+    "run": 17,
+    "jaccard": 0.239
+   },
+   "native_specific_reproduced": 0.11,
+   "native_specific_lines": 82
+  }
+ },
+ "stencil3d": {
+  "agent": {
+   "native": {
+    "ratio": 0.878,
+    "run": 23,
+    "jaccard": 0.421
+   },
+   "cuda": {
+    "ratio": 0.862,
+    "run": 14,
+    "jaccard": 0.469
+   },
+   "native_specific_reproduced": 0.205,
+   "native_specific_lines": 73
+  },
+  "cu2sycl": {
+   "native": {
+    "ratio": 0.83,
+    "run": 19,
+    "jaccard": 0.464
+   },
+   "cuda": {
+    "ratio": 0.886,
+    "run": 12,
+    "jaccard": 0.609
+   },
+   "native_specific_reproduced": 0.123,
+   "native_specific_lines": 73
+  }
+ },
+ "overlap": {
+  "agent": {
+   "native": {
+    "ratio": 0.873,
+    "run": 21,
+    "jaccard": 0.5
+   },
+   "cuda": {
+    "ratio": 0.801,
+    "run": 21,
+    "jaccard": 0.527
+   },
+   "native_specific_reproduced": 0.053,
+   "native_specific_lines": 38
+  },
+  "cu2sycl": {
+   "native": {
+    "ratio": 0.797,
+    "run": 21,
+    "jaccard": 0.514
+   },
+   "cuda": {
+    "ratio": 0.825,
+    "run": 21,
+    "jaccard": 0.568
+   },
+   "native_specific_reproduced": 0.053,
+   "native_specific_lines": 38
+  }
+ },
+ "atomicAggregate": {
+  "agent": {
+   "native": {
+    "ratio": 0.608,
+    "run": 13,
+    "jaccard": 0.265
+   },
+   "cuda": {
+    "ratio": 0.609,
+    "run": 9,
+    "jaccard": 0.308
+   },
+   "native_specific_reproduced": 0.169,
+   "native_specific_lines": 77
+  },
+  "cu2sycl": {
+   "native": {
+    "ratio": 0.69,
+    "run": 13,
+    "jaccard": 0.307
+   },
+   "cuda": {
+    "ratio": 0.784,
+    "run": 10,
+    "jaccard": 0.435
+   },
+   "native_specific_reproduced": 0.182,
+   "native_specific_lines": 77
+  }
+ },
+ "shuffle": {
+  "agent": {
+   "native": {
+    "ratio": 0.727,
+    "run": 36,
+    "jaccard": 0.519
+   },
+   "cuda": {
+    "ratio": 0.81,
+    "run": 52,
+    "jaccard": 0.511
+   },
+   "native_specific_reproduced": 0.218,
+   "native_specific_lines": 133
+  },
+  "cu2sycl": {
+   "native": {
+    "ratio": 0.677,
+    "run": 31,
+    "jaccard": 0.392
+   },
+   "cuda": {
+    "ratio": 0.735,
+    "run": 52,
+    "jaccard": 0.455
+   },
+   "native_specific_reproduced": 0.128,
+   "native_specific_lines": 133
+  }
+ },
+ "jacobi": {
+  "agent": {
+   "native": {
+    "ratio": 0.892,
+    "run": 32,
+    "jaccard": 0.536
+   },
+   "cuda": {
+    "ratio": 0.774,
+    "run": 17,
+    "jaccard": 0.421
+   },
+   "native_specific_reproduced": 0.368,
+   "native_specific_lines": 68
+  },
+  "cu2sycl": {
+   "native": {
+    "ratio": 0.76,
+    "run": 21,
+    "jaccard": 0.428
+   },
+   "cuda": {
+    "ratio": 0.77,
+    "run": 17,
+    "jaccard": 0.462
+   },
+   "native_specific_reproduced": 0.103,
+   "native_specific_lines": 68
+  }
+ },
+ "concurrentKernels": {
+  "agent": {
+   "native": {
+    "ratio": 0.534,
+    "run": 6,
+    "jaccard": 0.344
+   },
+   "cuda": {
+    "ratio": 0.526,
+    "run": 9,
+    "jaccard": 0.302
+   },
+   "native_specific_reproduced": 0.125,
+   "native_specific_lines": 40
+  },
+  "cu2sycl": {
+   "native": {
+    "ratio": 0.639,
+    "run": 6,
+    "jaccard": 0.336
+   },
+   "cuda": {
+    "ratio": 0.731,
+    "run": 10,
+    "jaccard": 0.411
+   },
+   "native_specific_reproduced": 0.15,
+   "native_specific_lines": 40
+  }
+ },
+ "bincount": {
+  "agent": {
+   "native": {
+    "ratio": 0.627,
+    "run": 19,
+    "jaccard": 0.352
+   },
+   "cuda": {
+    "ratio": 0.692,
+    "run": 32,
+    "jaccard": 0.398
+   },
+   "native_specific_reproduced": 0.172,
+   "native_specific_lines": 58
+  },
+  "cu2sycl": {
+   "native": {
+    "ratio": 0.438,
+    "run": 22,
+    "jaccard": 0.328
+   },
+   "cuda": {
+    "ratio": 0.592,
+    "run": 43,
+    "jaccard": 0.469
+   },
+   "native_specific_reproduced": 0.138,
+   "native_specific_lines": 58
+  }
+ },
+ "wedford": {
+  "agent": {
+   "native": {
+    "ratio": 0.853,
+    "run": 31,
+    "jaccard": 0.473
+   },
+   "cuda": {
+    "ratio": 0.839,
+    "run": 32,
+    "jaccard": 0.553
+   },
+   "native_specific_reproduced": 0.24,
+   "native_specific_lines": 75
+  },
+  "cu2sycl": {
+   "native": {
+    "ratio": 0.747,
+    "run": 21,
+    "jaccard": 0.446
+   },
+   "cuda": {
+    "ratio": 0.843,
+    "run": 32,
+    "jaccard": 0.583
+   },
+   "native_specific_reproduced": 0.133,
+   "native_specific_lines": 75
+  }
+ },
+ "lfib4": {
+  "agent": {
+   "native": {
+    "ratio": 0.851,
+    "run": 21,
+    "jaccard": 0.455
+   },
+   "cuda": {
+    "ratio": 0.773,
+    "run": 16,
+    "jaccard": 0.436
+   },
+   "native_specific_reproduced": 0.207,
+   "native_specific_lines": 87
+  },
+  "cu2sycl": {
+   "native": {
+    "ratio": 0.755,
+    "run": 19,
+    "jaccard": 0.429
+   },
+   "cuda": {
+    "ratio": 0.782,
+    "run": 22,
+    "jaccard": 0.476
+   },
+   "native_specific_reproduced": 0.092,
+   "native_specific_lines": 87
+  }
+ },
+ "is": {
+  "agent": {
+   "native": {
+    "ratio": 0.766,
+    "run": 106,
+    "jaccard": 0.431
+   },
+   "cuda": {
+    "ratio": 0.756,
+    "run": 158,
+    "jaccard": 0.53
+   },
+   "native_specific_reproduced": 0.146,
+   "native_specific_lines": 261
+  },
+  "cu2sycl": {
+   "native": {
+    "ratio": 0.745,
+    "run": 103,
+    "jaccard": 0.464
+   },
+   "cuda": {
+    "ratio": 0.801,
+    "run": 141,
+    "jaccard": 0.59
+   },
+   "native_specific_reproduced": 0.153,
+   "native_specific_lines": 261
+  }
+ },
+ "qem": {
+  "agent": {
+   "native": {
+    "ratio": 0.688,
+    "run": 37,
+    "jaccard": 0.434
+   },
+   "cuda": {
+    "ratio": 0.774,
+    "run": 138,
+    "jaccard": 0.459
+   },
+   "native_specific_reproduced": 0.463,
+   "native_specific_lines": 242
+  },
+  "cu2sycl": {
+   "native": {
+    "ratio": 0.669,
+    "run": 39,
+    "jaccard": 0.239
+   },
+   "cuda": {
+    "ratio": 0.79,
+    "run": 138,
+    "jaccard": 0.45
+   },
+   "native_specific_reproduced": 0.07,
+   "native_specific_lines": 242
+  }
+ },
+ "histogram": {
+  "agent": {
+   "native": {
+    "ratio": 0.778,
+    "run": 111,
+    "jaccard": 0.66
+   },
+   "cuda": {
+    "ratio": 0.81,
+    "run": 279,
+    "jaccard": 0.819
+   },
+   "native_specific_reproduced": 0.063,
+   "native_specific_lines": 205
+  },
+  "cu2sycl": {
+   "native": {
+    "ratio": 0.87,
+    "run": 108,
+    "jaccard": 0.674
+   },
+   "cuda": {
+    "ratio": 0.934,
+    "run": 277,
+    "jaccard": 0.861
+   },
+   "native_specific_reproduced": 0.044,
+   "native_specific_lines": 205
+  }
+ },
+ "bh": {
+  "agent": {
+   "native": {
+    "ratio": 0.274,
+    "run": 27,
+    "jaccard": 0.34
+   },
+   "cuda": {
+    "ratio": 0.807,
+    "run": 97,
+    "jaccard": 0.597
+   },
+   "native_specific_reproduced": 0.078,
+   "native_specific_lines": 347
+  },
+  "cu2sycl": {
+   "native": {
+    "ratio": 0.251,
+    "run": 24,
+    "jaccard": 0.332
+   },
+   "cuda": {
+    "ratio": 0.837,
+    "run": 87,
+    "jaccard": 0.641
+   },
+   "native_specific_reproduced": 0.04,
+   "native_specific_lines": 347
+  }
+ },
+ "nbnxm": {
+  "agent": {
+   "native": {
+    "ratio": 0.896,
+    "run": 127,
+    "jaccard": 0.631
+   },
+   "cuda": {
+    "ratio": 0.912,
+    "run": 230,
+    "jaccard": 0.702
+   },
+   "native_specific_reproduced": 0.216,
+   "native_specific_lines": 162
+  },
+  "cu2sycl": {
+   "native": {
+    "ratio": 0.892,
+    "run": 127,
+    "jaccard": 0.641
+   },
+   "cuda": {
+    "ratio": 0.927,
+    "run": 230,
+    "jaccard": 0.743
+   },
+   "native_specific_reproduced": 0.148,
+   "native_specific_lines": 162
+  }
+ },
+ "marchingCubes": {
+  "agent": {
+   "native": {
+    "ratio": null,
+    "run": 33,
+    "jaccard": 0.32
+   },
+   "cuda": {
+    "ratio": null,
+    "run": 346,
+    "jaccard": 0.607
+   },
+   "native_specific_reproduced": 0.264,
+   "native_specific_lines": 250
+  },
+  "cu2sycl": {
+   "native": {
+    "ratio": null,
+    "run": 27,
+    "jaccard": 0.308
+   },
+   "cuda": {
+    "ratio": null,
+    "run": 346,
+    "jaccard": 0.662
+   },
+   "native_specific_reproduced": 0.132,
+   "native_specific_lines": 250
+  }
+ },
+ "quicksort": {
+  "agent": {
+   "native": {
+    "ratio": 0.903,
+    "run": 93,
+    "jaccard": 0.712
+   },
+   "cuda": {
+    "ratio": 0.88,
+    "run": 126,
+    "jaccard": 0.752
+   },
+   "native_specific_reproduced": 0.12,
+   "native_specific_lines": 150
+  },
+  "cu2sycl": {
+   "native": {
+    "ratio": 0.852,
+    "run": 94,
+    "jaccard": 0.724
+   },
+   "cuda": {
+    "ratio": 0.904,
+    "run": 131,
+    "jaccard": 0.784
+   },
+   "native_specific_reproduced": 0.073,
+   "native_specific_lines": 150
+  }
+ },
+ "bn": {
+  "agent": {
+   "native": {
+    "ratio": null,
+    "run": 611,
+    "jaccard": 0.747
+   },
+   "cuda": {
+    "ratio": null,
+    "run": 611,
+    "jaccard": 0.92
+   },
+   "native_specific_reproduced": 0.274,
+   "native_specific_lines": 84
+  },
+  "cu2sycl": {
+   "native": {
+    "ratio": null,
+    "run": 608,
+    "jaccard": 0.745
+   },
+   "cuda": {
+    "ratio": null,
+    "run": 608,
+    "jaccard": 0.917
+   },
+   "native_specific_reproduced": 0.31,
+   "native_specific_lines": 84
+  }
+ },
+ "keccaktreehash": {
+  "agent": {
+   "native": {
+    "ratio": 0.943,
+    "run": 372,
+    "jaccard": 0.838
+   },
+   "cuda": {
+    "ratio": 0.983,
+    "run": 452,
+    "jaccard": 0.938
+   },
+   "native_specific_reproduced": 0.154,
+   "native_specific_lines": 52
+  },
+  "cu2sycl": {
+   "native": {
+    "ratio": 0.94,
+    "run": 373,
+    "jaccard": 0.833
+   },
+   "cuda": {
+    "ratio": 0.982,
+    "run": 336,
+    "jaccard": 0.936
+   },
+   "native_specific_reproduced": 0.173,
+   "native_specific_lines": 52
+  }
+ }
+}

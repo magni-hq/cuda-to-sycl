@@ -1,0 +1,98 @@
+{
+ "reverse": {
+  "agent": [],
+  "cu2sycl": []
+ },
+ "heat2d": {
+  "agent": [],
+  "cu2sycl": []
+ },
+ "atomicReduction": {
+  "agent": [],
+  "cu2sycl": []
+ },
+ "stencil3d": {
+  "agent": [],
+  "cu2sycl": []
+ },
+ "overlap": {
+  "agent": [],
+  "cu2sycl": []
+ },
+ "atomicAggregate": {
+  "agent": [],
+  "cu2sycl": []
+ },
+ "shuffle": {
+  "agent": [],
+  "cu2sycl": []
+ },
+ "jacobi": {
+  "agent": [],
+  "cu2sycl": []
+ },
+ "concurrentKernels": {
+  "agent": [],
+  "cu2sycl": []
+ },
+ "bincount": {
+  "agent": [],
+  "cu2sycl": []
+ },
+ "wedford": {
+  "agent": [],
+  "cu2sycl": []
+ },
+ "lfib4": {
+  "agent": [],
+  "cu2sycl": []
+ },
+ "is": {
+  "agent": [],
+  "cu2sycl": []
+ },
+ "qem": {
+  "agent": [
+   "CUDA Runtime Error: %s\\n"
+  ],
+  "cu2sycl": []
+ },
+ "histogram": {
+  "agent": [],
+  "cu2sycl": []
+ },
+ "bh": {
+  "agent": [
+   "copying of vel to device failed\\n",
+   "copying of posMass to device failed\\n",
+   "copying of accVel from device failed\\n",
+   "copying of vel from device failed\\n",
+   "copying of posMass from device failed\\n"
+  ],
+  "cu2sycl": []
+ },
+ "nbnxm": {
+  "agent": [],
+  "cu2sycl": []
+ },
+ "marchingCubes": {
+  "agent": [],
+  "cu2sycl": []
+ },
+ "quicksort": {
+  "agent": [
+   "GPUassert: %s %s %d\\n"
+  ],
+  "cu2sycl": []
+ },
+ "bn": {
+  "agent": [],
+  "cu2sycl": []
+ },
+ "keccaktreehash": {
+  "agent": [
+   "Cuda error: %s: %s.\\n"
+  ],
+  "cu2sycl": []
+ }
+}
