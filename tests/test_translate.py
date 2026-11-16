@@ -1248,3 +1248,32 @@ def test_const_stream_parameter_stays_a_const_pointer():
     t = T("struct P { cudaStream_t s; P(const cudaStream_t s_) : s(s_) {} };\n")
     assert "const cu2sycl::stream_t s_" in t.text
     assert "const sycl::queue*" not in t.text
+
+
+def test_simd_word_intrinsics():
+    t = T("__global__ void k(unsigned *o, int *p) {\n"
+          "  o[0] = __vsub4(o[1], o[2]); o[3] = __vcmpne4(o[1], o[2]); o[4] = __vcmpeq2(o[1], o[2]);\n"
+          "  o[5] = __vabsss4(o[1]); o[6] = __byte_perm(o[1], o[2], 0x5410);\n"
+          "  p[0] = __dp4a(p[1], p[2], p[3]); __nanosleep(100); if (p[0]) __trap();\n}\n")
+    for s in ("cu2sycl::vsub4(o[1], o[2])", "cu2sycl::vcmpne4(o[1], o[2])", "cu2sycl::vcmpeq2(o[1], o[2])",
+              "cu2sycl::vabsss4(o[1])", "cu2sycl::byte_perm(o[1], o[2], 0x5410)",
+              "cu2sycl::dp4a(p[1], p[2], p[3])", "cu2sycl::nanosleep(100)", "cu2sycl::trap()"):
+        assert s in t.text, s
+    assert "__v" not in t.text and "__trap" not in t.text
+
+
+def test_error_string_by_name_and_driver_basics():
+    t = T("#define CHECK_GEN(e, ok, fn) do { if ((e) != (ok)) puts(fn(e)); } while (0)\n"
+          "#define CHECK(e) CHECK_GEN(e, cudaSuccess, cudaGetErrorString)\n"
+          "CUresult f(CUdevice d) { return d ? CUDA_SUCCESS : CUDA_SUCCESS; }\n"
+          "const char *g(cudaError_t e) { return cudaGetErrorName(e); }\n")
+    assert "CHECK_GEN(e, 0, cu2sycl::error_string)" in t.text
+    assert "int f(int d) { return d ? 0 : 0; }" in t.text
+    assert "cu2sycl::error_string(e)" in t.text
+
+
+def test_occupancy_estimate():
+    t = T("__global__ void k(int *a) { a[0] = 1; }\n"
+          "void h() { int n; cudaOccupancyMaxActiveBlocksPerMultiprocessor(&n, k, 256, 1024); }\n")
+    assert "cu2sycl::occupancy_max_active_blocks(&n, 256, 1024)" in t.text
+    assert "UNSUPPORTED-API" not in t.codes

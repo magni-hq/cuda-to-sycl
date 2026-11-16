@@ -1042,6 +1042,10 @@ class FileTranslator:
             if cp and len(cp[2]) == 2:
                 rw.replace(p, p + 1, f"cu2sycl::{s}")
             return p + 1
+        if s in ("cudaGetErrorString", "cudaGetErrorName") and f.t(p + 1) != "("                 and f.t(p - 1) != "::":
+            # passed by name, e.g. CUDA_CHECK_GEN(err, cudaSuccess, cudaGetErrorString)
+            rw.replace(p, p + 1, "cu2sycl::error_string")
+            return p + 1
         if s.startswith("cuda") and f.t(p + 1) == "(":
             cp = call_parts(f, p)
             if cp is None:
@@ -1088,6 +1092,11 @@ class FileTranslator:
             return (lambda r: "0"), False
         if name in STATUS_APIS:
             return (lambda r: STATUS_APIS[name]), False
+        if name in ("cudaOccupancyMaxActiveBlocksPerMultiprocessor",
+                    "cudaOccupancyMaxActiveBlocksPerMultiprocessorWithFlags") and n >= 4:
+            # estimate from the block size and dynamic shared memory; the kernel
+            # itself (its registers / static shared memory) is not inspected
+            return (lambda r: f"cu2sycl::occupancy_max_active_blocks({A(r, 0)}, {A(r, 2)}, {A(r, 3)})"), True
         if name == "cudaGetErrorString" or name == "cudaGetErrorName":
             return (lambda r: f"cu2sycl::error_string({A(r, 0)})"), False
         if name in ("cudaMalloc", "cudaMallocManaged", "cudaMallocHost", "cudaHostAlloc", "cudaMallocAsync") and n >= 2:

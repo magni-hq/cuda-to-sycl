@@ -33,6 +33,10 @@ TYPE_MAP = {
     "cudaHostAllocPortable": "0",
     "cudaHostAllocMapped": "0",
     "cudaMemAttachGlobal": "0",
+    # driver API basics (status type and success code)
+    "CUresult": "int",
+    "CUDA_SUCCESS": "0",
+    "CUdevice": "int",
 }
 
 DEFAULT_STREAMS = {"0", "0u", "NULL", "nullptr", "cudaStreamDefault", "cudaStreamLegacy",
@@ -147,6 +151,24 @@ INTRINSICS = {
     "__sincosf": "cu2sycl::fast_sincos({0}, {1}, {2})",
     "sincos": "cu2sycl::sincos({0}, {1}, {2})",
 }
+
+# SIMD-in-a-word intrinsics (__vsub4, __vcmpne4, ...): cu2sycl::<name without __>
+_SIMD_BINARY = ("vadd", "vsub", "vaddss", "vaddus", "vsubss", "vsubus", "vabsdiffs", "vabsdiffu",
+                "vavgu", "vavgs", "vhaddu", "vmaxs", "vmaxu", "vmins", "vminu", "vsads", "vsadu",
+                "vcmpeq", "vcmpne", "vcmpges", "vcmpgeu", "vcmpgts", "vcmpgtu", "vcmples", "vcmpleu",
+                "vcmplts", "vcmpltu", "vseteq", "vsetne", "vsetges", "vsetgeu", "vsetgts", "vsetgtu",
+                "vsetles", "vsetleu", "vsetlts", "vsetltu")
+_SIMD_UNARY = ("vabs", "vabsss", "vneg", "vnegss")
+for _n in ("2", "4"):
+    INTRINSICS.update({f"__{op}{_n}": f"cu2sycl::{op}{_n}({{0}}, {{1}})" for op in _SIMD_BINARY})
+    INTRINSICS.update({f"__{op}{_n}": f"cu2sycl::{op}{_n}({{0}})" for op in _SIMD_UNARY})
+INTRINSICS.update({
+    "__dp4a": "cu2sycl::dp4a({0}, {1}, {2})",
+    "__dp2a_lo": "cu2sycl::dp2a_lo({0}, {1}, {2})",
+    "__dp2a_hi": "cu2sycl::dp2a_hi({0}, {1}, {2})",
+    "__trap": "cu2sycl::trap()",
+    "__nanosleep": "cu2sycl::nanosleep({0})",
+})
 
 FENCES = {
     "__threadfence": "sycl::atomic_fence(sycl::memory_order::seq_cst, sycl::memory_scope::device)",
