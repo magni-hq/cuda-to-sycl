@@ -495,7 +495,7 @@ void h(float **pp, int n) { float *d; CUDA_CHECK(cudaMalloc(&d, n * sizeof(float
     t = T(src)
     assert "int e = (call); if (e != 0)" in t.text
     assert "cu2sycl::error_string(e)" in t.text
-    assert "CUDA_CHECK((d = sycl::malloc_device<float>(n, q), 0));" in t.text
+    assert "CUDA_CHECK(cu2sycl::malloc_device(&d, n * sizeof(float), q));" in t.text
     assert "CUDA_CHECK((cu2sycl::device_synchronize(), 0));" in t.text
     assert "CUDA_CHECK(0);" in t.text
     assert "sycl::queue& q = cu2sycl::default_queue();" in t.text
@@ -706,21 +706,22 @@ def test_cuda_malloc_forms():
           " cudaMalloc(reinterpret_cast<void**>(&c), bytes);\n cudaMallocManaged(&m, n * sizeof(int));\n"
           " cudaMallocHost((void**)&hd, n * sizeof(double));\n cudaMalloc(&v, 64);\n cudaMalloc(&buf.ptr, 16);\n"
           " cudaFree(a); cudaFreeHost(hd);\n}\n")
-    assert "a = sycl::malloc_device<float>(n, q);" in t.text
-    assert "b = sycl::malloc_device<float>(n, q);" in t.text
-    assert "c = static_cast<float*>(sycl::malloc_device(bytes, q));" in t.text
-    assert "m = sycl::malloc_shared<int>(n, q);" in t.text
-    assert "hd = sycl::malloc_host<double>(n, q);" in t.text
-    assert "v = sycl::malloc_device(64, q);" in t.text
-    assert "*reinterpret_cast<void**>(&buf.ptr) = sycl::malloc_device(16, q);" in t.text
-    assert "sycl::free(a, q);" in t.text and "sycl::free(hd, q);" in t.text
+    # cu2sycl::malloc_* keep cudaMalloc's signature and status (2 when the allocation fails)
+    assert "cu2sycl::malloc_device(&a, n * sizeof(float), q);" in t.text
+    assert "cu2sycl::malloc_device((void**)&b, sizeof(float) * n, q);" in t.text
+    assert "cu2sycl::malloc_device(reinterpret_cast<void**>(&c), bytes, q);" in t.text
+    assert "cu2sycl::malloc_shared(&m, n * sizeof(int), q);" in t.text
+    assert "cu2sycl::malloc_host((void**)&hd, n * sizeof(double), q);" in t.text
+    assert "cu2sycl::malloc_device(&v, 64, q);" in t.text
+    assert "cu2sycl::malloc_device(&buf.ptr, 16, q);" in t.text
+    assert "cu2sycl::usm_free(a, q);" in t.text and "cu2sycl::usm_free(hd, q);" in t.text
     assert t.text.count("sycl::queue& q = cu2sycl::default_queue();") == 1
 
 
 def test_queue_name_avoids_clash():
     t = T("void h(int q) { float *a; cudaMalloc(&a, 4); }\n")
     assert "sycl::queue& q_ = cu2sycl::default_queue();" in t.text
-    assert "sycl::malloc_device(4, q_)" in t.text or "malloc_device<float>" in t.text
+    assert "cu2sycl::malloc_device(&a, 4, q_)" in t.text
 
 
 def test_memcpy_memset():
@@ -965,11 +966,6 @@ def test_same_shared_name_in_sibling_scopes():
     assert len(names) == len(set(names)), sig
 
 
-def test_pointee_type_in_comma_declarator_list():
-    t = T("void h(int n) { float *a, *b; cudaMalloc(&b, n * sizeof(float)); cudaMalloc(&a, sizeof(float) * n); }\n")
-    assert "b = sycl::malloc_device<float>(n, q);" in t.text
-    assert "a = sycl::malloc_device<float>(n, q);" in t.text
-
 
 def test_templated_device_function_gets_item():
     t = T("template <typename T> __device__ T addtid(T x) { return x + threadIdx.x; }\n"
@@ -1088,10 +1084,6 @@ def test_stray_qualifiers_align_and_lambda():
           "void h() { auto f = [=] __device__ (int i) { return i; }; }\n")
     assert "typedef struct __attribute__((aligned(8)))" in t.text and "[=] (int i)" in t.text
 
-
-def test_initialized_declarator_list_pointee_type():
-    t = T("int main() { int n = 4; float *a = NULL, *b = NULL;\n  cudaMalloc(&b, n * sizeof(float)); }\n")
-    assert "b = sycl::malloc_device<float>(n, q);" in t.text
 
 
 def test_user_min_macro_is_not_qualified():
@@ -1531,3 +1523,47 @@ def test_cub_unqualified_under_using_namespace():
           "__global__ void k(int *o) { BlockStore<int, 64, 1>().Store(o, (int (&)[1])o[threadIdx.x]); }\n"
           "void h(int *o) { k<<<1, 64>>>(o); }\n")
     assert "BlockStore<int, 64, 1>(item).Store(" in t.norm()
+
+
+def test_malloc_status_and_free_memory():
+    t = T("int h(float **pp, size_t n) { float *d; cudaError_t e = cudaMalloc(&d, n);\n"
+          " if (e == cudaErrorMemoryAllocation) return 1; size_t f, tot; cudaMemGetInfo(&f, &tot);\n"
+          " return cudaMallocManaged(pp, n) != cudaSuccess; }\n")
+    assert "int e = cu2sycl::malloc_device(&d, n, q);" in t.text
+    assert "if (e == 2) return 1;" in t.text
+    assert "cu2sycl::mem_get_info(&f, &tot);" in t.text
+    assert "return cu2sycl::malloc_shared(pp, n, q) != 0;" in t.text
+
+
+def test_queue_is_looked_up_after_device_switch():
+    # ggml_cuda_device_malloc: the default queue belongs to the device selected
+    # by the helper, so it must not be taken once on function entry
+    t = T("void set_dev(int d) { int c; cudaGetDevice(&c); if (c != d) cudaSetDevice(d); }\n"
+          "cudaError_t dmalloc(void **p, size_t n, int d) { set_dev(d); return cudaMalloc(p, n); }\n"
+          "void other(float *x) { cudaMemset(x, 0, 4); }\n")
+    assert "return cu2sycl::malloc_device(p, n, cu2sycl::default_queue());" in t.text
+    assert t.text.count("sycl::queue& q = cu2sycl::default_queue();") == 1   # only in other()
+    assert "if (c != d) cu2sycl::set_device(d);" in t.text
+
+
+def test_host_runtime_gaps():
+    t = T("void h(void *buf, size_t n, char *pci, int *v, cudaStream_t s, float *a, float *b) {\n"
+          " void *dp; cudaHostRegister(buf, n, cudaHostRegisterPortable | cudaHostRegisterReadOnly);\n"
+          " cudaHostGetDevicePointer(&dp, buf, 0); cudaHostUnregister(buf);\n"
+          " cudaDeviceCanAccessPeer(v, 0, 1); cudaDeviceEnablePeerAccess(1, 0);\n"
+          " cudaMemcpyPeerAsync(a, 1, b, 0, n, s); cudaMemcpyPeerAsync(a, 1, b, 0, n, cudaStreamPerThread);\n"
+          " cudaStreamCaptureStatus st; cudaStreamIsCapturing(s, &st); cudaRuntimeGetVersion(v);\n"
+          " cudaDeviceGetPCIBusId(pci, 32, 0); cudaFuncAttributes fa; cudaFuncGetAttributes(&fa, h);\n"
+          " cudaDeviceGetAttribute(v, cudaDevAttrCooperativeLaunch, 0); cudaStream_t ps = cudaStreamPerThread; }\n")
+    assert t.has("cu2sycl::host_register(buf, n, 1u | 8u);",
+                 "cu2sycl::host_get_device_pointer(reinterpret_cast<void**>(&dp), buf, 0);",
+                 "cu2sycl::host_unregister(buf);", "cu2sycl::device_can_access_peer(v, 0, 1);",
+                 "cu2sycl::device_enable_peer_access(1, 0);",
+                 "cu2sycl::memcpy_peer(cu2sycl::stream(s), a, 1, b, 0, n, false);",
+                 "cu2sycl::memcpy_peer(q, a, 1, b, 0, n, false);",
+                 "int st; st = 0;", "cu2sycl::runtime_version(v);",
+                 "cu2sycl::device_pci_bus_id(pci, 32, 0);",
+                 "cu2sycl::func_attributes fa; cu2sycl::func_get_attributes(&fa);",
+                 "*(v) = cu2sycl::device_properties(0).cooperativeLaunch;",
+                 "cu2sycl::stream_t ps = nullptr;")
+    assert "UNSUPPORTED-API" not in t.codes and "NOOP" not in t.codes

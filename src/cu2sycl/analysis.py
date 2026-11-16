@@ -121,6 +121,7 @@ class Project:
         self.diags = diags
         self.user_macros: set[str] = set()
         self.device_allocs: set[str] = set()
+        self.device_setters: set[str] = {"cudaSetDevice"}   # functions that may switch devices
         self.ref_params: dict[str, set[int]] = {}
         self.kernel_ptrs: dict[str, list[str]] = {}
         self.device_copyable: set[str] = set()
