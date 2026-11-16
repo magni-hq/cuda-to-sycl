@@ -155,11 +155,17 @@ class FileTranslator:
         bi = 0
         n = len(f.sig)
         ctx = Ctx(None, device=False)
+        glaunch = {ln.stmt[0]: ln for ln in self.unit.launches if ln.func is None}
+        self._locals = set()
         while p < n:
             while bi < len(inside) and inside[bi][1] < p:
                 bi += 1
             if bi < len(inside) and inside[bi][0] <= p <= inside[bi][1]:
                 p = inside[bi][1] + 1
+                continue
+            if p in glaunch:
+                self._launch(ctx, glaunch[p])
+                p = glaunch[p].stmt[1]
                 continue
             p = self._host_token(ctx, p)
         text = self.rw.render_file()
@@ -977,6 +983,7 @@ class FileTranslator:
             self.diags.warn(f, ln.stmt[0], "LAUNCH-EXPR", "kernel launch used inside an expression")
         sg = self.opts.sg_size if proj.sg_required.get(kname) else None
         linear = kname in proj.linear
+        locals_ = self._locals  # bind now: gen() runs at render time
         # resolve the queue eagerly (marks the host function as needing it)
         q_eager, _ = self._stream(ctx, f, ln.cfg[3] if len(ln.cfg) > 3 else None)
         tmap: dict[str, str] = {}
@@ -1059,7 +1066,7 @@ class FileTranslator:
             kargs: list[str] = []
             for i, (a, b2) in enumerate(ln.args):
                 txt = r(a, b2)
-                if self._needs_hoist(a, b2):
+                if self._needs_hoist(a, b2, locals_):
                     nm = f"{pnames[i]}_arg" if i < len(pnames) else f"arg{i}_"
                     hoist.append(f"auto {nm} = {txt};")
                     kargs.append(nm)
@@ -1136,14 +1143,14 @@ class FileTranslator:
         if not ln.cfg or len(ln.cfg) < 2:
             self.diags.error(f, ln.stmt[0], "LAUNCH-CONFIG", "kernel launch without grid/block configuration")
 
-    def _needs_hoist(self, a: int, b: int) -> bool:
+    def _needs_hoist(self, a: int, b: int, locals_: set[str]) -> bool:
         f = self.f
         if b - a == 1:
             k = f.kind(a)
             if k in (K.NUMBER, K.STRING, K.CHAR):
                 return False
             if f.is_ident(a):
-                return f.t(a) not in self._locals and f.t(a) not in ("true", "false", "nullptr")
+                return f.t(a) not in locals_ and f.t(a) not in ("true", "false", "nullptr")
         for x in range(a, b):
             t = f.t(x)
             if t == "(" and f.is_ident(x - 1) and f.t(x - 1) not in ("sizeof",):
@@ -1151,7 +1158,7 @@ class FileTranslator:
             if t in ("this", "->", "new", "++", "--", "=", "+=", "-="):
                 return True
             if f.is_ident(x) and f.t(x - 1) not in (".", "->", "::") and f.t(x + 1) not in ("::", "(") \
-                    and t not in self._locals and t not in TYPE_KEYWORDS and not t[0].isupper() \
+                    and t not in locals_ and t not in TYPE_KEYWORDS and not t[0].isupper() \
                     and t not in ("sizeof", "true", "false", "nullptr"):
                 return True
         return False

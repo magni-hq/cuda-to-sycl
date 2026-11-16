@@ -170,7 +170,38 @@ def parse(f: SourceFile) -> Unit:
     for fn in u.functions:
         if fn.body:
             _scan_body(f, u, fn)
+    _scan_global_launches(f, u)
     return u
+
+
+class _FileScope:
+    """Stand-in 'function' for code outside any function body (e.g. a lambda
+    in a namespace-scope initializer)."""
+    is_device_code = False
+
+    def __init__(self, f: SourceFile):
+        self.body = (-1, len(f.sig))
+
+
+def _scan_global_launches(f: SourceFile, u: Unit) -> None:
+    bodies = sorted(fn.body for fn in u.functions if fn.body)
+    scope = _FileScope(f)
+    bi = 0
+    p = 0
+    while p < len(f.sig) - 1:
+        while bi < len(bodies) and bodies[bi][1] < p:
+            bi += 1
+        if bi < len(bodies) and bodies[bi][0] <= p <= bodies[bi][1]:
+            p = bodies[bi][1] + 1
+            continue
+        if f.t(p) == "<<" and f.t(p + 1) == "<" and f.adjacent(p, p + 1):
+            ln = _launch(f, scope, p)
+            if ln is not None:
+                ln.func = None
+                u.launches.append(ln)
+                p = ln.stmt[1]
+                continue
+        p += 1
 
 
 def _scan_scope(f: SourceFile, u: Unit, a: int, b: int, in_class: bool, qual: str) -> None:

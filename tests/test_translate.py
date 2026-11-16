@@ -774,8 +774,6 @@ def test_launch_in_for_and_lambda():
     assert "<<<" not in t.text
 
 
-@pytest.mark.xfail(strict=True, reason="launches are only collected inside function bodies "
-                   "(parse._scan_body); a lambda in a namespace-scope initializer is skipped")
 def test_launch_in_lambda_at_namespace_scope_uses_default_queue():
     t = T("__global__ void k(int *o) { o[0] = 1; }\nauto g = [](int *o) { k<<<1, 1>>>(o); };\n")
     # no enclosing named function body: launch must still be translated
