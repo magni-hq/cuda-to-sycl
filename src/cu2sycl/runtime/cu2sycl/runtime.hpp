@@ -544,6 +544,14 @@ inline float ptx_add_f32(float *p, float v) {
   CU2SYCL_PTX_SCOPED(Sc, "add.f32 %0, [%1], %2;", : "=f"(r) : "l"(p), "f"(v))
   return r;
 }
+// shared-memory form: generic atomics on shared memory are slower than .shared
+inline float ptx_add_f32_shared(float *p, float v) {
+  float r;
+  unsigned long long a;
+  asm("cvta.to.shared.u64 %0, %1;" : "=l"(a) : "l"(p));
+  asm volatile("atom.relaxed.cta.shared.add.f32 %0, [%1], %2;" : "=f"(r) : "l"(a), "f"(v) : "memory");
+  return r;
+}
 template <sycl::memory_scope Sc>
 inline unsigned long long ptx_cas_b64(void *p, unsigned long long e, unsigned long long d) {
   unsigned long long r;
@@ -558,7 +566,10 @@ template <sycl::access::address_space S = sycl::access::address_space::generic_s
 inline T atomic_add(T *p, U v) {
 #if defined(__SYCL_DEVICE_ONLY__) && defined(__NVPTX__)
   if constexpr (std::is_same_v<std::remove_cv_t<T>, float>) {
-    return ptx_add_f32<Sc>(p, static_cast<float>(v));
+    if constexpr (S == sycl::access::address_space::local_space)
+      return ptx_add_f32_shared(p, static_cast<float>(v));
+    else
+      return ptx_add_f32<Sc>(p, static_cast<float>(v));
   } else
 #endif
   {
@@ -587,7 +598,13 @@ inline unsigned int atomic_inc(unsigned int *p, unsigned int limit) {
 #if defined(__SYCL_DEVICE_ONLY__) && defined(__NVPTX__)
   // atom.inc has CUDA's wraparound semantics; a CAS loop serializes badly
   unsigned int res;
-  CU2SYCL_PTX_SCOPED_U32(Sc, "inc.u32 %0, [%1], %2;", : "=r"(res) : "l"(p), "r"(limit))
+  if constexpr (S == sycl::access::address_space::local_space) {
+    unsigned long long a;
+    asm("cvta.to.shared.u64 %0, %1;" : "=l"(a) : "l"(p));
+    asm volatile("atom.relaxed.cta.shared.inc.u32 %0, [%1], %2;" : "=r"(res) : "l"(a), "r"(limit) : "memory");
+  } else {
+    CU2SYCL_PTX_SCOPED_U32(Sc, "inc.u32 %0, [%1], %2;", : "=r"(res) : "l"(p), "r"(limit))
+  }
   return res;
 #endif
   auto r = aref<S, Sc>(p);
@@ -601,7 +618,13 @@ template <sycl::access::address_space S = sycl::access::address_space::generic_s
 inline unsigned int atomic_dec(unsigned int *p, unsigned int limit) {
 #if defined(__SYCL_DEVICE_ONLY__) && defined(__NVPTX__)
   unsigned int res;
-  CU2SYCL_PTX_SCOPED_U32(Sc, "dec.u32 %0, [%1], %2;", : "=r"(res) : "l"(p), "r"(limit))
+  if constexpr (S == sycl::access::address_space::local_space) {
+    unsigned long long a;
+    asm("cvta.to.shared.u64 %0, %1;" : "=l"(a) : "l"(p));
+    asm volatile("atom.relaxed.cta.shared.dec.u32 %0, [%1], %2;" : "=r"(res) : "l"(a), "r"(limit) : "memory");
+  } else {
+    CU2SYCL_PTX_SCOPED_U32(Sc, "dec.u32 %0, [%1], %2;", : "=r"(res) : "l"(p), "r"(limit))
+  }
   return res;
 #endif
   auto r = aref<S, Sc>(p);
