@@ -1708,6 +1708,65 @@ def test_void_cast_of_status_api_and_isnanf_and_unsupported_apis():
     assert [d.level for d in t.diags.items if d.code == "COOP-GRID"] == ["warning", "warning"]
 
 
+# ---------------------------------------------------------------------------
+# cudaLaunchKernelEx / programmatic dependent launch
+
+LEX_KERNEL = ("__global__ void k(const int * in, int * out, int a) {\n"
+              "    extern __shared__ int tmp[];\n"
+              "    cudaGridDependencySynchronize();\n"
+              "    tmp[threadIdx.x] = in[threadIdx.x]; __syncthreads();\n"
+              "    cudaTriggerProgrammaticLaunchCompletion();\n"
+              "    out[threadIdx.x] = tmp[0] + a;\n"
+              "}\n")
+
+
+def test_launch_kernel_ex_direct_call_is_a_launch():
+    t = T(LEX_KERNEL +
+          "int run(const int * in, int * out, cudaStream_t s) {\n"
+          "    cudaLaunchAttribute attr;\n"
+          "    attr.id = cudaLaunchAttributeProgrammaticStreamSerialization;\n"
+          "    attr.val.programmaticStreamSerializationAllowed = 1;\n"
+          "    cudaLaunchConfig_t cfg = {};\n"
+          "    cfg.gridDim = dim3(4); cfg.blockDim = dim3(64); cfg.dynamicSmemBytes = 256;\n"
+          "    cfg.stream = s; cfg.attrs = &attr; cfg.numAttrs = 1;\n"
+          "    CUDA_CHECK(cudaLaunchKernelEx(&cfg, k, in, out, 3));\n"
+          "    return 0;\n"
+          "}\n")
+    code = code_only(t.text)
+    assert "cudaLaunchKernelEx" not in code
+    assert "const auto &cfg_ex_ = cfg;" in code
+    assert "cu2sycl::stream(cfg_ex_.stream)" in code
+    assert "sycl::range<1>((cfg_ex_.dynamicSmemBytes + 15) / 16)" in code
+    assert "sycl::nd_range<3>(sycl::range<3>(grid_ex_) * sycl::range<3>(block_ex_), sycl::range<3>(block_ex_))" in code
+    assert "k(in, out, 3, item, &dyn_smem_acc[0]);" in code
+    # device-side PDL calls are no-ops, not diagnostics
+    assert "cudaGridDependencySynchronize" not in code and "cudaTriggerProgrammatic" not in code
+    assert "DEVICE-API" not in t.codes and "UNSUPPORTED-API" not in t.codes
+
+
+def test_launch_kernel_ex_status_forms():
+    t = T("template <typename T> __global__ void z(T * x) { x[threadIdx.x] = 0; }\n"
+          "cudaError_t a(float * x, cudaLaunchConfig_t * c) { return cudaLaunchKernelEx(c, z<float>, x); }\n"
+          "void b(float * x, const cudaLaunchConfig_t & c, bool f) {\n"
+          "    cudaError_t e = cudaLaunchKernelEx(&c, &z<float>, x);\n"
+          "    if (f) e = cudaLaunchKernelEx(&c, z<float>, x);\n"
+          "}\n")
+    code = code_only(t.text)
+    assert "cudaLaunchKernelEx" not in code
+    assert "const auto &cfg_ex_ = *(c);" in code and "return 0;" in code
+    assert "int e = 0;" in code
+    assert re.search(r"if \(f\) \{\s*\{.*e = 0;\s*\}", code, re.S)
+    assert code.count("z<float>(x, item);") == 3
+
+
+def test_launch_kernel_ex_in_expression_is_reported():
+    t = T(LEX_KERNEL +
+          "bool run(const int * in, int * out, cudaLaunchConfig_t c) {\n"
+          "    return cudaLaunchKernelEx(&c, k, in, out, 1) == cudaSuccess;\n"
+          "}\n")
+    assert "UNSUPPORTED-API" in t.codes
+
+
 def test_fp8_header_and_types_used_in_kernel():
     t = T("#include <cuda_fp8.h>\n"
           "__global__ void k(const unsigned char * q, float * o, const __nv_fp8x2_e4m3 * p, float2 * o2) {\n"

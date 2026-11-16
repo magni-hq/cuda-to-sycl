@@ -251,4 +251,7 @@ NOOP_APIS = {
     "cudaDeviceSetLimit", "cudaFuncSetSharedMemConfig",
     "cudaThreadSetCacheConfig", "cudaCtxResetPersistingL2Cache",
 }
+# Device-side programmatic-dependent-launch calls: no-ops (in-order queues
+# already order a kernel after its predecessor).
+PDL_DEVICE_NOOPS = {"cudaGridDependencySynchronize", "cudaTriggerProgrammaticLaunchCompletion"}
 STATUS_APIS = {"cudaGetLastError": "0", "cudaPeekAtLastError": "0"}
