@@ -1,0 +1,760 @@
+{
+ "llama_commit": "c7518dbec59281c430ca5278ab4e60eadbc88b13",
+ "files": 306,
+ "lines": 52209,
+ "template_instance_files": 135,
+ "translate_seconds": 24.4,
+ "kernels": 166,
+ "kernel_features": {
+  "tensor-core MMA (mma.cuh / ldmatrix / wmma)": 7,
+  "inline PTX (asm)": 8,
+  "cp.async / TMA": 2,
+  "cooperative grid sync": 1,
+  "fp8 / fp4 types": 8,
+  "int8 SIMD intrinsics (dp4a, vsub4, ...)": 8,
+  "half/bf16 arithmetic (fp16 shim)": 22,
+  "half/bf16 storage & conversion (fp16 shim)": 40
+ },
+ "kernels_without_hard_blockers": 149,
+ "kernels_hard_blocked": [
+  "conv2d.cu::conv2d_implicit_gemm_f16",
+  "conv3d.cu::conv3d_implicit_gemm_f16",
+  "convert.cu::dequantize_block_nvfp4",
+  "fattn-mma-f16.cuh::flash_attn_ext_f16",
+  "fattn-vec.cuh::flash_attn_ext_vec",
+  "lightning-indexer.cu::lightning_indexer_kernel_mma",
+  "lightning-indexer.cu::lightning_indexer_kernel_tile",
+  "lightning-indexer.cu::lightning_indexer_kernel_vec",
+  "mmf.cuh::mul_mat_f",
+  "mmq-few.cu::mul_mat_q_few",
+  "mmq.cuh::mul_mat_q",
+  "mmvf.cu::mul_mat_vec_f",
+  "mmvq.cu::mul_mat_vec_q",
+  "mmvq.cu::mul_mat_vec_q_moe",
+  "quantize.cu::quantize_mmq_mxfp4",
+  "quantize.cu::quantize_mmq_nvfp4",
+  "softmax.cu::soft_max_f32_parallelize_cols"
+ ],
+ "host_feature_files": {
+  "cuBLAS / cuBLASLt": 9,
+  "CUB / thrust / CCCL": 6,
+  "NCCL": 3,
+  "driver API / VMM (cuMem*)": 2,
+  "cudaLaunchKernelEx / PDL": 2,
+  "CUDA graphs": 2,
+  "peer access / P2P copies": 1,
+  "cooperative launch": 1
+ },
+ "translator_diagnostics": {
+  "note:SHM-GROUPLOCAL": 57,
+  "warning:UNSUPPORTED-API": 38,
+  "warning:CUDA-ARCH": 25,
+  "note:NOOP": 13,
+  "error:DYN-PARALLELISM": 3,
+  "warning:DEVICE-API": 2,
+  "error:COOP-GRID": 2,
+  "warning:PARTIAL-MASK": 1,
+  "warning:UNKNOWN-KERNEL": 1
+ },
+ "frontend": {
+  "tus": 208,
+  "pass": 0,
+  "passing": [],
+  "template_instances": 135,
+  "template_instances_pass": 0,
+  "by_category": {
+   "cuBLAS / cuBLASLt": {
+    "tus": 208,
+    "errors": 3394,
+    "sites": 82
+   },
+   "driver API / VMM": {
+    "tus": 208,
+    "errors": 220,
+    "sites": 13
+   },
+   "other (translation/type errors)": {
+    "tus": 208,
+    "errors": 16891,
+    "sites": 296
+   },
+   "other CUDA runtime API": {
+    "tus": 208,
+    "errors": 5800,
+    "sites": 353
+   },
+   "int8 SIMD intrinsics": {
+    "tus": 127,
+    "errors": 3442,
+    "sites": 48
+   },
+   "launch attributes / PDL / occupancy": {
+    "tus": 101,
+    "errors": 101,
+    "sites": 2
+   },
+   "CUDA graphs": {
+    "tus": 1,
+    "errors": 1,
+    "sites": 1
+   }
+  },
+  "total_errors": 29849,
+  "total_sites": 795,
+  "top_other_errors": [
+   [
+    "use of undeclared identifier '\u2026'",
+    8936
+   ],
+   [
+    "no matching function for call to '\u2026'",
+    4672
+   ],
+   [
+    "no matching constructor for initialization of '\u2026'",
+    3946
+   ],
+   [
+    "default initialization of an object of const type '\u2026'",
+    2486
+   ],
+   [
+    "address of overloaded function '\u2026' does not match required type '\u2026'",
+    768
+   ],
+   [
+    "cannot initialize a member subobject of type '\u2026' with an lvalue of type '\u2026'",
+    416
+   ],
+   [
+    "constexpr variable '\u2026' must be initialized by a constant expression",
+    396
+   ],
+   [
+    "call to deleted constructor of '\u2026'",
+    312
+   ],
+   [
+    "too few arguments to function call, expected 2, have 1",
+    238
+   ],
+   [
+    "assigning to '\u2026' (aka '\u2026') from incompatible type '\u2026'",
+    159
+   ],
+   [
+    "static assertion failed due to requirement '\u2026': The specified type is not device copyable",
+    134
+   ],
+   [
+    "expected expression",
+    114
+   ],
+   [
+    "call to implicitly-deleted copy constructor of '\u2026'",
+    66
+   ],
+   [
+    "no matching function for call to object of type '\u2026'",
+    16
+   ],
+   [
+    "unknown type name '\u2026'",
+    12
+   ]
+  ],
+  "top_missing_names": [
+   [
+    "__CUDA_ARCH__",
+    4515
+   ],
+   [
+    "forward",
+    4141
+   ],
+   [
+    "ggml_cuda_mmq_util_funcs",
+    3322
+   ],
+   [
+    "item",
+    2922
+   ],
+   [
+    "__vsub4",
+    1902
+   ],
+   [
+    "__vcmpne4",
+    1540
+   ],
+   [
+    "cudaGetErrorString",
+    1032
+   ],
+   [
+    "CUBLAS_STATUS_SUCCESS",
+    850
+   ],
+   [
+    "sycl::range<3>",
+    624
+   ],
+   [
+    "cublasHandle_t",
+    421
+   ],
+   [
+    "launch_fattn",
+    399
+   ],
+   [
+    "CUresult",
+    209
+   ],
+   [
+    "CUBLAS_TENSOR_OP_MATH",
+    209
+   ],
+   [
+    "cublasStatus_t",
+    208
+   ],
+   [
+    "CUBLAS_STATUS_NOT_INITIALIZED",
+    208
+   ],
+   [
+    "CUBLAS_STATUS_ALLOC_FAILED",
+    208
+   ],
+   [
+    "CUBLAS_STATUS_INVALID_VALUE",
+    208
+   ],
+   [
+    "CUBLAS_STATUS_ARCH_MISMATCH",
+    208
+   ],
+   [
+    "CUBLAS_STATUS_MAPPING_ERROR",
+    208
+   ],
+   [
+    "CUBLAS_STATUS_EXECUTION_FAILED",
+    208
+   ],
+   [
+    "CUBLAS_STATUS_INTERNAL_ERROR",
+    208
+   ],
+   [
+    "CUBLAS_STATUS_NOT_SUPPORTED",
+    208
+   ],
+   [
+    "__trap",
+    208
+   ],
+   [
+    "ggml_cuda_mmq_get_util_funcs",
+    132
+   ],
+   [
+    "cudaOccupancyMaxActiveBlocksPerMultiprocessor",
+    100
+   ]
+  ],
+  "first_error": [
+   [
+    "error: unknown type name 'cublasStatus_t'",
+    208
+   ]
+  ]
+ },
+ "nsys_device_time": {
+  "rms_norm/cuda": {
+   "launches": 211,
+   "avg_us": 14.58,
+   "median_us": 14.56
+  },
+  "rms_norm/cu2sycl": {
+   "launches": 211,
+   "avg_us": 18.78,
+   "median_us": 18.75
+  },
+  "rms_norm/sycl": {
+   "launches": 211,
+   "avg_us": 20.45,
+   "median_us": 20.42
+  },
+  "rope/cuda": {
+   "launches": 211,
+   "avg_us": 29.57,
+   "median_us": 29.54
+  },
+  "rope/cu2sycl": {
+   "launches": 211,
+   "avg_us": 38.55,
+   "median_us": 38.59
+  },
+  "rope/sycl": {
+   "launches": 211,
+   "avg_us": 38.5,
+   "median_us": 38.59
+  },
+  "quantize_q8_1/cuda": {
+   "launches": 211,
+   "avg_us": 22.86,
+   "median_us": 22.85
+  },
+  "quantize_q8_1/cu2sycl": {
+   "launches": 211,
+   "avg_us": 39.08,
+   "median_us": 39.04
+  },
+  "quantize_q8_1/sycl": {
+   "launches": 211,
+   "avg_us": 56.76,
+   "median_us": 56.77
+  },
+  "quantize_q8_1/cu2sycl_alt": {
+   "launches": 211,
+   "avg_us": 37.48,
+   "median_us": 37.41
+  }
+ },
+ "kernel_bench": {
+  "gpu": "NVIDIA L4, 610.57.04",
+  "rounds": 5,
+  "iters": 200,
+  "kernels": {
+   "rms_norm": {
+    "cuda": {
+     "built": true,
+     "rc": [
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "best_us": 14.352,
+     "median_us": 14.376,
+     "times_us": [
+      14.445,
+      14.397,
+      14.376,
+      14.352,
+      14.359
+     ],
+     "check": {
+      "ok": true,
+      "max_err": 0.0,
+      "n_bad": 0,
+      "nan_mismatch": 0,
+      "n": 2097152
+     }
+    },
+    "cu2sycl": {
+     "built": true,
+     "rc": [
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "best_us": 18.469,
+     "median_us": 18.478,
+     "times_us": [
+      18.478,
+      18.469,
+      18.472,
+      18.492,
+      18.491
+     ],
+     "check": {
+      "ok": true,
+      "max_err": 0.0,
+      "n_bad": 0,
+      "nan_mismatch": 0,
+      "n": 2097152
+     }
+    },
+    "sycl": {
+     "built": true,
+     "rc": [
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "best_us": 20.058,
+     "median_us": 20.068,
+     "times_us": [
+      20.058,
+      20.06,
+      20.068,
+      20.124,
+      20.07
+     ],
+     "check": {
+      "ok": true,
+      "max_err": 1.3495850363409512e-07,
+      "n_bad": 0,
+      "nan_mismatch": 0,
+      "n": 2097152
+     }
+    }
+   },
+   "softmax": {
+    "cuda": {
+     "built": true,
+     "rc": [
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "best_us": 569.881,
+     "median_us": 570.242,
+     "times_us": [
+      570.242,
+      569.881,
+      570.71,
+      570.116,
+      570.856
+     ],
+     "check": {
+      "ok": true,
+      "max_err": 0.0,
+      "n_bad": 0,
+      "nan_mismatch": 0,
+      "n": 16777216
+     }
+    },
+    "cu2sycl": {
+     "built": true,
+     "rc": [
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "best_us": 570.405,
+     "median_us": 571.165,
+     "times_us": [
+      571.299,
+      571.189,
+      571.165,
+      570.927,
+      570.405
+     ],
+     "check": {
+      "ok": true,
+      "max_err": 0.0,
+      "n_bad": 0,
+      "nan_mismatch": 0,
+      "n": 16777216
+     }
+    },
+    "sycl": {
+     "built": true,
+     "rc": [
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "best_us": 543.257,
+     "median_us": 543.639,
+     "times_us": [
+      543.886,
+      543.257,
+      543.262,
+      543.639,
+      544.842
+     ],
+     "check": {
+      "ok": true,
+      "max_err": 2.4295894352218917e-07,
+      "n_bad": 0,
+      "nan_mismatch": 0,
+      "n": 16777216
+     }
+    }
+   },
+   "rope": {
+    "cuda": {
+     "built": true,
+     "rc": [
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "best_us": 26.293,
+     "median_us": 26.308,
+     "times_us": [
+      26.293,
+      26.301,
+      26.333,
+      26.308,
+      26.352
+     ],
+     "check": {
+      "ok": true,
+      "max_err": 0.0,
+      "n_bad": 0,
+      "nan_mismatch": 0,
+      "n": 2097152
+     }
+    },
+    "cu2sycl": {
+     "built": true,
+     "rc": [
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "best_us": 26.892,
+     "median_us": 26.92,
+     "times_us": [
+      26.92,
+      26.978,
+      26.907,
+      26.892,
+      26.95
+     ],
+     "check": {
+      "ok": true,
+      "max_err": 0.0,
+      "n_bad": 0,
+      "nan_mismatch": 0,
+      "n": 2097152
+     }
+    },
+    "sycl": {
+     "built": true,
+     "rc": [
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "best_us": 27.024,
+     "median_us": 27.041,
+     "times_us": [
+      27.04,
+      27.086,
+      27.024,
+      27.041,
+      27.102
+     ],
+     "check": {
+      "ok": true,
+      "max_err": 0.0,
+      "n_bad": 0,
+      "nan_mismatch": 0,
+      "n": 2097152
+     }
+    }
+   },
+   "dequant_q4_0": {
+    "cuda": {
+     "built": true,
+     "rc": [
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "best_us": 314.437,
+     "median_us": 314.547,
+     "times_us": [
+      314.569,
+      314.607,
+      314.437,
+      314.547,
+      314.54
+     ],
+     "check": {
+      "ok": true,
+      "max_err": 0.0,
+      "n_bad": 0,
+      "nan_mismatch": 0,
+      "n": 16777216
+     }
+    },
+    "cu2sycl": {
+     "built": true,
+     "rc": [
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "best_us": 314.189,
+     "median_us": 314.953,
+     "times_us": [
+      314.189,
+      314.953,
+      314.803,
+      316.398,
+      316.739
+     ],
+     "check": {
+      "ok": true,
+      "max_err": 5.959191456903128e-06,
+      "n_bad": 0,
+      "nan_mismatch": 0,
+      "n": 16777216
+     }
+    },
+    "sycl": {
+     "built": true,
+     "rc": [
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "best_us": 314.677,
+     "median_us": 316.808,
+     "times_us": [
+      314.677,
+      315.002,
+      316.808,
+      316.907,
+      317.238
+     ],
+     "check": {
+      "ok": true,
+      "max_err": 5.959191456903128e-06,
+      "n_bad": 0,
+      "nan_mismatch": 0,
+      "n": 16777216
+     }
+    }
+   },
+   "quantize_q8_1": {
+    "cuda": {
+     "built": true,
+     "rc": [
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "best_us": 22.946,
+     "median_us": 22.966,
+     "times_us": [
+      22.946,
+      22.966,
+      22.965,
+      22.993,
+      23.022
+     ],
+     "check": {
+      "ok": true,
+      "q_mismatch": 0,
+      "n_q": 2097152,
+      "d_max_rel": 0.0,
+      "s_max_rel": 0.0
+     }
+    },
+    "cu2sycl": {
+     "built": true,
+     "rc": [
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "best_us": 39.716,
+     "median_us": 39.8,
+     "times_us": [
+      39.716,
+      39.8,
+      39.836,
+      39.783,
+      39.824
+     ],
+     "check": {
+      "ok": true,
+      "q_mismatch": 0,
+      "n_q": 2097152,
+      "d_max_rel": 0.0,
+      "s_max_rel": 0.0
+     }
+    },
+    "cu2sycl_alt": {
+     "built": true,
+     "rc": [
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "best_us": 38.071,
+     "median_us": 38.094,
+     "times_us": [
+      38.082,
+      38.071,
+      38.094,
+      38.273,
+      38.118
+     ],
+     "check": {
+      "ok": true,
+      "q_mismatch": 0,
+      "n_q": 2097152,
+      "d_max_rel": 0.0,
+      "s_max_rel": 0.0
+     }
+    },
+    "sycl": {
+     "built": true,
+     "rc": [
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "best_us": 53.289,
+     "median_us": 53.307,
+     "times_us": [
+      53.326,
+      53.307,
+      53.289,
+      53.305,
+      53.351
+     ],
+     "check": {
+      "ok": true,
+      "q_mismatch": 0,
+      "n_q": 2097152,
+      "d_max_rel": 0.0,
+      "s_max_rel": 0.192138671875
+     }
+    }
+   }
+  }
+ }
+}
