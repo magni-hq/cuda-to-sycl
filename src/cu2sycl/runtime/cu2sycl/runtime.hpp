@@ -315,6 +315,16 @@ inline void memcpy(sycl::queue &q, void *dst, const void *src, std::size_t n) { 
 inline void memset(sycl::queue &q, void *p, int v, std::size_t n) { q.memset(p, v, n); }
 #endif
 inline void memcpy(sycl::queue *q, void *dst, const void *src, std::size_t n) { memcpy(stream(q), dst, src, n); }
+// cudaMemcpy(..., cudaMemcpyDefault): device-to-device copies do not block the
+// host in CUDA; anything touching host memory does.
+inline void memcpy_auto(sycl::queue &q, void *dst, const void *src, std::size_t n) {
+  const auto ctx = q.get_context();
+  if (sycl::get_pointer_type(dst, ctx) == sycl::usm::alloc::device &&
+      sycl::get_pointer_type(src, ctx) == sycl::usm::alloc::device)
+    memcpy(q, dst, src, n);
+  else
+    q.memcpy(dst, src, n).wait();
+}
 inline void memset(sycl::queue *q, void *p, int v, std::size_t n) { memset(stream(q), p, v, n); }
 
 // ---------------------------------------------------------------------------
@@ -540,7 +550,7 @@ inline unsigned long long ptx_cas_b64(void *p, unsigned long long e, unsigned lo
   CU2SYCL_PTX_SCOPED(Sc, "cas.b64 %0, [%1], %2, %3;", : "=l"(r) : "l"(p), "l"(e), "l"(d))
   return r;
 }
-#undef CU2SYCL_PTX_SCOPED
+#define CU2SYCL_PTX_SCOPED_U32 CU2SYCL_PTX_SCOPED
 #endif
 
 template <sycl::access::address_space S = sycl::access::address_space::generic_space,
@@ -574,6 +584,12 @@ inline T atomic_cas(T *p, U expected, V desired) {
 template <sycl::access::address_space S = sycl::access::address_space::generic_space,
           sycl::memory_scope Sc = sycl::memory_scope::device>
 inline unsigned int atomic_inc(unsigned int *p, unsigned int limit) {
+#if defined(__SYCL_DEVICE_ONLY__) && defined(__NVPTX__)
+  // atom.inc has CUDA's wraparound semantics; a CAS loop serializes badly
+  unsigned int res;
+  CU2SYCL_PTX_SCOPED_U32(Sc, "inc.u32 %0, [%1], %2;", : "=r"(res) : "l"(p), "r"(limit))
+  return res;
+#endif
   auto r = aref<S, Sc>(p);
   unsigned int old = r.load();
   while (!r.compare_exchange_weak(old, old >= limit ? 0u : old + 1u)) {
@@ -583,6 +599,11 @@ inline unsigned int atomic_inc(unsigned int *p, unsigned int limit) {
 template <sycl::access::address_space S = sycl::access::address_space::generic_space,
           sycl::memory_scope Sc = sycl::memory_scope::device>
 inline unsigned int atomic_dec(unsigned int *p, unsigned int limit) {
+#if defined(__SYCL_DEVICE_ONLY__) && defined(__NVPTX__)
+  unsigned int res;
+  CU2SYCL_PTX_SCOPED_U32(Sc, "dec.u32 %0, [%1], %2;", : "=r"(res) : "l"(p), "r"(limit))
+  return res;
+#endif
   auto r = aref<S, Sc>(p);
   unsigned int old = r.load();
   while (!r.compare_exchange_weak(old, (old == 0u || old > limit) ? limit : old - 1u)) {

@@ -700,7 +700,7 @@ def test_memcpy_memset():
 def test_api_in_expression_returns_status():
     t = T("int h(float *d) { cudaError_t e = cudaMemcpy(d, d, 4, cudaMemcpyDefault);\n"
           " if (cudaDeviceSynchronize() != cudaSuccess) return 1; return e; }\n")
-    assert "int e = (q.memcpy(d, d, 4).wait(), 0);" in t.text
+    assert "int e = (cu2sycl::memcpy_auto(q, d, d, 4), 0);" in t.text
     assert "if ((cu2sycl::device_synchronize(), 0) != 0) return 1;" in t.text
 
 

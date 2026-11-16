@@ -1128,6 +1128,9 @@ class FileTranslator:
                 wait = "" if d2d and self._no_streams() else ".wait()"
                 if not wait:
                     return (lambda r: self._async_op("memcpy", q, A(r, 0), A(r, 1), A(r, 2))), True
+                if kind == "cudaMemcpyDefault" and self._no_streams() and self.opts.eventless:
+                    # direction unknown statically: decided from the pointers at run time
+                    return (lambda r: f"cu2sycl::memcpy_auto({q}, {A(r, 0)}, {A(r, 1)}, {A(r, 2)})"), True
                 return (lambda r: f"{q}.memcpy({A(r, 0)}, {A(r, 1)}, {A(r, 2)}){wait}"), True
             q, _ = self._stream(ctx, f, stream_arg(4))
             return (lambda r: self._async_op("memcpy", q, A(r, 0), A(r, 1), A(r, 2))), True
