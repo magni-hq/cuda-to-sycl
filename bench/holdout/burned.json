@@ -1,0 +1,26 @@
+{
+ "_rule": "A hold-out program is burned when the translator is changed because of a defect that program exposed. Burned programs stay in the set; reports give clean-set aggregates (burned excluded) next to the full-set aggregates. See README.md.",
+ "burned": [
+  {
+   "name": "heat",
+   "date": "2026-11-16",
+   "bug_class": "3a: a dim3 launch configuration not declared as 'dim3 name' in the launching function (reference parameter, auto, struct member) was emitted as a scalar sycl::range extent; the translation did not compile",
+   "found_by": "agent-port benchmark (bench/agentport): cu2sycl's translation failed to build on Modal",
+   "fixed_in": "fix/holdout-bug-classes (synthetic repro tests/programs/dim3_indirect.cu)"
+  },
+  {
+   "name": "lrn",
+   "date": "2026-11-16",
+   "bug_class": "3b: a launch with more than INT_MAX work-items aborts under DPC++'s default -fsycl-id-queries-fit-in-int, with no translator diagnostic; 3d (agent-reported): an f-suffixed math call left unqualified in device code",
+   "found_by": "agent-port benchmark (bench/agentport): cu2sycl's translation aborted at run time; an agent port reported the unqualified call",
+   "fixed_in": "fix/holdout-bug-classes (ID-RANGE-INT diagnostic + README note; template f-math mapping; unit tests)"
+  },
+  {
+   "name": "michalewicz",
+   "date": "2026-11-16",
+   "bug_class": "3c: __nv_atomic_load_n behind a CUDA_VERSION guard passed through untranslated, with no diagnostic",
+   "found_by": "agent-port benchmark (bench/agentport): reported by an agent reviewing cu2sycl's translation",
+   "fixed_in": "fix/holdout-bug-classes (cu2sycl::nv_atomic_* runtime, VERSION-GUARD diagnostic; tests/programs/nv_atomics.cu)"
+  }
+ ]
+}
