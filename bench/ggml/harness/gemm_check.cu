@@ -1,0 +1,85 @@
+// cuBLAS GEMM check for cu2sycl/cublas.hpp: the GEMM shapes ggml issues
+// (dst = src0^T * src1, column-major), run through cuBLAS natively and through
+// the translated program.  Writes every result matrix to out.bin and prints
+// time_us=<mean per call> for each case.
+//   usage: gemm_check [iters]
+#include <cuda_runtime.h>
+#include <cuda_fp16.h>
+#include <cublas_v2.h>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <vector>
+
+#define CB(x) do { cublasStatus_t s_ = (x); if (s_ != CUBLAS_STATUS_SUCCESS) { \
+  printf("cublas error %d at line %d\n", (int)s_, __LINE__); exit(1); } } while (0)
+
+struct Case { const char *name; int m, n, k, batch; bool f16; };
+
+int main(int argc, char **argv) {
+  const int iters = argc > 1 ? atoi(argv[1]) : 20;
+  const Case cases[] = {
+      {"sgemm_2048", 2048, 512, 2048, 1, false},       // cublasSgemm (f32 weights)
+      {"gemmex_f16_4096x512x4096", 4096, 512, 4096, 1, true},  // GemmEx f16 -> f32 (prefill matmul)
+      {"gemmex_f16_4096x32x4096", 4096, 32, 4096, 1, true},    // small batch
+      {"strided_f16_kq", 512, 128, 128, 32, true},      // GemmStridedBatchedEx (attention-like)
+  };
+  cublasHandle_t h;
+  CB(cublasCreate(&h));
+  cudaStream_t s;
+  cudaStreamCreate(&s);
+  CB(cublasSetStream(h, s));
+  FILE *out = fopen("out.bin", "wb");
+  for (const Case &c : cases) {
+    const size_t na = (size_t)c.k * c.m * c.batch, nb = (size_t)c.k * c.n * c.batch, nc = (size_t)c.m * c.n * c.batch;
+    std::vector<float> A(na), B(nb);
+    unsigned seed = 12345;
+    for (auto &x : A) { seed = seed * 1664525u + 1013904223u; x = ((seed >> 9) & 0xffff) / 65536.0f - 0.5f; }
+    for (auto &x : B) { seed = seed * 1664525u + 1013904223u; x = ((seed >> 9) & 0xffff) / 65536.0f - 0.5f; }
+    void *dA, *dB;
+    float *dC;
+    const size_t es = c.f16 ? sizeof(__half) : sizeof(float);
+    cudaMalloc(&dA, na * es);
+    cudaMalloc(&dB, nb * es);
+    cudaMalloc(&dC, nc * sizeof(float));
+    if (c.f16) {
+      std::vector<__half> Ah(na), Bh(nb);
+      for (size_t i = 0; i < na; ++i) Ah[i] = __float2half(A[i]);
+      for (size_t i = 0; i < nb; ++i) Bh[i] = __float2half(B[i]);
+      cudaMemcpy(dA, Ah.data(), na * es, cudaMemcpyHostToDevice);
+      cudaMemcpy(dB, Bh.data(), nb * es, cudaMemcpyHostToDevice);
+    } else {
+      cudaMemcpy(dA, A.data(), na * es, cudaMemcpyHostToDevice);
+      cudaMemcpy(dB, B.data(), nb * es, cudaMemcpyHostToDevice);
+    }
+    const float one = 1.f, zero = 0.f;
+    auto run = [&]() {
+      if (!c.f16)
+        CB(cublasSgemm(h, CUBLAS_OP_T, CUBLAS_OP_N, c.m, c.n, c.k, &one, (const float *)dA, c.k,
+                       (const float *)dB, c.k, &zero, dC, c.m));
+      else if (c.batch == 1)
+        CB(cublasGemmEx(h, CUBLAS_OP_T, CUBLAS_OP_N, c.m, c.n, c.k, &one, dA, CUDA_R_16F, c.k, dB, CUDA_R_16F, c.k,
+                        &zero, dC, CUDA_R_32F, c.m, CUBLAS_COMPUTE_32F, CUBLAS_GEMM_DEFAULT_TENSOR_OP));
+      else
+        CB(cublasGemmStridedBatchedEx(h, CUBLAS_OP_T, CUBLAS_OP_N, c.m, c.n, c.k, &one, dA, CUDA_R_16F, c.k,
+                                      (long long)c.k * c.m, dB, CUDA_R_16F, c.k, (long long)c.k * c.n, &zero, dC,
+                                      CUDA_R_32F, c.m, (long long)c.m * c.n, c.batch, CUBLAS_COMPUTE_32F,
+                                      CUBLAS_GEMM_DEFAULT_TENSOR_OP));
+    };
+    run();
+    cudaStreamSynchronize(s);
+    auto t0 = std::chrono::steady_clock::now();
+    for (int i = 0; i < iters; ++i) run();
+    cudaStreamSynchronize(s);
+    const double us = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count() / iters;
+    std::vector<float> C(nc);
+    cudaMemcpy(C.data(), dC, nc * sizeof(float), cudaMemcpyDeviceToHost);
+    fwrite(C.data(), sizeof(float), nc, out);
+    const double gflop = 2.0 * c.m * c.n * c.k * c.batch / 1e9;
+    printf("%s time_us=%.1f tflops=%.2f\n", c.name, us, gflop / us * 1e3);
+    cudaFree(dA); cudaFree(dB); cudaFree(dC);
+  }
+  fclose(out);
+  CB(cublasDestroy(h));
+  return 0;
+}
