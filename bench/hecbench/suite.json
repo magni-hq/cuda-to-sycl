@@ -1,0 +1,2829 @@
+{
+ "hecbench_commit": "4426c9fbdbb5e54b3776bf04a72774f8da4973b3",
+ "benchmarks": [
+  {
+   "name": "ace",
+   "args": "100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../ace-cuda"
+   ],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "adam",
+   "args": "10000 200 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../adam-cuda"
+   ],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "adv",
+   "args": "7 15 8000 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [
+    "-Ddfloat=double",
+    "-Ddlong=int"
+   ],
+   "sycl_flags": [
+    "-Ddfloat=double",
+    "-Ddlong=int",
+    "-I../adv-cuda"
+   ],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "aidw",
+   "args": "100 1 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../aidw-cuda"
+   ],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "aligned-types",
+   "args": "",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "asmooth",
+   "args": "8192 2000 9 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../asmooth-cuda"
+   ],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "asta",
+   "args": "",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "atomicAggregate",
+   "args": "1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "atomicCAS",
+   "args": "10000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "atomicIntrinsics",
+   "args": "27 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../atomicIntrinsics-cuda"
+   ],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "atomicPerf",
+   "args": "1024",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../atomicPerf-cuda"
+   ],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "atomicReduction",
+   "args": "",
+   "cuda_sources": [
+    "reduction.cu"
+   ],
+   "sycl_sources": [
+    "reduction.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "axpby",
+   "args": "1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "babelstream",
+   "args": "",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "backprop",
+   "args": "65536",
+   "cuda_sources": [
+    "backprop.cu",
+    "facetrain.cu",
+    "imagenet.cu",
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "backprop.cpp",
+    "imagenet.cpp",
+    "facetrain.cpp",
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../backprop-cuda"
+   ],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "base64e",
+   "args": "",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../base64e-cuda"
+   ],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "bezier-surface",
+   "args": "-n 8192",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "bh",
+   "args": "100000 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "bilateral",
+   "args": "2960 1440 0.5 0.5 1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../bilateral-cuda"
+   ],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "bincount",
+   "args": "10000000 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../bincount-cuda"
+   ],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "binomial",
+   "args": "",
+   "cuda_sources": [
+    "kernel.cu",
+    "main.cu",
+    "reference.cu"
+   ],
+   "sycl_sources": [
+    "kernel.cpp",
+    "main.cpp",
+    "reference.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "bitonic-sort",
+   "args": "25 2",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "bitpacking",
+   "args": "",
+   "cuda_sources": [
+    "main.cu",
+    "kernels.cu",
+    "utils.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp",
+    "kernels.cpp",
+    "utils.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "bitpermute",
+   "args": "100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../bitpermute-cuda"
+   ],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "blockAccess",
+   "args": "8192 8192 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "bn",
+   "args": "result 10",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../bn-cuda"
+   ],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "bspline-vgh",
+   "args": "",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../bspline-vgh-cuda"
+   ],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "btree",
+   "args": "50000000 50000000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "burger",
+   "args": "8200 8100 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "car",
+   "args": "100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../car-cuda"
+   ],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "cbsfil",
+   "args": "8192 8192 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../cbsfil-cuda"
+   ],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "ced",
+   "args": "-a 0",
+   "cuda_sources": [
+    "main.cu",
+    "kernel_reference.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp",
+    "kernel_reference.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [
+    "-lpthread"
+   ],
+   "deps": []
+  },
+  {
+   "name": "chacha20",
+   "args": "100000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "chemv",
+   "args": "",
+   "cuda_sources": [
+    "kernel.cu",
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "chi2",
+   "args": "4000 400000 2000 2000 256 1000",
+   "cuda_sources": [
+    "chi2.cu"
+   ],
+   "sycl_sources": [
+    "chi2.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../chi2-cuda"
+   ],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "clink",
+   "args": "10",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../clink-cuda"
+   ],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "complex",
+   "args": "10000000 1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "compute-score",
+   "args": "-p=1000",
+   "cuda_sources": [
+    "main.cu",
+    "options.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp",
+    "options.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "concat",
+   "args": "1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "concurrentKernels",
+   "args": "4",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "convolution1D",
+   "args": "134217728 1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "convolutionSeparable",
+   "args": "8192 8192 1000",
+   "cuda_sources": [
+    "main.cu",
+    "conv.cu",
+    "conv_gold.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp",
+    "conv.cpp",
+    "conv_gold.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "cooling",
+   "args": "1000000 1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "crc64",
+   "args": "10 5 33554432",
+   "cuda_sources": [
+    "CRC64.cu",
+    "CRC64Test.cu"
+   ],
+   "sycl_sources": [
+    "CRC64.cpp",
+    "CRC64Test.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "cross",
+   "args": "10000000 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "crs",
+   "args": "10 10",
+   "cuda_sources": [
+    "main.cu",
+    "galois.cu",
+    "jerasure.cu",
+    "GCRSMatrix.cu",
+    "utils.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp",
+    "galois.cpp",
+    "jerasure.cpp",
+    "GCRSMatrix.cpp",
+    "utils.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "dct8x8",
+   "args": "8192 8192 100",
+   "cuda_sources": [
+    "main.cu",
+    "kernels.cu",
+    "DCT8x8_gold.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp",
+    "kernels.cpp",
+    "DCT8x8_gold.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "degrid",
+   "args": "",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [
+    "-DPRECISION=double"
+   ],
+   "sycl_flags": [
+    "-DPRECISION=double"
+   ],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "dense-embedding",
+   "args": "100000 256 1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "dpid",
+   "args": "640 480 0.5 100",
+   "cuda_sources": [
+    "main.cu",
+    "kernels.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp",
+    "kernels.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../dpid-cuda"
+   ],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "dwconv",
+   "args": "128 16 224 224 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [
+    "-I../tensorAccessor-cuda"
+   ],
+   "sycl_flags": [
+    "-I../tensorAccessor-cuda",
+    "-I../dwconv-cuda"
+   ],
+   "ldflags": [],
+   "deps": [
+    "tensorAccessor-cuda"
+   ]
+  },
+  {
+   "name": "ecdh",
+   "args": "50000000 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "eigenvalue",
+   "args": "2048 10000",
+   "cuda_sources": [
+    "main.cu",
+    "reference.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp",
+    "reference.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "entropy",
+   "args": "8192 8192 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../entropy-cuda"
+   ],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "epistasis",
+   "args": "146 31339 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../epistasis-cuda"
+   ],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "expdist",
+   "args": "16384 1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "f8cast",
+   "args": "268435456 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../f8cast-cuda"
+   ],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "fft",
+   "args": "3 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp",
+    "fft.cpp",
+    "fft-opt.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "filter",
+   "args": "100000000 256 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "flip",
+   "args": "3 1024 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../flip-cuda"
+   ],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "floydwarshall",
+   "args": "1024 100 16",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "fluidSim",
+   "args": "10000",
+   "cuda_sources": [
+    "main.cu",
+    "kernels.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp",
+    "kernels.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../fluidSim-cuda"
+   ],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "fpc",
+   "args": "256 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "fresnel",
+   "args": "100",
+   "cuda_sources": [
+    "main.cu",
+    "cosine.cu",
+    "fresnel.cu",
+    "sine.cu",
+    "xchebyshev.cu"
+   ],
+   "sycl_sources": [
+    "cosine.cpp",
+    "fresnel.cpp",
+    "main.cpp",
+    "sine.cpp",
+    "xchebyshev.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "fsm",
+   "args": "65536",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../fsm-cuda"
+   ],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "fwt",
+   "args": "100",
+   "cuda_sources": [
+    "main.cu",
+    "reference.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp",
+    "reference.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "ga",
+   "args": "1000000 1000 11 1",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../ga-cuda"
+   ],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "gabor",
+   "args": "8640 15360 1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../gabor-cuda/"
+   ],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "gamma-correction",
+   "args": "7680 4320 256 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../gamma-correction-cuda"
+   ],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "gaussian",
+   "args": "-q -t -s 4096",
+   "cuda_sources": [
+    "gaussianElim.cu",
+    "utils.cu"
+   ],
+   "sycl_sources": [
+    "gaussianElim.cpp",
+    "utils.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "geglu",
+   "args": "100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../geglu-cuda"
+   ],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "glu",
+   "args": "3 1024 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../glu-cuda"
+   ],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "gmm",
+   "args": "500 data result",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "goulash",
+   "args": "101 5",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../goulash-cuda"
+   ],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "gpp",
+   "args": "benchmark",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../gpp-cuda"
+   ],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "gru2",
+   "args": "1024 32 64 128 3 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../gru2-cuda/"
+   ],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "gsplat4d",
+   "args": "200000 1280 720 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../gsplat4d-cuda"
+   ],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "haccmk",
+   "args": "1000",
+   "cuda_sources": [
+    "haccmk.cu"
+   ],
+   "sycl_sources": [
+    "haccmk.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "heat2d",
+   "args": "4096 4096 1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "hellinger",
+   "args": "100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../hellinger-cuda"
+   ],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "histogram",
+   "args": "--i=100",
+   "cuda_sources": [
+    "histogram_compare.cu"
+   ],
+   "sycl_sources": [
+    "histogram_compare_base.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "hmm",
+   "args": "",
+   "cuda_sources": [
+    "HiddenMarkovModel.cu",
+    "ViterbiCPU.cu",
+    "ViterbiGPU.cu"
+   ],
+   "sycl_sources": [
+    "HiddenMarkovModel.cpp",
+    "ViterbiCPU.cpp",
+    "ViterbiGPU.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "hwt1d",
+   "args": "8388608 100",
+   "cuda_sources": [
+    "main.cu",
+    "kernel.cu",
+    "reference.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp",
+    "kernel.cpp",
+    "reference.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "is",
+   "args": "256 256 256",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../is-cuda"
+   ],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "iso2dfd",
+   "args": "2048 2048 1000",
+   "cuda_sources": [
+    "iso2dfd.cu"
+   ],
+   "sycl_sources": [
+    "iso2dfd.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "jaccard",
+   "args": "1024 512 1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "jacobi",
+   "args": "",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "jenkins-hash",
+   "args": "256 16777216 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "kalman",
+   "args": "1000 100 3 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../kalman-cuda"
+   ],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "keccaktreehash",
+   "args": "",
+   "cuda_sources": [
+    "KeccakF.cu",
+    "KeccakTreeCPU.cu",
+    "KeccakTreeGPU.cu",
+    "Test.cu",
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "KeccakF.cpp",
+    "KeccakTreeCPU.cpp",
+    "KeccakTreeGPU.cpp",
+    "Test.cpp",
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "keogh",
+   "args": "256 20000000 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../keogh-cuda"
+   ],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "knn",
+   "args": "100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "layout",
+   "args": "1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "lfib4",
+   "args": "2000000000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "lif",
+   "args": "10000 32 30000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../lif-cuda"
+   ],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "linearprobing",
+   "args": "16 8",
+   "cuda_sources": [
+    "main.cu",
+    "linearprobing.cu",
+    "test.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp",
+    "linearprobing.cpp",
+    "test.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "lombscargle",
+   "args": "100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "mandelbrot",
+   "args": "1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "marchingCubes",
+   "args": "100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../marchingCubes-cuda"
+   ],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "mask",
+   "args": "512 512 512 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../mask-cuda"
+   ],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "matern",
+   "args": "300 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../matern-cuda"
+   ],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "matrix-rotate",
+   "args": "5000 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "matrixT",
+   "args": "16384 16384 200",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "maxpool3d",
+   "args": "2048 2048 96 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "md5hash",
+   "args": "1 4",
+   "cuda_sources": [
+    "MD5Hash.cu"
+   ],
+   "sycl_sources": [
+    "MD5Hash.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "mdh",
+   "args": "-itmax 100",
+   "cuda_sources": [
+    "main.cu",
+    "WKFUtils.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp",
+    "WKFUtils.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "merge",
+   "args": "100000 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "mergeVS",
+   "args": "1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../mergeVS-cuda"
+   ],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "minkowski",
+   "args": "100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../minkowski-cuda"
+   ],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "mixbench",
+   "args": "8192 1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "mr",
+   "args": "100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I.",
+    "-I../mr-cuda"
+   ],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "mrc",
+   "args": "10000000 1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../mrc-cuda/"
+   ],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "mt",
+   "args": "1000",
+   "cuda_sources": [
+    "genmtrand.cu",
+    "MT.cu",
+    "MT_gold.cu"
+   ],
+   "sycl_sources": [
+    "genmtrand.cpp",
+    "MT.cpp",
+    "MT_gold.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "nbnxm",
+   "args": "10000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../nbnxm-cuda"
+   ],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "nbody",
+   "args": "16000 10",
+   "cuda_sources": [
+    "main.cu",
+    "GSimulation.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp",
+    "GSimulation.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../nbody-cuda"
+   ],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "nqueen",
+   "args": "15 7 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "ntt",
+   "args": "100000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../ntt-cuda"
+   ],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "nw",
+   "args": "16384 10 100",
+   "cuda_sources": [
+    "nw.cu"
+   ],
+   "sycl_sources": [
+    "nw.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../nw-cuda"
+   ],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "overlap",
+   "args": "",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "overlay",
+   "args": "640 480",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "p4",
+   "args": "10000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../p4-cuda"
+   ],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "page-rank",
+   "args": "-n 20000 -i 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../page-rank-cuda"
+   ],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "particle-diffusion",
+   "args": "2000 100",
+   "cuda_sources": [
+    "motionsim.cu"
+   ],
+   "sycl_sources": [
+    "motionsim.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../particle-diffusion-cuda"
+   ],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "pathfinder",
+   "args": "100000 1000 5",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "perlin",
+   "args": "",
+   "cuda_sources": [
+    "main.cu",
+    "noise.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp",
+    "noise.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "perplexity",
+   "args": "10000 50 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../perplexity-cuda"
+   ],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "pnpoly",
+   "args": "100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "pointwise",
+   "args": "100 8 512 64 10",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../pointwise-cuda"
+   ],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "pool",
+   "args": "128 48 224 224 54 54 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../pool-cuda"
+   ],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "present",
+   "args": "100000 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "projectile",
+   "args": "1000",
+   "cuda_sources": [
+    "Projectile.cu"
+   ],
+   "sycl_sources": [
+    "Projectile.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../projectile-cuda"
+   ],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "pso",
+   "args": "30 10000",
+   "cuda_sources": [
+    "main.cpp",
+    "kernel_gpu.cu",
+    "kernel_cpu.cpp"
+   ],
+   "sycl_sources": [
+    "main.cpp",
+    "kernel_gpu.cu",
+    "kernel_cpu.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../pso-cuda"
+   ],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "qem",
+   "args": "100",
+   "cuda_sources": [
+    "main.cu",
+    "gpu_solver.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp",
+    "gpu_solver.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../qem-cuda"
+   ],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "qrg",
+   "args": "100000",
+   "cuda_sources": [
+    "main.cu",
+    "reference.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp",
+    "reference.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "quicksort",
+   "args": "10 2048 2048",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "radixsort",
+   "args": "1000",
+   "cuda_sources": [
+    "main.cu",
+    "RadixSort.cu",
+    "Scan.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp",
+    "RadixSort.cpp",
+    "Scan.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "rainflow",
+   "args": "100000 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../rainflow-cuda"
+   ],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "randomAccess",
+   "args": "10",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "reverse",
+   "args": "100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "rfs",
+   "args": "100 5000000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "ring",
+   "args": "1 67108864 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "rng-wallace",
+   "args": "1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../rng-wallace-cuda"
+   ],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "romberg",
+   "args": "128 64 1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../romberg-cuda"
+   ],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "rtm8",
+   "args": "100",
+   "cuda_sources": [
+    "rtm8.cu"
+   ],
+   "sycl_sources": [
+    "rtm8.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "s8n",
+   "args": "1513 2048 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../s8n-cuda"
+   ],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "scan",
+   "args": "268435456 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "scan2",
+   "args": "1000 33554432 256",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "scatter",
+   "args": "10000000 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "schur-complement",
+   "args": "4096 32 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../schur-complement-cuda"
+   ],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "score",
+   "args": "100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../score-cuda"
+   ],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "sdma",
+   "args": "100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "secp256k1",
+   "args": "100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "segsort",
+   "args": "",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "shmembench",
+   "args": "1000",
+   "cuda_sources": [
+    "main.cu",
+    "shmem_kernels.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp",
+    "shmem_kernels.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "shuffle",
+   "args": "200000 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "sobol",
+   "args": "1000000 1000 100",
+   "cuda_sources": [
+    "sobol.cu",
+    "sobol_gold.cu",
+    "sobol_gpu.cu",
+    "sobol_primitives.cu"
+   ],
+   "sycl_sources": [
+    "sobol.cpp",
+    "sobol_gold.cpp",
+    "sobol_gpu.cpp",
+    "sobol_primitives.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "sosfil",
+   "args": "100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../sosfil-cuda"
+   ],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "split",
+   "args": "33554432 1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "sssp",
+   "args": "-g 120 -t 1 -w 10 -r 100",
+   "cuda_sources": [
+    "main.cu",
+    "kernel.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp",
+    "kernel.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [
+    "-lpthread"
+   ],
+   "deps": []
+  },
+  {
+   "name": "stddev",
+   "args": "65536 16384 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../stddev-cuda"
+   ],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "stencil1d",
+   "args": "134217728 1000",
+   "cuda_sources": [
+    "stencil_1d.cu"
+   ],
+   "sycl_sources": [
+    "stencil_1d.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "stencil3d",
+   "args": "512 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "storeKVCache",
+   "args": "1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "streamPriority",
+   "args": "300",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../streamPriority-cuda"
+   ],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "svt",
+   "args": "12 1280 720 1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../svt-cuda"
+   ],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "tensorAccessor",
+   "args": "8192 8192 1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../tensorAccessor-cuda"
+   ],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "tensorT",
+   "args": "100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "threadcpy",
+   "args": "100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "threadfence",
+   "args": "100 100000000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "tissue",
+   "args": "32 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "tsa",
+   "args": "1024 1024 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../tsa-cuda"
+   ],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "unfold",
+   "args": "10000000 1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "upsample",
+   "args": "32 64 64 64 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../upsample-cuda"
+   ],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "vanGenuchten",
+   "args": "256 256 256 1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../vanGenuchten-cuda"
+   ],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "vol2col",
+   "args": "1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../vol2col-cuda"
+   ],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "wedford",
+   "args": "512 512 8192 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../wedford-cuda"
+   ],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "wenofv",
+   "args": "256 256 64 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../wenofv-cuda"
+   ],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "winograd",
+   "args": "",
+   "cuda_sources": [
+    "main.cu",
+    "utils.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp",
+    "utils.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "wyllie",
+   "args": "8000000 1 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../wyllie-cuda"
+   ],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "zeropoint",
+   "args": "10000000 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../zeropoint-cuda"
+   ],
+   "ldflags": [],
+   "deps": []
+  },
+  {
+   "name": "zoom",
+   "args": "1 3 2160 4096 1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../zoom-cuda"
+   ],
+   "ldflags": [],
+   "deps": []
+  }
+ ]
+}

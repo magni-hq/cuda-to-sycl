@@ -840,9 +840,19 @@ def test_kernel_with_no_params_gets_only_implicits():
     assert "void k(const sycl::nd_item<1>& item)" in t2.text
 
 
-def test_default_args_warn():
-    t = T("__global__ void k(int *o, int n = 3) { o[threadIdx.x] = n; }\nvoid h(int *o) { k<<<1, 1>>>(o, 3); }\n")
-    assert "DEFAULT-ARGS" in t.codes
+def test_default_args_implicit_before_defaults():
+    t = T("__global__ void k(int *o, int n = 3) { o[threadIdx.x] = n; }\n"
+          "void h(int *o) { k<<<1, 1>>>(o, 3); k<<<1, 1>>>(o); }\n")
+    assert "void k(int *o, const sycl::nd_item<1>& item, int n = 3)" in t.text
+    assert "k(o, item, 3);" in t.text and "k(o, item);" in t.text
+
+
+def test_default_args_device_call():
+    t = T("__device__ float g(float v, int w = 32);\n"
+          "__device__ float g(float v, int w) { return v + threadIdx.x + w; }\n"
+          "__global__ void k(float *p) { p[0] = g(p[1]); p[1] = g(p[1], 16); }\n")
+    assert "float g(float v, const sycl::nd_item<1>& item, int w = 32);" in t.text
+    assert "g(p[1], item)" in t.text and "g(p[1], item, 16)" in t.text
 
 
 # ---------------------------------------------------------------------------
@@ -992,3 +1002,88 @@ def test_multiple_files_share_project_analysis():
     assert "int tid(const sycl::nd_item<1>& item)" in by["dev.cuh"]
     assert "o[tid(item)] = 1;" in by["k.cu"]
     assert '#include "dev.hpp"' in by["k.cu"]
+
+
+# ---------------------------------------------------------------------------
+# constructs found by the HeCBench sweep
+
+
+def test_launch_inside_macro_is_expanded():
+    t = T("#define RUN(K, n) \\n  K<<<1, n>>>(o)\n"
+          "__global__ void k(int *o) { o[threadIdx.x] = 1; }\n"
+          "void h(int *o) { RUN(k, 32); }\n")
+    assert "<<<" not in t.text and "k(o, item);" in t.text
+    assert "macro RUN expanded" in t.text
+
+
+def test_multiline_builtin_macro_gives_kernel_an_item():
+    t = T("#define LOOP(i, n) \\n  for (int i = blockIdx.x * blockDim.x + threadIdx.x; i < (n); \\n"
+          "       i += blockDim.x * gridDim.x)\n"
+          "__global__ void k(int *o, int n) { LOOP(i, n) { o[i] = i; } }\n"
+          "void h(int *o) { k<<<1, 32>>>(o, 4); }\n")
+    assert "void k(int *o, int n, const sycl::nd_item<3>& item)" in t.text
+
+
+def test_struct_array_initializer_is_not_a_class_body():
+    t = T("struct P { int d, s; };\nstruct P table[] = { {1, 2}, {3, 4} };\n")
+    assert "struct P table[] = { {1, 2}, {3, 4} };" in t.text
+
+
+def test_class_template_with_device_member_and_call_operator():
+    t = T("template <typename T> struct F {\n"
+          "  __device__ __forceinline__ void operator()(int n, T* p) { p[blockIdx.x] = n; }\n};\n"
+          "template <typename Op> __global__ void k(Op op, float *p) { op(1, p); }\n"
+          "void h(float *p) { k<<<1, 1>>>(F<float>(), p); }\n")
+    assert "symbol<" not in t.text
+    assert "void operator()(int n, T* p, const sycl::nd_item<1>& item)" in t.text
+    assert "op(1, p, item);" in t.text
+
+
+def test_device_constructor_gets_implicit_args():
+    t = T("struct L { int x; __device__ L(int p) { x = threadIdx.x + p; } };\n"
+          "__global__ void k(int *o) { const L l(2); o[0] = l.x; }\nvoid h(int *o) { k<<<1, 1>>>(o); }\n")
+    assert "L(int p, const sycl::nd_item<1>& item)" in t.text and "const L l(2, item);" in t.text
+
+
+def test_stray_qualifiers_align_and_lambda():
+    t = T("typedef struct __align__(8) { int a, b; } P;\n"
+          "void h() { auto f = [=] __device__ (int i) { return i; }; }\n")
+    assert "typedef struct __attribute__((aligned(8)))" in t.text and "[=] (int i)" in t.text
+
+
+def test_initialized_declarator_list_pointee_type():
+    t = T("int main() { int n = 4; float *a = NULL, *b = NULL;\n  cudaMalloc(&b, n * sizeof(float)); }\n")
+    assert "b = sycl::malloc_device<float>(n, q);" in t.text
+
+
+def test_user_min_macro_is_not_qualified():
+    t = T("#define min(a, b) ((a) < (b) ? (a) : (b))\n"
+          "__global__ void k(int *o) { o[0] = min(o[1], 3); }\n")
+    assert "cu2sycl::min" not in t.text
+    assert "CU2SYCL_NO_GLOBAL_MINMAX" in t.text
+
+
+def test_cross_tu_device_function_is_sycl_external():
+    res, _ = translate_sources({
+        "f.cu": "__host__ __device__ double g(double x) { return x * 2; }\n",
+        "main.cu": "double g(double);\n__global__ void k(double *o) { o[0] = g(o[1]); }\n"
+                   "void h(double *o) { k<<<1, 1>>>(o); }\n",
+    }, Options())
+    ft = next(r.text for r in res if r.path.name == "f.cu")
+    mt = next(r.text for r in res if r.path.name == "main.cu")
+    assert "SYCL_EXTERNAL double g(double x)" in ft and "SYCL_EXTERNAL double g(double);" in mt
+
+
+def test_local_helper_math_header_is_kept():
+    res, _ = translate_sources({
+        "a/main.cu": '#include "helper_math.h"\n__global__ void k(float *o) { o[0] = 1; }\n',
+        "a/helper_math.h": "inline __host__ __device__ float sq(float x) { return x * x; }\n",
+    }, Options())
+    mt = next(r.text for r in res if r.path.name == "main.cpp" or r.path.name == "main.cu")
+    assert '#include "helper_math.h"' in mt
+
+
+def test_match_any_and_mul24():
+    t = T("__global__ void k(int *o) { o[0] = __match_any_sync(0xffffffff, o[1]) + __mul24(o[2], 3); }\n")
+    assert "cu2sycl::match_any(item.get_sub_group(), o[1])" in t.text
+    assert "cu2sycl::mul24(o[2], 3)" in t.text

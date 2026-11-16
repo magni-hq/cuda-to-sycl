@@ -159,6 +159,7 @@ class Unit:
     globals: list[GlobalVar] = field(default_factory=list)
     launches: list[Launch] = field(default_factory=list)
     shared: list[SharedDecl] = field(default_factory=list)
+    plain_protos: list[tuple[str, int]] = field(default_factory=list)   # (name, spec_start)
 
 
 # ---------------------------------------------------------------------------
@@ -207,10 +208,17 @@ def _scan_global_launches(f: SourceFile, u: Unit) -> None:
 def _scan_scope(f: SourceFile, u: Unit, a: int, b: int, in_class: bool, qual: str) -> None:
     p = a
     decl_start = a
+    class_span = None
     while p < b:
         s = f.t(p)
         if s == ";":
-            _decl(f, u, decl_start, p, None, in_class, qual)
+            if class_span is None or class_span[0] < decl_start:
+                _decl(f, u, decl_start, p, None, in_class, qual)
+            elif {"__device__", "__constant__", "__managed__"} & (
+                    _names(f, decl_start, class_span[0]) | _names(f, class_span[1], p)):
+                # 'struct {...} __device__ x;' – qualifiers outside the class body
+                _decl(f, u, decl_start, p, None, in_class, qual)
+            class_span = None
             p += 1
             decl_start = p
             continue
@@ -234,10 +242,12 @@ def _scan_scope(f: SourceFile, u: Unit, a: int, b: int, in_class: bool, qual: st
                 p = close + 1
                 decl_start = p
                 continue
-            kind = _class_head(head)
+            # 'struct S table[] = { ... }' is an aggregate initializer, not a class body
+            kind = None if "=" in _top_level(head) else _class_head(head)
             if kind:
                 cname = _class_name(f, decl_start, p)
                 _scan_scope(f, u, p + 1, close, True, qual + (cname + "::" if cname else ""))
+                class_span = (p, close + 1)
                 p = close + 1
                 # declarators may follow: '} x;' — continue to ';'
                 continue
@@ -330,6 +340,8 @@ def _function_declarator(f: SourceFile, a: int, b: int):
         if s == "(":
             close = f.close_of(p)
             prev = p - 1
+            if f.t(prev) == "operator" and close == p + 1 and f.t(close + 1) == "(":
+                return prev, close + 1, f.close_of(close + 1)          # operator()(...)
             if prev >= start and (f.is_ident(prev) or f.t(prev) in (">",)) and f.t(prev) not in NOT_A_CALLEE:
                 name_p = prev
                 if f.t(prev) == ">":
@@ -351,6 +363,8 @@ def _function_declarator(f: SourceFile, a: int, b: int):
                 if f.t(name_p - 1) == "operator":
                     name_p -= 1
                 return name_p, p, close
+            if f.t(prev) == "]" and f.t(prev - 1) == "[" and f.t(prev - 2) == "operator":
+                return prev - 2, p, close                                # operator[](...)
             if f.t(prev) == "operator" or (f.kind(prev) is K.PUNCT and f.t(prev - 1) == "operator"):
                 return (prev if f.t(prev) == "operator" else prev - 1), p, close
             p = close + 1
@@ -394,6 +408,8 @@ def _decl(f: SourceFile, u: Unit, a: int, end: int, body, in_class: bool, qual: 
         # treat as function if quals present or a body exists or it's a
         # declaration-looking param list.
         if body is None and not qnames:
+            if not tparams and f.t(name_p) != "operator" and not in_class:
+                u.plain_protos.append((f.t(name_p), spec_start))
             return
         if body is None and ("__constant__" in _names(f, spec_start, name_p) or "__shared__" in _names(f, spec_start, name_p)):
             return

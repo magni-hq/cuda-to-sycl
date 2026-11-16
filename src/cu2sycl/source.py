@@ -105,6 +105,17 @@ class SourceFile:
                     self.match[q] = p
                     self.match[p] = q
 
+    def in_brackets(self, x: int, a: int, b: int) -> bool:
+        """Is sig token x (a <= x < b) nested inside (), [] or {} within [a, b)?"""
+        depth = 0
+        for q in range(a, x):
+            t = self.t(q)
+            if t in ("(", "[", "{"):
+                depth += 1
+            elif t in (")", "]", "}"):
+                depth -= 1
+        return depth > 0
+
     def close_of(self, p: int) -> int:
         return self.match.get(p, len(self.sig))
 

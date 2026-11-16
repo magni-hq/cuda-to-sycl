@@ -59,7 +59,7 @@ def main(argv: list[str] | None = None) -> int:
                    peephole=not a.no_peephole, nd1=not a.no_nd_inference, comments=not a.no_comments)
     root, files = _collect(a.inputs)
     t0 = time.perf_counter()
-    sources = {str(p): p.read_text(encoding="utf-8", errors="surrogateescape") for p in files}
+    sources = {str(p): p.read_text(encoding="utf-8-sig", errors="surrogateescape") for p in files}
     results, diags = translate_sources(sources, opts)
     dt = time.perf_counter() - t0
 

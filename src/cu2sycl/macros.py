@@ -1,0 +1,176 @@
+"""Selective macro expansion.
+
+Macros whose bodies contain kernel launches (``<<<…>>>``) or thread-index
+builtins cannot be translated in isolation: the right rewrite depends on the
+function they are used in (its nd_item dimensionality, which kernel is
+launched, which shared arrays it hoists).  Such macros, and macros that use
+them, are expanded at their use sites before translation; every other macro is
+left alone, so the output stays readable.
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+
+from .lexer import K, tokenize
+
+TRIGGER = re.compile(r"<<<")
+_LINE = r"(?:[^\n\\]|\\(?!\r?\n))*"
+DEFINE = re.compile(rf"^[ \t]*#[ \t]*define[ \t]+([A-Za-z_]\w*)(\([^)]*\))?({_LINE}(?:\\\r?\n{_LINE})*)", re.M)
+
+
+@dataclass
+class Macro:
+    name: str
+    params: list[str] | None      # None: object-like
+    body: str
+    variadic: bool = False
+
+
+def collect(sources: dict[str, str]) -> dict[str, Macro]:
+    out: dict[str, Macro] = {}
+    for text in sources.values():
+        for m in DEFINE.finditer(text):
+            name, ps, body = m.group(1), m.group(2), m.group(3)
+            body = re.sub(r"\\\r?\n", "\n", body).strip()
+            params = None
+            variadic = False
+            if ps is not None:
+                params = [x.strip() for x in ps[1:-1].split(",") if x.strip()]
+                if params and params[-1].endswith("..."):
+                    variadic = True
+                    params[-1] = params[-1][:-3].strip() or "__VA_ARGS__"
+            out[name] = Macro(name, params, body, variadic)
+    return out
+
+
+def defined_names(sources: dict[str, str]) -> set[str]:
+    return {m.group(1) for t in sources.values() for m in DEFINE.finditer(t)}
+
+
+def to_expand(macros: dict[str, Macro]) -> set[str]:
+    sel = {n for n, m in macros.items() if TRIGGER.search(m.body)}
+    changed = True
+    while changed:
+        changed = False
+        for n, m in macros.items():
+            if n not in sel and any(re.search(rf"\b{re.escape(x)}\b", m.body) for x in sel):
+                sel.add(n)
+                changed = True
+    return sel
+
+
+def _args(toks, i):
+    """toks[i] is '(' -> (list of arg strings, index after ')') or None."""
+    depth = 0
+    args, cur = [], []
+    j = i
+    while j < len(toks):
+        t = toks[j]
+        if t.kind is K.PUNCT and t.text == "(":
+            depth += 1
+            if depth > 1:
+                cur.append(t.text)
+        elif t.kind is K.PUNCT and t.text == ")":
+            depth -= 1
+            if depth == 0:
+                args.append("".join(cur).strip())
+                return args, j + 1
+            cur.append(t.text)
+        elif t.kind is K.PUNCT and t.text == "," and depth == 1:
+            args.append("".join(cur).strip())
+            cur = []
+        else:
+            cur.append(t.text)
+        j += 1
+    return None
+
+
+def _substitute(m: Macro, args: list[str]) -> str:
+    if m.params is None:
+        return m.body
+    names = list(m.params)
+    vals = dict(zip(names, args + [""] * (len(names) - len(args))))
+    if m.variadic:
+        vals[names[-1]] = ", ".join(args[len(names) - 1:])
+    toks = [t for t in tokenize(m.body) if t.kind is not K.EOF]
+    out: list[str] = []
+    i = 0
+    while i < len(toks):
+        t = toks[i]
+        if t.kind is K.PUNCT and t.text == "#" and i + 1 < len(toks):
+            j = i + 1
+            while j < len(toks) and toks[j].kind is K.WS:
+                j += 1
+            if j < len(toks) and toks[j].text in vals:
+                out.append('"' + vals[toks[j].text].replace("\\", "\\\\").replace('"', '\\"') + '"')
+                i = j + 1
+                continue
+        if t.kind is K.PUNCT and t.text == "##":
+            while out and out[-1].isspace():
+                out.pop()
+            i += 1
+            while i < len(toks) and toks[i].kind is K.WS:
+                i += 1
+            continue
+        if t.kind is K.IDENT and t.text in vals:
+            out.append(vals[t.text])
+        else:
+            out.append(t.text)
+        i += 1
+    return "".join(out)
+
+
+def expand_text(text: str, macros: dict[str, Macro], sel: set[str], depth: int = 0,
+                active: frozenset = frozenset()) -> str:
+    if depth > 32 or not any(n in text for n in sel):
+        return text
+    toks = [t for t in tokenize(text) if t.kind is not K.EOF]
+    out: list[str] = []
+    i = 0
+    changed = False
+    while i < len(toks):
+        t = toks[i]
+        if t.kind is K.IDENT and t.text in sel and t.text not in active and not t.in_pp:
+            m = macros[t.text]
+            if m.params is None:
+                body = _substitute(m, [])
+                out.append(expand_text(body, macros, sel, depth + 1, active | {t.text}))
+                i += 1
+                changed = True
+                continue
+            j = i + 1
+            while j < len(toks) and toks[j].kind in (K.WS, K.NEWLINE, K.COMMENT):
+                j += 1
+            if j < len(toks) and toks[j].text == "(":
+                r = _args(toks, j)
+                if r is not None:
+                    args, k = r
+                    args = [expand_text(a, macros, sel, depth + 1, active) for a in args]
+                    body = _substitute(m, args)
+                    out.append(expand_text(body, macros, sel, depth + 1, active | {t.text}))
+                    i = k
+                    changed = True
+                    continue
+        out.append(t.text)
+        i += 1
+    return "".join(out) if changed else text
+
+
+def expand_project(sources: dict[str, str]) -> tuple[dict[str, str], set[str]]:
+    """Expand launch/builtin macros at their use sites; drop their #defines.
+    Returns (new sources, expanded macro names)."""
+    macros = collect(sources)
+    sel = to_expand(macros)
+    if not sel:
+        return sources, set()
+    out = {}
+    for path, text in sources.items():
+        def drop(m: re.Match) -> str:
+            if m.group(1) in sel:
+                n = m.group(0).count("\n")
+                return f"// cu2sycl: macro {m.group(1)} expanded at its uses" + "\n" * n
+            return m.group(0)
+        t = DEFINE.sub(drop, text)
+        out[path] = expand_text(t, macros, sel)
+    return out, sel

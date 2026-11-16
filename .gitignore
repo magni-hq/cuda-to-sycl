@@ -9,3 +9,4 @@ bench/results/raw/
 *.out
 a.exe
 tests/_build/
+bench/hecbench/_work/

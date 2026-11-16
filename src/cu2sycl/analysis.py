@@ -18,7 +18,8 @@ from .tables import ATOMICS, COMPONENT, FENCES, INDEX_BUILTINS, LEGACY_SHUFFLES,
 WARP_FUNCS = set(SHUFFLES) | set(LEGACY_SHUFFLES) | {
     "__ballot_sync", "__any_sync", "__all_sync", "__ballot", "__any", "__all", "__syncwarp",
     "__activemask", "__reduce_add_sync", "__reduce_min_sync", "__reduce_max_sync",
-    "__reduce_and_sync", "__reduce_or_sync", "__reduce_xor_sync", "__match_any_sync"}
+    "__reduce_and_sync", "__reduce_or_sync", "__reduce_xor_sync", "__match_any_sync",
+    "__match_all_sync"}
 GROUP_FUNCS = {"__syncthreads", "__syncthreads_count", "__syncthreads_and", "__syncthreads_or",
                "__barrier_sync"}
 CG_FUNCS = {"this_thread_block", "tiled_partition", "thread_block", "thread_block_tile",
@@ -77,6 +78,7 @@ class Project:
         self.units = units
         self.opts = opts
         self.diags = diags
+        self.user_macros: set[str] = set()
         self.funcs: dict[str, list[Function]] = {}
         self.globals: dict[str, GlobalVar] = {}
         self.launches: list[Launch] = []
@@ -90,6 +92,9 @@ class Project:
             self.launches += u.launches
             self.shared += u.shared
         self.device_names = {n for n, fs in self.funcs.items() if any(f.is_device_code for f in fs)}
+        # device constructors: 'S::S' member functions named after their class
+        self.ctor_names = {n for n in self.device_names
+                           if any(f.in_class and f.qualname.endswith(f"{n}::{n}") for f in self.funcs[n])}
         self.kernel_names = {n for n, fs in self.funcs.items() if any(f.is_kernel for f in fs)}
         self.facts: dict[str, FnFacts] = {}
         self.implicits: dict[str, list[Implicit]] = {}
@@ -117,6 +122,7 @@ class Project:
             ff = self.facts[fn.name] = FnFacts(fn)
         lb, rb = fn.body
         locals_ = set(fn.param_names())
+        params = set(locals_)
         for p in range(lb + 1, rb):
             s = f.t(p)
             if not f.is_ident(p):
@@ -145,6 +151,10 @@ class Project:
                 ff.uses_sg = True
             elif s in self.device_names and s != fn.name and (f.t(p + 1) == "(" or f.t(p + 1) == "<"):
                 ff.calls.add(s)
+            elif s in self.ctor_names and s != fn.name and f.is_ident(p + 1) and f.t(p + 2) in ("(", "{"):
+                ff.calls.add(s)                       # 'Local l(p);' constructs a device class
+            elif s in params and f.t(p + 1) == "(" and "operator()" in self.device_names:
+                ff.calls.add("operator()")            # functor parameter 'op(x)' 
             elif s in self.globals and s not in locals_ and f.t(p + 1) != "(":
                 ff.syms.add(s)
             elif s == fn.name and f.t(p + 1) == "(":
@@ -187,6 +197,9 @@ class Project:
             if any(d.file is not owner.file for d in self.funcs.get(owner.name, []) if d.body is None) \
                     and not owner.is_kernel:
                 pass
+            local_dep = _local_type_names(owner, sd)
+            if local_dep:
+                ok = False
             if dup:
                 ok = False
             if ok:
@@ -194,6 +207,8 @@ class Project:
             else:
                 if self.opts.shared == "accessor":
                     why = ("another __shared__ variable in the same function has the same name" if dup else
+                           f"its type or size uses '{sorted(local_dep)[0]}', declared inside the function"
+                           if local_dep else
                            "its size depends on template parameters that are not explicit at every launch"
                            if dep else "its kernel is launched from another translation unit")
                     self.diags.note(owner.file, sd.stmt[0], "SHM-GROUPLOCAL",
@@ -420,3 +435,21 @@ class Project:
 
 def _mentions(text: str, names: set[str]) -> bool:
     return any(re.search(r"\b" + re.escape(n) + r"\b", text) for n in names)
+
+
+def _local_type_names(owner, sd) -> set[str]:
+    """Identifiers in a __shared__ declaration's type/size that are declared
+    inside its function before it (local constexprs, 'using' aliases): such
+    arrays cannot be hoisted to the launch site."""
+    f = owner.file
+    words = set(re.findall(r"[A-Za-z_]\w*", sd.type_text + " " + " ".join(sd.dims)))
+    if not words or not owner.body:
+        return set()
+    found = set()
+    for p in range(owner.body[0] + 1, sd.stmt[0]):
+        t = f.t(p)
+        if t in words and (f.t(p - 1) == "using" and f.t(p + 1) == "=" or
+                           f.t(p + 1) in ("=", ";", "{") and (f.is_ident(p - 1) or f.t(p - 1) in (">", "*"))
+                           and f.t(p - 1) not in ("return",)):
+            found.add(t)
+    return found

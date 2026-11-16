@@ -8,6 +8,7 @@ from pathlib import Path
 from .analysis import GROUP_FUNCS, WARP_FUNCS, Implicit, Options, Project
 from .diagnostics import Diagnostics
 from .lexer import K
+from .macros import DEFINE, defined_names, expand_project
 from .parse import Function, GlobalVar, Launch, SharedDecl, TYPE_KEYWORDS, Unit, parse
 from .source import Rewriter, SourceFile
 from .typeinfer import MATH_D, MATH_F, Ty, TypeEnv, _norm_base, float_literal
@@ -168,15 +169,51 @@ class FileTranslator:
                 p = glaunch[p].stmt[1]
                 continue
             p = self._host_token(ctx, p)
+        for name, sp in self.unit.plain_protos:
+            if name in getattr(self.proj, "externals", ()):
+                self._sycl_external(sp)
+        self._stray_qualifiers()
         text = self.rw.render_file()
         text = self._pp_pass(text)
         return text
+
+    def _sycl_external(self, p: int) -> None:
+        f = self.f
+        if f.t(p) == "extern" and f.kind(p + 1) is K.STRING:      # extern "C" <here> T f(...)
+            self.rw.insert_after(p + 1, " SYCL_EXTERNAL")
+        else:
+            self.rw.insert_before(p, "SYCL_EXTERNAL ")
+
+    def _stray_qualifiers(self) -> None:
+        """CUDA execution-space qualifiers the structural passes did not see
+        (lambdas, operators in class templates, typedef'd structs, ...)."""
+        f, rw = self.f, self.rw
+        for p in range(len(f.sig)):
+            s = f.t(p)
+            if s not in STRAY_QUALS or f.t(p - 1) in (".", "->", "::") or rw.covered(p):
+                continue
+            if s in ("__align__", "__launch_bounds__", "__cluster_dims__", "__maxnreg__"):
+                if f.t(p + 1) != "(":
+                    continue
+                c = f.close_of(p + 1)
+                if s == "__align__":         # valid on structs *and* typedefs, unlike alignas
+                    rw.replace(p, c + 1, lambda r, p=p, c=c: f"__attribute__((aligned({r(p + 2, c)})))")
+                else:
+                    rw.replace(p, c + 1, "")
+                    self._eat_space_after(c)
+            elif s in ("__forceinline__", "__inline__"):
+                rw.replace(p, p + 1, "inline")
+            else:
+                rw.replace(p, p + 1, "")
+                self._eat_space_after(p)
 
     # ------------------------------------------------------------------
     # signatures
     # ------------------------------------------------------------------
     def _signature(self, fn: Function) -> None:
         f, rw = self.f, self.rw
+        if fn.name in getattr(self.proj, "externals", ()) and not fn.tparams:
+            self._sycl_external(fn.spec_start)
         for q in fn.quals:
             s = f.t(q)
             if s in ("__launch_bounds__", "__cluster_dims__", "__maxnreg__") and f.t(q + 1) == "(":
@@ -202,10 +239,27 @@ class FileTranslator:
         elif not params:
             rw.insert_before(fn.rparen, ", ".join(decls))
         else:
-            rw.insert_before(fn.rparen, ", " + ", ".join(decls))
-            if any("=" in [f.t(x) for x in range(a, b)] for a, b in params):
-                self.diags.warn(f, fn.name_p, "DEFAULT-ARGS",
-                                f"'{fn.name}' has default arguments; implicit SYCL parameters were appended after them")
+            k = self._first_default(fn.name)
+            if k is not None and k < len(params):
+                # implicit parameters go before the first defaulted one so that
+                # calls relying on the defaults keep working
+                rw.insert_before(params[k][0], ", ".join(decls) + ", ")
+            else:
+                rw.insert_before(fn.rparen, ", " + ", ".join(decls))
+
+    def _first_default(self, name: str) -> int | None:
+        """Index of the first defaulted parameter over all declarations of `name`."""
+        cache = self.proj.__dict__.setdefault("_first_default", {})
+        if name not in cache:
+            ks = []
+            for d in self.proj.funcs.get(name, []):
+                for i, (a, b) in enumerate(d.param_ranges()):
+                    # defaulted parameters and parameter packs must stay last
+                    if any(d.file.t(x) in ("=", "...") and not d.file.in_brackets(x, a, b) for x in range(a, b)):
+                        ks.append(i)
+                        break
+            cache[name] = min(ks) if ks else None
+        return cache[name]
 
     def _eat_space_after(self, p: int) -> None:
         # remove one run of spaces following token p (keeps newlines)
@@ -470,6 +524,18 @@ class FileTranslator:
         if s in TYPE_MAP:
             rw.replace(p, p + 1, self._type_text(p, s))
             return p + 1
+        if s in proj.ctor_names and f.is_ident(p + 1) and f.t(p + 2) in ("(", "{") and ctx.fn is not None \
+                and proj.implicit_of(s):
+            close = f.close_of(p + 2)                                   # 'Local l(p);'
+            extra = ", ".join(self._imp_arg(ctx.fn, i) for i in proj.implicit_of(s))
+            rw.insert_before(close, (", " if close > p + 3 else "") + extra)
+            return p + 1
+        if f.t(p + 1) == "(" and ctx.fn is not None and s in ctx.fn.param_names() \
+                and "operator()" in proj.device_names and proj.implicit_of("operator()"):
+            close = f.close_of(p + 1)                                   # functor parameter call
+            extra = ", ".join(self._imp_arg(ctx.fn, i) for i in proj.implicit_of("operator()"))
+            rw.insert_before(close, (", " if close > p + 2 else "") + extra)
+            return p + 1
         cp = call_parts(f, p) if f.t(p + 1) in ("(", "<") else None
         if cp is None:
             return p + 1
@@ -522,11 +588,11 @@ class FileTranslator:
                     return lp
             rw.replace(p, rp + 1, lambda r, tmpl=tmpl: tmpl.format(*[r(a, b) for a, b in args]))
             return lp
-        if s in ("min", "max") and f.t(p - 1) != "::" and len(args) == 2:
+        if s in ("min", "max") and f.t(p - 1) != "::" and len(args) == 2 and s not in proj.user_macros                 and s not in proj.funcs:
             rw.replace(p, p + 1, f"cu2sycl::{s}")
             return lp
         if (s in MATH_F or s in MATH_D) and f.t(p - 1) != "::" and ctx.env is not None \
-                and s not in proj.device_names and args:
+                and s not in proj.device_names and s not in proj.user_macros and args:
             self._math(ctx, p, s, lp, rp, args)
             return lp
         if s == "printf" and f.t(p - 1) != "::":
@@ -536,7 +602,11 @@ class FileTranslator:
             callee_imps = proj.implicit_of(s)
             if callee_imps and ctx.fn is not None:
                 extra = ", ".join(self._imp_arg(ctx.fn, i) for i in callee_imps)
-                rw.insert_before(rp, (", " if args else "") + extra)
+                k = self._first_default(s)
+                if k is not None and k < len(args):
+                    rw.insert_before(args[k][0], extra + ", ")
+                else:
+                    rw.insert_before(rp, (", " if args else "") + extra)
             return lp
         if s.startswith("cuda") and s not in TYPE_MAP:
             self.diags.warn(f, p, "DEVICE-API", f"CUDA runtime call '{s}' in device code is not supported")
@@ -659,6 +729,10 @@ class FileTranslator:
             rw.replace(p, rp + 1, lambda r: f"sycl::any_of_group({sg}, {R(r, 1)})")
         elif s == "__all_sync":
             rw.replace(p, rp + 1, lambda r: f"sycl::all_of_group({sg}, {R(r, 1)})")
+        elif s == "__match_any_sync":
+            rw.replace(p, rp + 1, lambda r: f"cu2sycl::match_any({sg}, {R(r, 1)})")
+        elif s == "__match_all_sync":
+            rw.replace(p, rp + 1, lambda r: f"cu2sycl::match_all({sg}, {R(r, 1)}, {R(r, 2) if len(margs) > 2 else 'nullptr'})")
         elif s == "__syncwarp":
             rw.replace(p, rp + 1, f"sycl::group_barrier({sg})")
         elif s == "__activemask":
@@ -721,8 +795,11 @@ class FileTranslator:
                 if prev in ("*", "&") and f.t(p - 2) == "," and nxt in (",", ";", "=", "["):
                     names.add(f.t(p))  # 'float *a, *b;'
                     continue
-                if prev in ("*", "&") and f.t(p - 2) in ("=", "(", ",", "return", "+", "-"):
-                    continue  # dereference / address-of expression
+                if prev in ("*", "&") and (f.t(p - 2) in ("=", "(", ",", "return", "+", "-", ")", "]")
+                                           or f.kind(p - 2) is K.NUMBER or nxt == ")"
+                                           or not (f.is_ident(p - 3) or f.t(p - 3) in (
+                                               ";", "{", "}", ",", "(", ")", ">", "::", "*", "&"))):
+                    continue  # dereference / address-of / multiplication expression
                 names.add(f.t(p))
         return names
 
@@ -739,7 +816,7 @@ class FileTranslator:
         if s == "cooperative_groups":
             rw.replace(p, p + 1, "cu2sycl::cg")
             return p + 1
-        if s in ("min", "max") and f.t(p - 1) != "::" and f.t(p + 1) == "(":
+        if s in ("min", "max") and f.t(p - 1) != "::" and f.t(p + 1) == "(" and s not in self.proj.user_macros                 and s not in self.proj.funcs:
             cp = call_parts(f, p)
             if cp and len(cp[2]) == 2:
                 rw.replace(p, p + 1, f"cu2sycl::{s}")
@@ -905,6 +982,11 @@ class FileTranslator:
             return (lambda r: f"{_deref(A(r, 0))} = cu2sycl::device_properties({A(r, 1)})"), True
         if name == "cudaMemGetInfo" and n >= 2:
             return (lambda r: f"cu2sycl::mem_get_info({A(r, 0)}, {A(r, 1)})"), True
+        if name == "cudaDeviceGetStreamPriorityRange" and n >= 2:
+            # SYCL queues have no priorities here: a single level 0
+            return (lambda r: f"cu2sycl::stream_priority_range({A(r, 0)}, {A(r, 1)})"), True
+        if name == "cudaStreamGetPriority" and n >= 2:
+            return (lambda r: f"(*({A(r, 1)}) = 0, 0)"), True
         if name == "cudaDeviceGetAttribute" and n >= 3:
             a1 = f.compact(*args[1])
             if a1.startswith("cudaDevAttr") and a1[len("cudaDevAttr"):] in DEV_ATTRS:
@@ -938,14 +1020,26 @@ class FileTranslator:
                     q -= 1
                 if stars != 1:
                     continue
-                # previous declarator in a comma list: 'float *a, *b'
-                while f.t(q) == "," or (f.is_ident(q) and f.t(q - 1) == "*" and f.t(q + 1) == ","):
-                    if f.t(q) == ",":
-                        q -= 1
-                        continue
-                    # skip 'a' and its '*'s
+                # previous declarators in a comma list: 'float *a = NULL, b[4], *c'
+                while f.t(q) == ",":
                     q -= 1
-                    while f.t(q) == "*":
+                    depth = 0
+                    while q > a:
+                        t = f.t(q)
+                        if t in (")", "]", "}"):
+                            depth += 1
+                        elif t in ("(", "[", "{"):
+                            if depth == 0:
+                                break
+                            depth -= 1
+                        elif depth == 0 and t in (";", ","):
+                            break
+                        elif depth == 0 and f.is_ident(q) and f.t(q + 1) in (",", "=", "[", ";") and \
+                                (f.t(q - 1) in ("*", "&", ">") or f.is_ident(q - 1)):
+                            q -= 1          # the declarator's name: skip it and its '*'s
+                            while f.t(q) in ("*", "&"):
+                                q -= 1
+                            break
                         q -= 1
                 end = q + 1
                 start = end
@@ -1064,6 +1158,7 @@ class FileTranslator:
             smem_bytes = cfg_txt(2) if len(ln.cfg) > 2 else None
             q, is_default = self._stream(ctx, f, ln.cfg[3] if len(ln.cfg) > 3 else None)
             kargs: list[str] = []
+            n_user = len(ln.args)
             for i, (a, b2) in enumerate(ln.args):
                 txt = r(a, b2)
                 if self._needs_hoist(a, b2, locals_):
@@ -1101,6 +1196,9 @@ class FileTranslator:
                     nm = f"{imp.sym.name}_ptr"
                     hoist.append(f"auto* {nm} = {imp.sym.name}.ptr();")
                     kargs.append(f"*{nm}")
+            kfd = self._first_default(kname)
+            if kfd is not None and kfd < n_user:
+                kargs = kargs[:kfd] + kargs[n_user:] + kargs[kfd:n_user]
             callee = r(*ln.callee_range)
             if ln.targs is not None:
                 callee += "<" + ", ".join(t.strip() for t in ln.targs) + ">"
@@ -1186,10 +1284,18 @@ class FileTranslator:
                 if m:
                     hdr = m.group(2).strip()
                     base = hdr.split("/")[-1]
-                    if base in CUDA_INCLUDES or hdr.startswith("cooperative_groups"):
+                    local = m.group(1) == '"' and (self.f.path.parent / hdr).resolve() in \
+                        {u.file.path.resolve() for u in self.proj.units}
+                    if base == "cuComplex.h" and not local:
                         if not inserted:
-                            out.append("#include <sycl/sycl.hpp>")
-                            out.append('#include "cu2sycl/runtime.hpp"')
+                            out.extend(self._include_lines())
+                            inserted = True
+                        out.append('#include "cu2sycl/cucomplex.hpp"')
+                        i = j + 1
+                        continue
+                    if (base in CUDA_INCLUDES or hdr.startswith("cooperative_groups")) and not local:
+                        if not inserted:
+                            out.extend(self._include_lines())
                             inserted = True
                         i = j + 1
                         continue
@@ -1208,24 +1314,35 @@ class FileTranslator:
                     full = self._macro(full)
             out.extend(full.split("\n"))
             i = j + 1
-        if not inserted and is_cu:
+        if not inserted and (is_cu or re.search(r"\b(sycl|cu2sycl)::", text)):
             # insert after leading comment block / pragma once
             k = 0
             while k < len(out) and (out[k].strip().startswith("//") or out[k].strip() == "" or
                                     out[k].strip().startswith("#pragma once")):
                 k += 1
-            out[k:k] = ["#include <sycl/sycl.hpp>", '#include "cu2sycl/runtime.hpp"']
+            out[k:k] = self._include_lines()
         return "\n".join(out)
+
+    def _include_lines(self) -> list[str]:
+        lines = ["#include <sycl/sycl.hpp>"]
+        p = self.proj
+        if {"min", "max"} & (set(p.funcs) | p.user_macros) or                 any(n in ("min", "max") for u in p.units for n, _ in u.plain_protos):
+            lines.append("#define CU2SYCL_NO_GLOBAL_MINMAX")
+        lines.append('#include "cu2sycl/runtime.hpp"')
+        return lines
 
     def _macro(self, full: str) -> str:
         m = re.match(r"(\s*#\s*define\s+[A-Za-z_]\w*(?:\([^)]*\))?)(.*)", full, re.S)
         if not m:
             return full
         head, body = m.group(1), m.group(2)
-        if not re.search(r"\b(cuda\w+|threadIdx|blockIdx|blockDim|gridDim|__syncthreads|__shfl\w*|atomic\w+|warpSize|__global__|__device__|__host__|__forceinline__)\b", body):
+        if not re.search(r"\b(cuda\w+|threadIdx|blockIdx|blockDim|gridDim|__syncthreads|__shfl\w*|atomic\w+|warpSize|__global__|__device__|__host__|__forceinline__|__align__|__launch_bounds__)\b", body):
             return full
         return head + translate_fragment(body, self.proj)
 
+
+STRAY_QUALS = {"__host__", "__device__", "__global__", "__forceinline__", "__inline__", "__noinline__",
+               "__align__", "__launch_bounds__", "__cluster_dims__", "__maxnreg__"}
 
 DEV_ATTRS = {
     "MultiProcessorCount": "multiProcessorCount", "MaxThreadsPerBlock": "maxThreadsPerBlock",
@@ -1267,7 +1384,10 @@ def translate_fragment(text: str, proj: Project) -> str:
                      or f.t(x) in ATOMICS for x in range(len(f.sig)))
     while p < len(f.sig):
         s = f.t(p)
-        if s.startswith("cuda") or s in TYPE_MAP:
+        if s in ("__device__", "__host__", "__global__", "__forceinline__", "__noinline__"):
+            ft.rw.replace(p, p + 1, "" if s != "__forceinline__" else "inline")
+            p += 1
+        elif s.startswith("cuda") or s in TYPE_MAP:
             p = ft._host_token(ctx_h, p)
         elif has_device:
             p = ft._device_token(ctx_d, p)
@@ -1276,6 +1396,7 @@ def translate_fragment(text: str, proj: Project) -> str:
             p += 1
         else:
             p += 1
+    ft._stray_qualifiers()
     return ft.rw.render_file()
 
 
@@ -1294,12 +1415,15 @@ def translate_sources(sources: dict[str, str], opts: Options | None = None,
                       diags: Diagnostics | None = None) -> tuple[list[Result], Diagnostics]:
     opts = opts or Options()
     diags = diags or Diagnostics()
+    sources, expanded = expand_project(sources)
     files = [SourceFile(p, t) for p, t in sources.items()]
     units = [parse(f) for f in files]
     proj = Project(units, opts, diags)
+    proj.user_macros = defined_names(sources) - expanded
     _macro_facts(proj)
     proj.run()
     _item_names(proj)
+    _externals(proj)
     results = []
     for u in units:
         ft = FileTranslator(proj, u)
@@ -1308,6 +1432,29 @@ def translate_sources(sources: dict[str, str], opts: Options | None = None,
             text = _inline_comments(text, u.file, diags)
         results.append(Result(u.file.path, out_name(u.file.path), text))
     return results, diags
+
+
+def _externals(proj: Project) -> None:
+    """Device functions/kernels defined in one translation unit and declared or
+    launched from another need SYCL_EXTERNAL (on every declaration)."""
+    defs: dict[str, set] = {}
+    for u in proj.units:
+        if u.file.path.suffix.lower() not in (".cu", ".cpp", ".cc", ".cxx", ".c"):
+            continue     # definitions in headers are compiled into each includer
+        for fn in u.functions:
+            spec = {fn.file.t(x) for x in range(fn.decl_start, fn.name_p)}
+            if fn.body and fn.is_device_code and not fn.tparams and not fn.in_class \
+                    and not spec & {"static", "inline", "__forceinline__", "constexpr"}:
+                defs.setdefault(fn.name, set()).add(u.file)
+    ext: set[str] = set()
+    for u in proj.units:
+        seen = proj.includes_of(u.file) | {u.file}
+        used = [fn.name for fn in u.functions if fn.body is None] + [n for n, _ in u.plain_protos]
+        used += [ln.callee for ln in u.launches]
+        for n in used:
+            if n in defs and not defs[n] & seen:
+                ext.add(n)
+    proj.externals = ext
 
 
 def _item_names(proj: Project) -> None:
@@ -1331,11 +1478,11 @@ def _macro_facts(proj: Project) -> None:
     warp_re = r"\b(__shfl\w*|__ballot\w*|__any_sync|__all_sync|__syncwarp|warpSize)\b"
     for u in proj.units:
         f = u.file
-        for m in re.finditer(r"^[ \t]*#[ \t]*define[ \t]+([A-Za-z_]\w*)(.*(?:\\\r?\n.*)*)", f.text, re.M):
-            if re.search(r"\b(threadIdx|blockIdx|blockDim|gridDim|__syncthreads\w*)\b", m.group(2)) or \
-                    re.search(warp_re, m.group(2)):
+        for m in DEFINE.finditer(f.text):
+            if re.search(r"\b(threadIdx|blockIdx|blockDim|gridDim|__syncthreads\w*)\b", m.group(3)) or \
+                    re.search(warp_re, m.group(3)):
                 mac_builtin.add(m.group(1))
-            if re.search(warp_re, m.group(2)):
+            if re.search(warp_re, m.group(3)):
                 mac_warp.add(m.group(1))
     proj.builtin_macros = mac_builtin
     if not mac_builtin:

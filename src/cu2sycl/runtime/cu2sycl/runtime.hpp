@@ -13,7 +13,13 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cfloat>
+#include <climits>
+#include <cmath>
+#include <math.h>
 #include <cstdint>
+#include <cstdlib>
+#include <ctime>
 #include <cstdio>
 #include <cstring>
 #include <mutex>
@@ -137,6 +143,16 @@ struct device_prop {
   int concurrentKernels;
   int unifiedAddressing;
   int managedMemory;
+  int asyncEngineCount;
+  int canMapHostMemory;
+  int integrated;
+  int computeMode;
+  int ECCEnabled;
+  int pciBusID, pciDeviceID, pciDomainID;
+  std::size_t memPitch;
+  std::size_t sharedMemPerMultiprocessor;
+  int regsPerMultiprocessor;
+  int deviceOverlap;
 };
 
 inline device_prop device_properties(int dev = -1) {
@@ -167,9 +183,21 @@ inline device_prop device_properties(int dev = -1) {
   p.concurrentKernels = 1;
   p.unifiedAddressing = 1;
   p.managedMemory = d.has(sycl::aspect::usm_shared_allocations);
+  p.asyncEngineCount = 2;
+  p.deviceOverlap = 1;
+  p.canMapHostMemory = d.has(sycl::aspect::usm_host_allocations);
+  p.integrated = d.get_info<sycl::info::device::host_unified_memory>();
+  p.memPitch = 0x7fffffff;
+  p.sharedMemPerMultiprocessor = p.sharedMemPerBlock;
+  p.regsPerMultiprocessor = 65536;
   return p;
 }
 
+inline int stream_priority_range(int *least, int *greatest) {
+  if (least) *least = 0;
+  if (greatest) *greatest = 0;
+  return 0;
+}
 inline void mem_get_info(std::size_t *free_b, std::size_t *total_b) {
   auto d = default_queue().get_device();
   std::size_t total = d.get_info<sycl::info::device::global_mem_size>();
@@ -251,8 +279,9 @@ struct symbol {
   T *ptr() {
     if (!dev) {
       auto &q = default_queue();
-      dev = static_cast<T *>(sycl::malloc_device(sizeof(T), q));
-      q.memcpy(dev, &init, sizeof(T)).wait();
+      void *raw = sycl::malloc_device(sizeof(T), q);
+      q.memcpy(raw, &init, sizeof(T)).wait();
+      dev = static_cast<T *>(raw);
     }
     return dev;
   }
@@ -261,13 +290,13 @@ struct symbol {
 template <class T>
 inline void memcpy_to_symbol(symbol<T> &s, const void *src, std::size_t n, std::size_t off = 0,
                              sycl::queue *q = nullptr, bool sync = true) {
-  auto e = stream(q).memcpy(reinterpret_cast<char *>(s.ptr()) + off, src, n);
+  auto e = stream(q).memcpy(const_cast<char *>(reinterpret_cast<const char *>(s.ptr())) + off, src, n);
   if (sync) e.wait();
 }
 template <class T>
 inline void memcpy_from_symbol(void *dst, symbol<T> &s, std::size_t n, std::size_t off = 0,
                                sycl::queue *q = nullptr, bool sync = true) {
-  auto e = stream(q).memcpy(dst, reinterpret_cast<char *>(s.ptr()) + off, n);
+  auto e = stream(q).memcpy(dst, reinterpret_cast<const char *>(s.ptr()) + off, n);
   if (sync) e.wait();
 }
 template <class T>
@@ -300,7 +329,11 @@ struct alignas(16) smem_chunk {
 #define CU2SYCL_VEC4(T, N, A)                                   \
   struct alignas(A) N##4 { T x, y, z, w; };                     \
   inline N##4 make_##N##4(T x, T y, T z, T w) { return N##4{x, y, z, w}; }
-#define CU2SYCL_VECS(T, N, A2, A4) CU2SYCL_VEC2(T, N, A2) CU2SYCL_VEC3(T, N) CU2SYCL_VEC4(T, N, A4)
+#define CU2SYCL_VEC1(T, N)                                      \
+  struct N##1 { T x; };                                         \
+  inline N##1 make_##N##1(T x) { return N##1{x}; }
+#define CU2SYCL_VECS(T, N, A2, A4) \
+  CU2SYCL_VEC1(T, N) CU2SYCL_VEC2(T, N, A2) CU2SYCL_VEC3(T, N) CU2SYCL_VEC4(T, N, A4)
 
 CU2SYCL_VECS(float, float, 8, 16)
 CU2SYCL_VECS(double, double, 16, 16)
@@ -312,7 +345,10 @@ CU2SYCL_VECS(signed char, char, 2, 4)
 CU2SYCL_VECS(unsigned char, uchar, 2, 4)
 CU2SYCL_VECS(long long, longlong, 16, 16)
 CU2SYCL_VECS(unsigned long long, ulonglong, 16, 16)
+CU2SYCL_VECS(long, long, 2 * sizeof(long), 16)
+CU2SYCL_VECS(unsigned long, ulong, 2 * sizeof(long), 16)
 #undef CU2SYCL_VECS
+#undef CU2SYCL_VEC1
 #undef CU2SYCL_VEC2
 #undef CU2SYCL_VEC3
 #undef CU2SYCL_VEC4
@@ -333,17 +369,25 @@ inline auto max(A a, B b) -> std::common_type_t<A, B> {
   return C(a) < C(b) ? C(b) : C(a);
 }
 
+// 'long' atomics are routed through 'long long' (same width on LP64): some
+// backends only provide the long long builtins.
+template <class T>
+using atomic_t = std::conditional_t<
+    std::is_integral_v<T> && sizeof(T) == 8,
+    std::conditional_t<std::is_signed_v<T>, long long, unsigned long long>, T>;
+
 template <sycl::access::address_space S = sycl::access::address_space::generic_space,
           sycl::memory_scope Sc = sycl::memory_scope::device, class T>
-inline sycl::atomic_ref<T, sycl::memory_order::relaxed, Sc, S> aref(T *p) {
-  return sycl::atomic_ref<T, sycl::memory_order::relaxed, Sc, S>(*p);
+inline sycl::atomic_ref<atomic_t<T>, sycl::memory_order::relaxed, Sc, S> aref(T *p) {
+  return sycl::atomic_ref<atomic_t<T>, sycl::memory_order::relaxed, Sc, S>(
+      *reinterpret_cast<atomic_t<T> *>(p));
 }
 
-#define CU2SYCL_ATOMIC(NAME, OP)                                                         \
+#define CU2SYCL_ATOMIC(NAME, OP) \
   template <sycl::access::address_space S = sycl::access::address_space::generic_space, \
-            sycl::memory_scope Sc = sycl::memory_scope::device, class T, class U>       \
-  inline T NAME(T *p, U v) {                                                            \
-    return aref<S, Sc>(p).OP(static_cast<T>(v));                                        \
+            sycl::memory_scope Sc = sycl::memory_scope::device, class T, class U> \
+  inline T NAME(T *p, U v) { \
+    return static_cast<T>(aref<S, Sc>(p).OP(static_cast<atomic_t<T>>(static_cast<T>(v)))); \
   }
 CU2SYCL_ATOMIC(atomic_add, fetch_add)
 CU2SYCL_ATOMIC(atomic_sub, fetch_sub)
@@ -358,9 +402,9 @@ CU2SYCL_ATOMIC(atomic_exch, exchange)
 template <sycl::access::address_space S = sycl::access::address_space::generic_space,
           sycl::memory_scope Sc = sycl::memory_scope::device, class T, class U, class V>
 inline T atomic_cas(T *p, U expected, V desired) {
-  T e = static_cast<T>(expected);
-  aref<S, Sc>(p).compare_exchange_strong(e, static_cast<T>(desired));
-  return e;
+  atomic_t<T> e = static_cast<atomic_t<T>>(static_cast<T>(expected));
+  aref<S, Sc>(p).compare_exchange_strong(e, static_cast<atomic_t<T>>(static_cast<T>(desired)));
+  return static_cast<T>(e);
 }
 template <sycl::access::address_space S = sycl::access::address_space::generic_space,
           sycl::memory_scope Sc = sycl::memory_scope::device>
@@ -559,14 +603,56 @@ inline unsigned int byte_perm(unsigned int x, unsigned int y, unsigned int s) {
   for (int i = 0; i < 4; ++i) r |= (unsigned int)((v >> (8 * ((s >> (4 * i)) & 7))) & 0xff) << (8 * i);
   return r;
 }
+inline unsigned long long brevll(unsigned long long x) {
+  return ((unsigned long long)brev((unsigned int)x) << 32) | brev((unsigned int)(x >> 32));
+}
+// __mul24 / __umul24: product of the low 24 bits (sign-extended for __mul24).
+inline int mul24(int a, int b) { return ((a << 8) >> 8) * ((b << 8) >> 8); }
+inline unsigned int umul24(unsigned int a, unsigned int b) { return (a & 0xffffffu) * (b & 0xffffffu); }
+
+// --- warp match --------------------------------------------------------------
+template <class T>
+inline unsigned int match_any(const sycl::sub_group &sg, T v) {
+  unsigned int r = 0;
+  const unsigned int n = sg.get_local_range()[0];
+  for (unsigned int l = 0; l < n; ++l)
+    if (sycl::select_from_group(sg, v, l) == v) r |= 1u << l;
+  return r;
+}
+template <class T>
+inline unsigned int match_all(const sycl::sub_group &sg, T v, int *pred) {
+  const bool same = sycl::all_of_group(sg, sycl::group_broadcast(sg, v, 0) == v);
+  if (pred) *pred = same;
+  if (!same) return 0u;
+  const unsigned int n = sg.get_local_range()[0];
+  return n >= 32 ? 0xffffffffu : ((1u << n) - 1u);
+}
 
 }  // namespace cu2sycl
+
+// CUDA's global min/max overloads (math_functions.hpp) for code that calls
+// them unqualified from places cu2sycl does not rewrite (e.g. macro bodies).
+#ifndef CU2SYCL_NO_GLOBAL_MINMAX
+#define CU2SYCL_MINMAX(T)                                                   \
+  inline T min(T a, T b) { return b < a ? b : a; }                          \
+  inline T max(T a, T b) { return a < b ? b : a; }
+CU2SYCL_MINMAX(int)
+CU2SYCL_MINMAX(unsigned int)
+CU2SYCL_MINMAX(long)
+CU2SYCL_MINMAX(unsigned long)
+CU2SYCL_MINMAX(long long)
+CU2SYCL_MINMAX(unsigned long long)
+CU2SYCL_MINMAX(float)
+CU2SYCL_MINMAX(double)
+#undef CU2SYCL_MINMAX
+#endif
 
 // CUDA spells these in the global namespace.
 using cu2sycl::dim3;
 #define CU2SYCL_USING_VEC(N) \
-  using cu2sycl::N##2; using cu2sycl::N##3; using cu2sycl::N##4; \
-  using cu2sycl::make_##N##2; using cu2sycl::make_##N##3; using cu2sycl::make_##N##4;
+  using cu2sycl::N##1; using cu2sycl::N##2; using cu2sycl::N##3; using cu2sycl::N##4; \
+  using cu2sycl::make_##N##1; using cu2sycl::make_##N##2; using cu2sycl::make_##N##3; \
+  using cu2sycl::make_##N##4;
 CU2SYCL_USING_VEC(float)
 CU2SYCL_USING_VEC(double)
 CU2SYCL_USING_VEC(int)
@@ -577,4 +663,6 @@ CU2SYCL_USING_VEC(char)
 CU2SYCL_USING_VEC(uchar)
 CU2SYCL_USING_VEC(longlong)
 CU2SYCL_USING_VEC(ulonglong)
+CU2SYCL_USING_VEC(long)
+CU2SYCL_USING_VEC(ulong)
 #undef CU2SYCL_USING_VEC
