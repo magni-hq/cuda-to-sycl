@@ -37,6 +37,15 @@ TYPE_MAP = {
     "CUresult": "int",
     "CUDA_SUCCESS": "0",
     "CUdevice": "int",
+    # stream capture (graphs are not translated, so nothing is ever capturing)
+    "cudaStreamCaptureStatus": "int",
+    "cudaStreamCaptureStatusNone": "0",
+    "cudaStreamCaptureStatusActive": "1",
+    "cudaStreamCaptureStatusInvalidated": "2",
+    "cudaStreamCaptureMode": "int",
+    "cudaStreamCaptureModeGlobal": "0",
+    "cudaStreamCaptureModeThreadLocal": "1",
+    "cudaStreamCaptureModeRelaxed": "2",
 }
 
 DEFAULT_STREAMS = {"0", "0u", "NULL", "nullptr", "cudaStreamDefault", "cudaStreamLegacy",

@@ -1045,7 +1045,13 @@ class FileTranslator:
             if cp and len(cp[2]) == 2:
                 rw.replace(p, p + 1, f"cu2sycl::{s}")
             return p + 1
-        if s in ("cudaGetErrorString", "cudaGetErrorName") and f.t(p + 1) != "("                 and f.t(p - 1) != "::":
+        if s in ("cuGetErrorString", "cuGetErrorName") and f.t(p + 1) == "(" and f.t(p - 1) != "::":
+            cp = call_parts(f, p)
+            if cp and len(cp[2]) == 2:
+                lp, rp, (a0, a1) = cp
+                rw.replace(p, rp + 1, lambda r: f"(*({r(*a1)}) = cu2sycl::error_string({r(*a0)}), 0)")
+                return lp
+        if s in ("cudaGetErrorString", "cudaGetErrorName") and f.t(p + 1) != "(" and f.t(p - 1) != "::":
             # passed by name, e.g. CUDA_CHECK_GEN(err, cudaSuccess, cudaGetErrorString)
             rw.replace(p, p + 1, "cu2sycl::error_string")
             return p + 1
@@ -1095,6 +1101,8 @@ class FileTranslator:
             return (lambda r: "0"), False
         if name in STATUS_APIS:
             return (lambda r: STATUS_APIS[name]), False
+        if name == "cudaStreamIsCapturing" and n >= 2:   # graphs are not translated
+            return (lambda r: f"{_deref(A(r, 1))} = 0"), True
         if name in ("cudaOccupancyMaxActiveBlocksPerMultiprocessor",
                     "cudaOccupancyMaxActiveBlocksPerMultiprocessorWithFlags") and n >= 4:
             # estimate from the block size and dynamic shared memory; the kernel
@@ -1572,7 +1580,8 @@ class FileTranslator:
         lines = text.split("\n")
         out: list[str] = []
         inserted = False
-        uses_arch = arch_noted = False
+        uses_arch = "__CUDA_ARCH_LIST__" in text
+        arch_noted = False
         is_cu = self.f.path.suffix.lower() in (".cu", ".cuh")
         i = 0
         while i < len(lines):
@@ -1660,7 +1669,7 @@ class FileTranslator:
         if not m:
             return full
         head, body = m.group(1), m.group(2)
-        if not re.search(r"\b(cuda\w+|threadIdx|blockIdx|blockDim|gridDim|__syncthreads|__shfl\w*|atomic\w+|warpSize|__global__|__device__|__host__|__forceinline__|__align__|__launch_bounds__)\b", body):
+        if not re.search(r"\b(cuda\w+|CUDA_SUCCESS|CUresult|CUdevice|cuGetError\w+|threadIdx|blockIdx|blockDim|gridDim|__syncthreads|__shfl\w*|atomic\w+|warpSize|__global__|__device__|__host__|__forceinline__|__align__|__launch_bounds__)\b", body):
             return full
         return head + translate_fragment(body, self.proj)
 
@@ -1693,6 +1702,11 @@ def arch_prologue(level: int) -> list[str]:
             "#endif",
             f"#if defined(__SYCL_DEVICE_ONLY__) && !defined({ARCH_DEVICE})",
             f"#define {ARCH_DEVICE} {ARCH_LEVEL}",
+            "#endif",
+            # nvcc defines the list of compiled archs in both passes; host code
+            # uses it to find the device code that exists (one arch here)
+            "#ifndef __CUDA_ARCH_LIST__",
+            f"#define __CUDA_ARCH_LIST__ {ARCH_LEVEL}",
             "#endif"]
 
 
@@ -1775,7 +1789,7 @@ def translate_fragment(text: str, proj: Project) -> str:
         if s in ("__device__", "__host__", "__global__", "__forceinline__", "__noinline__"):
             ft.rw.replace(p, p + 1, "" if s != "__forceinline__" else "inline")
             p += 1
-        elif s.startswith("cuda") or s in TYPE_MAP:
+        elif s.startswith("cuda") or s in TYPE_MAP or s in ("cuGetErrorString", "cuGetErrorName"):
             p = ft._host_token(ctx_h, p)
         elif has_device:
             p = ft._device_token(ctx_d, p)

@@ -78,6 +78,22 @@ int main() {
   if (nb < 1 || nb > 32) { printf("occupancy %d\n", nb); bad++; }
   CHECK(cudaOccupancyMaxActiveBlocksPerMultiprocessor(&nb, k, 1 << 30, 0));
   if (nb != 0) { printf("occupancy for an impossible block %d\n", nb); bad++; }
+#if !defined(CUDART_VERSION) || CUDART_VERSION < 11000
+  printf("CUDART_VERSION missing\n");
+  bad++;
+#endif
+#ifdef __CUDA_ARCH_LIST__
+  if (__CUDA_ARCH_LIST__ != 800) { printf("__CUDA_ARCH_LIST__ %d\n", __CUDA_ARCH_LIST__); bad++; }
+#else
+  printf("__CUDA_ARCH_LIST__ undefined on the host\n");
+  bad++;
+#endif
+  cudaStream_t st;
+  CHECK(cudaStreamCreate(&st));
+  cudaStreamCaptureStatus cs = cudaStreamCaptureStatusActive;
+  CHECK(cudaStreamIsCapturing(st, &cs));
+  if (cs != cudaStreamCaptureStatusNone) { printf("capturing\n"); bad++; }
+  CHECK(cudaStreamDestroy(st));
   printf(bad ? "FAIL\n" : "OK\n");
   return bad ? 1 : 0;
 }

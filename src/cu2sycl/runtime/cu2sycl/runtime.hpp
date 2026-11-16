@@ -31,6 +31,12 @@
 #include <type_traits>
 #include <vector>
 
+// CUDA runtime version that translated code sees in `#if CUDART_VERSION >= ...`
+// (undefined would silently select pre-CUDA-11 branches).  Override with -D.
+#ifndef CUDART_VERSION
+#define CUDART_VERSION 12000
+#endif
+
 namespace cu2sycl {
 
 // ---------------------------------------------------------------------------

@@ -1291,3 +1291,19 @@ def test_implicit_item_through_member_calls():
           "__global__ void k(int *y) { tile<8> t; y[threadIdx.x] = use(t); }\n")
     assert "t.get_i(0, item) + tile_C::get_i(1, item) + T::get_i(2, item)" in t.text
     assert "use(t, item)" in t.text
+
+
+def test_driver_error_string_and_capture_status():
+    t = T("#define CU_CHECK(err) CHECK_GEN(err, CUDA_SUCCESS, cu_err)\n"
+          "static const char *cu_err(CUresult e) { const char *s; cuGetErrorString(e, &s); return s; }\n"
+          "void h(cudaStream_t st) { cudaStreamCaptureStatus c; cudaStreamIsCapturing(st, &c);\n"
+          "  if (c != cudaStreamCaptureStatusNone) return; }\n")
+    assert "#define CU_CHECK(err) CHECK_GEN(err, 0, cu_err)" in t.text
+    assert "(*(&s) = cu2sycl::error_string(e), 0);" in t.text
+    assert "int c; c = 0;" in t.norm() and "if (c != 0) return;" in t.text
+
+
+def test_cuda_arch_list_defined_with_level():
+    t = T("#ifdef __CUDA_ARCH_LIST__\nint highest() { return __CUDA_ARCH_LIST__; }\n#endif\n", cuda_arch=720)
+    assert re.search(r"#ifndef __CUDA_ARCH_LIST__\s*#define __CUDA_ARCH_LIST__ CU2SYCL_CUDA_ARCH_LEVEL", t.text)
+    assert "#define CU2SYCL_CUDA_ARCH_LEVEL 720" in t.text
