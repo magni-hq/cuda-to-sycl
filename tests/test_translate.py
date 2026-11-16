@@ -803,7 +803,8 @@ def test_launch_args_needing_hoisting():
           "int get_n();\nvoid h(float *o, P p) { k<<<get_n(), 128>>>(o, get_n()); k<<<1, 1>>>(p.ptr, p.n); k<<<1, 1>>>(o, p.get()); }\n")
     assert "auto n_arg = get_n();" in t.text
     assert "k(o, n_arg" in t.text
-    assert "k(p.ptr, p.n" in t.text
+    # members are copied out first: '[=]' on 'p.ptr' would capture all of 'p'
+    assert "auto o_arg = p.ptr;" in t.text and "k(o_arg, n_arg" in t.text
     assert re.search(r"auto n_arg = p\.get\(\);", t.text)
 
 
@@ -1350,3 +1351,18 @@ def test_launch_wrapper_return_becomes_break():
     code = code_only(t.text)
     assert re.search(r"do \{\s*if \(n == 0\) break;.*k\(x, item\);.*\} while \(0\);", code, re.S)
 
+
+def test_launch_member_argument_is_hoisted():
+    # '[=]' on 'pool.ptr' would copy the whole (non-copyable) pool object
+    t = T("struct pool { float * ptr; pool(const pool &) = delete; pool() {} };\n"
+          "__global__ void k(float * x) { x[threadIdx.x] = 1; }\n"
+          "void run() { pool p; k<<<1, 32>>>(p.ptr); }\n")
+    assert "auto x_arg = p.ptr;" in t.text and "k(x_arg, item);" in t.text
+
+
+def test_hoisted_launch_args_have_unique_names():
+    # unnamed kernel parameters: names derived from the types must not clash
+    t = T("__global__ void k(long long, long long, float * o) { o[0] = 1; }\n"
+          "long long f(); void h(float * o) { k<<<1, 1>>>(f(), f(), o); }\n")
+    names = re.findall(r"auto (\w+) = f\(\);", t.text)
+    assert len(names) == 2 and len(set(names)) == 2
