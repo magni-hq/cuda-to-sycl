@@ -677,3 +677,54 @@ def gemm(iters: int = 20):
         summary["max_abs_diff"] = max(abs(x - y) for x, y in zip(a, b)) if len(a) == len(b) else None
         print(f"max |cuBLAS - cu2sycl| = {summary['max_abs_diff']} (max |C| = {summary['max_abs_ref']})")
     (WORK / "gemm.json").write_text(json.dumps(summary, indent=1), encoding="utf-8")
+
+
+@app.function(gpu=GPU, cpu=8.0, memory=32768, timeout=3600, volumes={VOL: vol})
+def diag_ops_run(variant: str, ops: list[str], env_extra: dict, wrap: str = "", params: str = "") -> dict:
+    """test-backend-ops one op per process, keeping the error context (SYCL
+    build logs, CUDA errors, first FAIL lines) for each op."""
+    import shutil
+
+    vol.reload()
+    vroot = pathlib.Path(VOL)
+    run = pathlib.Path("/tmp/run")
+    shutil.copytree(vroot / "host" / "bin", run / "bin", symlinks=True)
+    binp = run / "bin"
+    cwd = run / f"be-{variant}"
+    cwd.mkdir()
+    shutil.copy2(vroot / "backends" / variant / "libggml-cuda.so", cwd)
+    env = {**os.environ, "LD_LIBRARY_PATH": f"{binp}:{os.environ.get('LD_LIBRARY_PATH', '')}", **env_extra}
+    res = {}
+    for op in ops:
+        cmd = wrap.split() + [str(binp / "test-backend-ops"), "-b", "CUDA0", "-o", op] + (["-p", params] if params else [])
+        rc, txt = _sh(cmd, cwd=cwd, env=env, timeout=1800)
+        lines = txt.splitlines()
+        cases = [ln.strip() for ln in lines if ln.strip().startswith(op + "(") and "not supported" not in ln]
+        keep = []
+        for i, ln in enumerate(lines):
+            if any(k in ln for k in ("Build program log", "ERROR", "error", "FAIL", "terminate", "what()",
+                                     "Illegal", "ILLEGAL", "ptxas", "undefined")):
+                keep.extend(lines[max(0, i - 2):i + 25])
+            if len(keep) > 120:
+                break
+        p = _parse_tbo(txt)
+        res[op] = {"rc": rc, "passed": p.get("passed"), "total": p.get("total"), "ok": p.get("ok"),
+                   "fail": p.get("fail"), "unsupported": p.get("unsupported"),
+                   "context": "\n".join(keep)[:6000], "tail": txt[-1200:], "last_cases": cases[-4:],
+                   "sanitizer": "\n".join(ln for ln in lines if ln.startswith("========="))[:8000]}
+    return res
+
+
+@app.local_entrypoint()
+def diag_ops(variant: str = "cu2sycl", ops: str = "", env: str = "", wrap: str = "", params: str = ""):
+    """ops: comma list (default CORE_OPS); env: KEY=VAL;KEY=VAL extra env vars."""
+    ol = (ops or CORE_OPS).split(",")
+    ev = dict(kv.split("=", 1) for kv in env.split(";") if kv)
+    res = diag_ops_run.remote(variant, ol, ev, wrap, params)
+    (WORK / f"diag_ops_{variant}.json").write_text(json.dumps(res, indent=1), encoding="utf-8")
+    for op, r in res.items():
+        print(f"{op:16s} rc={r['rc']} ok={r['ok']} fail={r['fail']} unsupported={r['unsupported']}")
+        for c in r.get("last_cases", []):
+            print("    last:", c[:200])
+        if r.get("sanitizer"):
+            print(r["sanitizer"][:3000])
