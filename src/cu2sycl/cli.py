@@ -44,8 +44,9 @@ def main(argv: list[str] | None = None) -> int:
                     help="faithful: thread indices are 32-bit unsigned like CUDA; native: size_t")
     ap.add_argument("--warp", choices=["faithful", "fast"], default="faithful",
                     help="faithful: CUDA-exact out-of-range shuffle semantics; fast: raw SYCL group ops")
-    ap.add_argument("--shared", choices=["accessor", "group-local"], default="accessor",
-                    help="__shared__ arrays: hoist to local_accessor (portable) or group_local_memory (extension)")
+    ap.add_argument("--shared", choices=["accessor", "group-local"], default="group-local",
+                    help="__shared__ arrays: group_local_memory (static work-group memory, DPC++; default) "
+                         "or local_accessor hoisted to the launch (portable SYCL 2020)")
     ap.add_argument("--no-peephole", action="store_true", help="disable global-id idiom recognition")
     ap.add_argument("--no-nd-inference", action="store_true", help="always use 3-D nd_items")
     ap.add_argument("--no-comments", action="store_true", help="do not emit diagnostic comments")

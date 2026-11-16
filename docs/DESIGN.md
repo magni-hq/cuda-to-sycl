@@ -67,7 +67,7 @@ Clang installation to run.
 | thread indices | `unsigned(item.get_local_id(0))`, the same 32-bit unsigned type and wraparound as CUDA | `--index-type native` (`size_t`) |
 | `__shfl_down_sync` etc. | `cu2sycl::shfl_down`: an out-of-range lane returns its own value (CUDA semantics; SYCL leaves it unspecified), `width` supported | `--warp fast`: raw `sycl::shift_group_left` |
 | `__shfl_xor_sync` (full width) | `sycl::permute_group_by_xor`, already exact | — |
-| `__shared__` | hoisted `local_accessor` | `--shared group-local` |
+| `__shared__` | `group_local_memory_for_overwrite` (static work-group memory like CUDA's; launches need no handler) | `--shared accessor`: portable `local_accessor` hoisted to the launch |
 | global id idiom | `blockIdx.x*blockDim.x+threadIdx.x` → `item.get_global_id(0)`; with a `(size_t)` cast → native `size_t` | `--no-peephole` |
 | sub-group size | `[[sycl::reqd_sub_group_size(32)]]` only on kernels that (transitively) use warp operations, `warpSize` or tiles | — |
 | launches / async copies | `cu2sycl::launch` / `submit` / `memcpy` / `memset`: `sycl_ext_oneapi_enqueue_functions` (no `sycl::event`) when available, plain SYCL otherwise | `--plain-launch` |
