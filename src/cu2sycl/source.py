@@ -24,10 +24,11 @@ class SourceFile:
         self.path = Path(path)
         self.text = text
         self.toks: list[Token] = tokenize(text)
-        # significant tokens: not trivia, not preprocessor, not EOF
+        dead = _dead_regions(self.toks)
+        # significant tokens: not trivia, not preprocessor, not EOF, not in '#if 0'
         self.sig: list[int] = [
             i for i, t in enumerate(self.toks)
-            if not t.trivia and not t.in_pp and t.kind is not K.EOF
+            if not t.trivia and not t.in_pp and t.kind is not K.EOF and i not in dead
         ]
         self.match: dict[int, int] = {}
         self._match_brackets()
@@ -159,6 +160,40 @@ class SourceFile:
             if depth <= 0:
                 return p
         return p
+
+
+def _dead_regions(toks: list[Token]) -> set[int]:
+    """Token indices inside '#if 0' (or '#elif 0') branches."""
+    dead: set[int] = set()
+    stack: list[bool] = []          # per #if level: currently dead?
+    i, n = 0, len(toks)
+    cur_dead = False
+    while i < n:
+        t = toks[i]
+        if t.kind is K.PP_BEGIN:
+            j = i + 1
+            words = []
+            while j < n and toks[j].kind is not K.PP_END:
+                if not toks[j].trivia:
+                    words.append(toks[j].text)
+                j += 1
+            d = words[0] if words else ""
+            arg = " ".join(words[1:])
+            if d in ("if", "ifdef", "ifndef"):
+                stack.append(cur_dead)
+                cur_dead = cur_dead or (d == "if" and arg in ("0", "(0)"))
+            elif d in ("else", "elif") and stack:
+                outer = stack[-1]
+                # once a '#if 0' branch ends, the alternative is live
+                cur_dead = outer or (d == "elif" and arg in ("0", "(0)"))
+            elif d == "endif" and stack:
+                cur_dead = stack.pop()
+            i = j
+            continue
+        if cur_dead:
+            dead.add(i)
+        i += 1
+    return dead
 
 
 def _needs_space(a: str, b: str) -> bool:

@@ -219,12 +219,18 @@ class FileTranslator:
             self.rw.drop_gap_after = self._dg  # type: ignore[attr-defined]
         return self._dg
 
+    def item_type(self, name: str) -> str:
+        d = self.proj.dims.get(name, 3)
+        if name in self.proj.linear:
+            return f"cu2sycl::warp_item<{d}>"
+        return f"sycl::nd_item<{d}>"
+
     def item_name(self, name: str) -> str:
         return self.proj.item_names.get(name, "item")
 
     def _param_decl(self, fn: Function, imp: Implicit) -> str:
         if imp.kind == "item":
-            return f"const sycl::nd_item<{self.proj.dims.get(fn.name, 3)}>& {self.item_name(fn.name)}"
+            return f"const {self.item_type(fn.name)}& {self.item_name(fn.name)}"
         if imp.kind == "dyn":
             return "cu2sycl::smem_chunk* dyn_smem"
         if imp.kind == "smem":
@@ -392,7 +398,7 @@ class FileTranslator:
                 if {g[0], g[2]} != {"gridDim", "blockDim"}:
                     continue
                 comp = g[1]
-            ntok = len(m.group(0).split(" "))
+            ntok = len(m.group(0).split())
             end = p + ntok
             prev = f.t(p - 1)
             nxt = f.t(end)
@@ -437,7 +443,9 @@ class FileTranslator:
             rw.replace(p, p + 1, "cu2sycl::cg")
             return p + 1
         if s == "thread_block" and f.t(p + 1) != "<" and f.t(p - 1) == "::":
-            rw.replace(p, p + 1, f"thread_block<{ctx.dims}>")
+            lin = ctx.fn is not None and ctx.fn.name in self.proj.linear
+            rw.replace(p, p + 1, f"thread_block<{ctx.dims}, cu2sycl::warp_item<{ctx.dims}>>" if lin
+                       else f"thread_block<{ctx.dims}>")
             return p + 1
         if s == "this_thread_block" and f.t(p + 1) == "(" and f.t(p + 2) == ")":
             rw.insert_before(p + 2, ctx.item)
@@ -454,7 +462,7 @@ class FileTranslator:
             rw.replace(p, p + 1, str(self.opts.sg_size))
             return p + 1
         if s in TYPE_MAP:
-            rw.replace(p, p + 1, TYPE_MAP[s])
+            rw.replace(p, p + 1, self._type_text(p, s))
             return p + 1
         cp = call_parts(f, p) if f.t(p + 1) in ("(", "<") else None
         if cp is None:
@@ -574,6 +582,25 @@ class FileTranslator:
                 parts.append(float_literal(lits[i], want) if i in lits else r(a, b))
             return f"sycl::{base}({', '.join(parts)})"
         self.rw.replace(p, rp + 1, gen)
+
+    def _type_text(self, p: int, s: str) -> str:
+        """TYPE_MAP spelling; pointer-valued types use a typedef when the
+        declaration has several declarators ('cudaStream_t a, b;')."""
+        t = TYPE_MAP[s]
+        if not t.endswith("*"):
+            return t
+        f = self.f
+        if f.t(p - 1) in ("(", ",", "<"):
+            return t
+        q = p + 1
+        while q < len(f.sig) and f.t(q) not in (";", "{", "}", ")"):
+            if f.t(q) in ("(", "[") and q in f.match:
+                q = f.match[q] + 1
+                continue
+            if f.t(q) == ",":
+                return "cu2sycl::stream_t"
+            q += 1
+        return t
 
     def _inside_brackets(self, x: int, a: int, b: int) -> bool:
         f = self.f
@@ -701,7 +728,7 @@ class FileTranslator:
         if f.t(p - 1) in (".", "->"):
             return p + 1
         if s in TYPE_MAP:
-            rw.replace(p, p + 1, TYPE_MAP[s])
+            rw.replace(p, p + 1, self._type_text(p, s))
             return p + 1
         if s == "cooperative_groups":
             rw.replace(p, p + 1, "cu2sycl::cg")
@@ -949,6 +976,7 @@ class FileTranslator:
         if not ln.is_stmt:
             self.diags.warn(f, ln.stmt[0], "LAUNCH-EXPR", "kernel launch used inside an expression")
         sg = self.opts.sg_size if proj.sg_required.get(kname) else None
+        linear = kname in proj.linear
         # resolve the queue eagerly (marks the host function as needing it)
         q_eager, _ = self._stream(ctx, f, ln.cfg[3] if len(ln.cfg) > 3 else None)
         tmap: dict[str, str] = {}
@@ -1015,10 +1043,15 @@ class FileTranslator:
                         all(len([f.t(x) for x in range(*ln.cfg[i])]) == 1 for i in (0, 1)) and \
                         all(f.t(ln.cfg[i][0]) in proj._dim3_names(f) for i in (0, 1)):
                     G, B = r(*ln.cfg[0]), r(*ln.cfg[1])
-                    nd = f"sycl::nd_range<3>(sycl::range<3>({G}) * sycl::range<3>({B}), sycl::range<3>({B}))"
+                    rg, rb_ = f"sycl::range<3>({G})", f"sycl::range<3>({B})"
                 else:
                     rg = f"sycl::range<{D}>({', '.join(gs)})"
                     rb_ = f"sycl::range<{D}>({', '.join(bs)})"
+                if linear:
+                    hoist.append(f"const sycl::range<{D}> groups_ = {rg};")
+                    hoist.append(f"const sycl::range<{D}> wg_ = {rb_};")
+                    nd = "sycl::nd_range<1>(groups_.size() * wg_.size(), wg_.size())"
+                else:
                     nd = f"sycl::nd_range<{D}>({rg} * {rb_}, {rb_})"
             # --- shared memory ------------------------------------------
             smem_bytes = cfg_txt(2) if len(ln.cfg) > 2 else None
@@ -1073,14 +1106,22 @@ class FileTranslator:
                 lines += [f"{ind2}{c}" for c in cg]
                 lines.append(f"{ind2}cgh.parallel_for(")
                 lines.append(f"{inner}{nd},")
-                lines.append(f"{inner}[=](sycl::nd_item<{D}> {lam_item}){attr} {{")
+                if linear:
+                    lines.append(f"{inner}[=](sycl::nd_item<1> it_){attr} {{")
+                    lines.append(f"{inner}    const cu2sycl::warp_item<{D}> {lam_item}(it_, wg_, groups_);")
+                else:
+                    lines.append(f"{inner}[=](sycl::nd_item<{D}> {lam_item}){attr} {{")
                 lines.append(f"{inner}    {call}")
                 lines.append(f"{inner}}});")
                 lines.append(f"{indent}}})")
             else:
                 lines = [f"{q}.parallel_for("]
                 lines.append(f"{ind2}{nd},")
-                lines.append(f"{ind2}[=](sycl::nd_item<{D}> {lam_item}){attr} {{")
+                if linear:
+                    lines.append(f"{ind2}[=](sycl::nd_item<1> it_){attr} {{")
+                    lines.append(f"{ind2}    const cu2sycl::warp_item<{D}> {lam_item}(it_, wg_, groups_);")
+                else:
+                    lines.append(f"{ind2}[=](sycl::nd_item<{D}> {lam_item}){attr} {{")
                 lines.append(f"{ind2}    {call}")
                 lines.append(f"{ind2}}})")
             body = ("\n" + indent).join([lines[0]]) + "\n" + "\n".join(lines[1:])
@@ -1279,11 +1320,16 @@ def _macro_facts(proj: Project) -> None:
     """Functions that use macros containing device builtins get those facts;
     such macros are translated assuming a 3-D nd_item named 'item'."""
     mac_builtin: set[str] = set()
+    mac_warp: set[str] = set()
+    warp_re = r"\b(__shfl\w*|__ballot\w*|__any_sync|__all_sync|__syncwarp|warpSize)\b"
     for u in proj.units:
         f = u.file
         for m in re.finditer(r"^[ \t]*#[ \t]*define[ \t]+([A-Za-z_]\w*)(.*(?:\\\r?\n.*)*)", f.text, re.M):
-            if re.search(r"\b(threadIdx|blockIdx|blockDim|gridDim|__syncthreads|__shfl\w*_sync)\b", m.group(2)):
+            if re.search(r"\b(threadIdx|blockIdx|blockDim|gridDim|__syncthreads\w*)\b", m.group(2)) or \
+                    re.search(warp_re, m.group(2)):
                 mac_builtin.add(m.group(1))
+            if re.search(warp_re, m.group(2)):
+                mac_warp.add(m.group(1))
     proj.builtin_macros = mac_builtin
     if not mac_builtin:
         return
@@ -1298,7 +1344,8 @@ def _macro_facts(proj: Project) -> None:
             if f.t(p) in mac_builtin:
                 ff.uses_item = True
                 ff.dims_used = 3
-                ff.uses_sg = True
+                if f.t(p) in mac_warp:
+                    ff.uses_sg = True
     proj._facts = facts_with_macros
 
 

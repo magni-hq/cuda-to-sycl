@@ -74,6 +74,7 @@ inline sycl::queue &default_queue() {
 }
 
 /// cudaStream_t is `sycl::queue *`; nullptr is the default stream.
+using stream_t = sycl::queue *;
 inline sycl::queue &stream(sycl::queue *s) { return s ? *s : default_queue(); }
 
 inline sycl::queue *stream_create() {
@@ -418,16 +419,51 @@ inline unsigned int ballot(sycl::sub_group sg, bool p) {
   return sycl::reduce_over_group(sg, p ? (1u << lane) : 0u, sycl::bit_or<unsigned int>());
 }
 
+// --- warp_item: CUDA warp layout for multi-dimensional blocks ---------------
+// SYCL does not specify how sub-groups are formed from a 2-D/3-D work-group,
+// while CUDA forms warps from consecutive linear thread ids (x fastest).  For
+// kernels that use warp operations with multi-dimensional blocks, cu2sycl
+// launches a 1-D nd_range and reconstructs the N-D ids here, so sub-groups are
+// exactly CUDA warps.  The interface mirrors sycl::nd_item<D>.
+template <int D>
+struct warp_item {
+  sycl::nd_item<1> it;
+  sycl::range<D> lr, gr;
+  sycl::id<D> lid, grp;
+  warp_item(const sycl::nd_item<1> &i, const sycl::range<D> &local, const sycl::range<D> &groups)
+      : it(i), lr(local), gr(groups) {
+    std::size_t a = i.get_local_linear_id(), b = i.get_group_linear_id();
+    for (int d = D - 1; d >= 0; --d) {
+      lid[d] = a % lr[d];
+      a /= lr[d];
+      grp[d] = b % gr[d];
+      b /= gr[d];
+    }
+  }
+  std::size_t get_local_id(int d) const { return lid[d]; }
+  sycl::id<D> get_local_id() const { return lid; }
+  std::size_t get_group(int d) const { return grp[d]; }
+  sycl::group<1> get_group() const { return it.get_group(); }
+  sycl::id<D> get_group_id() const { return grp; }
+  std::size_t get_local_range(int d) const { return lr[d]; }
+  sycl::range<D> get_local_range() const { return lr; }
+  std::size_t get_group_range(int d) const { return gr[d]; }
+  std::size_t get_global_id(int d) const { return grp[d] * lr[d] + lid[d]; }
+  std::size_t get_global_range(int d) const { return gr[d] * lr[d]; }
+  std::size_t get_local_linear_id() const { return it.get_local_linear_id(); }
+  sycl::sub_group get_sub_group() const { return it.get_sub_group(); }
+};
+
 // --- cooperative groups (thread_block / thread_block_tile) ------------------
 namespace cg {
-template <int D>
+template <int D, class Item = sycl::nd_item<D>>
 struct thread_block {
-  sycl::nd_item<D> it;
+  Item it;
   void sync() const { sycl::group_barrier(it.get_group()); }
   unsigned thread_rank() const { return (unsigned)it.get_local_linear_id(); }
   unsigned size() const { return (unsigned)it.get_local_range().size(); }
   unsigned num_threads() const { return size(); }
-  sycl::group<D> group() const { return it.get_group(); }
+  auto group() const { return it.get_group(); }
   dim3 group_index() const { return idx3(it.get_group_id()); }
   dim3 thread_index() const { return idx3(it.get_local_id()); }
   dim3 group_dim() const { return idx3(it.get_local_range()); }
@@ -440,6 +476,8 @@ struct thread_block {
 };
 template <int D>
 inline thread_block<D> this_thread_block(const sycl::nd_item<D> &it) { return {it}; }
+template <int D>
+inline thread_block<D, warp_item<D>> this_thread_block(const warp_item<D> &it) { return {it}; }
 
 /// A tile of N <= 32 consecutive threads.  N == 32 is exactly a sub-group;
 /// smaller tiles are segments of the sub-group.
@@ -471,8 +509,8 @@ struct thread_block_tile {
     else return ballot(p) == ((1u << N) - 1u);
   }
 };
-template <unsigned N, int D>
-inline thread_block_tile<N> tiled_partition(const thread_block<D> &b) {
+template <unsigned N, int D, class I>
+inline thread_block_tile<N> tiled_partition(const thread_block<D, I> &b) {
   static_assert(N <= 32 && (N & (N - 1)) == 0, "tile size must be a power of two <= 32");
   return {b.it.get_sub_group()};
 }

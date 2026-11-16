@@ -1,0 +1,996 @@
+"""Focused translation unit tests (assert on output substrings / regexes and
+on diagnostics)."""
+from __future__ import annotations
+
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from conftest import translate as T
+from cu2sycl import Options, translate_sources
+
+ROOT = Path(__file__).resolve().parents[1]
+CORPUS = sorted((ROOT / "bench" / "kernels").glob("*/*.cu"))
+
+
+def kernel_sig(text: str, name: str) -> str:
+    """Parameter list of the first definition/declaration of `name`."""
+    m = re.search(r"\b" + re.escape(name) + r"\((.*?)\)\s*[{;]", text)
+    assert m, f"signature of {name} not found in:\n{text}"
+    return m.group(1)
+
+
+def code_only(text: str) -> str:
+    """Output text without comments (and with preprocessor lines kept)."""
+    from cu2sycl.lexer import K, tokenize
+    return "".join(t.text for t in tokenize(text) if t.kind is not K.COMMENT)
+
+
+def nd(text: str) -> list[int]:
+    return [int(x) for x in re.findall(r"sycl::nd_range<(\d)>", text)]
+
+
+# ---------------------------------------------------------------------------
+# includes / qualifiers / preprocessor
+
+
+def test_cuda_includes_replaced():
+    t = T("#include <cuda_runtime.h>\n#include <cstdio>\n#include \"cuda.h\"\n__global__ void k() {}\n")
+    assert t.text.count("#include <sycl/sycl.hpp>") == 1
+    assert t.text.count('#include "cu2sycl/runtime.hpp"') == 1
+    assert "cuda_runtime.h" not in t.text and "cuda.h" not in t.text
+    assert "#include <cstdio>" in t.text
+
+
+def test_includes_inserted_without_cuda_header():
+    t = T("// header comment\n__global__ void k(int *a) { a[0] = 1; }\n")
+    assert t.text.startswith("// header comment\n#include <sycl/sycl.hpp>")
+
+
+def test_cuh_include_renamed_and_output_name():
+    res, _ = translate_sources({"a/k.cu": '#include "util.cuh"\n', "a/util.cuh": "#pragma once\n"}, Options())
+    by = {r.path.name: r for r in res}
+    assert '#include "util.hpp"' in by["k.cu"].text
+    assert by["k.cu"].out_path.name == "k.cpp" and by["util.cuh"].out_path.name == "util.hpp"
+
+
+def test_qualifiers_removed():
+    t = T("__global__ void k(int *a) {}\n__device__ int d() { return 1; }\n__host__ __device__ int hd() { return 2; }\n")
+    for q in ("__global__", "__device__", "__host__"):
+        assert q not in t.text
+    assert re.search(r"^void k\(int \*a\)", t.text, re.M)
+    assert re.search(r"^int d\(\)", t.text, re.M)
+    assert re.search(r"^int hd\(\)", t.text, re.M)
+
+
+def test_launch_bounds_removed():
+    t = T("__global__ void __launch_bounds__(256, 2) k(int *a) { a[0] = 0; }\n")
+    assert "__launch_bounds__" not in t.text
+    assert re.search(r"void k\(int \*a\)", t.text)
+
+
+def test_forceinline_and_inline():
+    t = T("__forceinline__ __device__ float sq(float x) { return x * x; }\n"
+          "static __device__ __inline__ float cu(float x) { return x; }\n"
+          "__device__ inline __forceinline__ float q(float x) { return x; }\n")
+    assert "__forceinline__" not in t.text and "__inline__" not in t.text
+    assert re.search(r"inline\s+float sq\(float x\)", t.text)
+    assert re.search(r"static inline\s+float cu", t.text)
+    assert not re.search(r"inline\s+inline", t.text)
+
+
+def test_cuda_arch_ifdef():
+    t = T("#ifdef __CUDA_ARCH__\nint a;\n#endif\n#if defined(__CUDA_ARCH__)\nint b;\n#endif\n#ifndef __CUDA_ARCH__\nint c;\n#endif\n")
+    assert "__CUDA_ARCH__" not in t.text
+    assert "#ifdef __SYCL_DEVICE_ONLY__" in t.text
+    assert "#if defined(__SYCL_DEVICE_ONLY__)" in t.text
+    assert "#ifndef __SYCL_DEVICE_ONLY__" in t.text
+    assert "CUDA-ARCH" not in t.codes
+
+
+def test_cuda_arch_version_compare_warns():
+    t = T("#if __CUDA_ARCH__ >= 700\nint a;\n#endif\n")
+    assert "CUDA-ARCH" in t.codes
+    assert "__CUDA_ARCH__" not in t.text and "__SYCL_DEVICE_ONLY__" in t.text
+
+
+def test_extern_c():
+    t = T('extern "C" __global__ void ck(int *a) { a[threadIdx.x] = 2; }\n'
+          'extern "C" { __global__ void ck2(int *a) { a[0] = 3; } }\n'
+          "void h(int *a) { ck<<<1, 4>>>(a); ck2<<<1, 1>>>(a); }\n")
+    assert 'extern "C" void ck(int *a, const sycl::nd_item<1>& item)' in t.text
+    assert 'extern "C" { void ck2(int *a) {' in t.text
+    assert "ck(a, item);" in t.text and "ck2(a);" in t.text
+
+
+def test_type_renames():
+    t = T("void h() { cudaStream_t s; cudaEvent_t e; cudaError_t err = cudaSuccess; cudaDeviceProp p; }\n")
+    assert t.has("sycl::queue* s;", "cu2sycl::event_t e;", "int err = 0;", "cu2sycl::device_prop p;")
+
+
+# ---------------------------------------------------------------------------
+# nd_item threading and index mapping
+
+
+def test_kernel_gets_nd_item_and_1d_indices():
+    t = T("__global__ void k(int *a) { a[threadIdx.x] = blockIdx.x + blockDim.x + gridDim.x; }\n"
+          "void h(int *a) { k<<<2, 64>>>(a); }\n")
+    assert "void k(int *a, const sycl::nd_item<1>& item)" in t.text
+    assert t.has("unsigned(item.get_local_id(0))", "unsigned(item.get_group(0))",
+                 "unsigned(item.get_local_range(0))", "unsigned(item.get_group_range(0))")
+    assert "sycl::nd_range<1>(sycl::range<1>(2) * 64, sycl::range<1>(64))" in t.text
+    assert "[=](sycl::nd_item<1> item)" in t.text and "k(a, item);" in t.text
+
+
+def test_native_index_type():
+    t = T("__global__ void k(int *a) { a[threadIdx.x] = 0; }\nvoid h(int *a) { k<<<1, 1>>>(a); }\n",
+          index_type="native")
+    assert "a[item.get_local_id(0)]" in t.text and "unsigned(" not in t.text
+
+
+def test_2d_index_mapping_reverses_dimensions():
+    t = T("__global__ void k(float *o, int w) { o[threadIdx.y * w + threadIdx.x] = blockIdx.y; }\n"
+          "void h(float *o, int w) { dim3 b(16, 16); k<<<dim3(4, 4), b>>>(o, w); }\n")
+    assert "sycl::nd_item<2>" in t.text
+    assert t.has("unsigned(item.get_local_id(0)) * w + unsigned(item.get_local_id(1))",
+                 "unsigned(item.get_group(0))")
+    assert "sycl::nd_range<2>(sycl::range<2>(4, 4) * sycl::range<2>(b.y, b.x), sycl::range<2>(b.y, b.x))" in t.text
+
+
+def test_3d_kernel():
+    t = T("__global__ void k(int *o) { o[threadIdx.z] = threadIdx.x; }\n"
+          "void h(int *o) { k<<<1, dim3(2, 2, 2)>>>(o); }\n")
+    assert "sycl::nd_item<3>" in t.text
+    assert t.has("unsigned(item.get_local_id(0))]", "= unsigned(item.get_local_id(2))")
+    assert "sycl::range<3>(2, 2, 2)" in t.text
+
+
+def test_unused_components_fold_to_constants():
+    t = T("__global__ void k(int *o) { o[threadIdx.x] = threadIdx.y + blockDim.z; }\n"
+          "void h(int *o) { k<<<1, 32>>>(o); }\n")
+    # launched 1-D but uses .y/.z: the kernel needs the higher dimensionality
+    assert nd(t.text) and nd(t.text)[0] == 3
+
+
+def test_launch_dims_from_dim3_variables():
+    src = """__global__ void k(int *o) { o[threadIdx.x] = 0; }
+void h(int *o, int n, dim3 pg) {
+  dim3 a(n);
+  k<<<a, 32>>>(o);
+}
+void h2(int *o, int n) { dim3 g(n, 2), b(8); k<<<g, b>>>(o); }
+"""
+    t = T(src)
+    assert nd(t.text) == [2, 2]  # dims unified across both launches (g has 2 comps)
+
+
+def test_dim3_param_launch_is_3d():
+    t = T("__global__ void k(int *o) { o[threadIdx.x] = 0; }\nvoid h(int *o, dim3 g, dim3 b) { k<<<g, b>>>(o); }\n")
+    assert nd(t.text) == [3]
+    assert "sycl::nd_range<3>(sycl::range<3>(g) * sycl::range<3>(b), sycl::range<3>(b))" in t.text
+
+
+def test_dim3_member_assignment_forces_3d():
+    t = T("__global__ void k(int *o) { o[threadIdx.x] = 0; }\n"
+          "void h(int *o) { dim3 b(32); b.y = 2; k<<<1, b>>>(o); }\n")
+    assert nd(t.text) == [3]
+
+
+def test_scalar_launch_config_stays_1d():
+    t = T("__global__ void k(int *o) { o[threadIdx.x] = 0; }\n"
+          "void h(int *o, int n) { int threads = 128; k<<<(n + threads - 1) / threads, threads>>>(o); }\n")
+    assert nd(t.text) == [1]
+    assert "sycl::range<1>((n + threads - 1) / threads) * threads" in t.text
+
+
+def test_no_nd_inference_option():
+    t = T("__global__ void k(int *o) { o[threadIdx.x] = 0; }\nvoid h(int *o) { k<<<1, 32>>>(o); }\n", nd1=False)
+    assert "sycl::nd_item<3>" in t.text and "item.get_local_id(2)" in t.text
+    assert "sycl::range<3>(1, 1, 32)" in t.text
+
+
+def test_item_name_clash_renamed():
+    t = T("__global__ void k(int *item) { item[threadIdx.x] = 0; }\nvoid h(int *a) { k<<<1, 1>>>(a); }\n")
+    assert "const sycl::nd_item<1>& nd_item" in t.text
+    assert "nd_item.get_local_id(0)" in t.text
+
+
+def test_lambda_item_renamed_when_args_mention_item():
+    t = T("__global__ void k(int *a) { a[threadIdx.x] = 0; }\nvoid h(int *item) { k<<<1, 1>>>(item); }\n")
+    assert "[=](sycl::nd_item<1> it)" in t.text and "k(item, it);" in t.text
+
+
+# ---------------------------------------------------------------------------
+# global-id peephole
+
+
+@pytest.mark.parametrize("expr", [
+    "blockIdx.x * blockDim.x + threadIdx.x",
+    "blockDim.x * blockIdx.x + threadIdx.x",
+    "threadIdx.x + blockIdx.x * blockDim.x",
+    "threadIdx.x + blockDim.x * blockIdx.x",
+    "(blockIdx.x * blockDim.x) + threadIdx.x",
+    "threadIdx.x + (blockIdx.x * blockDim.x)",
+])
+def test_global_id_peephole(expr):
+    t = T(f"__global__ void k(int *a) {{ int i = {expr}; a[i] = 0; a[{expr}] = 1; }}\n"
+          "void h(int *a) { k<<<1, 1>>>(a); }\n")
+    assert "int i = unsigned(item.get_global_id(0));" in t.text
+    assert "a[unsigned(item.get_global_id(0))] = 1;" in t.text
+
+
+def test_global_range_peephole():
+    t = T("__global__ void k(int *a, int n) { for (int i = 0; i < n; i += blockDim.x * gridDim.x) a[i] = 0; }\n"
+          "void h(int *a) { k<<<1, 1>>>(a, 4); }\n")
+    assert "i += unsigned(item.get_global_range(0))" in t.text
+
+
+def test_peephole_not_applied_when_operand_binds_tighter():
+    t = T("__global__ void k(int *a) { int i = 2 * blockIdx.x * blockDim.x + threadIdx.x; int j = blockIdx.x * blockDim.x + threadIdx.x * 2; a[i + j] = 0; }\n"
+          "void h(int *a) { k<<<1, 1>>>(a); }\n")
+    assert "get_global_id" not in t.text
+
+
+def test_peephole_disabled():
+    t = T("__global__ void k(int *a) { int i = blockIdx.x * blockDim.x + threadIdx.x; a[i] = 0; }\n"
+          "void h(int *a) { k<<<1, 1>>>(a); }\n", peephole=False)
+    assert "get_global_id" not in t.text
+    assert "unsigned(item.get_group(0)) * unsigned(item.get_local_range(0)) + unsigned(item.get_local_id(0))" in t.text
+
+
+def test_peephole_2d():
+    t = T("__global__ void k(int *a, int w) { int x = blockIdx.x * blockDim.x + threadIdx.x; int y = blockIdx.y * blockDim.y + threadIdx.y; a[y * w + x] = 0; }\n"
+          "void h(int *a) { k<<<dim3(2, 2), dim3(8, 8)>>>(a, 16); }\n")
+    assert "int x = unsigned(item.get_global_id(1));" in t.text
+    assert "int y = unsigned(item.get_global_id(0));" in t.text
+
+
+# ---------------------------------------------------------------------------
+# __syncthreads / group functions
+
+
+def test_syncthreads_family():
+    t = T("__global__ void k(int *a) { __syncthreads(); int c = __syncthreads_count(a[0] > 0);"
+          " int x = __syncthreads_and(c); int y = __syncthreads_or(c); a[0] = c + x + y; }\n"
+          "void h(int *a) { k<<<1, 1>>>(a); }\n")
+    assert "sycl::group_barrier(item.get_group());" in t.text
+    assert "sycl::reduce_over_group(item.get_group(), (a[0] > 0) ? 1 : 0, sycl::plus<int>())" in t.text
+    assert "sycl::all_of_group(item.get_group(), c)" in t.text
+    assert "sycl::any_of_group(item.get_group(), c)" in t.text
+
+
+def test_threadfence():
+    t = T("__global__ void k(int *a) { __threadfence(); __threadfence_block(); }\nvoid h(int *a) { k<<<1,1>>>(a); }\n")
+    assert "sycl::atomic_fence(sycl::memory_order::seq_cst, sycl::memory_scope::device)" in t.text
+    assert "sycl::atomic_fence(sycl::memory_order::seq_cst, sycl::memory_scope::work_group)" in t.text
+
+
+# ---------------------------------------------------------------------------
+# __shared__ memory
+
+
+def test_shared_hoisted_to_local_accessor():
+    t = T("__global__ void k(float *o) { __shared__ float t[64]; __shared__ int s;"
+          " t[threadIdx.x] = o[0]; s = 1; __syncthreads(); o[threadIdx.x] = t[0] + s; }\n"
+          "void h(float *o) { k<<<1, 64>>>(o); }\n")
+    assert "__shared__" not in t.text
+    sig = kernel_sig(t.text, "k")
+    assert "float (&t)[64]" in sig and "int& s" in sig
+    assert "sycl::local_accessor<float, 1> t_acc(sycl::range<1>(64), cgh);" in t.text
+    assert "sycl::local_accessor<int, 1> s_acc(sycl::range<1>(1), cgh);" in t.text
+    assert "*reinterpret_cast<float(*)[64]>(&t_acc[0])" in t.text and "s_acc[0]" in t.text
+    assert ".submit([&](sycl::handler& cgh)" in t.text
+
+
+def test_shared_multi_declarator_and_2d():
+    t = T("__global__ void k(float *o) { __shared__ float a[8], b[4][16]; a[0] = b[1][2]; o[0] = a[0]; }\n"
+          "void h(float *o) { k<<<1, 1>>>(o); }\n")
+    sig = kernel_sig(t.text, "k")
+    assert "float (&a)[8]" in sig and "float (&b)[4][16]" in sig
+    assert "sycl::local_accessor<float, 1> b_acc(sycl::range<1>(4 * 16), cgh);" in t.text
+    assert "*reinterpret_cast<float(*)[4][16]>(&b_acc[0])" in t.text
+
+
+def test_volatile_shared():
+    t = T("__global__ void k(int *o) { volatile __shared__ int vs[32]; vs[threadIdx.x] = 1; o[0] = vs[0]; }\n"
+          "void h(int *o) { k<<<1, 32>>>(o); }\n")
+    assert "volatile int (&vs)[32]" in kernel_sig(t.text, "k")
+    assert "sycl::local_accessor<int, 1> vs_acc" in t.text
+    assert "*reinterpret_cast<volatile int(*)[32]>(&vs_acc[0])" in t.text
+
+
+def test_group_local_option():
+    t = T("__global__ void k(float *o) { __shared__ float t[64]; t[0] = 1; o[0] = t[0]; }\nvoid h(float *o) { k<<<1, 64>>>(o); }\n",
+          shared="group-local")
+    assert "float (&t)[64] = *sycl::ext::oneapi::group_local_memory_for_overwrite<float[64]>(item.get_group());" in t.text
+    assert "local_accessor" not in t.text
+
+
+def test_templated_kernel_explicit_args_sizes_accessor():
+    t = T("template <int BS> __global__ void tk(float *o) { __shared__ float t[BS * 2]; t[threadIdx.x] = 1; o[0] = t[0]; }\n"
+          "void h(float *a) { tk<128><<<1, 128>>>(a); tk<32><<<1, 32>>>(a); }\n")
+    assert "float (&t)[BS * 2]" in kernel_sig(t.text, "tk")
+    assert "sycl::local_accessor<float, 1> t_acc(sycl::range<1>(128 * 2), cgh);" in t.text
+    assert "sycl::local_accessor<float, 1> t_acc(sycl::range<1>(32 * 2), cgh);" in t.text
+    assert "tk<128>(a, item, *reinterpret_cast<float(*)[128 * 2]>(&t_acc[0]));" in t.text
+    assert "SHM-GROUPLOCAL" not in t.codes
+
+
+def test_templated_kernel_type_param_substituted():
+    t = T("template <typename T, int N> __global__ void tk(T *o) { __shared__ T t[N]; t[0] = o[0]; o[0] = t[0]; }\n"
+          "void h(double *a) { tk<double, 16><<<1, 16>>>(a); }\n")
+    assert "sycl::local_accessor<double, 1> t_acc(sycl::range<1>(16), cgh);" in t.text
+    assert "*reinterpret_cast<double(*)[16]>(&t_acc[0])" in t.text
+
+
+def test_deduced_template_kernel_falls_back_to_group_local():
+    t = T("template <typename T> __global__ void dk(T *o) { __shared__ T t[256]; t[threadIdx.x] = o[0]; o[0] = t[0]; }\n"
+          "void h(int *b) { dk<<<1, 256>>>(b); }\n")
+    assert "T (&t)[256] = *sycl::ext::oneapi::group_local_memory_for_overwrite<T[256]>(item.get_group());" in t.text
+    assert "local_accessor" not in t.text
+    assert "SHM-GROUPLOCAL" in t.codes
+    assert "dk(b, item);" in t.text
+
+
+def test_device_function_owning_shared_is_hoisted_through_callers():
+    t = T("__device__ float helper() { __shared__ float buf[64]; buf[threadIdx.x] = 1; __syncthreads(); return buf[0]; }\n"
+          "__device__ float mid() { return helper() * 2; }\n"
+          "__global__ void k(float *o) { o[threadIdx.x] = mid(); }\n"
+          "void h(float *f) { k<<<2, 64>>>(f); }\n")
+    assert "float helper(const sycl::nd_item<1>& item, float (&buf)[64])" in t.text
+    assert "float mid(const sycl::nd_item<1>& item, float (&helper_buf)[64])" in t.text
+    assert "return helper(item, helper_buf) * 2;" in t.text
+    assert "void k(float *o, const sycl::nd_item<1>& item, float (&helper_buf)[64])" in t.text
+    assert "sycl::local_accessor<float, 1> helper_buf_acc(sycl::range<1>(64), cgh);" in t.text
+    assert "k(f, item, *reinterpret_cast<float(*)[64]>(&helper_buf_acc[0]));" in t.text
+
+
+def test_dynamic_shared_memory():
+    t = T("__global__ void k(float *o, int n) { extern __shared__ float dyn[]; extern __shared__ int dyn2[];"
+          " dyn[threadIdx.x] = 1; dyn2[0] = 2; o[0] = dyn[0]; }\n"
+          "void h(float *o, int n, cudaStream_t s) { k<<<1, 64, n * sizeof(float), s>>>(o, n); }\n")
+    assert "cu2sycl::smem_chunk* dyn_smem" in kernel_sig(t.text, "k")
+    assert "float* dyn = reinterpret_cast<float*>(dyn_smem);" in t.text
+    assert "int* dyn2 = reinterpret_cast<int*>(dyn_smem);" in t.text
+    assert "sycl::local_accessor<cu2sycl::smem_chunk, 1> dyn_smem_acc(sycl::range<1>(((n * sizeof(float)) + 15) / 16), cgh);" in t.text
+    assert "cu2sycl::stream(s).submit(" in t.text
+    assert "k(o, n, item, &dyn_smem_acc[0]);" in t.text
+
+
+def test_dynamic_shared_in_device_function_propagates():
+    t = T("__device__ float ld(int i) { extern __shared__ float d[]; return d[i]; }\n"
+          "__global__ void k(float *o) { o[0] = ld(0); }\n"
+          "void h(float *o) { k<<<1, 1, 64>>>(o); }\n")
+    assert "float ld(int i, cu2sycl::smem_chunk* dyn_smem)" in t.text
+    assert "o[0] = ld(0, dyn_smem);" in t.text
+    assert "dyn_smem_acc(sycl::range<1>((64 + 15) / 16), cgh)" in t.text
+
+
+def test_dynamic_shared_without_size_warns():
+    t = T("__global__ void k(float *o) { extern __shared__ float d[]; o[0] = d[0]; }\nvoid h(float *o) { k<<<1, 1>>>(o); }\n")
+    assert "DYN-SMEM-SIZE" in t.codes
+
+
+def test_shared_kernel_launched_from_other_tu_uses_group_local():
+    res, diags = translate_sources({
+        "k.cu": "__global__ void k(float *o) { __shared__ float t[8]; t[0] = 1; o[0] = t[0]; }\n",
+        "main.cu": "__global__ void k(float *o);\nvoid h(float *o) { k<<<1, 8>>>(o); }\n",
+    }, Options())
+    kt = next(r.text for r in res if r.path.name == "k.cu")
+    assert "group_local_memory_for_overwrite<float[8]>" in kt
+    assert any(d.code == "SHM-GROUPLOCAL" for d in diags.items)
+
+
+# ---------------------------------------------------------------------------
+# dimensionality unification through device calls
+
+
+def test_device_function_called_from_kernels_of_different_dims_unified():
+    t = T("__device__ int lane_and_sync(int *s) { __syncthreads(); return threadIdx.x + s[0]; }\n"
+          "__global__ void k1(int *o) { __shared__ int s[4]; o[0] = lane_and_sync(s); }\n"
+          "__global__ void k2(int *o) { __shared__ int s[4]; o[threadIdx.y] = lane_and_sync(s); }\n"
+          "void h(int *o) { k1<<<1, 32>>>(o); dim3 b(8, 4); k2<<<1, b>>>(o); }\n")
+    assert "int lane_and_sync(int *s, const sycl::nd_item<2>& item)" in t.text
+    assert "void k1(int *o, const sycl::nd_item<2>& item" in t.text
+    assert "void k2(int *o, const sycl::nd_item<2>& item" in t.text
+    assert nd(t.text) == [2, 2]
+    assert "sycl::range<2>(1, 32)" in t.text
+
+
+def test_independent_kernels_keep_own_dims():
+    t = T("__global__ void a(int *o) { o[threadIdx.x] = 0; }\n__global__ void b(int *o) { o[threadIdx.y] = 0; }\n"
+          "void h(int *o) { a<<<1, 32>>>(o); b<<<1, dim3(4, 4)>>>(o); }\n")
+    assert "void a(int *o, const sycl::nd_item<1>& item)" in t.text
+    assert "void b(int *o, const sycl::nd_item<2>& item)" in t.text
+
+
+def test_device_prototype_gets_implicit_params():
+    t = T("__device__ void dp(float *x);\n__global__ void k(float *x) { dp(x); }\n"
+          "__device__ void dp(float *x) { x[threadIdx.x] = 0; __syncthreads(); }\n"
+          "void h(float *x) { k<<<1, 32>>>(x); }\n")
+    assert t.text.count("void dp(float *x, const sycl::nd_item<1>& item)") == 2
+    assert "void k(float *x, const sycl::nd_item<1>& item) { dp(x, item); }" in t.text
+
+
+def test_device_function_without_builtins_unchanged():
+    t = T("__device__ float sq(float x) { return x * x; }\n__global__ void k(float *o) { o[0] = sq(o[0]); }\n"
+          "void h(float *o) { k<<<1, 1>>>(o); }\n")
+    assert "float sq(float x) { return x * x; }" in t.text
+    assert "o[0] = sq(o[0]);" in t.text
+    assert "k(o);" in t.text  # no nd_item needed at all
+
+
+def test_host_device_with_device_state_warns():
+    t = T("__host__ __device__ int tid() { return threadIdx.x; }\n__global__ void k(int *o) { o[0] = tid(); }\n"
+          "void h(int *o) { k<<<1, 1>>>(o); }\n")
+    assert "HD-IMPLICIT" in t.codes
+
+
+# ---------------------------------------------------------------------------
+# macros
+
+
+def test_macros_with_device_builtins_translated():
+    t = T("#define TID (threadIdx.x + blockIdx.x * blockDim.x)\n#define SYNC() __syncthreads()\n"
+          "__global__ void k(int *a) { a[TID] = 1; SYNC(); }\nvoid h(int *a) { k<<<1, 1>>>(a); }\n")
+    assert "#define SYNC() sycl::group_barrier(item.get_group())" in t.text
+    assert "item.get_local_id(2)" in t.text  # macros assume a 3-D item
+    assert "void k(int *a, const sycl::nd_item<3>& item)" in t.text
+    assert nd(t.text) == [3]
+
+
+def test_macro_continuation_lines_translated():
+    t = T("#define LOAD(dst, src) \\\n  dst[threadIdx.x] = src[threadIdx.x]; \\\n  __syncthreads()\n"
+          "__global__ void k(int *a, int *b) { LOAD(a, b); }\nvoid h(int *a) { k<<<1, 1>>>(a, a); }\n")
+    assert "threadIdx" not in t.text and "__syncthreads" not in t.text
+    assert "\\\n" in t.text
+    assert "sycl::group_barrier(item.get_group())" in t.text
+
+
+def test_error_check_macro():
+    src = """#define CUDA_CHECK(call) do { cudaError_t e = (call); if (e != cudaSuccess) { \\
+  fprintf(stderr, "%s\\n", cudaGetErrorString(e)); exit(1); } } while (0)
+void h(float **pp, int n) { float *d; CUDA_CHECK(cudaMalloc(&d, n * sizeof(float))); CUDA_CHECK(cudaDeviceSynchronize()); CUDA_CHECK(cudaGetLastError()); }
+"""
+    t = T(src)
+    assert "int e = (call); if (e != 0)" in t.text
+    assert "cu2sycl::error_string(e)" in t.text
+    assert "CUDA_CHECK((d = sycl::malloc_device<float>(n, q), 0));" in t.text
+    assert "CUDA_CHECK((cu2sycl::device_synchronize(), 0));" in t.text
+    assert "CUDA_CHECK(0);" in t.text
+    assert "sycl::queue& q = cu2sycl::default_queue();" in t.text
+
+
+def test_unrelated_macro_untouched():
+    src = "#define SQ(x) ((x) * (x))\n#define N 256\n"
+    assert T(src).text.endswith(src)
+
+
+# ---------------------------------------------------------------------------
+# atomics
+
+
+def test_atomics_shared_vs_global():
+    t = T("__global__ void k(int *g, float *d, double *dd) {\n"
+          "  __shared__ int s; __shared__ unsigned c[2];\n"
+          "  atomicAdd(&s, 1); atomicAdd(&c[1], 1u); atomicMax(&c[0], 3u);\n"
+          "  atomicAdd(g, s); atomicAdd(&d[threadIdx.x], 1.0f); atomicAdd(dd, 1.0);\n"
+          "  atomicCAS(g, 0, 1); atomicExch(g, 2); atomicInc((unsigned*)g, 10u); atomicDec((unsigned*)g, 10u);\n"
+          "  atomicSub(g, 1); atomicMin(g, 1); atomicAnd(g, 1); atomicOr(g, 1); atomicXor(g, 1);\n"
+          "}\nvoid h(int *g, float *d, double *dd) { k<<<1, 32>>>(g, d, dd); }\n")
+    L = "sycl::access::address_space::local_space"
+    assert f"cu2sycl::atomic_add<{L}>(&s, 1);" in t.text
+    assert f"cu2sycl::atomic_add<{L}>(&c[1], 1u);" in t.text
+    assert f"cu2sycl::atomic_max<{L}>(&c[0], 3u);" in t.text
+    assert "cu2sycl::atomic_add(g, s);" in t.text
+    assert "cu2sycl::atomic_add(&d[unsigned(item.get_local_id(0))], 1.0f);" in t.text
+    assert "cu2sycl::atomic_add(dd, 1.0);" in t.text
+    for n in ("cas", "exch", "inc", "dec", "sub", "min", "and", "or", "xor"):
+        assert f"cu2sycl::atomic_{n}(" in t.text
+    assert "atomicAdd" not in t.text
+
+
+def test_atomics_on_hoisted_shared_from_callee_are_local():
+    t = T("__device__ void bump() { __shared__ int cnt; atomicAdd(&cnt, 1); }\n"
+          "__global__ void k(int *o) { bump(); }\nvoid h(int *o) { k<<<1, 1>>>(o); }\n")
+    assert "cu2sycl::atomic_add<sycl::access::address_space::local_space>(&cnt, 1);" in t.text
+
+
+def test_scoped_atomics():
+    t = T("__global__ void k(int *g) { atomicAdd_block(g, 1); atomicAdd_system(g, 1); }\nvoid h(int *g) { k<<<1,1>>>(g); }\n")
+    assert "cu2sycl::atomic_add<sycl::access::address_space::generic_space, sycl::memory_scope::work_group>(g, 1);" in t.text
+    assert "cu2sycl::atomic_add<sycl::access::address_space::generic_space, sycl::memory_scope::system>(g, 1);" in t.text
+
+
+# ---------------------------------------------------------------------------
+# intrinsics / math
+
+
+def test_ldg_address_of_element():
+    t = T("__global__ void k(const float *a, float *o, int i) { o[0] = __ldg(&a[i]) + __ldg(a + i) + __ldg(&a[i + 1]); }\n"
+          "void h(const float *a, float *o) { k<<<1,1>>>(a, o, 0); }\n")
+    assert "o[0] = a[i] + *(a + i) + a[i + 1];" in t.text
+
+
+def test_min_max_device_and_host():
+    t = T("__global__ void k(int *o) { o[0] = min(threadIdx.x, 3) + max(o[1], 2); }\n"
+          "void h(int *o, int a, int b) { int m = min(a, b) + max(a, b); k<<<1,1>>>(o); std::min(a, b); }\n")
+    assert "cu2sycl::min(unsigned(item.get_local_id(0)), 3) + cu2sycl::max(o[1], 2)" in t.text
+    assert "int m = cu2sycl::min(a, b) + cu2sycl::max(a, b);" in t.text
+    assert "std::min(a, b);" in t.text
+
+
+def test_intrinsics_table():
+    t = T("__global__ void k(float *o, unsigned u) { o[0] = rsqrtf(o[1]) + __expf(o[2]) + __fdividef(o[3], 2.0f)"
+          " + __popc(u) + __clz(u) + __float_as_int(o[4]) + __saturatef(o[5]); }\n"
+          "void h(float *o) { k<<<1,1>>>(o, 1u); }\n")
+    assert t.has("sycl::rsqrt(o[1])", "sycl::native::exp(o[2])", "sycl::native::divide(o[3], 2.0f)",
+                 "sycl::popcount(u)", "sycl::clz(u)", "sycl::bit_cast<int>(o[4])",
+                 "sycl::clamp(o[5], 0.0f, 1.0f)")
+
+
+def test_device_printf():
+    t = T('__global__ void k() { printf("%d\\n", threadIdx.x); }\nvoid h() { k<<<1,1>>>(); }\n')
+    assert "sycl::ext::oneapi::experimental::printf(" in t.text
+
+
+# ---------------------------------------------------------------------------
+# warp operations
+
+
+def test_faithful_shuffles():
+    t = T("__global__ void k(float *o) { float v = o[threadIdx.x];\n"
+          " v += __shfl_down_sync(0xffffffff, v, 1); v += __shfl_up_sync(0xffffffff, v, 2);\n"
+          " v += __shfl_sync(0xffffffff, v, 0); v += __shfl_xor_sync(0xffffffff, v, 4); o[0] = v; }\n"
+          "void h(float *o) { k<<<1, 32>>>(o); }\n")
+    sg = "item.get_sub_group()"
+    assert f"cu2sycl::shfl_down({sg}, v, 1)" in t.text
+    assert f"cu2sycl::shfl_up({sg}, v, 2)" in t.text
+    assert f"cu2sycl::shfl({sg}, v, 0)" in t.text
+    assert f"sycl::permute_group_by_xor({sg}, v, 4)" in t.text
+    assert "[[sycl::reqd_sub_group_size(32)]]" in t.text
+
+
+def test_fast_shuffles():
+    t = T("__global__ void k(float *o) { float v = o[0]; v += __shfl_down_sync(0xffffffff, v, 1);"
+          " v += __shfl_up_sync(0xffffffff, v, 1); v += __shfl_sync(0xffffffff, v, 0); o[0] = v; }\n"
+          "void h(float *o) { k<<<1, 32>>>(o); }\n", warp="fast")
+    assert t.has("sycl::shift_group_left(item.get_sub_group(), v, 1)",
+                 "sycl::shift_group_right(item.get_sub_group(), v, 1)",
+                 "sycl::select_from_group(item.get_sub_group(), v, 0)")
+    assert "cu2sycl::shfl" not in t.text
+
+
+def test_shuffle_with_width_always_faithful():
+    for warp in ("faithful", "fast"):
+        t = T("__global__ void k(float *o) { o[0] = __shfl_down_sync(0xffffffff, o[0], 1, 16)"
+              " + __shfl_xor_sync(0xffffffff, o[1], 1, 16); }\nvoid h(float *o) { k<<<1, 32>>>(o); }\n", warp=warp)
+        assert "cu2sycl::shfl_down(item.get_sub_group(), o[0], 1, 16)" in t.text
+        assert "cu2sycl::shfl_xor(item.get_sub_group(), o[1], 1, 16)" in t.text
+
+
+def test_width_32_or_warpsize_drops_width():
+    t = T("__global__ void k(float *o) { o[0] = __shfl_down_sync(0xffffffff, o[0], 1, 32) + __shfl_down_sync(0xffffffff, o[1], 1, warpSize); }\n"
+          "void h(float *o) { k<<<1, 32>>>(o); }\n")
+    assert "cu2sycl::shfl_down(item.get_sub_group(), o[0], 1)" in t.text
+    assert "cu2sycl::shfl_down(item.get_sub_group(), o[1], 1)" in t.text
+
+
+def test_legacy_shfl_down_with_width():
+    t = T("__global__ void k(float *o) { o[0] = __shfl_down(o[0], 1, 16) + __shfl(o[1], 3) + __shfl_xor(o[2], 1); }\n"
+          "void h(float *o) { k<<<1, 32>>>(o); }\n")
+    assert "cu2sycl::shfl_down(item.get_sub_group(), o[0], 1, 16)" in t.text
+    assert "cu2sycl::shfl(item.get_sub_group(), o[1], 3)" in t.text
+    assert "sycl::permute_group_by_xor(item.get_sub_group(), o[2], 1)" in t.text
+    assert "LEGACY-SHFL" in t.codes
+
+
+def test_votes():
+    t = T("__global__ void k(unsigned *o) { o[0] = __ballot_sync(0xffffffff, o[1] > 0) + __any_sync(0xffffffff, o[2])"
+          " + __all_sync(0xffffffff, o[3]) + __activemask(); __syncwarp(); }\nvoid h(unsigned *o) { k<<<1, 32>>>(o); }\n")
+    assert t.has("cu2sycl::ballot(item.get_sub_group(), o[1] > 0)",
+                 "sycl::any_of_group(item.get_sub_group(), o[2])",
+                 "sycl::all_of_group(item.get_sub_group(), o[3])",
+                 "0xffffffffu", "sycl::group_barrier(item.get_sub_group())")
+    assert "ACTIVEMASK" in t.codes
+
+
+def test_partial_mask_warns():
+    t = T("__global__ void k(int *o) { o[0] = __shfl_sync(0x0000ffff, o[0], 0); }\nvoid h(int *o) { k<<<1, 32>>>(o); }\n")
+    assert "PARTIAL-MASK" in t.codes
+
+
+def test_warpsize_constant():
+    t = T("__global__ void k(int *o) { o[0] = warpSize; o[threadIdx.x / warpSize] = 1; }\nvoid h(int *o) { k<<<1, 32>>>(o); }\n")
+    assert "o[0] = 32;" in t.text and "unsigned(item.get_local_id(0)) / 32" in t.text
+    assert "warpSize" not in t.text
+
+
+def test_reqd_sub_group_size_propagates_from_callee():
+    t = T("__device__ int ws(int v) { return __shfl_down_sync(0xffffffff, v, 1); }\n"
+          "__global__ void a(int *o) { o[0] = ws(o[0]); }\n__global__ void b(int *o) { o[0] = 1; }\n"
+          "void h(int *o) { a<<<1, 32>>>(o); b<<<1, 32>>>(o); }\n")
+    assert t.text.count("[[sycl::reqd_sub_group_size(32)]]") == 1
+
+
+# ---------------------------------------------------------------------------
+# __constant__ / __device__ symbols
+
+
+def test_constant_and_device_symbols():
+    t = T("__constant__ float coef[4] = {1, 2, 3, 4};\n__constant__ int scale = 3;\n__device__ unsigned counter;\n"
+          "__device__ int tab[2][3];\n"
+          "__device__ float w(int i) { return coef[i] * scale; }\n"
+          "__global__ void k(float *o) { o[threadIdx.x] = w(threadIdx.x); atomicAdd(&counter, 1u); tab[0][0] = 1; }\n"
+          "void h(float *o) { k<<<1, 4>>>(o); }\n")
+    assert "cu2sycl::symbol<float[4]> coef{{1, 2, 3, 4}};" in t.text
+    assert "cu2sycl::symbol<int> scale{3};" in t.text
+    assert "cu2sycl::symbol<unsigned> counter;" in t.text
+    assert "cu2sycl::symbol<int[2][3]> tab;" in t.text
+    assert "float w(int i, const float (&coef)[4], const int& scale)" in t.text
+    sig = kernel_sig(t.text, "k")
+    for p in ("const float (&coef)[4]", "const int& scale", "unsigned& counter", "int (&tab)[2][3]"):
+        assert p in sig
+    assert "auto* coef_ptr = coef.ptr();" in t.text and "*coef_ptr" in t.text
+    assert "cu2sycl::atomic_add(&counter, 1u);" in t.text
+
+
+def test_memcpy_to_from_symbol():
+    t = T("__constant__ float c[4];\n__device__ int z;\nvoid h(float *hp, int *zp, cudaStream_t s) {\n"
+          " cudaMemcpyToSymbol(c, hp, sizeof(float) * 4);\n cudaMemcpyToSymbol(c, hp, 4, 8);\n"
+          " cudaMemcpyFromSymbol(zp, z, sizeof(int));\n"
+          " cudaMemcpyToSymbolAsync(c, hp, 4, 0, cudaMemcpyHostToDevice, s);\n}\n")
+    assert "cu2sycl::memcpy_to_symbol(c, hp, sizeof(float) * 4);" in t.text
+    assert "cu2sycl::memcpy_to_symbol(c, hp, 4, 8);" in t.text
+    assert "cu2sycl::memcpy_from_symbol(zp, z, sizeof(int));" in t.text
+    assert "cu2sycl::memcpy_to_symbol(c, hp, 4, 0, s, false);" in t.text
+
+
+def test_managed_global_warns():
+    t = T("__managed__ int m;\n")
+    assert "MANAGED-GLOBAL" in t.codes and "cu2sycl::symbol<int> m;" in t.text
+
+
+def test_local_shadowing_symbol_not_threaded():
+    t = T("__device__ int val;\n__global__ void k(int *o, int val) { o[0] = val; }\nvoid h(int *o) { k<<<1,1>>>(o, 2); }\n")
+    assert "int& val" not in kernel_sig(t.text, "k")
+
+
+# ---------------------------------------------------------------------------
+# host API mapping
+
+
+def test_cuda_malloc_forms():
+    t = T("struct B { float *ptr; };\nvoid h(int n) {\n float *a, *b, *c; int *m; double *hd; void *v; B buf; size_t bytes = n * 4;\n"
+          " cudaMalloc(&a, n * sizeof(float));\n cudaMalloc((void**)&b, sizeof(float) * n);\n"
+          " cudaMalloc(reinterpret_cast<void**>(&c), bytes);\n cudaMallocManaged(&m, n * sizeof(int));\n"
+          " cudaMallocHost((void**)&hd, n * sizeof(double));\n cudaMalloc(&v, 64);\n cudaMalloc(&buf.ptr, 16);\n"
+          " cudaFree(a); cudaFreeHost(hd);\n}\n")
+    assert "a = sycl::malloc_device<float>(n, q);" in t.text
+    assert "b = sycl::malloc_device<float>(n, q);" in t.text
+    assert "c = static_cast<float*>(sycl::malloc_device(bytes, q));" in t.text
+    assert "m = sycl::malloc_shared<int>(n, q);" in t.text
+    assert "hd = sycl::malloc_host<double>(n, q);" in t.text
+    assert "v = sycl::malloc_device(64, q);" in t.text
+    assert "*reinterpret_cast<void**>(&buf.ptr) = sycl::malloc_device(16, q);" in t.text
+    assert "sycl::free(a, q);" in t.text and "sycl::free(hd, q);" in t.text
+    assert t.text.count("sycl::queue& q = cu2sycl::default_queue();") == 1
+
+
+def test_queue_name_avoids_clash():
+    t = T("void h(int q) { float *a; cudaMalloc(&a, 4); }\n")
+    assert "sycl::queue& q_ = cu2sycl::default_queue();" in t.text
+    assert "sycl::malloc_device(4, q_)" in t.text or "malloc_device<float>" in t.text
+
+
+def test_memcpy_memset():
+    t = T("void h(float *d, float *hp, cudaStream_t s) {\n cudaMemcpy(d, hp, 16, cudaMemcpyHostToDevice);\n"
+          " cudaMemcpyAsync(d, hp, 16, cudaMemcpyHostToDevice, s);\n cudaMemcpyAsync(d, hp, 16, cudaMemcpyHostToDevice);\n"
+          " cudaMemset(d, 0, 16);\n cudaMemsetAsync(d, 0, 16, s);\n}\n")
+    assert "q.memcpy(d, hp, 16).wait();" in t.text
+    assert "cu2sycl::stream(s).memcpy(d, hp, 16);" in t.text
+    assert "q.memcpy(d, hp, 16);" in t.text
+    assert "q.memset(d, 0, 16).wait();" in t.text
+    assert "cu2sycl::stream(s).memset(d, 0, 16);" in t.text
+
+
+def test_api_in_expression_returns_status():
+    t = T("int h(float *d) { cudaError_t e = cudaMemcpy(d, d, 4, cudaMemcpyDefault);\n"
+          " if (cudaDeviceSynchronize() != cudaSuccess) return 1; return e; }\n")
+    assert "int e = (q.memcpy(d, d, 4).wait(), 0);" in t.text
+    assert "if ((cu2sycl::device_synchronize(), 0) != 0) return 1;" in t.text
+
+
+def test_streams_and_events():
+    t = T("void h() { cudaStream_t s; cudaStreamCreate(&s); cudaEvent_t a, b; cudaEventCreate(&a); cudaEventCreateWithFlags(&b, cudaEventDisableTiming);\n"
+          " cudaEventRecord(a); cudaEventRecord(b, s); cudaEventSynchronize(b); float ms; cudaEventElapsedTime(&ms, a, b);\n"
+          " cudaStreamWaitEvent(s, a, 0); cudaStreamSynchronize(s); cudaStreamSynchronize(0); cudaEventDestroy(a); cudaStreamDestroy(s);\n"
+          " if (cudaEventQuery(b) == cudaSuccess) {} }\n")
+    assert t.has("s = cu2sycl::stream_create();", "a = cu2sycl::event_create();", "b = cu2sycl::event_create();",
+                 "cu2sycl::event_record(a);", "cu2sycl::event_record(b, s);", "cu2sycl::event_synchronize(b);",
+                 "ms = cu2sycl::event_elapsed_ms(a, b);", "cu2sycl::stream_wait_event(s, a);",
+                 "cu2sycl::stream(s).wait();", "q.wait();", "cu2sycl::event_destroy(a);",
+                 "cu2sycl::stream_destroy(s);", "(cu2sycl::event_query(b) ? 0 : 600) == 0")
+
+
+def test_device_queries():
+    t = T("void h() { int n, d, v; cudaGetDeviceCount(&n); cudaSetDevice(0); cudaGetDevice(&d); cudaDeviceProp p;"
+          " cudaGetDeviceProperties(&p, 0); cudaDeviceGetAttribute(&v, cudaDevAttrMultiProcessorCount, 0); }\n")
+    assert t.has("n = cu2sycl::device_count();", "cu2sycl::set_device(0);", "d = cu2sycl::get_device();",
+                 "p = cu2sycl::device_properties(0);", "v = cu2sycl::device_properties(0).multiProcessorCount;")
+
+
+def test_noop_and_unknown_apis():
+    t = T("void h() { cudaDeviceReset(); cudaFuncSetCacheConfig(0, 0); cudaFooBar(1); }\n")
+    assert "cudaDeviceReset" not in t.text
+    assert "NOOP" in t.codes
+    assert "UNSUPPORTED-API" in t.codes and "cudaFooBar(1);" in t.text
+    assert "review the following translation diagnostics" in t.text
+
+
+def test_no_comments_option():
+    t = T("void h() { cudaFooBar(1); }\n", comments=False)
+    assert "cu2sycl: review" not in t.text
+
+
+# ---------------------------------------------------------------------------
+# launches
+
+
+def test_launch_with_stream_and_dynamic_smem():
+    t = T("__global__ void k(float *o) { extern __shared__ float d[]; o[0] = d[0]; }\n"
+          "void h(float *o, cudaStream_t st) { k<<<4, 128, 256, st>>>(o); k<<<4, 128, 0, 0>>>(o); }\n")
+    assert "cu2sycl::stream(st).submit([&](sycl::handler& cgh) {" in t.text
+    assert "dyn_smem_acc(sycl::range<1>((256 + 15) / 16), cgh)" in t.text
+    assert "q.submit(" in t.text
+    assert "dyn_smem_acc(sycl::range<1>((0 + 15) / 16), cgh)" in t.text
+
+
+def test_default_stream_spellings():
+    for s in ("0", "NULL", "nullptr", "cudaStreamDefault", "cudaStreamLegacy"):
+        t = T(f"__global__ void k(int *o) {{ o[0] = 1; }}\nvoid h(int *o) {{ k<<<1, 1, 0, {s}>>>(o); }}\n")
+        assert "q.parallel_for(" in t.text, s
+        assert "cu2sycl::stream(" not in t.text, s
+
+
+def test_launch_in_if_without_braces_and_else():
+    t = T("__global__ void k(int *o, int n) { o[0] = n; }\nint f();\n"
+          "void h(int *o, bool c) { if (c) k<<<1, 32>>>(o, f()); else k<<<1, 1>>>(o, 2); }\n")
+    assert "auto n_arg = f();" in t.text
+    n = t.norm()
+    # the hoisting block must stay a single statement in the if-branch
+    assert re.search(r"if \(c\) \{ .*?\} else q\.parallel_for\(", n), t.text
+
+
+def test_launch_in_for_and_lambda():
+    t = T("__global__ void k(int *o) { o[threadIdx.x] = 1; }\n"
+          "void h(int *o) { for (int i = 0; i < 3; ++i) k<<<1, 32>>>(o); auto f = [&]() { k<<<1, 32>>>(o); }; f(); }\n")
+    assert t.text.count("q.parallel_for(") == 2
+    assert "for (int i = 0; i < 3; ++i) q.parallel_for(" in t.text
+    assert "auto f = [&]() { q.parallel_for(" in t.text
+    assert "<<<" not in t.text
+
+
+@pytest.mark.xfail(strict=True, reason="launches are only collected inside function bodies "
+                   "(parse._scan_body); a lambda in a namespace-scope initializer is skipped")
+def test_launch_in_lambda_at_namespace_scope_uses_default_queue():
+    t = T("__global__ void k(int *o) { o[0] = 1; }\nauto g = [](int *o) { k<<<1, 1>>>(o); };\n")
+    # no enclosing named function body: launch must still be translated
+    assert "<<<" not in t.text
+
+
+def test_launch_args_needing_hoisting():
+    t = T("__global__ void k(float *o, int n) { o[0] = n; }\nstruct P { float *ptr; int n; int get() const { return n; } };\n"
+          "int get_n();\nvoid h(float *o, P p) { k<<<get_n(), 128>>>(o, get_n()); k<<<1, 1>>>(p.ptr, p.n); k<<<1, 1>>>(o, p.get()); }\n")
+    assert "auto n_arg = get_n();" in t.text
+    assert "k(o, n_arg" in t.text
+    assert "k(p.ptr, p.n" in t.text
+    assert re.search(r"auto n_arg = p\.get\(\);", t.text)
+
+
+def test_launch_global_variable_arg_is_hoisted():
+    t = T("int g_n = 4;\n__global__ void k(int n) { }\nvoid h() { k<<<1, 1>>>(g_n); }\n")
+    assert "auto n_arg = g_n;" in t.text and "k(n_arg" in t.text
+
+
+def test_launch_config_with_call_hoisted_for_multi_dim():
+    t = T("__global__ void k(int *o) { o[threadIdx.y] = 0; }\nint f();\nvoid h(int *o) { k<<<dim3(f(), 2), dim3(8, 8)>>>(o); }\n")
+    assert "const dim3 grid_(f(), 2);" in t.text
+    assert "sycl::range<2>(grid_.y, grid_.x)" in t.text
+
+
+def test_kernels_in_namespace_and_static_member():
+    t = T("namespace ns { __global__ void nk(int *a) { a[threadIdx.x] = 0; } }\n"
+          "struct S { static __global__ void sk(int *a); };\n__global__ void S::sk(int *a) { a[blockIdx.x] = 1; }\n"
+          "void h(int *a) { ns::nk<<<1, 32>>>(a); S::sk<<<4, 1>>>(a); }\n")
+    assert "namespace ns { void nk(int *a, const sycl::nd_item<1>& item)" in t.text
+    assert "static void sk(int *a, const sycl::nd_item<1>& item);" in t.text
+    assert "void S::sk(int *a, const sycl::nd_item<1>& item)" in t.text
+    assert "ns::nk(a, item);" in t.text and "S::sk(a, item);" in t.text
+
+
+def test_template_kernel_launch_keeps_template_args():
+    t = T("template <typename T, int N> __global__ void k(T *a) { a[threadIdx.x] = N; }\n"
+          "void h(float *a) { k<float, 4><<<1, 32>>>(a); }\n")
+    assert "k<float, 4>(a, item);" in t.text
+
+
+def test_launch_without_config_errors():
+    t = T("__global__ void k() {}\nvoid h() { k<<<1>>>(); }\n")
+    assert "LAUNCH-CONFIG" in t.codes
+
+
+def test_unknown_kernel_warns():
+    t = T("void h(int *a) { mystery<<<1, 1>>>(a); }\n")
+    assert "UNKNOWN-KERNEL" in t.codes
+    assert "mystery(a" in t.text
+
+
+def test_dynamic_parallelism_errors():
+    t = T("__global__ void child() {}\n__global__ void parent() { child<<<1, 1>>>(); }\nvoid h() { parent<<<1,1>>>(); }\n")
+    assert "DYN-PARALLELISM" in t.codes
+
+
+def test_kernel_with_no_params_gets_only_implicits():
+    t = T("__global__ void k() { int x = threadIdx.x; (void)x; }\nvoid h() { k<<<1, 1>>>(); }\n")
+    assert "void k(const sycl::nd_item<1>& item)" in t.text
+    assert "k(item);" in t.text
+    t2 = T("__global__ void k(void) { int x = threadIdx.x; (void)x; }\nvoid h() { k<<<1, 1>>>(); }\n")
+    assert "void k(const sycl::nd_item<1>& item)" in t2.text
+
+
+def test_default_args_warn():
+    t = T("__global__ void k(int *o, int n = 3) { o[threadIdx.x] = n; }\nvoid h(int *o) { k<<<1, 1>>>(o, 3); }\n")
+    assert "DEFAULT-ARGS" in t.codes
+
+
+# ---------------------------------------------------------------------------
+# whole-corpus smoke: no CUDA left over, no errors
+
+
+@pytest.mark.parametrize("path", CORPUS, ids=[p.parent.name for p in CORPUS])
+def test_corpus_translates_cleanly(path):
+    t = T(path.read_text(encoding="utf-8"), name=path.name)
+    assert not [d for d in t.diags.items if d.level == "error"], t.diags.items
+    body = code_only(t.text)
+    for tok in ("<<<", ">>>", "__global__", "__shared__", "__syncthreads", "threadIdx", "blockIdx",
+                "cudaMalloc(", "cudaMemcpy(", "__constant__"):
+        assert tok not in body, tok
+    assert body.count("{") == body.count("}")
+    assert body.count("(") == body.count(")")
+
+
+def test_translation_is_deterministic():
+    src = (ROOT / "bench" / "kernels" / "reduction" / "reduction.cu").read_text(encoding="utf-8")
+    assert T(src).text == T(src).text
+
+
+def test_cli_stdout_and_outdir(tmp_path):
+    src = tmp_path / "k.cu"
+    src.write_text("__global__ void k(int *a) { a[threadIdx.x] = 0; }\nvoid h(int *a) { k<<<1, 1>>>(a); }\n")
+    env_path = str(ROOT / "src")
+    import os
+    env = dict(os.environ, PYTHONPATH=env_path)
+    r = subprocess.run([sys.executable, "-m", "cu2sycl", str(src), "--stdout", "-q"], capture_output=True, text=True, env=env)
+    assert r.returncode == 0 and "sycl::nd_item<1>" in r.stdout
+    out = tmp_path / "out"
+    r = subprocess.run([sys.executable, "-m", "cu2sycl", str(src), "-o", str(out), "-q",
+                        "--report", str(tmp_path / "rep.json")], capture_output=True, text=True, env=env)
+    assert r.returncode == 0, r.stderr
+    assert (out / "k.cpp").is_file()
+    assert (out / "include" / "cu2sycl" / "runtime.hpp").is_file()
+    assert (tmp_path / "rep.json").is_file()
+
+
+def test_cli_error_exit_code(tmp_path):
+    import os
+    src = tmp_path / "k.cu"
+    src.write_text("__global__ void k() {}\nvoid h() { k<<<1>>>(); }\n")
+    r = subprocess.run([sys.executable, "-m", "cu2sycl", str(src), "--stdout"], capture_output=True, text=True,
+                       env=dict(os.environ, PYTHONPATH=str(ROOT / "src")))
+    assert r.returncode == 1 and "LAUNCH-CONFIG" in r.stderr
+
+
+# ---------------------------------------------------------------------------
+# edge cases (several track known bugs)
+
+
+def test_stream_multi_declarator():
+    t = T("void h() { cudaStream_t s1, s2; cudaStreamCreate(&s1); cudaStreamCreate(&s2); }\n")
+    n = t.norm()
+    assert re.search(r"sycl::queue\s*\*\s*s1\s*,\s*\*\s*s2;", n) or \
+        ("sycl::queue* s1;" in n and "sycl::queue* s2;" in n) or "cu2sycl::stream_t s1, s2;" in n, t.text
+
+
+def test_event_multi_declarator_ok():
+    # cudaEvent_t maps to a pointer typedef, so multiple declarators are safe
+    t = T("void h() { cudaEvent_t a, b; }\n")
+    assert "cu2sycl::event_t a, b;" in t.text
+
+
+def test_same_shared_name_in_sibling_scopes():
+    t = T("__global__ void k(float *o) { { __shared__ int t[4]; t[0] = 1; o[0] = t[0]; }"
+          " { __shared__ float t[8]; t[0] = 2; o[1] = t[0]; } }\nvoid h(float *o) { k<<<1, 1>>>(o); }\n")
+    sig = kernel_sig(t.text, "k")
+    names = re.findall(r"\(&(\w+)\)", sig)
+    assert len(names) == len(set(names)), sig
+
+
+def test_pointee_type_in_comma_declarator_list():
+    t = T("void h(int n) { float *a, *b; cudaMalloc(&b, n * sizeof(float)); cudaMalloc(&a, sizeof(float) * n); }\n")
+    assert "b = sycl::malloc_device<float>(n, q);" in t.text
+    assert "a = sycl::malloc_device<float>(n, q);" in t.text
+
+
+def test_templated_device_function_gets_item():
+    t = T("template <typename T> __device__ T addtid(T x) { return x + threadIdx.x; }\n"
+          "__global__ void k(float *o) { o[0] = addtid<float>(o[0]) + addtid(1.0f); }\nvoid h(float *o) { k<<<1, 1>>>(o); }\n")
+    assert "template <typename T> T addtid(T x, const sycl::nd_item<1>& item)" in t.text
+    assert "addtid<float>(o[0], item) + addtid(1.0f, item)" in t.text
+
+
+def test_member_function_launch_hoists_members():
+    t = T("__global__ void k(float *o, int n) { o[0] = n; }\n"
+          "class R { float *d; int n; public: void run(cudaStream_t s) { k<<<n / 32, 32, 0, s>>>(d, n); } };\n")
+    assert "auto o_arg = d;" in t.text and "auto n_arg = n;" in t.text
+    assert "k(o_arg, n_arg" in t.text
+    assert "cu2sycl::stream(s).parallel_for(" in t.text
+
+
+def test_namespaced_symbol_copy():
+    t = T("namespace cfg { __constant__ float coef[2]; }\nvoid h(float *src) { cudaMemcpyToSymbol(cfg::coef, src, 8); }\n")
+    assert "namespace cfg { cu2sycl::symbol<float[2]> coef; }" in t.text
+    assert "cu2sycl::memcpy_to_symbol(cfg::coef, src, 8);" in t.text
+
+
+def test_memcpy_2d():
+    t = T("void h(float *d, float *s) { cudaMemcpy2D(d, 16, s, 16, 16, 4, cudaMemcpyDeviceToDevice); }\n")
+    assert "cu2sycl::memcpy_2d(q, d, 16, s, 16, 16, 4).wait();" in t.text
+
+
+def test_extern_shared_with_align():
+    t = T("__global__ void k(unsigned char *o) { extern __shared__ __align__(16) unsigned char raw[]; o[0] = raw[0]; }\n"
+          "void h(unsigned char *o) { k<<<1, 1, 16>>>(o); }\n")
+    assert "unsigned char* raw = reinterpret_cast<unsigned char*>(dyn_smem);" in t.text
+
+
+def test_shared_struct_atomic_member():
+    t = T("struct C { int n; };\n__global__ void k(int *o) { __shared__ C c; atomicAdd(&c.n, 1); o[0] = c.n; }\n"
+          "void h(int *o) { k<<<1, 1>>>(o); }\n")
+    assert "cu2sycl::atomic_add<sycl::access::address_space::local_space>(&c.n, 1);" in t.text
+    assert "C& c" in kernel_sig(t.text, "k")
+
+
+def test_cast_before_global_id_stays_64bit():
+    t = T("__global__ void k(int *o) { size_t i = (size_t)blockIdx.x * blockDim.x + threadIdx.x; o[i] = 0; }\n"
+          "void h(int *o) { k<<<1, 1>>>(o); }\n")
+    # must stay 64-bit: either the untruncated global id or the expanded 64-bit arithmetic
+    assert "(size_t)item.get_global_id(0)" in t.text or         "(size_t)unsigned(item.get_group(0)) * unsigned(item.get_local_range(0)) + unsigned(item.get_local_id(0))" in t.text
+    assert "(size_t)unsigned(item.get_global_id" not in t.text
+
+
+def test_dim3_int_grid_block_variable():
+    t = T("__global__ void k(int *o) { o[threadIdx.x] = 0; }\nvoid h(int *o, int g) { dim3 block(256); k<<<g, block>>>(o); }\n")
+    assert nd(t.text) == [1]
+    assert "sycl::nd_range<1>(sycl::range<1>(g) * block.x, sycl::range<1>(block.x))" in t.text
+
+
+def test_device_function_using_y_forces_2d_from_1d_launch():
+    t = T("__device__ int row() { return threadIdx.y; }\n__global__ void k(int *o) { o[0] = row(); }\n"
+          "void h(int *o) { k<<<1, 32>>>(o); }\n")
+    assert "int row(const sycl::nd_item<2>& item)" in t.text
+    assert "sycl::nd_range<2>(sycl::range<2>(1, 1) * sycl::range<2>(1, 32), sycl::range<2>(1, 32))" in t.text
+
+
+def test_multiple_files_share_project_analysis():
+    res, diags = translate_sources({
+        "dev.cuh": "#pragma once\n__device__ inline int tid() { return threadIdx.x; }\n",
+        "k.cu": '#include "dev.cuh"\n__global__ void k(int *o) { o[tid()] = 1; }\nvoid h(int *o) { k<<<1, 8>>>(o); }\n',
+    }, Options())
+    by = {r.path.name: r.text for r in res}
+    assert "int tid(const sycl::nd_item<1>& item)" in by["dev.cuh"]
+    assert "o[tid(item)] = 1;" in by["k.cu"]
+    assert '#include "dev.hpp"' in by["k.cu"]

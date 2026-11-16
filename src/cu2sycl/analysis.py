@@ -96,6 +96,7 @@ class Project:
         self.dims: dict[str, int] = {}          # function name -> nd_item dimensionality
         self.sg_required: dict[str, bool] = {}  # function name -> needs sub-group size 32
         self.hoisted: set[str] = set()          # SharedDecl keys hoisted to local_accessor
+        self.linear: set[str] = set()           # functions using cu2sycl::warp_item<D>
         self.dim3_names: dict[SourceFile, set[str]] = {}
 
     # ------------------------------------------------------------------
@@ -163,11 +164,16 @@ class Project:
             explicit[ln.callee] = explicit.get(ln.callee, True) and ln.targs is not None
         # reverse call graph: which kernels reach each device function
         reach = self._kernels_reaching()
+        seen_names: dict[tuple[int, str], int] = {}
+        for sd in self.shared:
+            k = (id(sd.owner), sd.name)
+            seen_names[k] = seen_names.get(k, 0) + 1
         for sd in self.shared:
             if sd.is_extern:
                 continue
             owner = sd.owner
             ok = self.opts.shared == "accessor"
+            dup = seen_names[(id(owner), sd.name)] > 1
             tnames = {tp.name for tp in owner.tparams}
             dep = bool(tnames) and _mentions(sd.type_text + " " + " ".join(sd.dims), tnames)
             if dep and (not owner.is_kernel or not explicit.get(owner.name, False)):
@@ -181,11 +187,14 @@ class Project:
             if any(d.file is not owner.file for d in self.funcs.get(owner.name, []) if d.body is None) \
                     and not owner.is_kernel:
                 pass
+            if dup:
+                ok = False
             if ok:
                 self.hoisted.add(sd.key)
             else:
                 if self.opts.shared == "accessor":
-                    why = ("its size depends on template parameters that are not explicit at every launch"
+                    why = ("another __shared__ variable in the same function has the same name" if dup else
+                           "its size depends on template parameters that are not explicit at every launch"
                            if dep else "its kernel is launched from another translation unit")
                     self.diags.note(owner.file, sd.stmt[0], "SHM-GROUPLOCAL",
                                     f"__shared__ '{sd.name}' allocated with group_local_memory because {why}")
@@ -388,11 +397,18 @@ class Project:
             r = find(name)
             need = max(usage.get(name, 0), launch_need.get(name, 1 if name in self.kernel_names else 0))
             comp[r] = max(comp.get(r, 1), need)
+        comp_sg: dict[str, bool] = {}
+        for name in self.facts:
+            r = find(name)
+            comp_sg[r] = comp_sg.get(r, False) or bool(self.sg_required.get(name))
         for name in self.facts:
             d = comp[find(name)]
             if not self.opts.nd1:
                 d = 3
             self.dims[name] = max(1, min(3, d))
+            # warp ops + multi-dimensional blocks: launch 1-D, rebuild N-D ids
+            if self.dims[name] > 1 and comp_sg[find(name)] and                     any(i.kind == "item" for i in self.implicits.get(name, [])):
+                self.linear.add(name)
         # kernels without device facts (empty bodies etc.)
         for k in self.kernel_names:
             self.dims.setdefault(k, 3 if not self.opts.nd1 else max(1, launch_need.get(k, 1)))
