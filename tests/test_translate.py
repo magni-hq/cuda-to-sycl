@@ -109,10 +109,29 @@ def test_cuda_arch_ifdef():
     assert "CUDA-ARCH" not in t.codes
 
 
-def test_cuda_arch_version_compare_warns():
-    t = T("#if __CUDA_ARCH__ >= 700\nint a;\n#endif\n")
+def test_cuda_arch_version_compare():
+    # comparisons use a device-only macro (0 on the host, like CUDA) set from --cuda-arch
+    t = T("#if __CUDA_ARCH__ >= 700\nint a;\n#elif !defined(__CUDA_ARCH__)\nint h;\n#endif\n", cuda_arch=720)
     assert "CUDA-ARCH" in t.codes
-    assert "__CUDA_ARCH__" not in t.text and "__SYCL_DEVICE_ONLY__" in t.text
+    assert "__CUDA_ARCH__" not in t.text
+    assert "#if CU2SYCL_CUDA_ARCH >= 700" in t.text
+    assert "#elif !defined(__SYCL_DEVICE_ONLY__)" in t.text
+    assert "#define CU2SYCL_CUDA_ARCH_LEVEL 720" in t.norm()
+    assert re.search(r"#if defined\(__SYCL_DEVICE_ONLY__\) && !defined\(CU2SYCL_CUDA_ARCH\)\s*"
+                     r"#define CU2SYCL_CUDA_ARCH CU2SYCL_CUDA_ARCH_LEVEL", t.text)
+    # the prologue precedes the first use
+    assert t.text.index("#define CU2SYCL_CUDA_ARCH ") < t.text.index("#if CU2SYCL_CUDA_ARCH >=")
+
+
+def test_cuda_arch_value_uses():
+    # value uses (code, #define bodies) get the level, defined in both SYCL passes
+    t = T("#ifdef __CUDA_ARCH__\n#define NDC f(__FILE__, __CUDA_ARCH__) // __CUDA_ARCH__\n#endif\n"
+          "__device__ int g() { return __CUDA_ARCH__; }\n", cuda_arch=610)
+    assert "#define NDC f(__FILE__, CU2SYCL_CUDA_ARCH_LEVEL) // __CUDA_ARCH__" in t.text
+    assert "return CU2SYCL_CUDA_ARCH_LEVEL;" in t.text
+    assert "#define CU2SYCL_CUDA_ARCH_LEVEL 610" in t.text
+    assert T("#if defined __CUDA_ARCH__ && __CUDA_ARCH__ < 800\nint a;\n#endif\n").has(
+        "#if defined __SYCL_DEVICE_ONLY__ && CU2SYCL_CUDA_ARCH < 800")
 
 
 def test_extern_c():
@@ -1231,6 +1250,34 @@ def test_const_stream_parameter_stays_a_const_pointer():
     assert "const sycl::queue*" not in t.text
 
 
+def test_simd_word_intrinsics():
+    t = T("__global__ void k(unsigned *o, int *p) {\n"
+          "  o[0] = __vsub4(o[1], o[2]); o[3] = __vcmpne4(o[1], o[2]); o[4] = __vcmpeq2(o[1], o[2]);\n"
+          "  o[5] = __vabsss4(o[1]); o[6] = __byte_perm(o[1], o[2], 0x5410);\n"
+          "  p[0] = __dp4a(p[1], p[2], p[3]); __nanosleep(100); if (p[0]) __trap();\n}\n")
+    for s in ("cu2sycl::vsub4(o[1], o[2])", "cu2sycl::vcmpne4(o[1], o[2])", "cu2sycl::vcmpeq2(o[1], o[2])",
+              "cu2sycl::vabsss4(o[1])", "cu2sycl::byte_perm(o[1], o[2], 0x5410)",
+              "cu2sycl::dp4a(p[1], p[2], p[3])", "cu2sycl::nanosleep(100)", "cu2sycl::trap()"):
+        assert s in t.text, s
+    assert "__v" not in t.text and "__trap" not in t.text
+
+
+def test_error_string_by_name_and_driver_basics():
+    t = T("#define CHECK_GEN(e, ok, fn) do { if ((e) != (ok)) puts(fn(e)); } while (0)\n"
+          "#define CHECK(e) CHECK_GEN(e, cudaSuccess, cudaGetErrorString)\n"
+          "CUresult f(CUdevice d) { return d ? CUDA_SUCCESS : CUDA_SUCCESS; }\n"
+          "const char *g(cudaError_t e) { return cudaGetErrorName(e); }\n")
+    assert "CHECK_GEN(e, 0, cu2sycl::error_string)" in t.text
+    assert "int f(int d) { return d ? 0 : 0; }" in t.text
+    assert "cu2sycl::error_string(e)" in t.text
+
+
+def test_occupancy_estimate():
+    t = T("__global__ void k(int *a) { a[0] = 1; }\n"
+          "void h() { int n; cudaOccupancyMaxActiveBlocksPerMultiprocessor(&n, k, 256, 1024); }\n")
+    assert "cu2sycl::occupancy_max_active_blocks(&n, 256, 1024)" in t.text
+    assert "UNSUPPORTED-API" not in t.codes
+
 def test_implicit_item_through_member_calls():
     # ggml mma.cuh: tile<I, J>::get_i reads threadIdx; called as t.get_i(l),
     # through a typedef (tile_C::get_i) and through a template parameter
@@ -1273,3 +1320,17 @@ def test_local_lambda_shadows_device_function_and_global_scope_call():
           "  y[threadIdx.x] = load(1) + ::load(2);\n"
           "}\n")
     assert "load(1) + ::load(2, item)" in t.text
+def test_driver_error_string_and_capture_status():
+    t = T("#define CU_CHECK(err) CHECK_GEN(err, CUDA_SUCCESS, cu_err)\n"
+          "static const char *cu_err(CUresult e) { const char *s; cuGetErrorString(e, &s); return s; }\n"
+          "void h(cudaStream_t st) { cudaStreamCaptureStatus c; cudaStreamIsCapturing(st, &c);\n"
+          "  if (c != cudaStreamCaptureStatusNone) return; }\n")
+    assert "#define CU_CHECK(err) CHECK_GEN(err, 0, cu_err)" in t.text
+    assert "(*(&s) = cu2sycl::error_string(e), 0);" in t.text
+    assert "int c; c = 0;" in t.norm() and "if (c != 0) return;" in t.text
+
+
+def test_cuda_arch_list_defined_with_level():
+    t = T("#ifdef __CUDA_ARCH_LIST__\nint highest() { return __CUDA_ARCH_LIST__; }\n#endif\n", cuda_arch=720)
+    assert re.search(r"#ifndef __CUDA_ARCH_LIST__\s*#define __CUDA_ARCH_LIST__ CU2SYCL_CUDA_ARCH_LEVEL", t.text)
+    assert "#define CU2SYCL_CUDA_ARCH_LEVEL 720" in t.text

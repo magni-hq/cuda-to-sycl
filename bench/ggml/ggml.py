@@ -207,6 +207,17 @@ def extract(llama: Path, spec: list[tuple[str, list[str]]]) -> str:
 # prepare: generate the three variants of each kernel
 
 
+# __CUDA_ARCH__ level the backend is translated for (cu2sycl --cuda-arch).
+# sm_72 is the highest NVIDIA arch for which ggml compiles no tensor-core code:
+# VOLTA_MMA_AVAILABLE needs exactly 700, TURING_MMA_AVAILABLE / AMPERE_MMA_AVAILABLE /
+# CP_ASYNC_AVAILABLE need >= 750 / 800.  It still gets the dp4a, fast-fp16 and
+# 16-byte-copy paths, and the host predicates (turing_mma_available(cc), ...) agree
+# because the runtime reports the same level as the compute capability.  Ampere
+# (800) would add only __reduce_add_sync and __bfloat1622float2, both equivalent
+# to the paths taken here, but would also turn on mma.sync / ldmatrix / cp.async PTX.
+CUDA_ARCH = 720
+
+
 def prepare(llama: Path) -> None:
     kdir = WORK / "kernels"
     kdir.mkdir(parents=True, exist_ok=True)
@@ -220,7 +231,8 @@ def prepare(llama: Path) -> None:
         (d / "cuda.cu").write_text(cuda, encoding="utf-8", newline="\n")
         (d / "sycl.cpp").write_text(sycl, encoding="utf-8", newline="\n")
         r = subprocess.run([sys.executable, "-m", "cu2sycl", str(d / "cuda.cu"), "-o", str(d / "cu2sycl"),
-                            "--report", str(d / "cu2sycl" / "report.json")],
+                            "--report", str(d / "cu2sycl" / "report.json"),
+                            "--cuda-arch", str(CUDA_ARCH)],
                            cwd=ROOT, env={**os.environ, "PYTHONPATH": str(ROOT / "src")},
                            capture_output=True, text=True)
         print(f"{name}: {r.stderr.strip().splitlines()[-1] if r.stderr.strip() else 'translated'}")
@@ -234,13 +246,13 @@ def prepare(llama: Path) -> None:
             (d / "cu2sycl" / "alt.cpp").write_text(text.replace(old, new), encoding="utf-8", newline="\n")
 
 
-# The translator maps `__CUDA_ARCH__ >= X` to `defined(__SYCL_DEVICE_ONLY__) >= X`,
-# which is false for every real arch, so ggml's Ampere+ branches are never taken.
-# For quantize_q8_1 that drops __reduce_add_sync (-> one sub-group reduce) for a
-# 5-step shuffle tree; the alt variant takes the Ampere branch to measure the cost.
+# The kernels are translated for CUDA_ARCH (sm_72), so ggml's Ampere+ branches are
+# not taken.  For quantize_q8_1 that means a 5-step shuffle tree instead of
+# __reduce_add_sync (-> one sub-group reduce); the alt variant takes the Ampere
+# branch to measure the cost.
 ALT_EDITS = {
     "quantize_q8_1": (
-        "#if !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA) && defined(__SYCL_DEVICE_ONLY__) >= GGML_CUDA_CC_AMPERE",
+        "#if !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA) && CU2SYCL_CUDA_ARCH >= GGML_CUDA_CC_AMPERE",
         "#if 1  // A/B: Ampere+ branch (__reduce_add_sync -> sycl::reduce_over_group)"),
 }
 
@@ -378,14 +390,15 @@ def scan(llama: Path) -> dict:
             "kernels": kernels, "host": host}
 
 
-def coverage(llama: Path) -> None:
+def coverage(llama: Path, cuda_arch: int = CUDA_ARCH) -> None:
     out = WORK / "ggml-sycl-out"
     rep = WORK / "translate_report.json"
     WORK.mkdir(parents=True, exist_ok=True)
     # ggml-common.h holds the quant block structs and pulls in <cuda_fp16.h>
     # under GGML_COMMON_DECL_CUDA, so it is translated together with the backend
     r = subprocess.run([sys.executable, "-m", "cu2sycl", str(llama / "ggml/src/ggml-cuda"),
-                        str(llama / "ggml/src/ggml-common.h"), "-o", str(out), "--report", str(rep), "-q"],
+                        str(llama / "ggml/src/ggml-common.h"), "-o", str(out), "--report", str(rep), "-q",
+                        "--cuda-arch", str(cuda_arch)],
                        cwd=ROOT, env={**os.environ, "PYTHONPATH": str(ROOT / "src")}, capture_output=True, text=True)
     tr = json.loads(rep.read_text())
     # CUDA library headers the translated tree still includes get empty stand-ins
@@ -415,12 +428,14 @@ def main() -> None:
     ap.add_argument("cmd", choices=["prepare", "coverage", "report"])
     ap.add_argument("--llama", default=os.environ.get("LLAMA_CPP", "../llamacpp-src/llama.cpp"),
                     help="llama.cpp checkout at LLAMA_COMMIT")
+    ap.add_argument("--cuda-arch", type=int, default=CUDA_ARCH,
+                    help=f"__CUDA_ARCH__ level for the translation (default {CUDA_ARCH}, see CUDA_ARCH)")
     a = ap.parse_args()
     llama = Path(a.llama)
     if a.cmd == "prepare":
         prepare(llama)
     elif a.cmd == "coverage":
-        coverage(llama)
+        coverage(llama, a.cuda_arch)
     else:
         from report import write_report
         write_report()

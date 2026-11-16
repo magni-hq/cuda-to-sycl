@@ -53,6 +53,9 @@ def main(argv: list[str] | None = None) -> int:
                     help="do not add '#pragma unroll' to constant loops over per-thread arrays")
     ap.add_argument("--plain-launch", action="store_true",
                     help="emit q.parallel_for/q.submit/q.memcpy instead of the event-free cu2sycl::launch wrappers")
+    ap.add_argument("--cuda-arch", type=int, default=800, metavar="N",
+                    help="CUDA arch (e.g. 800 = sm_80) that __CUDA_ARCH__ resolves to in device code; "
+                         "it stays undefined on the host (default: 800)")
     ap.add_argument("--report", help="write a JSON migration report to this file")
     ap.add_argument("--no-runtime", action="store_true", help="do not copy cu2sycl/runtime.hpp to the output")
     ap.add_argument("-q", "--quiet", action="store_true")
@@ -61,7 +64,8 @@ def main(argv: list[str] | None = None) -> int:
 
     opts = Options(index_type=a.index_type, warp=a.warp, shared=a.shared,
                    peephole=not a.no_peephole, nd1=not a.no_nd_inference, comments=not a.no_comments,
-                   eventless=not a.plain_launch, unroll=not a.no_unroll)
+                   eventless=not a.plain_launch, unroll=not a.no_unroll,
+                   cuda_arch=a.cuda_arch)
     root, files = _collect(a.inputs)
     t0 = time.perf_counter()
     sources = {str(p): p.read_text(encoding="utf-8-sig", errors="surrogateescape") for p in files}

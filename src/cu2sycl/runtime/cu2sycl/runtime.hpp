@@ -31,6 +31,12 @@
 #include <type_traits>
 #include <vector>
 
+// CUDA runtime version that translated code sees in `#if CUDART_VERSION >= ...`
+// (undefined would silently select pre-CUDA-11 branches).  Override with -D.
+#ifndef CUDART_VERSION
+#define CUDART_VERSION 12000
+#endif
+
 namespace cu2sycl {
 
 // ---------------------------------------------------------------------------
@@ -180,8 +186,15 @@ inline device_prop device_properties(int dev = -1) {
   p.maxGridSize[1] = p.maxGridSize[2] = 65535;
   p.clockRate = (int)d.get_info<sycl::info::device::max_clock_frequency>() * 1000;
   p.multiProcessorCount = (int)d.get_info<sycl::info::device::max_compute_units>();
+#ifdef CU2SYCL_CUDA_ARCH_LEVEL
+  // report the arch level device code was translated for (cu2sycl --cuda-arch),
+  // so host dispatch on the compute capability matches the device #if branches
+  p.major = CU2SYCL_CUDA_ARCH_LEVEL / 100;
+  p.minor = CU2SYCL_CUDA_ARCH_LEVEL % 100 / 10;
+#else
   p.major = 8;
   p.minor = 0;
+#endif
   p.l2CacheSize = (int)d.get_info<sycl::info::device::global_mem_cache_size>();
   p.maxThreadsPerMultiProcessor = p.maxThreadsPerBlock;
   p.concurrentKernels = 1;
@@ -207,6 +220,22 @@ inline void mem_get_info(std::size_t *free_b, std::size_t *total_b) {
   std::size_t total = d.get_info<sycl::info::device::global_mem_size>();
   if (total_b) *total_b = total;
   if (free_b) *free_b = total;  // SYCL has no portable free-memory query
+}
+// cudaOccupancyMaxActiveBlocksPerMultiprocessor: an estimate.  SYCL exposes no
+// per-compute-unit thread or register limits, so this assumes an sm_80-class
+// unit (2048 resident threads, at most 32 blocks) bounded by local memory;
+// 0 when the block cannot be launched at all.
+inline int occupancy_max_active_blocks(int *n, int block_size, std::size_t dyn_smem) {
+  auto d = default_queue().get_device();
+  const int max_wg = (int)d.get_info<sycl::info::device::max_work_group_size>();
+  const std::size_t lmem = d.get_info<sycl::info::device::local_mem_size>();
+  int r = 0;
+  if (block_size > 0 && block_size <= max_wg && dyn_smem <= lmem) {
+    r = std::min(32, std::max(1, 2048 / block_size));
+    if (dyn_smem > 0) r = (int)std::min<std::size_t>((std::size_t)r, lmem / dyn_smem);
+  }
+  if (n) *n = r;
+  return 0;
 }
 
 // ---------------------------------------------------------------------------
@@ -852,6 +881,124 @@ inline unsigned int byte_perm(unsigned int x, unsigned int y, unsigned int s) {
 inline unsigned long long brevll(unsigned long long x) {
   return ((unsigned long long)brev((unsigned int)x) << 32) | brev((unsigned int)(x >> 32));
 }
+// --- SIMD-in-a-word intrinsics (__v*2: two 16-bit lanes, __v*4: four 8-bit lanes)
+// Each lane is computed independently (no carries between lanes); the result
+// lane keeps the low B bits.  Signed variants sign-extend the lanes first.
+namespace detail {
+template <int B, bool S> inline int simd_lane(unsigned int x, int i) {
+  const unsigned int v = (x >> (i * B)) & ((1u << B) - 1u);
+  return S ? (int)(v ^ (1u << (B - 1))) - (1 << (B - 1)) : (int)v;
+}
+template <int B, bool S, class F> inline unsigned int simd2(unsigned int a, unsigned int b, F f) {
+  unsigned int r = 0;
+  for (int i = 0; i < 32 / B; ++i)
+    r |= ((unsigned int)f(simd_lane<B, S>(a, i), simd_lane<B, S>(b, i)) & ((1u << B) - 1u)) << (i * B);
+  return r;
+}
+template <int B, bool S> inline int simd_sat(int v) {
+  const int lo = S ? -(1 << (B - 1)) : 0, hi = S ? (1 << (B - 1)) - 1 : (1 << B) - 1;
+  return v < lo ? lo : (v > hi ? hi : v);
+}
+template <int B, bool S> inline unsigned int simd_sad(unsigned int a, unsigned int b) {
+  unsigned int s = 0;
+  for (int i = 0; i < 32 / B; ++i) {
+    const int d = simd_lane<B, S>(a, i) - simd_lane<B, S>(b, i);
+    s += (unsigned int)(d < 0 ? -d : d);
+  }
+  return s;
+}
+}  // namespace detail
+#define CU2SYCL_SIMD(name, B, S, expr)                                              \
+  inline unsigned int name(unsigned int a, unsigned int b) {                        \
+    return detail::simd2<B, S>(a, b, [](int x, int y) { return (expr); });          \
+  }
+#define CU2SYCL_SIMD_ALL(n, B, M)                                                   \
+  CU2SYCL_SIMD(vadd##n, B, false, x + y)                                            \
+  CU2SYCL_SIMD(vsub##n, B, false, x - y)                                            \
+  CU2SYCL_SIMD(vaddss##n, B, true, (detail::simd_sat<B, true>(x + y)))              \
+  CU2SYCL_SIMD(vaddus##n, B, false, (detail::simd_sat<B, false>(x + y)))            \
+  CU2SYCL_SIMD(vsubss##n, B, true, (detail::simd_sat<B, true>(x - y)))              \
+  CU2SYCL_SIMD(vsubus##n, B, false, (detail::simd_sat<B, false>(x - y)))            \
+  CU2SYCL_SIMD(vabsdiffs##n, B, true, (x > y ? x - y : y - x))                      \
+  CU2SYCL_SIMD(vabsdiffu##n, B, false, (x > y ? x - y : y - x))                     \
+  CU2SYCL_SIMD(vavgu##n, B, false, (x + y + 1) >> 1)                                \
+  CU2SYCL_SIMD(vavgs##n, B, true, (x + y < 0 ? (x + y) >> 1 : (x + y + 1) >> 1))    \
+  CU2SYCL_SIMD(vhaddu##n, B, false, (x + y) >> 1)                                   \
+  CU2SYCL_SIMD(vmaxs##n, B, true, (x > y ? x : y))                                  \
+  CU2SYCL_SIMD(vmaxu##n, B, false, (x > y ? x : y))                                 \
+  CU2SYCL_SIMD(vmins##n, B, true, (x < y ? x : y))                                  \
+  CU2SYCL_SIMD(vminu##n, B, false, (x < y ? x : y))                                 \
+  CU2SYCL_SIMD(vcmpeq##n, B, false, (x == y ? M : 0))                               \
+  CU2SYCL_SIMD(vcmpne##n, B, false, (x != y ? M : 0))                               \
+  CU2SYCL_SIMD(vcmpges##n, B, true, (x >= y ? M : 0))                               \
+  CU2SYCL_SIMD(vcmpgeu##n, B, false, (x >= y ? M : 0))                              \
+  CU2SYCL_SIMD(vcmpgts##n, B, true, (x > y ? M : 0))                                \
+  CU2SYCL_SIMD(vcmpgtu##n, B, false, (x > y ? M : 0))                               \
+  CU2SYCL_SIMD(vcmples##n, B, true, (x <= y ? M : 0))                               \
+  CU2SYCL_SIMD(vcmpleu##n, B, false, (x <= y ? M : 0))                              \
+  CU2SYCL_SIMD(vcmplts##n, B, true, (x < y ? M : 0))                                \
+  CU2SYCL_SIMD(vcmpltu##n, B, false, (x < y ? M : 0))                               \
+  CU2SYCL_SIMD(vseteq##n, B, false, (x == y ? 1 : 0))                               \
+  CU2SYCL_SIMD(vsetne##n, B, false, (x != y ? 1 : 0))                               \
+  CU2SYCL_SIMD(vsetges##n, B, true, (x >= y ? 1 : 0))                               \
+  CU2SYCL_SIMD(vsetgeu##n, B, false, (x >= y ? 1 : 0))                              \
+  CU2SYCL_SIMD(vsetgts##n, B, true, (x > y ? 1 : 0))                                \
+  CU2SYCL_SIMD(vsetgtu##n, B, false, (x > y ? 1 : 0))                               \
+  CU2SYCL_SIMD(vsetles##n, B, true, (x <= y ? 1 : 0))                               \
+  CU2SYCL_SIMD(vsetleu##n, B, false, (x <= y ? 1 : 0))                              \
+  CU2SYCL_SIMD(vsetlts##n, B, true, (x < y ? 1 : 0))                                \
+  CU2SYCL_SIMD(vsetltu##n, B, false, (x < y ? 1 : 0))                               \
+  inline unsigned int vabs##n(unsigned int a) { return vabsdiffs##n(a, 0u); }       \
+  inline unsigned int vabsss##n(unsigned int a) {                                   \
+    return detail::simd2<B, true>(a, 0u, [](int x, int) { return detail::simd_sat<B, true>(x < 0 ? -x : x); }); \
+  }                                                                                 \
+  inline unsigned int vneg##n(unsigned int a) { return vsub##n(0u, a); }            \
+  inline unsigned int vnegss##n(unsigned int a) { return vsubss##n(0u, a); }        \
+  inline unsigned int vsads##n(unsigned int a, unsigned int b) { return detail::simd_sad<B, true>(a, b); } \
+  inline unsigned int vsadu##n(unsigned int a, unsigned int b) { return detail::simd_sad<B, false>(a, b); }
+CU2SYCL_SIMD_ALL(2, 16, 0xffff)
+CU2SYCL_SIMD_ALL(4, 8, 0xff)
+#undef CU2SYCL_SIMD_ALL
+#undef CU2SYCL_SIMD
+
+// __dp4a / __dp2a_lo / __dp2a_hi: byte (and halfword) dot products with accumulate
+inline int dp4a(int a, int b, int c) {
+  for (int i = 0; i < 4; ++i) c += detail::simd_lane<8, true>((unsigned int)a, i) * detail::simd_lane<8, true>((unsigned int)b, i);
+  return c;
+}
+inline unsigned int dp4a(unsigned int a, unsigned int b, unsigned int c) {
+  for (int i = 0; i < 4; ++i)
+    c += (unsigned int)(detail::simd_lane<8, false>(a, i) * detail::simd_lane<8, false>(b, i));
+  return c;
+}
+inline int dp2a_lo(int a, int b, int c) {   // a: two 16-bit lanes, b: low two bytes
+  for (int i = 0; i < 2; ++i) c += detail::simd_lane<16, true>((unsigned int)a, i) * detail::simd_lane<8, true>((unsigned int)b, i);
+  return c;
+}
+inline int dp2a_hi(int a, int b, int c) {   // a: two 16-bit lanes, b: high two bytes
+  for (int i = 0; i < 2; ++i) c += detail::simd_lane<16, true>((unsigned int)a, i) * detail::simd_lane<8, true>((unsigned int)b, i + 2);
+  return c;
+}
+inline unsigned int dp2a_lo(unsigned int a, unsigned int b, unsigned int c) {
+  for (int i = 0; i < 2; ++i) c += (unsigned int)(detail::simd_lane<16, false>(a, i) * detail::simd_lane<8, false>(b, i));
+  return c;
+}
+inline unsigned int dp2a_hi(unsigned int a, unsigned int b, unsigned int c) {
+  for (int i = 0; i < 2; ++i) c += (unsigned int)(detail::simd_lane<16, false>(a, i) * detail::simd_lane<8, false>(b, i + 2));
+  return c;
+}
+
+// __trap: abort the kernel.  __nanosleep: a scheduling hint; CUDA allows any
+// duration in [0, 2*t], so returning immediately is conforming.
+inline void trap() {
+#ifdef __SYCL_DEVICE_ONLY__
+  __builtin_trap();
+#else
+  std::abort();
+#endif
+}
+inline void nanosleep(unsigned int) {}
+
 // __mul24 / __umul24: product of the low 24 bits (sign-extended for __mul24).
 inline int mul24(int a, int b) { return ((a << 8) >> 8) * ((b << 8) >> 8); }
 inline unsigned int umul24(unsigned int a, unsigned int b) { return (a & 0xffffffu) * (b & 0xffffffu); }
