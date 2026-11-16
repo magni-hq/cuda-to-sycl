@@ -326,3 +326,20 @@ __global__ void hidden(int *p) {
 __global__ void real(int *p) { }
 """)
     assert "real" in [x.name for x in u.functions]
+
+
+def test_brace_opened_in_each_conditional_branch():
+    # ggml fattn-tile: '#ifdef A for (...) { #else for (...) { #endif ... }'
+    src = ("__device__ void a(int *x) {\n"
+           "#ifdef FAST\n"
+           "    for (int i = 0; i < 4; i += 2) {\n"
+           "#else\n"
+           "    for (int i = 0; i < 4; ++i) {\n"
+           "#endif\n"
+           "        x[i] = i;\n"
+           "    }\n"
+           "}\n"
+           "__device__ void b(int *x) { x[0] = threadIdx.x; }\n"
+           "__global__ void k(int *x) { a(x); b(x); }\n")
+    f, u = P(src)
+    assert [g.name for g in u.functions] == ["a", "b", "k"]

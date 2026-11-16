@@ -89,7 +89,29 @@ class SourceFile:
     # -- brackets ---------------------------------------------------------
     def _match_brackets(self) -> None:
         stack: list[int] = []
+        # Conditional branches that each open (or close) a bracket, e.g.
+        #   #ifdef A  for (...) {  #else  for (...) {  #endif ... }
+        # are matched as the compiler sees one branch: every #elif/#else
+        # branch starts from the stack as it was at the #if, and at #endif
+        # the first branch's state wins when the branches disagree.
+        events = _pp_events(self.toks)
+        ev = 0
+        frames: list[list] = []      # [stack at #if, stack at end of first branch or None]
         for p in range(len(self.sig)):
+            ti = self.sig[p]
+            while ev < len(events) and events[ev][0] < ti:
+                d = events[ev][1]
+                if d in ("if", "ifdef", "ifndef"):
+                    frames.append([list(stack), None])
+                elif d in ("elif", "else") and frames:
+                    if frames[-1][1] is None:
+                        frames[-1][1] = list(stack)
+                    stack = list(frames[-1][0])
+                elif d == "endif" and frames:
+                    saved, first = frames.pop()
+                    if first is not None and stack != first:
+                        stack = first
+                ev += 1
             tk = self.tok(p)
             if tk.kind is not K.PUNCT:
                 continue
@@ -171,6 +193,22 @@ class SourceFile:
             if depth <= 0:
                 return p
         return p
+
+
+def _pp_events(toks: list[Token]) -> list[tuple[int, str]]:
+    """(token index, directive) for every conditional directive, in order."""
+    out = []
+    i, n = 0, len(toks)
+    while i < n:
+        if toks[i].kind is K.PP_BEGIN:
+            j = i + 1
+            while j < n and toks[j].trivia and toks[j].kind is not K.PP_END:
+                j += 1
+            d = toks[j].text if j < n and toks[j].kind is not K.PP_END else ""
+            if d in ("if", "ifdef", "ifndef", "elif", "else", "endif"):
+                out.append((i, d))
+        i += 1
+    return out
 
 
 def _dead_regions(toks: list[Token]) -> set[int]:
