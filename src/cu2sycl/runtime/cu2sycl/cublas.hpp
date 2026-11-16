@@ -34,6 +34,15 @@
 // accumulation; TF32 / tensor-op math modes are accepted and compute in full
 // fp32.
 //
+// Tensor cores: on the CUDA backend, f16 and bf16 GEMMs instead run a
+// joint_matrix kernel (sycl_ext_oneapi_matrix, which DPC++ lowers to wmma /
+// mma.sync on NVPTX): 64x64 output tile per 4-sub-group work-group, 16x16x16
+// fragments, fp32 accumulators, 32-deep k slices staged through local memory
+// with the next slice prefetched into registers.  It is used when the device
+// code was compiled for sm_70+ (sm_80+ for bf16), which a one-time probe kernel
+// reports; every other device, and CU2SYCL_BLAS_TC=0, keeps the portable
+// kernel.
+//
 // Backend seam: every GEMM entry point funnels into cu2sycl::blas::detail::
 // gemm(const gemm_args &).  Defining CU2SYCL_USE_ONEMATH is reserved for a
 // oneMath (oneapi::math::blas::column_major::gemm / gemm_batch) backend
@@ -44,8 +53,10 @@
 #include <sycl/sycl.hpp>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <new>
+#include <type_traits>
 
 #include "cu2sycl/runtime.hpp"
 
@@ -356,6 +367,208 @@ inline void launch_gemm(sycl::queue &q, const gemm_args &g) {
 }
 
 
+// ---------------------------------------------------------------------------
+// tensor-core GEMM (joint_matrix, NVPTX only)
+
+#if defined(__SYCL_DEVICE_ONLY__) && defined(__NVPTX__) && defined(__SYCL_CUDA_ARCH__)
+#define CU2SYCL_BLAS_DEV_ARCH __SYCL_CUDA_ARCH__
+#else
+#define CU2SYCL_BLAS_DEV_ARCH 0
+#endif
+// reqd_sub_group_size(32) only where the tensor-core body exists, so other
+// device compilers never see a sub-group size they may not support
+#if defined(__SYCL_DEVICE_ONLY__) && !defined(__NVPTX__)
+#define CU2SYCL_BLAS_SG32
+#else
+#define CU2SYCL_BLAS_SG32 [[sycl::reqd_sub_group_size(32)]]
+#endif
+
+template <class TAB>
+constexpr int tc_min_arch() { return std::is_same<TAB, sycl::half>::value ? 700 : 800; }
+
+struct tc_probe_kernel;
+
+/// __SYCL_CUDA_ARCH__ the device code was compiled for (0: not NVPTX, or
+/// CU2SYCL_BLAS_TC=0).  Probed once per process with a one-item kernel.
+inline int tc_arch(sycl::queue &q) {
+  static int arch = -1;
+  if (arch >= 0) return arch;
+  int a = 0;
+  const char *env = std::getenv("CU2SYCL_BLAS_TC");
+  if (!(env && env[0] == '0') && q.get_device().get_backend() == sycl::backend::ext_oneapi_cuda) {
+    try {
+      int *d = sycl::malloc_device<int>(1, q);
+      if (d) {
+        q.single_task<tc_probe_kernel>([=]() { *d = CU2SYCL_BLAS_DEV_ARCH; }).wait();
+        q.memcpy(&a, d, sizeof(int)).wait();
+        sycl::free(d, q);
+      }
+    } catch (const sycl::exception &) {
+      a = 0;
+    }
+  }
+  arch = a;
+  return arch;
+}
+
+constexpr int TC_BM = 64, TC_BN = 64, TC_BK = 32, TC_LD = TC_BK + 8;  // LD: 80-byte rows
+constexpr int TC_WG = 128;                                             // 4 sub-groups of 32
+
+struct alignas(32) tc_chunk { std::uint32_t w[8]; };
+using tc_vec = sycl::vec<std::uint32_t, 4>;  // 8 x 16-bit elements
+
+template <class TAB>
+struct gemm_tc_kernel;
+
+/// One 8-element k-run of op(X)[row, l0 : l0+8], for a k-contiguous operand
+/// (transposed A, non-transposed B) or a strided one; out-of-range elements are 0.
+template <class TAB>
+inline tc_vec tc_load8(const TAB *X, long long ld, bool kcontig, bool vec_ok, int row, int nrows, int l0,
+                       int k) {
+  if (row < nrows && kcontig && vec_ok && l0 + 8 <= k)
+    return *reinterpret_cast<const tc_vec *>(X + (long long)row * ld + l0);
+  TAB e[8];
+#pragma unroll
+  for (int x = 0; x < 8; ++x) {
+    const int l = l0 + x;
+    e[x] = TAB(0.f);
+    if (row < nrows && l < k) e[x] = kcontig ? X[(long long)row * ld + l] : X[row + (long long)l * ld];
+  }
+  tc_vec v;
+  std::memcpy(&v, e, sizeof(v));
+  return v;
+}
+
+template <class TAB>
+inline void launch_gemm_tc(sycl::queue &q, const gemm_args &g) {
+  const int tiles_m = (g.m + TC_BM - 1) / TC_BM, tiles_n = (g.n + TC_BN - 1) / TC_BN;
+  const std::size_t groups = (std::size_t)tiles_m * tiles_n * g.batch;
+  const gemm_args a = g;
+  q.submit([&](sycl::handler &h) {
+    // A tile [BM][LD], B tile [BN][LD] (both k-contiguous), 4 x 16x16 f32 scratch
+    constexpr int ab_chunks = (TC_BM + TC_BN) * TC_LD * 2 / 32;
+    sycl::local_accessor<tc_chunk, 1> smem(sycl::range<1>(ab_chunks + 4 * 256 * 4 / 32), h);
+    h.parallel_for<gemm_tc_kernel<TAB>>(
+        sycl::nd_range<1>(groups * TC_WG, TC_WG),
+        [a, smem, tiles_m, tiles_n](sycl::nd_item<1> it) CU2SYCL_BLAS_SG32 {
+#if CU2SYCL_BLAS_DEV_ARCH >= 700
+          if constexpr (CU2SYCL_BLAS_DEV_ARCH >= tc_min_arch<TAB>()) {
+            namespace jm = sycl::ext::oneapi::experimental::matrix;
+            using sycl::access::address_space;
+            using sycl::access::decorated;
+            const std::size_t grp = it.get_group(0);
+            const int tm = (int)(grp % tiles_m);
+            const int tn = (int)((grp / tiles_m) % tiles_n);
+            const int bi = (int)(grp / ((std::size_t)tiles_m * tiles_n));
+            const int lid = (int)it.get_local_id(0);
+            sycl::sub_group sg = it.get_sub_group();
+            const int sgid = (int)sg.get_group_linear_id(), lane = (int)sg.get_local_linear_id();
+            const int wm = sgid % 2, wn = sgid / 2;  // 32x32 sub-tile per sub-group
+            const TAB *A = a.a.ptrs ? static_cast<const TAB *>(a.a.ptrs[bi])
+                                    : static_cast<const TAB *>(a.a.base) + (long long)bi * a.a.stride;
+            const TAB *B = a.b.ptrs ? static_cast<const TAB *>(a.b.ptrs[bi])
+                                    : static_cast<const TAB *>(a.b.base) + (long long)bi * a.b.stride;
+            const elem tc = a.tc;
+            const long long csz = tc == elem::f32 ? 4 : 2;
+            char *C = a.c.ptrs ? static_cast<char *>(const_cast<void *>(a.c.ptrs[bi]))
+                               : static_cast<char *>(const_cast<void *>(a.c.base)) + (long long)bi * a.c.stride * csz;
+            const int m0 = tm * TC_BM, n0 = tn * TC_BN;
+            // op(A)[i, l] is k-contiguous when A is transposed; op(B)[l, j] when B is not
+            const bool ka = a.ta != CUBLAS_OP_N, kb = a.tb == CUBLAS_OP_N;
+            const bool va = ka && a.lda % 8 == 0 && ((std::uintptr_t)A & 15) == 0;
+            const bool vb = kb && a.ldb % 8 == 0 && ((std::uintptr_t)B & 15) == 0;
+            const int rm = a.m - m0, rn = a.n - n0;
+
+            TAB *As = reinterpret_cast<TAB *>(&smem[0]);
+            TAB *Bs = As + TC_BM * TC_LD;
+            float *Cs = reinterpret_cast<float *>(Bs + TC_BN * TC_LD) + sgid * 256;
+            const TAB *Ag = A + (ka ? (long long)m0 * a.lda : (long long)m0);
+            const TAB *Bg = B + (kb ? (long long)n0 * a.ldb : (long long)n0);
+
+            // each item stages two 8-element runs of A and two of B per k slice
+            tc_vec ra[2], rb[2];
+            auto fetch = [&](int k0) {
+#pragma unroll
+              for (int v = 0; v < 2; ++v) {
+                const int e = lid + v * TC_WG, row = e / (TC_BK / 8), kv = (e % (TC_BK / 8)) * 8;
+                ra[v] = tc_load8(Ag, a.lda, ka, va, row, rm, k0 + kv, a.k);
+                rb[v] = tc_load8(Bg, a.ldb, kb, vb, row, rn, k0 + kv, a.k);
+              }
+            };
+            jm::joint_matrix<sycl::sub_group, float, jm::use::accumulator, 16, 16> acc[2][2];
+#pragma unroll
+            for (int i = 0; i < 2; ++i)
+#pragma unroll
+              for (int j = 0; j < 2; ++j) jm::joint_matrix_fill(sg, acc[i][j], 0.0f);
+
+            fetch(0);
+            for (int k0 = 0; k0 < a.k; k0 += TC_BK) {
+              sycl::group_barrier(it.get_group());
+#pragma unroll
+              for (int v = 0; v < 2; ++v) {
+                const int e = lid + v * TC_WG, row = e / (TC_BK / 8), kv = (e % (TC_BK / 8)) * 8;
+                *reinterpret_cast<tc_vec *>(As + row * TC_LD + kv) = ra[v];
+                *reinterpret_cast<tc_vec *>(Bs + row * TC_LD + kv) = rb[v];
+              }
+              sycl::group_barrier(it.get_group());
+              if (k0 + TC_BK < a.k) fetch(k0 + TC_BK);  // global latency overlaps the MMAs
+#pragma unroll
+              for (int kk = 0; kk < TC_BK; kk += 16) {
+                jm::joint_matrix<sycl::sub_group, TAB, jm::use::a, 16, 16, jm::layout::row_major> fa[2];
+                jm::joint_matrix<sycl::sub_group, TAB, jm::use::b, 16, 16, jm::layout::col_major> fb[2];
+#pragma unroll
+                for (int i = 0; i < 2; ++i)
+                  jm::joint_matrix_load(
+                      sg, fa[i],
+                      sycl::address_space_cast<address_space::local_space, decorated::no>(
+                          As + (wm * 32 + i * 16) * TC_LD + kk),
+                      TC_LD);
+#pragma unroll
+                for (int j = 0; j < 2; ++j)
+                  jm::joint_matrix_load(
+                      sg, fb[j],
+                      sycl::address_space_cast<address_space::local_space, decorated::no>(
+                          Bs + (wn * 32 + j * 16) * TC_LD + kk),
+                      TC_LD);
+#pragma unroll
+                for (int i = 0; i < 2; ++i)
+#pragma unroll
+                  for (int j = 0; j < 2; ++j) jm::joint_matrix_mad(sg, acc[i][j], fa[i], fb[j], acc[i][j]);
+              }
+            }
+
+            // epilogue: one fragment at a time through the sub-group's scratch,
+            // 16 lanes per C column (C is column-major, rows contiguous)
+            const float alpha = a.alpha.get(), beta = a.beta.get();
+#pragma unroll
+            for (int i = 0; i < 2; ++i)
+#pragma unroll
+              for (int j = 0; j < 2; ++j) {
+                jm::joint_matrix_store(
+                    sg, acc[i][j],
+                    sycl::address_space_cast<address_space::local_space, decorated::no>(Cs), 16,
+                    jm::layout::row_major);
+                sycl::group_barrier(sg);
+#pragma unroll
+                for (int t = 0; t < 8; ++t) {
+                  const int e = lane + 32 * t, r = e % 16, c = e / 16;
+                  const int gi = m0 + wm * 32 + i * 16 + r, gj = n0 + wn * 32 + j * 16 + c;
+                  if (gi < a.m && gj < a.n) {
+                    char *p = C + (gi + (long long)gj * a.ldc) * csz;
+                    float v = alpha * Cs[r * 16 + c];
+                    if (beta != 0.f) v = sycl::fma(beta, load_c(p, tc), v);
+                    store_c(p, tc, v);
+                  }
+                }
+                sycl::group_barrier(sg);
+              }
+          }
+#endif
+        });
+  });
+}
+
+
 /// The single GEMM backend entry point (the oneMath seam).
 inline cublasStatus_t gemm(cublasContext *h, const gemm_args &g) {
   if (!h) return CUBLAS_STATUS_NOT_INITIALIZED;
@@ -373,8 +586,15 @@ inline cublasStatus_t gemm(cublasContext *h, const gemm_args &g) {
     sycl::queue &q = cu2sycl::stream(h->stream);
     switch (g.tab) {
       case elem::f32: launch_gemm<float>(q, g); return CUBLAS_STATUS_SUCCESS;
-      case elem::f16: launch_gemm<sycl::half>(q, g); return CUBLAS_STATUS_SUCCESS;
-      case elem::bf16: launch_gemm<sycl::ext::oneapi::bfloat16>(q, g); return CUBLAS_STATUS_SUCCESS;
+      case elem::f16:
+        if (tc_arch(q) >= tc_min_arch<sycl::half>()) launch_gemm_tc<sycl::half>(q, g);
+        else launch_gemm<sycl::half>(q, g);
+        return CUBLAS_STATUS_SUCCESS;
+      case elem::bf16:
+        if (tc_arch(q) >= tc_min_arch<sycl::ext::oneapi::bfloat16>())
+          launch_gemm_tc<sycl::ext::oneapi::bfloat16>(q, g);
+        else launch_gemm<sycl::ext::oneapi::bfloat16>(q, g);
+        return CUBLAS_STATUS_SUCCESS;
       default: return CUBLAS_STATUS_NOT_SUPPORTED;
     }
   } catch (const sycl::exception &) {
