@@ -100,34 +100,73 @@ All SYCL variants were built with open-source DPC++ 7.2 for `nvptx64`.
 | variant | compiles | passes | geomean speed vs CUDA | translate time | translator warnings | generated LOC |
 |---|---|---|---|---|---|---|
 | CUDA (nvcc) | 12/12 | 12/12 | 1.00× | – | – | 1576 |
-| **cu2sycl** | **12/12** | **12/12** | **0.95×** | **0.49 s** | **1** | **1739** |
-| cu2sycl-fast | 12/12 | 12/12 | 0.95× | 0.49 s | 1 | 1739 |
-| SYCLomatic | 12/12 | 12/12 | 0.94× | 2.55 s | 101 | 2054 |
-| hand-written SYCL | 12/12 | 12/12 | 0.89× | – | – | 1318 |
+| **cu2sycl** | **12/12** | **12/12** | **0.95×** | **0.26 s** | **1** | **1734** |
+| cu2sycl-fast | 12/12 | 12/12 | 0.96× | 0.29 s | 1 | 1734 |
+| SYCLomatic | 12/12 | 12/12 | 0.92× | 2.00 s | 101 | 2054 |
+| hand-written SYCL | 12/12 | 12/12 | 0.88× | – | – | 1318 |
 
-* cu2sycl is faster than SYCLomatic on 11 of 12 kernels; on `spmv_csr` it is
-  2.5% slower. It is within 3% of CUDA on 8 kernels and within 7% on all but
-  one. The exception, `matmul_tiled`, is a DPC++ code-generation gap rather than
-  a translation gap: every SYCL variant runs at 0.73× of CUDA there, the
-  hand-written one included.
-* The output needs no manual edits. The whole corpus produced one warning, an
-  `#if __CUDA_ARCH__ >= 600` that is treated as device-only. SYCLomatic produced
-  101 `DPCT1xxx` review warnings, and cu2sycl's output has 15% fewer lines.
-* The faithful defaults (CUDA-exact shuffles, 32-bit indices) cost nothing
-  measurable compared with the `fast` ablation.
-* The hand-written references lose on `nbody` and `atomics_misc` (the expert
-  port chose a different algorithm), which is why "vs hand-written" geomeans
-  exceed 1.
+* cu2sycl is at least as fast as SYCLomatic on 11 of 12 kernels; the exception is
+  the transfer-bound `saxpy_streams` (see below). The output needs no
+  manual edits: the whole corpus produced one warning, an `#if __CUDA_ARCH__ >= 600`
+  that is treated as device-only. SYCLomatic produced 101 `DPCT1xxx` review warnings.
+* `matmul_tiled` is a DPC++ code-generation gap, not a translation gap: every SYCL
+  variant runs at 0.73× of CUDA there, the hand-written one included.
+* `saxpy_streams` is transfer-bound and depends on the host. In this run the CUDA
+  build was faster than every SYCL build; a separate rerun put all five variants at
+  12.9 ms.
+* The hand-written references lose on `nbody` and `atomics_misc`, because the expert
+  port chose a different algorithm.
 
 Full tables, including per-kernel times, LOC and helper usage:
 [bench/results/modal.md](bench/results/modal.md). The CPU run (Intel OpenCL CPU
 device, under WSL) is in [bench/results/local.md](bench/results/local.md).
 Instructions for running the benchmarks are in [bench/README.md](bench/README.md).
 
+## Against hand-written SYCL at scale (HeCBench)
+
+[HeCBench](https://github.com/zjin-lcf/HeCBench) provides each of its benchmarks as
+separate hand-written CUDA and SYCL programs. Every self-contained pair was used:
+181 programs that need no CUDA libraries, input files or multiple GPUs. For each one:
+
+* the CUDA program was built with nvcc;
+* HeCBench's own SYCL port was built with DPC++;
+* the CUDA program was translated by cu2sycl, with no edits, and built with DPC++;
+
+and all three ran back to back on the same NVIDIA L4.
+
+| | builds | passes | speed vs CUDA (154 where all pass) | vs native SYCL |
+|---|---|---|---|---|
+| CUDA (nvcc) | 180/181 | 167/181 | 1.00× | |
+| HeCBench native SYCL port | 176/181 | 159/181 | 0.892× | 1.00× |
+| **cu2sycl** (from the CUDA program) | **175/181** | **162/181** | **0.975×** | **1.092×** |
+
+* Against the native port, cu2sycl is faster on 25 programs, within ±3% on 111 and
+  slower on 18.
+* cu2sycl passes 7 programs that the native port fails: `asta`, `atomicPerf`, `bh`,
+  `marchingCubes`, `ntt`, `pso` and `scatter`. Four of those native ports don't even
+  build. The native port passes 4 that cu2sycl can't translate: `blockAccess` and
+  `btree` (CUB-style block classes), `f8cast` (fp8) and `matrixT` (kernels launched
+  through function pointers).
+* **Where the gap closed.** On NVIDIA, DPC++ 7.2 compiles `float` atomic add into a
+  compare-exchange loop and has no 64-bit compare-exchange at all. cu2sycl's runtime
+  emits the native PTX atomics instead. That alone takes `jacobi` from 0.06× to
+  0.95× of CUDA, and `stddev` from 0.08× to 1.00×; HeCBench's own ports stay at
+  0.07×/0.08×.
+* **Where the native ports win.** In the three biggest cases (`atomicCAS`, `ecdh`,
+  `rfs`) cu2sycl matches CUDA (1.0–1.3×) and the hand port is faster than CUDA
+  itself, so the port does something different from the CUDA original.
+* **Remaining gaps.** 29 programs run below 0.9× of CUDA under cu2sycl. On 27 of them
+  the hand-written port is also below 0.95×, which points at the compiler, not the
+  translation. The two cu2sycl-specific ones are `nbnxm` (warp code in 3-D blocks,
+  where cu2sycl rebuilds CUDA's lane order) and `threadfence`.
+
+Full per-program table: [bench/results/hecbench.md](bench/results/hecbench.md).
+How to rerun it: [bench/README.md](bench/README.md#hecbench-translated-vs-hand-written-sycl).
+
 ## Tests
 
 ```bash
-python -m pytest -q            # 241 unit tests + 24 compile-and-run programs
+python -m pytest -q            # 256 unit tests + 24 compile-and-run programs
 ```
 
 The 24 programs in `tests/programs/` exercise semantics such as out-of-range
@@ -150,7 +189,8 @@ tools/              reproducible toolchain setup (DPC++, OpenCL CPU, SYCLomatic,
 
 ## Limitations
 
-The following are not supported: textures, dynamic parallelism, grid-wide
-cooperative groups, CUDA libraries (cuBLAS/thrust/CUB), inline PTX, the driver
-API and `__half`. Warp masks are assumed to be full; a partial mask produces a
-warning.
+The following are not supported: textures, dynamic parallelism, grid-wide and
+coalesced cooperative groups, CUDA libraries (cuBLAS/thrust/CUB), inline PTX, the
+driver API, `__half`/fp8, kernels launched through function pointers, and
+`__constant__` variable templates. Warp masks are assumed to be full; a partial mask
+produces a warning.

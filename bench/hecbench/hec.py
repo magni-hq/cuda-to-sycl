@@ -267,9 +267,9 @@ def higher_is_better(label: str) -> bool:
     return bool(re.search(r"(?i)throughput|bandwidth|gflop|gb/s|gbytes|/s\b|ops", label))
 
 
-FAIL_RE = re.compile(r"(?i)(fail|failed|failure|mismatch|incorrect|wrong)|error opening|cannot be opened|"
+FAIL_RE = re.compile(r"(?i)\b(fail|failed|failure|mismatch|incorrect|wrong)\b|error opening|cannot be opened|"
                      r"illegal|aborted|terminate called|segmentation")
-PASS_RE = re.compile(r"(?i)(pass|passed|success|successful|correct|ok)")
+PASS_RE = re.compile(r"(?i)\b(pass|passed|success|successful|correct|ok)\b")
 
 
 def passed(out: str, rc: int) -> bool:
