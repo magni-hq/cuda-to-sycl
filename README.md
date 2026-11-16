@@ -169,6 +169,21 @@ and all three ran back to back on the same NVIDIA L4.
   program's own CPU reference code ("serial time", "CPU time", "host time") are left
   out, because they compare host compilers rather than GPU code.
 
+### Across GPUs
+
+The same suite and harness were run on three NVIDIA GPUs. Each GPU uses binaries built
+for its own SM. Speed is relative to CUDA on that GPU, over programs where all three
+variants pass:
+
+| GPU | CUDA passes | native SYCL passes | cu2sycl passes | native SYCL geomean | cu2sycl geomean | cu2sycl median |
+|---|---|---|---|---|---|---|
+| L4 | 167/183 | 157/183 | 167/183 | 0.892× | 0.995× | 0.998× |
+| A10G | 169/183 | 158/183 | 168/183 | 0.866× | 1.004× | 0.998× |
+| A100 40GB | 168/183 | 159/183 | 169/183 | 0.857× | 0.998× | 0.996× |
+
+Summary: [bench/results/hecbench_gpus.md](bench/results/hecbench_gpus.md). Rerun with
+`python bench/hecbench/hec.py gpus --gpus L4,A10G,A100`.
+
 Full per-program table: [bench/results/hecbench.md](bench/results/hecbench.md).
 How to rerun it: [bench/README.md](bench/README.md#hecbench-translated-vs-hand-written-sycl).
 
