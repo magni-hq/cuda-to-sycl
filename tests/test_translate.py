@@ -1160,3 +1160,18 @@ def test_typedef_alias_constructor_gets_implicit_args():
     t = T("template <int N> struct Load { int t; __device__ Load(int s) { t = threadIdx.x + s; } };\n"
           "__global__ void k(int *o) { typedef Load<4> L4; o[0] = L4(2).t; }\n")
     assert "L4(2, item).t" in t.text
+
+
+def test_constant_loops_over_register_arrays_are_unrolled():
+    t = T("template <int N>\n__global__ void k(float *o) {\n  float acc[N];\n"
+          "  for (int i = 0; i < N; i++)\n    acc[i] = o[threadIdx.x * N + i];\n"
+          "  for (int i = 0; i < 4; i++)\n    o[i] += 1;\n"
+          "  for (int j = 0; j < N; j++)\n    o[j] = acc[j];\n}\n")
+    assert t.text.count("#pragma unroll") == 2          # the loops over 'acc' only
+    assert "  #pragma unroll\n  for (int i = 0; i < N; i++)" in t.text
+
+
+def test_existing_unroll_pragmas_are_kept():
+    t = T("__global__ void k(float *o) {\n  float a[8];\n  #pragma unroll 2\n  for (int i = 0; i < 8; i++)\n"
+          "    a[i] = o[i];\n  o[0] = a[3];\n}\n")
+    assert t.text.count("#pragma unroll") == 1

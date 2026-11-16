@@ -413,6 +413,8 @@ class FileTranslator:
         for (a, b), sds in stmts.items():
             self._shared_stmt(ctx, a, b, sds)
             skip.append((a, b))
+        if self.opts.unroll:
+            self._unroll_register_loops(fn)
         p = lb + 1
         init = fn.init_list()
         if init:                                     # constructor member-initializer list
@@ -429,6 +431,75 @@ class FileTranslator:
             if jumped:
                 continue
             p = self._device_token(ctx, p)
+
+    def _unroll_register_loops(self, fn: Function) -> None:
+        """nvcc fully unrolls small constant-trip loops, which keeps per-thread
+        arrays indexed by the loop variable in registers.  DPC++ is less eager
+        and spills such arrays to local memory, so those loops get an explicit
+        '#pragma unroll' (the only loops touched: constant bounds and a local
+        array subscripted by the induction variable)."""
+        f = self.f
+        lb, rb = fn.body
+        consts = {tp.name for tp in fn.tparams}
+        arrays: set[str] = set()
+        for p in range(lb + 1, rb):
+            t = f.t(p)
+            if t == "constexpr" or (t == "const" and f.t(p + 1) in ("int", "unsigned", "size_t", "long")):
+                q = p + 1
+                while q < rb and f.t(q) not in ("=", ";"):
+                    q += 1
+                if f.t(q) == "=" and f.is_ident(q - 1):
+                    consts.add(f.t(q - 1))
+            # 'T name[N]' / 'T name[N][M]' declared in the body (not shared)
+            if f.is_ident(p) and f.t(p + 1) == "[" and (f.is_ident(p - 1) or f.t(p - 1) == ">") \
+                    and f.t(p - 1) not in ("return", "else", "case") and "__shared__" not in \
+                    {f.t(x) for x in range(max(lb, p - 4), p)}:
+                close = f.close_of(p + 1)
+                while f.t(close + 1) == "[":
+                    close = f.close_of(close + 1)
+                if f.t(close + 1) in (";", ",", "=", ")"):
+                    arrays.add(f.t(p))
+        if not arrays:
+            return
+
+        def const_expr(a: int, b: int) -> bool:
+            for x in range(a, b):
+                t = f.t(x)
+                if f.kind(x) is K.NUMBER or t in ("+", "-", "*", "/", "(", ")", "sizeof", "<<", ">>"):
+                    continue
+                if f.is_ident(x) and (t in consts or t.isupper() or f.t(x - 1) == "sizeof"
+                                      or f.t(x - 1) == "(" and f.t(x - 2) == "sizeof"):
+                    continue
+                return False
+            return True
+
+        for p in range(lb + 1, rb):
+            if f.t(p) != "for" or f.t(p + 1) != "(":
+                continue
+            gap = f.text[f.tok(p - 1).end:f.tok(p).start]
+            if "\n" not in gap or "#pragma" in gap:
+                continue                          # not first on its line, or annotated
+            lp, rp = p + 1, f.close_of(p + 1)
+            semis = [x for x in range(lp + 1, rp) if f.t(x) == ";" and not f.in_brackets(x, lp + 1, rp)]
+            if len(semis) != 2:
+                continue
+            init, cond = (lp + 1, semis[0]), (semis[0] + 1, semis[1])
+            eq = next((x for x in range(*init) if f.t(x) == "="), None)
+            if eq is None or not f.is_ident(eq - 1) or not const_expr(eq + 1, init[1]):
+                continue
+            var = f.t(eq - 1)
+            if f.t(cond[0]) != var or f.t(cond[0] + 1) not in ("<", "<=") or not const_expr(cond[0] + 2, cond[1]):
+                continue
+            # loop body: a statement or a block
+            body_a = rp + 1
+            body_b = f.close_of(body_a) + 1 if f.t(body_a) == "{" else next(
+                (x + 1 for x in range(body_a, rb) if f.t(x) == ";"), rb)
+            uses = any(f.t(x) in arrays and f.t(x + 1) == "[" and
+                       var in {f.t(y) for y in range(x + 2, f.close_of(x + 1))}
+                       for x in range(body_a, body_b))
+            if uses:
+                indent = gap[gap.rfind("\n") + 1:]
+                self.rw.insert_before(p, "#pragma unroll\n" + indent)
 
     def _shared_stmt(self, ctx: Ctx, a: int, b: int, sds: list[SharedDecl]) -> None:
         out = []

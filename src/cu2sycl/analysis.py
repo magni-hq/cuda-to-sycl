@@ -36,6 +36,7 @@ class Options:
     sg_size: int = 32
     comments: bool = True            # emit cu2sycl review comments inline
     eventless: bool = True           # launches/async copies via cu2sycl::launch etc. (no sycl::event)
+    unroll: bool = True              # '#pragma unroll' on constant loops over per-thread arrays (nvcc-like)
 
 
 @dataclass
