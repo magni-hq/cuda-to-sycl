@@ -24,13 +24,19 @@ import modal
 GPU = os.environ.get("CU2SYCL_MODAL_GPU", "L4")
 SM = {"L4": "89", "A10G": "86", "T4": "75", "A100": "80", "H100": "90", "L40S": "89"}[GPU]
 DPCPP_URL = "https://github.com/intel/llvm/releases/download/v7.2.0/sycl_linux.tar.gz"
+C2S_URL = "https://github.com/oneapi-src/SYCLomatic/releases/download/20260928/linux_release.tgz"
 
 image = (
     modal.Image.from_registry("nvidia/cuda:12.9.1-devel-ubuntu24.04", add_python="3.12")
     .apt_install("curl", "ca-certificates", "build-essential", "libzstd1", "zlib1g")
     .run_commands(f"mkdir -p /opt/dpcpp && curl -fsSL {DPCPP_URL} | tar -xz -C /opt/dpcpp")
+    .run_commands(f"mkdir -p /opt/syclomatic && curl -fsSL {C2S_URL} | tar -xz -C /opt/syclomatic",
+                  "/opt/syclomatic/bin/c2s --version")
     .env({
-        "PATH": "/opt/dpcpp/bin:/usr/local/cuda/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+        "PATH": "/opt/dpcpp/bin:/opt/syclomatic/bin:/usr/local/cuda/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+        "CU2SYCL_C2S": "/opt/syclomatic/bin/c2s",
+        "CU2SYCL_CUDA_INC": "/usr/local/cuda/include",
+        "DPCT_INC": "/opt/syclomatic/include",
         "LD_LIBRARY_PATH": "/opt/dpcpp/lib:/usr/local/cuda/lib64",
         "CU2SYCL_SYCLCXX": "/opt/dpcpp/bin/clang++",
         "CU2SYCL_SM": SM,
@@ -40,8 +46,11 @@ image = (
     })
 )
 app = modal.App("cu2sycl-holdout", image=image)
-VOL = modal.Volume.from_name("cu2sycl-holdout-bins", create_if_missing=True)
-VARIANTS = ("cuda", "sycl", "cu2sycl")
+VOL = modal.Volume.from_name(os.environ.get("CU2SYCL_HOLDOUT_VOLUME", "cu2sycl-holdout-bins"), create_if_missing=True)
+# CU2SYCL_HOLDOUT_SYCLOMATIC=1 adds Intel SYCLomatic (c2s, unmodified output) as a
+# fourth variant and writes bench/results/holdout_syclomatic.json instead.
+SYCLOMATIC = os.environ.get("CU2SYCL_HOLDOUT_SYCLOMATIC") == "1"
+VARIANTS = ("cuda", "sycl", "cu2sycl", "syclomatic") if SYCLOMATIC else ("cuda", "sycl", "cu2sycl")
 
 
 def _untar(data: bytes, dst: pathlib.Path) -> None:
@@ -89,7 +98,7 @@ def build(src_tgz: bytes, jobs: list[dict]) -> dict:
     return {d: {"rc": rc, "log": log} for d, rc, log in res}
 
 
-@app.function(gpu=GPU, cpu=4.0, memory=16384, timeout=1800, volumes={"/bins": VOL}, max_containers=8)
+@app.function(gpu=GPU, cpu=4.0, memory=16384, timeout=3600, volumes={"/bins": VOL}, max_containers=8)
 def run(src_tgz: bytes, b: dict, rounds: int) -> dict:
     """Run one program's three variants back to back in this container."""
     import shutil
@@ -104,6 +113,9 @@ def run(src_tgz: bytes, b: dict, rounds: int) -> dict:
     for v in VARIANTS:
         src = pathlib.Path("/bins") / f"{b['name']}-{v}" / "main"
         if src.exists():
+            if v == "syclomatic":  # same working-directory files as the CUDA program
+                shutil.copytree(work / f"{b['name']}-cuda", work / f"{b['name']}-{v}", dirs_exist_ok=True,
+                                ignore=shutil.ignore_patterns("main"))
             (work / f"{b['name']}-{v}").mkdir(exist_ok=True)
             shutil.copy2(src, work / f"{b['name']}-{v}" / "main")
 
@@ -143,7 +155,7 @@ def run(src_tgz: bytes, b: dict, rounds: int) -> dict:
             cool_down()
 
     base_temp = gpu_temp()
-    order = ["cuda", "cu2sycl", "sycl"]
+    order = [v for v in ("cuda", "cu2sycl", "syclomatic", "sycl") if v in VARIANTS]
     present = [v for v in order if (work / f"{b['name']}-{v}" / "main").exists()]
     for rnd in range(rounds):
         long_ = any(x["wall"] > 30 for xs in res.values() for x in xs)
@@ -176,9 +188,12 @@ def main(rounds: int = 2, shards: int = 6, build_only: bool = False, skip_build:
         src_tgz = _tar(stage, sorted(p.name for p in stage.iterdir()))
         print(f"{len(suite)} programs, source tarball {len(src_tgz) / 1e6:.1f} MB")
         jobs = [{"name": b["name"], "variant": v, "cmd": c}
-                for b in suite for v, c in hec.build_commands(b, "gpu").items()]
+                for b in suite for v, c in hec.build_commands(b, "gpu").items() if v in VARIANTS]
         shards = max(1, min(shards, len(jobs)))
         for r in build.map([src_tgz] * shards, [jobs[i::shards] for i in range(shards)]):
+            for d, x in r.items():
+                if d.endswith("-syclomatic"):
+                    x["c2s"] = hec.c2s_stats(x["log"])
             logs.update(r)
         logs_path.write_text(json.dumps(logs, indent=1), encoding="utf-8")
         for v in VARIANTS:
@@ -188,7 +203,7 @@ def main(rounds: int = 2, shards: int = 6, build_only: bool = False, skip_build:
         return
 
     runs, hosts = {}, {}
-    tgzs = [_tar(stage, [f"{b['name']}-{v}" for v in VARIANTS] + list(b["deps"])) for b in suite]
+    tgzs = [_tar(stage, [f"{b['name']}-{v}" for v in VARIANTS if v != "syclomatic"] + list(b["deps"])) for b in suite]
     for r in run.map(tgzs, suite, [rounds] * len(suite), return_exceptions=True):
         if isinstance(r, Exception):
             print(f"run error: {type(r).__name__}")
@@ -203,6 +218,8 @@ def main(rounds: int = 2, shards: int = 6, build_only: bool = False, skip_build:
             lg = logs.get(f"{b['name']}-{v}", {"rc": None, "log": ""})
             rr = runs.get(b["name"], {}).get(v, [])
             ent = {"built": lg["rc"] == 0, "build_log": "" if lg["rc"] == 0 else lg["log"][-3000:]}
+            if v == "syclomatic":
+                ent["c2s"] = lg.get("c2s")
             if rr:
                 ent["passed"] = all(hec.passed(x["out"], x["rc"]) for x in rr)
                 ent["rc"] = [x["rc"] for x in rr]
@@ -221,6 +238,12 @@ def main(rounds: int = 2, shards: int = 6, build_only: bool = False, skip_build:
     gpus = sorted(set(hosts.values()))
     res = {"gpu": gpus[0] if len(gpus) == 1 else ", ".join(gpus), "hecbench_commit": doc["hecbench_commit"],
            "origin": doc["origin"], "rounds": rounds, "benchmarks": rows}
+    if SYCLOMATIC:  # aggregates only; the full report is `hec.py c2s-report`
+        path = holdout.RESULTS.with_name("holdout_syclomatic.json")
+        path.write_text(json.dumps(res, indent=1) + "\n", encoding="utf-8", newline="\n")
+        print(f"wrote {path}")
+        print("\n".join(hec.syclomatic_lines(hec.four_way(rows), per_program=False)))
+        return
     holdout.RESULTS.write_text(json.dumps(res, indent=1) + "\n", encoding="utf-8", newline="\n")
     print(f"wrote {holdout.RESULTS}")
     sys.argv = ["holdout.py", "report"]

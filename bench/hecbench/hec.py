@@ -194,7 +194,54 @@ def build_commands(b: dict, target: str) -> dict[str, str]:
     if target == "gpu":
         cmds["cuda"] = (f"cd {n}-cuda && nvcc -O3 -std=c++17 -w -arch=sm_$CU2SYCL_SM "
                         f"{' '.join(b['cuda_flags'])} {' '.join(b['cuda_sources'])} -o main {ld}")
+        cmds["syclomatic"] = syclomatic_command(b, sy, ld)
     return cmds
+
+
+C2S_OUT = "/tmp/c2s_out"
+
+
+def syclomatic_command(b: dict, sy: str, ld: str) -> str:
+    """Intel SYCLomatic (c2s) on the program's CUDA directory, then DPC++ on its
+    output, unmodified.  c2s gets the -I/-D flags of the CUDA Makefile (paths are
+    relative to the CUDA directory, so it runs from there) and the staging root
+    as --in-root, so headers of sibling directories are migrated too; the output
+    tree mirrors the staging root.  The build uses the same DPC++ flags as the
+    cu2sycl variant plus the dpct helper headers.  A c2s failure is a build
+    failure.  The last stderr line is `C2S_STATS rc=.. time=.. warnings=..`
+    (warnings = DPCT1xxx diagnostics in the migrated sources)."""
+    n = b["name"]
+    defs = [x for x in b["cuda_flags"] if x[:2] in ("-I", "-D")]
+    extra = " ".join(f"--extra-arg={x}" for x in ["-std=c++17", *defs])
+    srcs = [re.sub(r"\.cu$", ".dp.cpp", s) for s in b["cuda_sources"]]
+    o = f"{C2S_OUT}/{n}"
+    return (
+        f"W=$PWD; rm -rf {o} {n}-syclomatic; mkdir -p {n}-syclomatic; cd {n}-cuda; "
+        f"t0=$(date +%s.%N); "
+        f"$CU2SYCL_C2S --cuda-include-path=$CU2SYCL_CUDA_INC --in-root=.. --out-root={o} {extra} "
+        f"{' '.join(b['cuda_sources'])} > $W/{n}-syclomatic/c2s.log 2>&1; crc=$?; "
+        f"t1=$(date +%s.%N); "
+        f"warn=$(grep -rhoE 'DPCT1[0-9]{{3}}' {o} 2>/dev/null | wc -l); "
+        f"tail -c 3000 $W/{n}-syclomatic/c2s.log; "
+        f"if [ $crc -eq 0 ] && [ -d {o}/{n}-cuda ]; then "
+        f"cd {o}/{n}-cuda && $CU2SYCL_SYCLCXX {sy} -O3 -std=c++17 -w -I$DPCT_INC "
+        f"{' '.join(defs)} {' '.join(srcs)} -o $W/{n}-syclomatic/main {ld}; brc=$?; "
+        f"else echo 'c2s migration failed' >&2; brc=1; fi; "
+        f"echo \"C2S_STATS rc=$crc time=$(awk \"BEGIN{{print $t1 - $t0}}\") warnings=$warn\" >&2; exit $brc"
+    )
+
+
+C2S_STATS_RE = re.compile(r"C2S_STATS rc=(-?\d+) time=([\d.]*) warnings=(\d+)")
+
+
+def c2s_stats(log: str) -> dict | None:
+    m = None
+    for m in C2S_STATS_RE.finditer(log):
+        pass
+    if not m:
+        return None
+    t = m.group(2)
+    return {"rc": int(m.group(1)), "time_s": float(t) if t else None, "warnings": int(m.group(3))}
 
 
 def cmd_local(a) -> None:
@@ -417,6 +464,139 @@ def cmd_report(a) -> None:
     print("\n".join(lines[:22]))
 
 
+VARIANT_LABEL = {"cuda": "CUDA (nvcc)", "sycl": "native SYCL (HeCBench port)",
+                 "cu2sycl": "cu2sycl (from the CUDA program)", "syclomatic": "SYCLomatic c2s (from the CUDA program)"}
+
+
+def four_way(rows: list[dict]) -> dict:
+    """Aggregates for the CUDA / native SYCL / cu2sycl / SYCLomatic comparison."""
+    V = ["cuda", "sycl", "cu2sycl", "syclomatic"]
+    cnt = {v: {"build": 0, "pass": 0} for v in V}
+    quad, h2h, only_c2s, only_cu2sycl = [], [], [], []
+    c2s = {"migrate_fail": 0, "compile_fail": 0, "warnings": 0, "with_warnings": 0, "times": []}
+    for row in rows:
+        ok = {}
+        for v in V:
+            x = row.get(v, {})
+            cnt[v]["build"] += bool(x.get("built"))
+            ok[v] = verdict(row, v)
+            cnt[v]["pass"] += ok[v]
+        st = row.get("syclomatic", {}).get("c2s")
+        if st:
+            c2s["warnings"] += st["warnings"]
+            c2s["with_warnings"] += st["warnings"] > 0
+            if st["time_s"] is not None:
+                c2s["times"].append(st["time_s"])
+            if st["rc"] != 0:
+                c2s["migrate_fail"] += 1
+            elif not row["syclomatic"].get("built"):
+                c2s["compile_fail"] += 1
+        if ok["cu2sycl"] and not ok["syclomatic"]:
+            only_cu2sycl.append(row["name"])
+        if ok["syclomatic"] and not ok["cu2sycl"]:
+            only_c2s.append(row["name"])
+        r = [compare(row, "cuda", v)[0] for v in ("sycl", "cu2sycl", "syclomatic")]
+        if all(r):
+            quad.append((row["name"], *r))
+        hh, how = compare(row, "syclomatic", "cu2sycl")
+        if hh:
+            h2h.append((row["name"], hh, how))
+    return {"n": len(rows), "counts": cnt, "quad": quad, "h2h": h2h, "only_c2s": only_c2s,
+            "only_cu2sycl": only_cu2sycl, "c2s": c2s}
+
+
+def speed_stats(xs: list[float]) -> dict:
+    return {"geomean": geomean(xs), "median": median(xs) if xs else None,
+            "capped": geomean([min(x, 1.1) for x in xs]), "within10": sum(0.9 <= x <= 1.1 for x in xs),
+            "n": len(xs)}
+
+
+def h2h_stats(xs: list[float]) -> dict:
+    return {"n": len(xs), "faster": sum(x > 1.03 for x in xs), "within3": sum(abs(x - 1) <= 0.03 for x in xs),
+            "slower": sum(x < 0.97 for x in xs), "geomean": geomean(xs), "median": median(xs) if xs else None}
+
+
+def syclomatic_lines(g: dict, per_program: bool) -> list[str]:
+    """Markdown for the four-way comparison (per_program=False: aggregates only)."""
+    n = g["n"]
+    f = lambda x: f"{x:.3f}×" if x else "–"
+    lines = ["| variant | builds | passes |", "|---|---|---|"]
+    for v in ("cuda", "sycl", "cu2sycl", "syclomatic"):
+        lines.append(f"| {VARIANT_LABEL[v]} | {g['counts'][v]['build']}/{n} | {g['counts'][v]['pass']}/{n} |")
+    q = g["quad"]
+    lines += ["", f"Speed vs CUDA on the **{len(q)}** programs where all four variants pass "
+              "(higher = faster; capped = every ratio above 1.1× counted as 1.1×):", "",
+              "| vs CUDA | geomean | median | capped geomean | within ±10% |", "|---|---|---|---|---|"]
+    for i, v in enumerate(("sycl", "cu2sycl", "syclomatic")):
+        s = speed_stats([t[i + 1] for t in q])
+        lines.append(f"| {VARIANT_LABEL[v]} | {f(s['geomean'])} | {f(s['median'])} | {f(s['capped'])} | "
+                     f"{s['within10']}/{s['n']} |")
+    h = h2h_stats([t[1] for t in g["h2h"]])
+    lines += ["", f"cu2sycl vs SYCLomatic head-to-head on the **{h['n']}** programs both pass "
+              "(ratio = cu2sycl speed / SYCLomatic speed):", "",
+              "| cu2sycl faster (>3%) | within ±3% | cu2sycl slower (>3%) | geomean | median |",
+              "|---|---|---|---|---|",
+              f"| {h['faster']} | {h['within3']} | {h['slower']} | {f(h['geomean'])} | {f(h['median'])} |", ""]
+    c = g["c2s"]
+    times = c["times"]
+    lines += [f"Only cu2sycl passes: {len(g['only_cu2sycl'])} programs. Only SYCLomatic passes: "
+              f"{len(g['only_c2s'])} programs.", "",
+              f"SYCLomatic diagnostics: {c['warnings']} `DPCT1xxx` warnings in the migrated sources, in "
+              f"{c['with_warnings']} of {n} programs. c2s failed to migrate {c['migrate_fail']} programs; "
+              f"the migrated output of {c['compile_fail']} more did not compile. c2s time per program: median "
+              f"{median(times):.1f} s, total {sum(times):.0f} s." if times else "", ""]
+    if per_program:
+        lines += ["Only cu2sycl passes: " + (", ".join(f"`{x}`" for x in g["only_cu2sycl"]) or "none") + ".", "",
+                  "Only SYCLomatic passes: " + (", ".join(f"`{x}`" for x in g["only_c2s"]) or "none") + ".", ""]
+    return lines
+
+
+def cmd_c2s_report(a) -> None:
+    data = json.loads(Path(a.input or RESULTS.with_name("hecbench_syclomatic.json")).read_text())
+    rows = sorted(data["benchmarks"], key=lambda r: r["name"])
+    g = four_way(rows)
+    lines = [f"# HeCBench: cu2sycl vs Intel SYCLomatic ({data.get('gpu', '?')})", "",
+             f"HeCBench commit `{data.get('hecbench_commit', '?')[:10]}`, the {g['n']} programs of "
+             "`bench/hecbench/suite.json`. Four variants of each program: the CUDA program built with nvcc, "
+             "HeCBench's hand-written SYCL port, cu2sycl's translation of the CUDA program, and Intel "
+             "SYCLomatic's (`c2s` 20260928) migration of the same CUDA program. c2s ran with its default options "
+             "plus the `-I`/`-D` flags of the CUDA Makefile; its output was compiled unmodified with the same "
+             "DPC++ (v7.2.0) and flags as the cu2sycl translation (nvptx64, `-O3`, `-std=c++17`) plus the dpct "
+             "helper headers. A migration or compile failure counts as a failure; there are no hand edits. "
+             "All four variants of a program run back to back in the same GPU container, "
+             f"best of {data.get('rounds', '?')} rounds with alternating order. Verdicts are the same as in "
+             "`hecbench.md` (no failure output, CUDA's exit code, a PASS line if CUDA prints one, CUDA's "
+             "checksums).", ""]
+    lines += syclomatic_lines(g, per_program=True)
+    tab = ["### All programs", "",
+           "| program | cuda | native SYCL | cu2sycl | SYCLomatic | DPCT warnings | cu2sycl / CUDA | "
+           "SYCLomatic / CUDA | cu2sycl / SYCLomatic |", "|---|---|---|---|---|---|---|---|---|"]
+    for row in rows:
+        st = []
+        for v in ("cuda", "sycl", "cu2sycl", "syclomatic"):
+            x = row.get(v, {})
+            st.append("PASS" if verdict(row, v) else ("no-build" if not x.get("built") else
+                                                       "TIMEOUT" if x.get("timed_out") else "FAIL"))
+        cs = row.get("syclomatic", {}).get("c2s") or {}
+        if cs.get("rc"):
+            st[3] = "c2s-fail"
+        r = lambda b, o: (lambda x, h: (f"{x:.2f}" + ("†" if h == "wall" else "")) if x else "–")(*compare(row, b, o))
+        tab.append(f"| {row['name']} | {' | '.join(st)} | {cs.get('warnings', '–')} | {r('cuda', 'cu2sycl')} | "
+                   f"{r('cuda', 'syclomatic')} | {r('syclomatic', 'cu2sycl')} |")
+    hold = Path(a.holdout or RESULTS.with_name("holdout_syclomatic.json"))
+    if hold.exists():
+        hd = json.loads(hold.read_text())
+        lines += ["## Sealed hold-out set (aggregates only)", "",
+                  f"The {len(hd['benchmarks'])} programs of `bench/holdout` (not used for tuning cu2sycl), same "
+                  "method. Per-program results are not reported (see `bench/holdout/README.md`).", ""]
+        lines += syclomatic_lines(four_way(hd["benchmarks"]), per_program=False)
+    lines += ["Ratios come from the timing lines each program prints (kernel / region timers); † marks programs "
+              "without comparable timer output, where whole-process wall time is used.", ""] + tab
+    out = Path(a.output or RESULTS.with_name("hecbench_syclomatic.md"))
+    out.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+    print("\n".join(lines[:60]))
+
+
 def median(xs):
     xs = sorted(x for x in xs if x)
     if not xs:
@@ -444,6 +624,15 @@ def summarize(path: Path) -> dict:
     out["sycl_med"], out["c2s_med"] = median([t[0] for t in trip]), median([t[1] for t in trip])
     out["c2s_within10"] = sum(0.9 <= t[1] <= 1.1 for t in trip)
     out["c2s_capped"] = geomean([min(t[1], 1.1) for t in trip])
+    if any("syclomatic" in r for r in rows):
+        g = four_way(rows)
+        out["syclomatic_pass"] = g["counts"]["syclomatic"]["pass"]
+        out["quad"] = len(g["quad"])
+        for i, k in enumerate(("sycl", "cu2sycl", "syclomatic")):
+            s = speed_stats([t[i + 1] for t in g["quad"]])
+            out[f"quad_{k}_geo"], out[f"quad_{k}_med"] = s["geomean"], s["median"]
+        out["h2h"] = h2h_stats([t[1] for t in g["h2h"]])
+        out["dpct_warnings"] = g["c2s"]["warnings"]
     return out
 
 
@@ -491,13 +680,15 @@ def main() -> None:
     p = sp.add_parser("translate"); p.add_argument("--fast", action="store_true")
     p = sp.add_parser("local"); p.add_argument("--only"); p.add_argument("--jobs", type=int, default=8)
     p = sp.add_parser("report"); p.add_argument("--input"); p.add_argument("--output")
+    p = sp.add_parser("c2s-report", help="cu2sycl vs SYCLomatic report (hecbench_syclomatic.json)")
+    p.add_argument("--input"); p.add_argument("--output"); p.add_argument("--holdout")
     p = sp.add_parser("gpus", help="run the suite on several GPU types and summarize")
     p.add_argument("--gpus", default="L4,A10G,A100"); p.add_argument("--only")
     p.add_argument("--shards", type=int, default=6); p.add_argument("--rounds", type=int, default=2)
     p.add_argument("--summary-only", action="store_true")
     a = ap.parse_args()
     {"prepare": cmd_prepare, "translate": cmd_translate, "local": cmd_local, "report": cmd_report,
-     "gpus": cmd_gpus}[a.cmd](a)
+     "c2s-report": cmd_c2s_report, "gpus": cmd_gpus}[a.cmd](a)
 
 
 if __name__ == "__main__":
