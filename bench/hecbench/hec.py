@@ -294,6 +294,27 @@ def verdict(row: dict, v: str) -> bool:
         return False
     if v != "cuda" and PASS_RE.search(c.get("output", "")) and not PASS_RE.search(out):
         return False
+    if v != "cuda" and not _same_checksums(c.get("output", ""), out):
+        return False
+    return True
+
+
+CHECK_RE = re.compile(r"(?i)\b(checksum|check ?sum|digest)\b.*")
+NUM_RE = re.compile(r"[-+]?\d+(?:\.\d*)?(?:[eE][-+]?\d+)?")
+
+
+def _same_checksums(ref: str, out: str) -> bool:
+    """Programs that print a checksum instead of PASS/FAIL must print the
+    CUDA program's checksums (to a relative 1e-3)."""
+    a = [NUM_RE.findall(m.group(0)) for m in CHECK_RE.finditer(ref)]
+    b = [NUM_RE.findall(m.group(0)) for m in CHECK_RE.finditer(out)]
+    if not a or len(a) != len(b):
+        return True
+    for xs, ys in zip(a, b):
+        for x, y in zip(xs, ys):
+            x, y = float(x), float(y)
+            if abs(x - y) > 1e-3 * max(abs(x), abs(y), 1e-9) and abs(x - y) > 1e-6:
+                return False
     return True
 
 

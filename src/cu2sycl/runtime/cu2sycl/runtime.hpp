@@ -26,6 +26,7 @@
 #include <cstdio>
 #include <cstring>
 #include <mutex>
+#include <unordered_map>
 #include <string>
 #include <type_traits>
 #include <vector>
@@ -286,6 +287,70 @@ inline float event_elapsed_ms(event_t a, event_t b) {
 inline void stream_wait_event(sycl::queue *s, event_t e) {
   if (e && e->recorded) stream(s).ext_oneapi_submit_barrier({e->ev});
 }
+
+// ---------------------------------------------------------------------------
+// Staged kernel arguments.  DPC++ launch cost grows with the byte size of the
+// kernel's captured arguments (~10 ns/byte on CUDA, vs. flat in CUDA), so large
+// by-value structs are copied into a per-queue device arena and the kernel
+// receives a pointer.  Small arguments pass through unchanged.
+// ---------------------------------------------------------------------------
+template <class T>
+struct staged {
+  const T *p;
+};
+// The kernel parameter keeps its constness: a 'T&' parameter is only produced
+// for objects the translator proved are never written, so the const_cast is
+// never used for a store.
+template <class T>
+inline T &unstage(const T &v) { return const_cast<T &>(v); }
+template <class T>
+inline T &unstage(const staged<T> &s) { return *const_cast<T *>(s.p); }
+
+namespace detail {
+struct arg_arena {
+  static constexpr std::size_t cap = std::size_t(4) << 20;
+  char *host = nullptr, *dev = nullptr;
+  std::size_t off = 0;
+  const void *put(sycl::queue &q, const void *src, std::size_t n, std::size_t align) {
+    if (!dev) {
+      dev = static_cast<char *>(sycl::malloc_device(cap, q));
+      host = static_cast<char *>(sycl::malloc_host(cap, q));
+    }
+    off = (off + align - 1) / align * align;
+    if (off + n > cap) {   // wrap: earlier copies/kernels must be done with the slots
+      q.wait();
+      off = 0;
+    }
+    std::memcpy(host + off, src, n);
+    q.memcpy(dev + off, host + off, n);   // in-order queue: lands before the kernel
+    const void *r = dev + off;
+    off += n;
+    return r;
+  }
+};
+inline arg_arena &arena_for(sycl::queue &q) {
+  static std::mutex m;
+  static std::unordered_map<sycl::queue, arg_arena> arenas;
+  std::lock_guard<std::mutex> g(m);
+  return arenas[q];
+}
+}  // namespace detail
+
+constexpr std::size_t stage_threshold = 1024;
+// Kernel parameter type for a by-value struct: a copy when small (stays in
+// registers), a reference to the staged device copy when large.
+template <class T>
+using arg_t = std::conditional_t<(sizeof(T) >= stage_threshold && std::is_trivially_copyable_v<T>), T &, T>;
+template <class T>
+inline auto stage(sycl::queue &q, const T &v) {
+  if constexpr (sizeof(T) >= stage_threshold && std::is_trivially_copyable_v<T>) {
+    return staged<T>{static_cast<const T *>(detail::arena_for(q).put(q, &v, sizeof(T), alignof(T)))};
+  } else {
+    return v;
+  }
+}
+template <class T>
+inline auto stage(sycl::queue *q, const T &v) { return stage(stream(q), v); }
 
 // ---------------------------------------------------------------------------
 // Device symbols: storage for __constant__ / __device__ globals.  T may be an

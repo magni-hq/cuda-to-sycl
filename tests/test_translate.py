@@ -1108,3 +1108,30 @@ def test_memset_keeps_wait_when_streams_are_used():
     t = T("int main() { float *a; cudaStream_t s; cudaStreamCreate(&s);\n  cudaMalloc(&a, 16);\n"
           "  cudaMemset(a, 0, 16); }\n")
     assert "q.memset(a, 0, 16).wait();" in t.text
+
+
+def test_struct_kernel_params_are_staged_by_reference():
+    t = T("struct Meta { int sizes[512]; float *ptrs[64]; };\n"
+          "__global__ void k(Meta m, float *o) { o[threadIdx.x] = m.sizes[threadIdx.x]; }\n"
+          "void h(Meta m, float *o) { k<<<1, 32>>>(m, o); }\n")
+    assert "void k(cu2sycl::arg_t<Meta> m, float *o, const sycl::nd_item<1>& item)" in t.text
+    assert "auto m_arg = cu2sycl::stage(q, m);" in t.text
+    assert "k(cu2sycl::unstage(m_arg), o, item);" in t.text
+
+
+def test_modified_or_called_struct_params_stay_by_value():
+    t = T("struct S { int n; __device__ int get() { return n; } };\n"
+          "__global__ void k1(S s, int *o) { s.n = 3; o[0] = s.n; }\n"
+          "__global__ void k2(S s, int *o) { o[0] = s.get(); }\n"
+          "__device__ void bump(S &s) { s.n++; }\n"
+          "__global__ void k3(S s, int *o) { bump(s); o[0] = s.n; }\n"
+          "void h(S s, int *o) { k1<<<1, 1>>>(s, o); k2<<<1, 1>>>(s, o); k3<<<1, 1>>>(s, o); }\n")
+    assert "cu2sycl::stage" not in t.text
+    assert "void k1(S s, int *o)" in t.text and "void k3(S s, int *o" in t.text
+
+
+def test_macro_with_component_parameter_is_expanded():
+    t = T("#define CUID(c) (blockDim.c * blockIdx.c + threadIdx.c)\n"
+          "__global__ void k(int *o) { o[CUID(y) * 64 + CUID(x)] = 1; }\n"
+          "void h(int *o) { k<<<dim3(2, 2), dim3(8, 8)>>>(o); }\n")
+    assert "get_global_id(0)" in t.text and "get_global_id(1)" in t.text

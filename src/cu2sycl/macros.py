@@ -48,8 +48,14 @@ def defined_names(sources: dict[str, str]) -> set[str]:
     return {m.group(1) for t in sources.values() for m in DEFINE.finditer(t)}
 
 
+_COMPONENT = re.compile(r"\b(?:threadIdx|blockIdx|blockDim|gridDim)\s*\.\s*([A-Za-z_]\w*)")
+
+
 def to_expand(macros: dict[str, Macro]) -> set[str]:
     sel = {n for n, m in macros.items() if TRIGGER.search(m.body)}
+    # 'blockIdx.c' where c is a macro parameter: the component is only known at the use
+    sel |= {n for n, m in macros.items()
+            if m.params and any(c in m.params for c in _COMPONENT.findall(m.body))}
     changed = True
     while changed:
         changed = False

@@ -140,8 +140,13 @@ def shell(src_tgz: bytes, cmd: str) -> str:
     return (r.stdout + r.stderr).decode(errors="replace")
 
 
+@app.function(gpu=GPU, cpu=4.0, memory=8192, timeout=1800)
+def gpu_shell(src_tgz: bytes, cmd: str) -> str:
+    return shell.local(src_tgz, cmd)
+
+
 @app.local_entrypoint()
-def sh(cmd: str, only: str = "", extra: str = ""):
+def sh(cmd: str, only: str = "", extra: str = "", gpu: bool = False):
     """modal run bench/hecbench/hec_modal.py::sh --only scatter --cmd '...'
     (--extra DIR ships a local directory as ./extra)."""
     here = pathlib.Path(__file__).resolve().parent
@@ -158,7 +163,7 @@ def sh(cmd: str, only: str = "", extra: str = ""):
         if extra:
             t.add(extra, arcname="extra")
         t.add(hec.ROOT / "src" / "cu2sycl" / "runtime", arcname="cu2sycl_runtime")
-    print(shell.remote(buf.getvalue(), cmd))
+    print((gpu_shell if gpu else shell).remote(buf.getvalue(), cmd))
 
 
 def _bench_tgz(stage: pathlib.Path, b: dict) -> bytes:

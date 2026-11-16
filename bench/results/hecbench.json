@@ -696,22 +696,22 @@
     ],
     "timed_out": false,
     "metrics": {
-     "chunk size # | total execution time of multi_tensor_axpby: # (us)": 40619.625,
-     "chunk size # | total execution time of multi_tensor_axpby: # (us)#2": 31896.888672,
-     "chunk size # | total execution time of multi_tensor_axpby: # (us)#3": 27716.949219,
-     "chunk size # | total execution time of multi_tensor_axpby: # (us)#4": 25550.164062,
-     "chunk size # | total execution time of multi_tensor_axpby: # (us)#5": 25364.015625,
-     "chunk size # | total execution time of multi_tensor_axpby: # (us)#6": 26570.441406,
-     "chunk size # | total execution time of multi_tensor_axpby: # (us)#7": 27218.658203,
-     "chunk size # | total execution time of multi_tensor_axpby: # (us)#8": 27246.345703,
-     "chunk size # | total execution time of multi_tensor_axpby: # (us)#9": 27460.896484,
-     "chunk size # | total execution time of multi_tensor_axpby: # (us)#10": 27483.482422,
-     "chunk size # | total execution time of multi_tensor_axpby: # (us)#11": 27204.880859,
-     "chunk size # | total execution time of multi_tensor_axpby: # (us)#12": 26499.224609,
-     "chunk size # | total execution time of multi_tensor_axpby: # (us)#13": 27044.09375
+     "chunk size # | total execution time of multi_tensor_axpby: # (us)": 40274.667969,
+     "chunk size # | total execution time of multi_tensor_axpby: # (us)#2": 31923.513672,
+     "chunk size # | total execution time of multi_tensor_axpby: # (us)#3": 27706.333984,
+     "chunk size # | total execution time of multi_tensor_axpby: # (us)#4": 25530.169922,
+     "chunk size # | total execution time of multi_tensor_axpby: # (us)#5": 25408.445312,
+     "chunk size # | total execution time of multi_tensor_axpby: # (us)#6": 26530.294922,
+     "chunk size # | total execution time of multi_tensor_axpby: # (us)#7": 27248.681641,
+     "chunk size # | total execution time of multi_tensor_axpby: # (us)#8": 27604.792969,
+     "chunk size # | total execution time of multi_tensor_axpby: # (us)#9": 27530.160156,
+     "chunk size # | total execution time of multi_tensor_axpby: # (us)#10": 27490.160156,
+     "chunk size # | total execution time of multi_tensor_axpby: # (us)#11": 27155.560547,
+     "chunk size # | total execution time of multi_tensor_axpby: # (us)#12": 26366.228516,
+     "chunk size # | total execution time of multi_tensor_axpby: # (us)#13": 26892.632812
     },
-    "wall_s": 57.262875989,
-    "output": "Chunk size      256 | Total execution time of multi_tensor_axpby: 40619.625000 (us)\nPASS\nChunk size      512 | Total execution time of multi_tensor_axpby: 31896.888672 (us)\nPASS\nChunk size     1024 | Total execution time of multi_tensor_axpby: 27716.949219 (us)\nPASS\nChunk size     2048 | Total execution time of multi_tensor_axpby: 25550.164062 (us)\nPASS\nChunk size     4096 | Total execution time of multi_tensor_axpby: 25364.015625 (us)\nPASS\nChunk size     8192 | Total execution time of multi_tensor_axpby: 26570.441406 (us)\nPASS\nChunk size    16384 | Total execution time of multi_tensor_axpby: 27218.658203 (us)\nPASS\nChunk size    32768 | Total execution time of multi_tensor_axpby: 27246.345703 (us)\nPASS\nChunk size    65536 | Total execution time of multi_tensor_axpby: 27460.896484 (us)\nPASS\nChunk size   131072 | Total execution time of multi_tensor_axpby: 27483.482422 (us)\nPASS\nChunk size   262144 | Total execution time of multi_tensor_axpby: 27204.880859 (us)\nPASS\nChunk size   524288 | Total execution time of multi_tensor_axpby: 26499.224609 (us)\nPASS\nChunk size  1048576 | Total execution time of multi_tensor_axpby: 27044.093750 (us)\nPASS\n"
+    "wall_s": 23.264119999,
+    "output": "Chunk size      256 | Total execution time of multi_tensor_axpby: 40274.667969 (us)\nPASS\nChunk size      512 | Total execution time of multi_tensor_axpby: 31923.513672 (us)\nPASS\nChunk size     1024 | Total execution time of multi_tensor_axpby: 27706.333984 (us)\nPASS\nChunk size     2048 | Total execution time of multi_tensor_axpby: 25530.169922 (us)\nPASS\nChunk size     4096 | Total execution time of multi_tensor_axpby: 25408.445312 (us)\nPASS\nChunk size     8192 | Total execution time of multi_tensor_axpby: 26530.294922 (us)\nPASS\nChunk size    16384 | Total execution time of multi_tensor_axpby: 27248.681641 (us)\nPASS\nChunk size    32768 | Total execution time of multi_tensor_axpby: 27604.792969 (us)\nPASS\nChunk size    65536 | Total execution time of multi_tensor_axpby: 27530.160156 (us)\nPASS\nChunk size   131072 | Total execution time of multi_tensor_axpby: 27490.160156 (us)\nPASS\nChunk size   262144 | Total execution time of multi_tensor_axpby: 27155.560547 (us)\nPASS\nChunk size   524288 | Total execution time of multi_tensor_axpby: 26366.228516 (us)\nPASS\nChunk size  1048576 | Total execution time of multi_tensor_axpby: 26892.632812 (us)\nPASS\n"
    },
    "sycl": {
     "built": true,
@@ -722,22 +722,22 @@
     ],
     "timed_out": false,
     "metrics": {
-     "chunk size # | total execution time of multi_tensor_axpby: # (us)": 14850501.0,
-     "chunk size # | total execution time of multi_tensor_axpby: # (us)#2": 7450089.0,
-     "chunk size # | total execution time of multi_tensor_axpby: # (us)#3": 3741013.5,
-     "chunk size # | total execution time of multi_tensor_axpby: # (us)#4": 1883833.75,
-     "chunk size # | total execution time of multi_tensor_axpby: # (us)#5": 955575.5,
-     "chunk size # | total execution time of multi_tensor_axpby: # (us)#6": 492439.375,
-     "chunk size # | total execution time of multi_tensor_axpby: # (us)#7": 261208.5625,
-     "chunk size # | total execution time of multi_tensor_axpby: # (us)#8": 146058.28125,
-     "chunk size # | total execution time of multi_tensor_axpby: # (us)#9": 88598.960938,
-     "chunk size # | total execution time of multi_tensor_axpby: # (us)#10": 59445.867188,
-     "chunk size # | total execution time of multi_tensor_axpby: # (us)#11": 45177.449219,
-     "chunk size # | total execution time of multi_tensor_axpby: # (us)#12": 38925.667969,
-     "chunk size # | total execution time of multi_tensor_axpby: # (us)#13": 35029.792969
+     "chunk size # | total execution time of multi_tensor_axpby: # (us)": 14674947.0,
+     "chunk size # | total execution time of multi_tensor_axpby: # (us)#2": 7370170.5,
+     "chunk size # | total execution time of multi_tensor_axpby: # (us)#3": 3701984.5,
+     "chunk size # | total execution time of multi_tensor_axpby: # (us)#4": 1864812.0,
+     "chunk size # | total execution time of multi_tensor_axpby: # (us)#5": 947344.75,
+     "chunk size # | total execution time of multi_tensor_axpby: # (us)#6": 488216.53125,
+     "chunk size # | total execution time of multi_tensor_axpby: # (us)#7": 259679.75,
+     "chunk size # | total execution time of multi_tensor_axpby: # (us)#8": 145509.609375,
+     "chunk size # | total execution time of multi_tensor_axpby: # (us)#9": 88503.171875,
+     "chunk size # | total execution time of multi_tensor_axpby: # (us)#10": 59686.417969,
+     "chunk size # | total execution time of multi_tensor_axpby: # (us)#11": 45140.683594,
+     "chunk size # | total execution time of multi_tensor_axpby: # (us)#12": 38914.226562,
+     "chunk size # | total execution time of multi_tensor_axpby: # (us)#13": 35063.324219
     },
-    "wall_s": 81.34395928999999,
-    "output": "Chunk size      256 | Total execution time of multi_tensor_axpby: 14850501.000000 (us)\nPASS\nChunk size      512 | Total execution time of multi_tensor_axpby: 7450089.000000 (us)\nPASS\nChunk size     1024 | Total execution time of multi_tensor_axpby: 3741013.500000 (us)\nPASS\nChunk size     2048 | Total execution time of multi_tensor_axpby: 1883833.750000 (us)\nPASS\nChunk size     4096 | Total execution time of multi_tensor_axpby: 955575.500000 (us)\nPASS\nChunk size     8192 | Total execution time of multi_tensor_axpby: 492439.375000 (us)\nPASS\nChunk size    16384 | Total execution time of multi_tensor_axpby: 261208.562500 (us)\nPASS\nChunk size    32768 | Total execution time of multi_tensor_axpby: 146058.281250 (us)\nPASS\nChunk size    65536 | Total execution time of multi_tensor_axpby: 88598.960938 (us)\nPASS\nChunk size   131072 | Total execution time of multi_tensor_axpby: 59445.867188 (us)\nPASS\nChunk size   262144 | Total execution time of multi_tensor_axpby: 45177.449219 (us)\nPASS\nChunk size   524288 | Total execution time of multi_tensor_axpby: 38925.667969 (us)\nPASS\nChunk size  1048576 | Total execution time of multi_tensor_axpby: 35029.792969 (us)\nPASS\n"
+    "wall_s": 54.07442425799999,
+    "output": "Chunk size      256 | Total execution time of multi_tensor_axpby: 14674947.000000 (us)\nPASS\nChunk size      512 | Total execution time of multi_tensor_axpby: 7370170.500000 (us)\nPASS\nChunk size     1024 | Total execution time of multi_tensor_axpby: 3701984.500000 (us)\nPASS\nChunk size     2048 | Total execution time of multi_tensor_axpby: 1864812.000000 (us)\nPASS\nChunk size     4096 | Total execution time of multi_tensor_axpby: 947344.750000 (us)\nPASS\nChunk size     8192 | Total execution time of multi_tensor_axpby: 488216.531250 (us)\nPASS\nChunk size    16384 | Total execution time of multi_tensor_axpby: 259679.750000 (us)\nPASS\nChunk size    32768 | Total execution time of multi_tensor_axpby: 145509.609375 (us)\nPASS\nChunk size    65536 | Total execution time of multi_tensor_axpby: 88503.171875 (us)\nPASS\nChunk size   131072 | Total execution time of multi_tensor_axpby: 59686.417969 (us)\nPASS\nChunk size   262144 | Total execution time of multi_tensor_axpby: 45140.683594 (us)\nPASS\nChunk size   524288 | Total execution time of multi_tensor_axpby: 38914.226562 (us)\nPASS\nChunk size  1048576 | Total execution time of multi_tensor_axpby: 35063.324219 (us)\nPASS\n"
    },
    "cu2sycl": {
     "built": true,
@@ -748,24 +748,24 @@
     ],
     "timed_out": false,
     "metrics": {
-     "chunk size # | total execution time of multi_tensor_axpby: # (us)": 14852018.0,
-     "chunk size # | total execution time of multi_tensor_axpby: # (us)#2": 7449333.5,
-     "chunk size # | total execution time of multi_tensor_axpby: # (us)#3": 3739147.5,
-     "chunk size # | total execution time of multi_tensor_axpby: # (us)#4": 1882978.25,
-     "chunk size # | total execution time of multi_tensor_axpby: # (us)#5": 955976.875,
-     "chunk size # | total execution time of multi_tensor_axpby: # (us)#6": 491849.46875,
-     "chunk size # | total execution time of multi_tensor_axpby: # (us)#7": 261076.375,
-     "chunk size # | total execution time of multi_tensor_axpby: # (us)#8": 146203.671875,
-     "chunk size # | total execution time of multi_tensor_axpby: # (us)#9": 88613.484375,
-     "chunk size # | total execution time of multi_tensor_axpby: # (us)#10": 59688.601562,
-     "chunk size # | total execution time of multi_tensor_axpby: # (us)#11": 45126.449219,
-     "chunk size # | total execution time of multi_tensor_axpby: # (us)#12": 38712.496094,
-     "chunk size # | total execution time of multi_tensor_axpby: # (us)#13": 35037.5
+     "chunk size # | total execution time of multi_tensor_axpby: # (us)": 93167.0,
+     "chunk size # | total execution time of multi_tensor_axpby: # (us)#2": 55525.8125,
+     "chunk size # | total execution time of multi_tensor_axpby: # (us)#3": 42926.859375,
+     "chunk size # | total execution time of multi_tensor_axpby: # (us)#4": 33124.386719,
+     "chunk size # | total execution time of multi_tensor_axpby: # (us)#5": 27957.322266,
+     "chunk size # | total execution time of multi_tensor_axpby: # (us)#6": 28260.376953,
+     "chunk size # | total execution time of multi_tensor_axpby: # (us)#7": 28086.115234,
+     "chunk size # | total execution time of multi_tensor_axpby: # (us)#8": 28348.330078,
+     "chunk size # | total execution time of multi_tensor_axpby: # (us)#9": 28272.910156,
+     "chunk size # | total execution time of multi_tensor_axpby: # (us)#10": 27974.951172,
+     "chunk size # | total execution time of multi_tensor_axpby: # (us)#11": 27389.125,
+     "chunk size # | total execution time of multi_tensor_axpby: # (us)#12": 26724.019531,
+     "chunk size # | total execution time of multi_tensor_axpby: # (us)#13": 27201.673828
     },
-    "wall_s": 79.53319554199999,
-    "output": "Chunk size      256 | Total execution time of multi_tensor_axpby: 14852018.000000 (us)\nPASS\nChunk size      512 | Total execution time of multi_tensor_axpby: 7449333.500000 (us)\nPASS\nChunk size     1024 | Total execution time of multi_tensor_axpby: 3739147.500000 (us)\nPASS\nChunk size     2048 | Total execution time of multi_tensor_axpby: 1882978.250000 (us)\nPASS\nChunk size     4096 | Total execution time of multi_tensor_axpby: 955976.875000 (us)\nPASS\nChunk size     8192 | Total execution time of multi_tensor_axpby: 491849.468750 (us)\nPASS\nChunk size    16384 | Total execution time of multi_tensor_axpby: 261076.375000 (us)\nPASS\nChunk size    32768 | Total execution time of multi_tensor_axpby: 146203.671875 (us)\nPASS\nChunk size    65536 | Total execution time of multi_tensor_axpby: 88613.484375 (us)\nPASS\nChunk size   131072 | Total execution time of multi_tensor_axpby: 59688.601562 (us)\nPASS\nChunk size   262144 | Total execution time of multi_tensor_axpby: 45126.449219 (us)\nPASS\nChunk size   524288 | Total execution time of multi_tensor_axpby: 38712.496094 (us)\nPASS\nChunk size  1048576 | Total execution time of multi_tensor_axpby: 35037.500000 (us)\nPASS\n"
+    "wall_s": 24.647934973999995,
+    "output": "Chunk size      256 | Total execution time of multi_tensor_axpby: 93167.000000 (us)\nPASS\nChunk size      512 | Total execution time of multi_tensor_axpby: 55525.812500 (us)\nPASS\nChunk size     1024 | Total execution time of multi_tensor_axpby: 42926.859375 (us)\nPASS\nChunk size     2048 | Total execution time of multi_tensor_axpby: 33124.386719 (us)\nPASS\nChunk size     4096 | Total execution time of multi_tensor_axpby: 27957.322266 (us)\nPASS\nChunk size     8192 | Total execution time of multi_tensor_axpby: 28260.376953 (us)\nPASS\nChunk size    16384 | Total execution time of multi_tensor_axpby: 28086.115234 (us)\nPASS\nChunk size    32768 | Total execution time of multi_tensor_axpby: 28348.330078 (us)\nPASS\nChunk size    65536 | Total execution time of multi_tensor_axpby: 28272.910156 (us)\nPASS\nChunk size   131072 | Total execution time of multi_tensor_axpby: 27974.951172 (us)\nPASS\nChunk size   262144 | Total execution time of multi_tensor_axpby: 27389.125000 (us)\nPASS\nChunk size   524288 | Total execution time of multi_tensor_axpby: 26724.019531 (us)\nPASS\nChunk size  1048576 | Total execution time of multi_tensor_axpby: 27201.673828 (us)\nPASS\n"
    },
-   "gpu": "NVIDIA L4, 610.57.04"
+   "gpu": "NVIDIA L4, 620.70.06"
   },
   {
    "name": "babelstream",
@@ -780,8 +780,8 @@
     ],
     "timed_out": false,
     "metrics": {},
-    "wall_s": 3.750600225,
-    "output": "Running kernels 100 times\nPrecision: float\nArray size: 134.2 MB (=0.1 GB)\nTotal size: 402.7 MB (=0.4 GB)\nPASS\nFunction    MBytes/sec  Min (sec)   Max         Average     \nCopy        255011.401  0.00105     0.00107     0.00106     \nMul         238449.904  0.00113     0.00117     0.00115     \nAdd         234949.786  0.00171     0.00175     0.00173     \nTriad       236384.409  0.00170     0.00176     0.00173     \nDot         224804.500  0.00119     0.00122     0.00120     \nNstream     270427.288  0.00199     0.00203     0.00200     \n\nRunning kernels 100 times\nPrecision: double\nArray size: 268.4 MB (=0.3 GB)\nTotal size: 805.3 MB (=0.8 GB)\nPASS\nFunction    MBytes/sec  Min (sec)   Max         Average     \nCopy        245251.467  0.00219     0.00223     0.00221     \nMul         234978.614  0.00228     0.00277     0.00230     \nAdd         235822.950  0.00341     0.00347     0.00344     \nTriad       236054.520  0.00341     0.00347     0.00344     \nDot         245481.354  0.00219     0.00220     0.00219     \nNstream     262321.336  0.00409     0.00414     0.00413     \n\n"
+    "wall_s": 4.296824770999999,
+    "output": "Running kernels 100 times\nPrecision: float\nArray size: 134.2 MB (=0.1 GB)\nTotal size: 402.7 MB (=0.4 GB)\nPASS\nFunction    MBytes/sec  Min (sec)   Max         Average     \nCopy        254170.397  0.00106     0.00109     0.00106     \nMul         238342.774  0.00113     0.00116     0.00115     \nAdd         233653.215  0.00172     0.00177     0.00174     \nTriad       236566.759  0.00170     0.00177     0.00174     \nDot         224789.816  0.00119     0.00123     0.00120     \nNstream     271937.053  0.00197     0.00203     0.00200     \n\nRunning kernels 100 times\nPrecision: double\nArray size: 268.4 MB (=0.3 GB)\nTotal size: 805.3 MB (=0.8 GB)\nPASS\nFunction    MBytes/sec  Min (sec)   Max         Average     \nCopy        245400.227  0.00219     0.00223     0.00221     \nMul         241041.997  0.00223     0.00228     0.00225     \nAdd         235829.511  0.00341     0.00349     0.00345     \nTriad       236944.365  0.00340     0.00345     0.00342     \nDot         244153.866  0.00220     0.00222     0.00221     \nNstream     261257.854  0.00411     0.00414     0.00413     \n\n"
    },
    "sycl": {
     "built": true,
@@ -793,8 +793,8 @@
     ],
     "timed_out": false,
     "metrics": {},
-    "wall_s": 3.419930421,
-    "output": "Running kernels 100 times\nPrecision: float\nArray size: 134.2 MB (=0.1 GB)\nTotal size: 402.7 MB (=0.4 GB)\nPASS\nFunction    MBytes/sec  Min (sec)   Max         Average     \nCopy        254989.599  0.00105     0.00108     0.00106     \nMul         237892.023  0.00113     0.00116     0.00115     \nAdd         235364.679  0.00171     0.00177     0.00174     \nTriad       236439.793  0.00170     0.00176     0.00173     \nDot         196823.708  0.00136     0.00145     0.00138     \nNstream     272361.824  0.00197     0.00202     0.00200     \n\nRunning kernels 100 times\nPrecision: double\nArray size: 268.4 MB (=0.3 GB)\nTotal size: 805.3 MB (=0.8 GB)\nPASS\nFunction    MBytes/sec  Min (sec)   Max         Average     \nCopy        245055.562  0.00219     0.00223     0.00221     \nMul         234810.067  0.00229     0.00232     0.00230     \nAdd         236335.571  0.00341     0.00347     0.00343     \nTriad       235585.562  0.00342     0.00347     0.00344     \nDot         225500.499  0.00238     0.00241     0.00239     \nNstream     262348.255  0.00409     0.00414     0.00413     \n\n"
+    "wall_s": 4.021018164000001,
+    "output": "Running kernels 100 times\nPrecision: float\nArray size: 134.2 MB (=0.1 GB)\nTotal size: 402.7 MB (=0.4 GB)\nPASS\nFunction    MBytes/sec  Min (sec)   Max         Average     \nCopy        253747.294  0.00106     0.00108     0.00107     \nMul         236951.895  0.00113     0.00116     0.00115     \nAdd         233688.066  0.00172     0.00177     0.00175     \nTriad       236791.020  0.00170     0.00177     0.00174     \nDot         190948.946  0.00141     0.00149     0.00143     \nNstream     274307.137  0.00196     0.00201     0.00199     \n\nRunning kernels 100 times\nPrecision: double\nArray size: 268.4 MB (=0.3 GB)\nTotal size: 805.3 MB (=0.8 GB)\nPASS\nFunction    MBytes/sec  Min (sec)   Max         Average     \nCopy        244790.415  0.00219     0.00224     0.00221     \nMul         240579.588  0.00223     0.00229     0.00225     \nAdd         235284.704  0.00342     0.00351     0.00346     \nTriad       236746.189  0.00340     0.00344     0.00342     \nDot         220762.101  0.00243     0.00248     0.00245     \nNstream     262286.606  0.00409     0.00414     0.00412     \n\n"
    },
    "cu2sycl": {
     "built": true,
@@ -806,10 +806,10 @@
     ],
     "timed_out": false,
     "metrics": {},
-    "wall_s": 3.3946795220000006,
-    "output": "Running kernels 100 times\nPrecision: float\nArray size: 134.2 MB (=0.1 GB)\nTotal size: 402.7 MB (=0.4 GB)\nPASS\nFunction    MBytes/sec  Min (sec)   Max         Average     \nCopy        254204.575  0.00106     0.00109     0.00106     \nMul         237658.028  0.00113     0.00116     0.00115     \nAdd         235301.135  0.00171     0.00176     0.00173     \nTriad       236617.501  0.00170     0.00175     0.00173     \nDot         224533.724  0.00120     0.00122     0.00120     \nNstream     270512.860  0.00198     0.00202     0.00201     \n\nRunning kernels 100 times\nPrecision: double\nArray size: 268.4 MB (=0.3 GB)\nTotal size: 805.3 MB (=0.8 GB)\nPASS\nFunction    MBytes/sec  Min (sec)   Max         Average     \nCopy        244732.613  0.00219     0.00223     0.00221     \nMul         235538.190  0.00228     0.00232     0.00230     \nAdd         235900.112  0.00341     0.00347     0.00343     \nTriad       235255.767  0.00342     0.00347     0.00344     \nDot         245136.013  0.00219     0.00221     0.00220     \nNstream     262169.410  0.00410     0.00415     0.00413     \n\n"
+    "wall_s": 3.9684382860000014,
+    "output": "Running kernels 100 times\nPrecision: float\nArray size: 134.2 MB (=0.1 GB)\nTotal size: 402.7 MB (=0.4 GB)\nPASS\nFunction    MBytes/sec  Min (sec)   Max         Average     \nCopy        255353.201  0.00105     0.00108     0.00107     \nMul         238591.904  0.00113     0.00117     0.00115     \nAdd         233761.462  0.00172     0.00178     0.00174     \nTriad       236433.962  0.00170     0.00177     0.00173     \nDot         223501.022  0.00120     0.00123     0.00121     \nNstream     271108.860  0.00198     0.00203     0.00201     \n\nRunning kernels 100 times\nPrecision: double\nArray size: 268.4 MB (=0.3 GB)\nTotal size: 805.3 MB (=0.8 GB)\nPASS\nFunction    MBytes/sec  Min (sec)   Max         Average     \nCopy        245314.110  0.00219     0.00223     0.00221     \nMul         238344.044  0.00225     0.00231     0.00228     \nAdd         234835.368  0.00343     0.00348     0.00345     \nTriad       237210.281  0.00339     0.00345     0.00343     \nDot         244061.076  0.00220     0.00222     0.00221     \nNstream     261318.194  0.00411     0.00417     0.00414     \n\n"
    },
-   "gpu": "NVIDIA L4, 620.70.06"
+   "gpu": "NVIDIA L4, 610.57.04"
   },
   {
    "name": "backprop",
@@ -1093,20 +1093,20 @@
     ],
     "timed_out": false,
     "metrics": {
-     "average execution time of bincount : # (us)": 2594.170654,
-     "average execution time of bincount : # (us)#2": 446.462738,
-     "average execution time of bincount : # (us)#3": 1897.515625,
-     "average execution time of bincount : # (us)#4": 448.036804,
-     "average execution time of bincount : # (us)#5": 1317.1427,
-     "average execution time of bincount : # (us)#6": 885.350403,
-     "average execution time of bincount : # (us)#7": 716.076416,
-     "average execution time of bincount : # (us)#8": 1324.633545,
-     "average execution time of bincount : # (us)#9": 571.143555,
-     "average execution time of bincount : # (us)#10": 2199.666504,
-     "average execution time of bincount : # (us)#11": 401.01944
+     "average execution time of bincount : # (us)": 2594.686768,
+     "average execution time of bincount : # (us)#2": 446.568085,
+     "average execution time of bincount : # (us)#3": 1897.550781,
+     "average execution time of bincount : # (us)#4": 448.045532,
+     "average execution time of bincount : # (us)#5": 1332.500732,
+     "average execution time of bincount : # (us)#6": 885.935852,
+     "average execution time of bincount : # (us)#7": 707.276489,
+     "average execution time of bincount : # (us)#8": 1325.619019,
+     "average execution time of bincount : # (us)#9": 685.036621,
+     "average execution time of bincount : # (us)#10": 2201.487305,
+     "average execution time of bincount : # (us)#11": 431.485718
     },
-    "wall_s": 9.908614428000003,
-    "output": "Input min, max values: (-5.951013 16.297764)\nMaximum shared local memory size per block in bytes: 49152\n\nNumber of bins: 768\nbincount using global atomics\nAverage execution time of bincount kernel: 2594.288086 (us)\nPASS\n\nbincount using global and local atomics\nAverage execution time of bincount kernel: 446.552826 (us)\nPASS\n\nNumber of bins: 1536\nbincount using global atomics\nAverage execution time of bincount kernel: 1897.551880 (us)\nPASS\n\nbincount using global and local atomics\nAverage execution time of bincount kernel: 448.987671 (us)\nPASS\n\nNumber of bins: 3072\nbincount using global atomics\nAverage execution time of bincount kernel: 1321.818726 (us)\nPASS\n\nbincount using global and local atomics\nAverage execution time of bincount kernel: 888.173096 (us)\nPASS\n\nNumber of bins: 6144\nbincount using global atomics\nAverage execution time of bincount kernel: 716.076416 (us)\nPASS\n\nbincount using global and local atomics\nAverage execution time of bincount kernel: 1328.779175 (us)\nPASS\n\nNumber of bins: 12288\nbincount using global atomics\nAverage execution time of bincount kernel: 571.188660 (us)\nPASS\n\nbincount using global and local atomics\nAverage execution time of bincount kernel: 2199.666504 (us)\nPASS\n\nNumber of bins: 24576\nbincount using global atomics\nAverage execution time of bincount kernel: 401.083588 (us)\nPASS\n"
+    "wall_s": 10.030977237,
+    "output": "Input min, max values: (-5.951013 16.297764)\nMaximum shared local memory size per block in bytes: 49152\n\nNumber of bins: 768\nbincount using global atomics\nAverage execution time of bincount kernel: 2594.686768 (us)\nPASS\n\nbincount using global and local atomics\nAverage execution time of bincount kernel: 446.568085 (us)\nPASS\n\nNumber of bins: 1536\nbincount using global atomics\nAverage execution time of bincount kernel: 1897.550781 (us)\nPASS\n\nbincount using global and local atomics\nAverage execution time of bincount kernel: 448.719849 (us)\nPASS\n\nNumber of bins: 3072\nbincount using global atomics\nAverage execution time of bincount kernel: 1332.500732 (us)\nPASS\n\nbincount using global and local atomics\nAverage execution time of bincount kernel: 885.966187 (us)\nPASS\n\nNumber of bins: 6144\nbincount using global atomics\nAverage execution time of bincount kernel: 707.276489 (us)\nPASS\n\nbincount using global and local atomics\nAverage execution time of bincount kernel: 1325.619019 (us)\nPASS\n\nNumber of bins: 12288\nbincount using global atomics\nAverage execution time of bincount kernel: 685.045471 (us)\nPASS\n\nbincount using global and local atomics\nAverage execution time of bincount kernel: 2209.265137 (us)\nPASS\n\nNumber of bins: 24576\nbincount using global atomics\nAverage execution time of bincount kernel: 431.556183 (us)\nPASS\n"
    },
    "sycl": {
     "built": true,
@@ -1118,21 +1118,21 @@
     ],
     "timed_out": false,
     "metrics": {
-     "average execution time of bincount : # (us)": 2595.857422,
-     "average execution time of bincount : # (us)#2": 446.819885,
-     "average execution time of bincount : # (us)#3": 1897.58374,
-     "average execution time of bincount : # (us)#4": 448.223358,
-     "average execution time of bincount : # (us)#5": 1317.165283,
-     "average execution time of bincount : # (us)#6": 885.063354,
-     "average execution time of bincount : # (us)#7": 716.074585,
-     "average execution time of bincount : # (us)#8": 1323.890991,
-     "average execution time of bincount : # (us)#9": 571.263367,
-     "average execution time of bincount : # (us)#10": 2200.413818,
-     "average execution time of bincount : # (us)#11": 401.225464,
-     "average execution time of bincount : # (us)#12": 4790.680176
+     "average execution time of bincount : # (us)": 2596.905273,
+     "average execution time of bincount : # (us)#2": 447.227814,
+     "average execution time of bincount : # (us)#3": 1897.654175,
+     "average execution time of bincount : # (us)#4": 448.109924,
+     "average execution time of bincount : # (us)#5": 1332.604004,
+     "average execution time of bincount : # (us)#6": 885.598999,
+     "average execution time of bincount : # (us)#7": 707.360291,
+     "average execution time of bincount : # (us)#8": 1325.397217,
+     "average execution time of bincount : # (us)#9": 685.157043,
+     "average execution time of bincount : # (us)#10": 2214.0271,
+     "average execution time of bincount : # (us)#11": 431.941833,
+     "average execution time of bincount : # (us)#12": 4815.334473
     },
-    "wall_s": 10.150229158000002,
-    "output": "Input min, max values: (-5.951013 16.297764)\nMaximum shared local memory size per block in bytes: 101376\n\nNumber of bins: 768\nbincount using global atomics\nAverage execution time of bincount kernel: 2595.857422 (us)\nPASS\n\nbincount using global and local atomics\nAverage execution time of bincount kernel: 446.970703 (us)\nPASS\n\nNumber of bins: 1536\nbincount using global atomics\nAverage execution time of bincount kernel: 1897.930420 (us)\nPASS\n\nbincount using global and local atomics\nAverage execution time of bincount kernel: 448.223358 (us)\nPASS\n\nNumber of bins: 3072\nbincount using global atomics\nAverage execution time of bincount kernel: 1317.165283 (us)\nPASS\n\nbincount using global and local atomics\nAverage execution time of bincount kernel: 885.063354 (us)\nPASS\n\nNumber of bins: 6144\nbincount using global atomics\nAverage execution time of bincount kernel: 716.074585 (us)\nPASS\n\nbincount using global and local atomics\nAverage execution time of bincount kernel: 1323.890991 (us)\nPASS\n\nNumber of bins: 12288\nbincount using global atomics\nAverage execution time of bincount kernel: 571.263367 (us)\nPASS\n\nbincount using global and local atomics\nAverage execution time of bincount kernel: 2200.413818 (us)\nPASS\n\nNumber of bins: 24576\nbincount using global atomics\nAverage execution time of bincount kernel: 401.225464 (us)\nPASS\n\nbincount using global and local atomics\nAverage execution time of bincount kernel: 4791.918945 (us)\nPASS\n"
+    "wall_s": 10.321077359,
+    "output": "Input min, max values: (-5.951013 16.297764)\nMaximum shared local memory size per block in bytes: 101376\n\nNumber of bins: 768\nbincount using global atomics\nAverage execution time of bincount kernel: 2597.047119 (us)\nPASS\n\nbincount using global and local atomics\nAverage execution time of bincount kernel: 447.227814 (us)\nPASS\n\nNumber of bins: 1536\nbincount using global atomics\nAverage execution time of bincount kernel: 1897.663696 (us)\nPASS\n\nbincount using global and local atomics\nAverage execution time of bincount kernel: 448.109924 (us)\nPASS\n\nNumber of bins: 3072\nbincount using global atomics\nAverage execution time of bincount kernel: 1332.626221 (us)\nPASS\n\nbincount using global and local atomics\nAverage execution time of bincount kernel: 888.752319 (us)\nPASS\n\nNumber of bins: 6144\nbincount using global atomics\nAverage execution time of bincount kernel: 707.549011 (us)\nPASS\n\nbincount using global and local atomics\nAverage execution time of bincount kernel: 1330.514648 (us)\nPASS\n\nNumber of bins: 12288\nbincount using global atomics\nAverage execution time of bincount kernel: 685.307129 (us)\nPASS\n\nbincount using global and local atomics\nAverage execution time of bincount kernel: 2222.590088 (us)\nPASS\n\nNumber of bins: 24576\nbincount using global atomics\nAverage execution time of bincount kernel: 431.941833 (us)\nPASS\n\nbincount using global and local atomics\nAverage execution time of bincount kernel: 4816.658691 (us)\nPASS\n"
    },
    "cu2sycl": {
     "built": true,
@@ -1144,21 +1144,21 @@
     ],
     "timed_out": false,
     "metrics": {
-     "average execution time of bincount : # (us)": 2596.470215,
-     "average execution time of bincount : # (us)#2": 447.125793,
-     "average execution time of bincount : # (us)#3": 1897.748413,
-     "average execution time of bincount : # (us)#4": 448.25061,
-     "average execution time of bincount : # (us)#5": 1317.130127,
-     "average execution time of bincount : # (us)#6": 885.667725,
-     "average execution time of bincount : # (us)#7": 716.111694,
-     "average execution time of bincount : # (us)#8": 1324.749634,
-     "average execution time of bincount : # (us)#9": 571.339233,
-     "average execution time of bincount : # (us)#10": 2199.713867,
-     "average execution time of bincount : # (us)#11": 401.082581,
-     "average execution time of bincount : # (us)#12": 4142.88916
+     "average execution time of bincount : # (us)": 2597.804932,
+     "average execution time of bincount : # (us)#2": 447.106262,
+     "average execution time of bincount : # (us)#3": 1897.938599,
+     "average execution time of bincount : # (us)#4": 448.207642,
+     "average execution time of bincount : # (us)#5": 1332.612061,
+     "average execution time of bincount : # (us)#6": 886.041077,
+     "average execution time of bincount : # (us)#7": 707.401184,
+     "average execution time of bincount : # (us)#8": 1326.289551,
+     "average execution time of bincount : # (us)#9": 685.298828,
+     "average execution time of bincount : # (us)#10": 2201.439941,
+     "average execution time of bincount : # (us)#11": 431.625305,
+     "average execution time of bincount : # (us)#12": 4141.602539
     },
-    "wall_s": 10.097265243000002,
-    "output": "Input min, max values: (-5.951013 16.297764)\nMaximum shared local memory size per block in bytes: 101376\n\nNumber of bins: 768\nbincount using global atomics\nAverage execution time of bincount kernel: 2596.810059 (us)\nPASS\n\nbincount using global and local atomics\nAverage execution time of bincount kernel: 447.744598 (us)\nPASS\n\nNumber of bins: 1536\nbincount using global atomics\nAverage execution time of bincount kernel: 1897.748413 (us)\nPASS\n\nbincount using global and local atomics\nAverage execution time of bincount kernel: 448.264221 (us)\nPASS\n\nNumber of bins: 3072\nbincount using global atomics\nAverage execution time of bincount kernel: 1317.130127 (us)\nPASS\n\nbincount using global and local atomics\nAverage execution time of bincount kernel: 885.667725 (us)\nPASS\n\nNumber of bins: 6144\nbincount using global atomics\nAverage execution time of bincount kernel: 716.111694 (us)\nPASS\n\nbincount using global and local atomics\nAverage execution time of bincount kernel: 1324.788574 (us)\nPASS\n\nNumber of bins: 12288\nbincount using global atomics\nAverage execution time of bincount kernel: 571.339233 (us)\nPASS\n\nbincount using global and local atomics\nAverage execution time of bincount kernel: 2199.793213 (us)\nPASS\n\nNumber of bins: 24576\nbincount using global atomics\nAverage execution time of bincount kernel: 401.082581 (us)\nPASS\n\nbincount using global and local atomics\nAverage execution time of bincount kernel: 4142.889160 (us)\nPASS\n"
+    "wall_s": 10.207546746000006,
+    "output": "Input min, max values: (-5.951013 16.297764)\nMaximum shared local memory size per block in bytes: 101376\n\nNumber of bins: 768\nbincount using global atomics\nAverage execution time of bincount kernel: 2597.822754 (us)\nPASS\n\nbincount using global and local atomics\nAverage execution time of bincount kernel: 447.415070 (us)\nPASS\n\nNumber of bins: 1536\nbincount using global atomics\nAverage execution time of bincount kernel: 1897.998169 (us)\nPASS\n\nbincount using global and local atomics\nAverage execution time of bincount kernel: 448.207642 (us)\nPASS\n\nNumber of bins: 3072\nbincount using global atomics\nAverage execution time of bincount kernel: 1332.647827 (us)\nPASS\n\nbincount using global and local atomics\nAverage execution time of bincount kernel: 886.041077 (us)\nPASS\n\nNumber of bins: 6144\nbincount using global atomics\nAverage execution time of bincount kernel: 707.401184 (us)\nPASS\n\nbincount using global and local atomics\nAverage execution time of bincount kernel: 1326.289551 (us)\nPASS\n\nNumber of bins: 12288\nbincount using global atomics\nAverage execution time of bincount kernel: 685.298828 (us)\nPASS\n\nbincount using global and local atomics\nAverage execution time of bincount kernel: 2201.709473 (us)\nPASS\n\nNumber of bins: 24576\nbincount using global atomics\nAverage execution time of bincount kernel: 431.663208 (us)\nPASS\n\nbincount using global and local atomics\nAverage execution time of bincount kernel: 4141.602539 (us)\nPASS\n"
    },
    "gpu": "NVIDIA L4, 620.70.06"
   },
@@ -2394,8 +2394,8 @@
      "average execution time of cross# : # (us)#5": 2.0,
      "average execution time of cross# : # (us)#6": 3.0
     },
-    "wall_s": 3.326440184000006,
-    "output": "=========== Data type is FP32 ==========\nAverage execution time of cross1 kernel: 1515.838867 (us)\nAverage execution time of cross2 kernel: 1513.275146 (us)\nAverage execution time of cross3 kernel: 1518.471680 (us)\nPASS\n=========== Data type is FP64 ==========\nAverage execution time of cross1 kernel: 3054.202881 (us)\nAverage execution time of cross2 kernel: 3033.220215 (us)\nAverage execution time of cross3 kernel: 3043.937744 (us)\nPASS\n"
+    "wall_s": 3.4685429789999995,
+    "output": "=========== Data type is FP32 ==========\nAverage execution time of cross1 kernel: 1524.922974 (us)\nAverage execution time of cross2 kernel: 1522.555786 (us)\nAverage execution time of cross3 kernel: 1529.192017 (us)\nPASS\n=========== Data type is FP64 ==========\nAverage execution time of cross1 kernel: 3052.552246 (us)\nAverage execution time of cross2 kernel: 3034.056152 (us)\nAverage execution time of cross3 kernel: 3043.269287 (us)\nPASS\n"
    },
    "sycl": {
     "built": true,
@@ -2414,8 +2414,8 @@
      "average execution time of cross# : # (us)#5": 2.0,
      "average execution time of cross# : # (us)#6": 3.0
     },
-    "wall_s": 3.271881909000001,
-    "output": "=========== Data type is FP32 ==========\nAverage execution time of cross1 kernel: 1519.977051 (us)\nAverage execution time of cross2 kernel: 1521.525146 (us)\nAverage execution time of cross3 kernel: 1530.954834 (us)\nPASS\n=========== Data type is FP64 ==========\nAverage execution time of cross1 kernel: 3061.591553 (us)\nAverage execution time of cross2 kernel: 3061.306152 (us)\nAverage execution time of cross3 kernel: 3060.346680 (us)\nPASS\n"
+    "wall_s": 3.4489406760000003,
+    "output": "=========== Data type is FP32 ==========\nAverage execution time of cross1 kernel: 1531.206665 (us)\nAverage execution time of cross2 kernel: 1529.632690 (us)\nAverage execution time of cross3 kernel: 1529.471558 (us)\nPASS\n=========== Data type is FP64 ==========\nAverage execution time of cross1 kernel: 3057.004639 (us)\nAverage execution time of cross2 kernel: 3057.323242 (us)\nAverage execution time of cross3 kernel: 3057.406250 (us)\nPASS\n"
    },
    "cu2sycl": {
     "built": true,
@@ -2434,10 +2434,10 @@
      "average execution time of cross# : # (us)#5": 2.0,
      "average execution time of cross# : # (us)#6": 3.0
     },
-    "wall_s": 2.710089823000004,
-    "output": "=========== Data type is FP32 ==========\nAverage execution time of cross1 kernel: 1515.688110 (us)\nAverage execution time of cross2 kernel: 1513.832031 (us)\nAverage execution time of cross3 kernel: 1514.125488 (us)\nPASS\n=========== Data type is FP64 ==========\nAverage execution time of cross1 kernel: 3040.441895 (us)\nAverage execution time of cross2 kernel: 3045.438965 (us)\nAverage execution time of cross3 kernel: 3043.406494 (us)\nPASS\n"
+    "wall_s": 3.4824623599999995,
+    "output": "=========== Data type is FP32 ==========\nAverage execution time of cross1 kernel: 1523.246582 (us)\nAverage execution time of cross2 kernel: 1523.290771 (us)\nAverage execution time of cross3 kernel: 1524.396851 (us)\nPASS\n=========== Data type is FP64 ==========\nAverage execution time of cross1 kernel: 3058.618652 (us)\nAverage execution time of cross2 kernel: 3055.314453 (us)\nAverage execution time of cross3 kernel: 3042.418213 (us)\nPASS\n"
    },
-   "gpu": "NVIDIA L4, 620.70.06"
+   "gpu": "NVIDIA L4, 610.57.04"
   },
   {
    "name": "crs",
@@ -2702,8 +2702,8 @@
      "average execution time of dwconv#d_forward : # (ms)#11": 2.0,
      "average execution time of dwconv#d_forward : # (ms)#12": 2.0
     },
-    "wall_s": 74.69220566099997,
-    "output": "batch = 128, input channel = 16, height = 224, width = 224, kernel size = 1, output channel = 16\nAverage execution time of dwconv2d_forward kernel: 3.558728 (ms)\nPASS\nbatch = 128, input channel = 16, height = 224, width = 224, kernel size = 3, output channel = 16\nAverage execution time of dwconv2d_forward kernel: 3.822017 (ms)\nPASS\nbatch = 128, input channel = 16, height = 224, width = 224, kernel size = 5, output channel = 16\nAverage execution time of dwconv2d_forward kernel: 7.693006 (ms)\nPASS\nbatch = 128, input channel = 16, height = 224, width = 224, kernel size = 1, output channel = 32\nAverage execution time of dwconv2d_forward kernel: 5.497544 (ms)\nPASS\nbatch = 128, input channel = 16, height = 224, width = 224, kernel size = 3, output channel = 32\nAverage execution time of dwconv2d_forward kernel: 7.719692 (ms)\nPASS\nbatch = 128, input channel = 16, height = 224, width = 224, kernel size = 5, output channel = 32\nAverage execution time of dwconv2d_forward kernel: 15.546089 (ms)\nPASS\nbatch = 128, input channel = 16, height = 224, width = 224, kernel size = 1, output channel = 48\nAverage execution time of dwconv2d_forward kernel: 7.894991 (ms)\nPASS\nbatch = 128, input channel = 16, height = 224, width = 224, kernel size = 3, output channel = 48\nAverage execution time of dwconv2d_forward kernel: 11.492480 (ms)\nPASS\nbatch = 128, input channel = 16, height = 224, width = 224, kernel size = 5, output channel = 48\nAverage execution time of dwconv2d_forward kernel: 23.186060 (ms)\nPASS\nbatch = 128, input channel = 16, height = 224, width = 224, kernel size = 1, output channel = 64\nAverage execution time of dwconv2d_forward kernel: 10.488158 (ms)\nPASS\nbatch = 128, input channel = 16, height = 224, width = 224, kernel size = 3, output channel = 64\nAverage execution time of dwconv2d_forward kernel: 15.231115 (ms)\nPASS\nbatch = 128, input channel = 16, height = 224, width = 224, kernel size = 5, output channel = 64\nAverage execution time of dwconv2d_forward kernel: 30.791893 (ms)\nPASS\n"
+    "wall_s": 150.684382472,
+    "output": "batch = 128, input channel = 16, height = 224, width = 224, kernel size = 1, output channel = 16\nAverage execution time of dwconv2d_forward kernel: 3.561745 (ms)\nPASS\nbatch = 128, input channel = 16, height = 224, width = 224, kernel size = 3, output channel = 16\nAverage execution time of dwconv2d_forward kernel: 3.969579 (ms)\nPASS\nbatch = 128, input channel = 16, height = 224, width = 224, kernel size = 5, output channel = 16\nAverage execution time of dwconv2d_forward kernel: 7.687815 (ms)\nPASS\nbatch = 128, input channel = 16, height = 224, width = 224, kernel size = 1, output channel = 32\nAverage execution time of dwconv2d_forward kernel: 5.501332 (ms)\nPASS\nbatch = 128, input channel = 16, height = 224, width = 224, kernel size = 3, output channel = 32\nAverage execution time of dwconv2d_forward kernel: 7.791706 (ms)\nPASS\nbatch = 128, input channel = 16, height = 224, width = 224, kernel size = 5, output channel = 32\nAverage execution time of dwconv2d_forward kernel: 15.545657 (ms)\nPASS\nbatch = 128, input channel = 16, height = 224, width = 224, kernel size = 1, output channel = 48\nAverage execution time of dwconv2d_forward kernel: 7.892038 (ms)\nPASS\nbatch = 128, input channel = 16, height = 224, width = 224, kernel size = 3, output channel = 48\nAverage execution time of dwconv2d_forward kernel: 11.615966 (ms)\nPASS\nbatch = 128, input channel = 16, height = 224, width = 224, kernel size = 5, output channel = 48\nAverage execution time of dwconv2d_forward kernel: 23.166475 (ms)\nPASS\nbatch = 128, input channel = 16, height = 224, width = 224, kernel size = 1, output channel = 64\nAverage execution time of dwconv2d_forward kernel: 10.501836 (ms)\nPASS\nbatch = 128, input channel = 16, height = 224, width = 224, kernel size = 3, output channel = 64\nAverage execution time of dwconv2d_forward kernel: 15.407393 (ms)\nPASS\nbatch = 128, input channel = 16, height = 224, width = 224, kernel size = 5, output channel = 64\nAverage execution time of dwconv2d_forward kernel: 30.586922 (ms)\nPASS\n"
    },
    "sycl": {
     "built": true,
@@ -2727,8 +2727,8 @@
      "average execution time of dwconv#d_forward : # (ms)#11": 2.0,
      "average execution time of dwconv#d_forward : # (ms)#12": 2.0
     },
-    "wall_s": 68.25092099800003,
-    "output": "batch = 128, input channel = 16, height = 224, width = 224, kernel size = 1, output channel = 16\nAverage execution time of dwconv2d_forward kernel: 3.561486 (ms)\nPASS\nbatch = 128, input channel = 16, height = 224, width = 224, kernel size = 3, output channel = 16\nAverage execution time of dwconv2d_forward kernel: 4.066675 (ms)\nPASS\nbatch = 128, input channel = 16, height = 224, width = 224, kernel size = 5, output channel = 16\nAverage execution time of dwconv2d_forward kernel: 8.526992 (ms)\nPASS\nbatch = 128, input channel = 16, height = 224, width = 224, kernel size = 1, output channel = 32\nAverage execution time of dwconv2d_forward kernel: 5.465465 (ms)\nPASS\nbatch = 128, input channel = 16, height = 224, width = 224, kernel size = 3, output channel = 32\nAverage execution time of dwconv2d_forward kernel: 8.418366 (ms)\nPASS\nbatch = 128, input channel = 16, height = 224, width = 224, kernel size = 5, output channel = 32\nAverage execution time of dwconv2d_forward kernel: 17.031189 (ms)\nPASS\nbatch = 128, input channel = 16, height = 224, width = 224, kernel size = 1, output channel = 48\nAverage execution time of dwconv2d_forward kernel: 7.886785 (ms)\nPASS\nbatch = 128, input channel = 16, height = 224, width = 224, kernel size = 3, output channel = 48\nAverage execution time of dwconv2d_forward kernel: 12.589229 (ms)\nPASS\nbatch = 128, input channel = 16, height = 224, width = 224, kernel size = 5, output channel = 48\nAverage execution time of dwconv2d_forward kernel: 25.213783 (ms)\nPASS\nbatch = 128, input channel = 16, height = 224, width = 224, kernel size = 1, output channel = 64\nAverage execution time of dwconv2d_forward kernel: 10.462983 (ms)\nPASS\nbatch = 128, input channel = 16, height = 224, width = 224, kernel size = 3, output channel = 64\nAverage execution time of dwconv2d_forward kernel: 16.727728 (ms)\nPASS\nbatch = 128, input channel = 16, height = 224, width = 224, kernel size = 5, output channel = 64\nAverage execution time of dwconv2d_forward kernel: 33.631763 (ms)\nPASS\n"
+    "wall_s": 120.54498778599998,
+    "output": "batch = 128, input channel = 16, height = 224, width = 224, kernel size = 1, output channel = 16\nAverage execution time of dwconv2d_forward kernel: 3.570097 (ms)\nPASS\nbatch = 128, input channel = 16, height = 224, width = 224, kernel size = 3, output channel = 16\nAverage execution time of dwconv2d_forward kernel: 4.218125 (ms)\nPASS\nbatch = 128, input channel = 16, height = 224, width = 224, kernel size = 5, output channel = 16\nAverage execution time of dwconv2d_forward kernel: 8.477921 (ms)\nPASS\nbatch = 128, input channel = 16, height = 224, width = 224, kernel size = 1, output channel = 32\nAverage execution time of dwconv2d_forward kernel: 5.464596 (ms)\nPASS\nbatch = 128, input channel = 16, height = 224, width = 224, kernel size = 3, output channel = 32\nAverage execution time of dwconv2d_forward kernel: 8.379972 (ms)\nPASS\nbatch = 128, input channel = 16, height = 224, width = 224, kernel size = 5, output channel = 32\nAverage execution time of dwconv2d_forward kernel: 16.934835 (ms)\nPASS\nbatch = 128, input channel = 16, height = 224, width = 224, kernel size = 1, output channel = 48\nAverage execution time of dwconv2d_forward kernel: 7.865002 (ms)\nPASS\nbatch = 128, input channel = 16, height = 224, width = 224, kernel size = 3, output channel = 48\nAverage execution time of dwconv2d_forward kernel: 12.596216 (ms)\nPASS\nbatch = 128, input channel = 16, height = 224, width = 224, kernel size = 5, output channel = 48\nAverage execution time of dwconv2d_forward kernel: 25.233852 (ms)\nPASS\nbatch = 128, input channel = 16, height = 224, width = 224, kernel size = 1, output channel = 64\nAverage execution time of dwconv2d_forward kernel: 10.501614 (ms)\nPASS\nbatch = 128, input channel = 16, height = 224, width = 224, kernel size = 3, output channel = 64\nAverage execution time of dwconv2d_forward kernel: 16.644119 (ms)\nPASS\nbatch = 128, input channel = 16, height = 224, width = 224, kernel size = 5, output channel = 64\nAverage execution time of dwconv2d_forward kernel: 33.278259 (ms)\nPASS\n"
    },
    "cu2sycl": {
     "built": true,
@@ -2752,10 +2752,10 @@
      "average execution time of dwconv#d_forward : # (ms)#11": 2.0,
      "average execution time of dwconv#d_forward : # (ms)#12": 2.0
     },
-    "wall_s": 68.48794421399998,
-    "output": "batch = 128, input channel = 16, height = 224, width = 224, kernel size = 1, output channel = 16\nAverage execution time of dwconv2d_forward kernel: 3.561622 (ms)\nPASS\nbatch = 128, input channel = 16, height = 224, width = 224, kernel size = 3, output channel = 16\nAverage execution time of dwconv2d_forward kernel: 4.019190 (ms)\nPASS\nbatch = 128, input channel = 16, height = 224, width = 224, kernel size = 5, output channel = 16\nAverage execution time of dwconv2d_forward kernel: 8.453506 (ms)\nPASS\nbatch = 128, input channel = 16, height = 224, width = 224, kernel size = 1, output channel = 32\nAverage execution time of dwconv2d_forward kernel: 5.464501 (ms)\nPASS\nbatch = 128, input channel = 16, height = 224, width = 224, kernel size = 3, output channel = 32\nAverage execution time of dwconv2d_forward kernel: 8.355103 (ms)\nPASS\nbatch = 128, input channel = 16, height = 224, width = 224, kernel size = 5, output channel = 32\nAverage execution time of dwconv2d_forward kernel: 16.920443 (ms)\nPASS\nbatch = 128, input channel = 16, height = 224, width = 224, kernel size = 1, output channel = 48\nAverage execution time of dwconv2d_forward kernel: 7.849751 (ms)\nPASS\nbatch = 128, input channel = 16, height = 224, width = 224, kernel size = 3, output channel = 48\nAverage execution time of dwconv2d_forward kernel: 12.587624 (ms)\nPASS\nbatch = 128, input channel = 16, height = 224, width = 224, kernel size = 5, output channel = 48\nAverage execution time of dwconv2d_forward kernel: 25.297407 (ms)\nPASS\nbatch = 128, input channel = 16, height = 224, width = 224, kernel size = 1, output channel = 64\nAverage execution time of dwconv2d_forward kernel: 10.512713 (ms)\nPASS\nbatch = 128, input channel = 16, height = 224, width = 224, kernel size = 3, output channel = 64\nAverage execution time of dwconv2d_forward kernel: 16.764780 (ms)\nPASS\nbatch = 128, input channel = 16, height = 224, width = 224, kernel size = 5, output channel = 64\nAverage execution time of dwconv2d_forward kernel: 33.594837 (ms)\nPASS\n"
+    "wall_s": 120.842475691,
+    "output": "batch = 128, input channel = 16, height = 224, width = 224, kernel size = 1, output channel = 16\nAverage execution time of dwconv2d_forward kernel: 3.567426 (ms)\nPASS\nbatch = 128, input channel = 16, height = 224, width = 224, kernel size = 3, output channel = 16\nAverage execution time of dwconv2d_forward kernel: 4.213816 (ms)\nPASS\nbatch = 128, input channel = 16, height = 224, width = 224, kernel size = 5, output channel = 16\nAverage execution time of dwconv2d_forward kernel: 8.501159 (ms)\nPASS\nbatch = 128, input channel = 16, height = 224, width = 224, kernel size = 1, output channel = 32\nAverage execution time of dwconv2d_forward kernel: 5.449945 (ms)\nPASS\nbatch = 128, input channel = 16, height = 224, width = 224, kernel size = 3, output channel = 32\nAverage execution time of dwconv2d_forward kernel: 8.382306 (ms)\nPASS\nbatch = 128, input channel = 16, height = 224, width = 224, kernel size = 5, output channel = 32\nAverage execution time of dwconv2d_forward kernel: 16.915659 (ms)\nPASS\nbatch = 128, input channel = 16, height = 224, width = 224, kernel size = 1, output channel = 48\nAverage execution time of dwconv2d_forward kernel: 7.872793 (ms)\nPASS\nbatch = 128, input channel = 16, height = 224, width = 224, kernel size = 3, output channel = 48\nAverage execution time of dwconv2d_forward kernel: 12.522257 (ms)\nPASS\nbatch = 128, input channel = 16, height = 224, width = 224, kernel size = 5, output channel = 48\nAverage execution time of dwconv2d_forward kernel: 25.132273 (ms)\nPASS\nbatch = 128, input channel = 16, height = 224, width = 224, kernel size = 1, output channel = 64\nAverage execution time of dwconv2d_forward kernel: 10.516224 (ms)\nPASS\nbatch = 128, input channel = 16, height = 224, width = 224, kernel size = 3, output channel = 64\nAverage execution time of dwconv2d_forward kernel: 16.699778 (ms)\nPASS\nbatch = 128, input channel = 16, height = 224, width = 224, kernel size = 5, output channel = 64\nAverage execution time of dwconv2d_forward kernel: 33.455566 (ms)\nPASS\n"
    },
-   "gpu": "NVIDIA L4, 620.70.06"
+   "gpu": "NVIDIA L4, 610.57.04"
   },
   {
    "name": "ecdh",
@@ -4028,10 +4028,10 @@
     "metrics": {
      "average execution time of the mpm step (p#g, grid, g#p): # (us)": 2.0,
      "average execution time of the #d preprocess : # (us)": 4.0,
-     "average execution time of the rasterizer : # (us)": 490.68541
+     "average execution time of the rasterizer : # (us)": 477.64626
     },
-    "wall_s": 3.0719352379999805,
-    "output": "Gaussians: 200000, image: 1280 x 720 (3600 tiles), MPM grid: 64^3\nMPM step: PASS\nAverage execution time of the MPM step (p2g, grid, g2p): 483.723890 (us)\n4D preprocess (125157 of 200000 gaussians visible): PASS\nAverage execution time of the 4D preprocess kernel: 248.752370 (us)\nGaussian instances after tiling: 1750716 (486.3 per tile)\nRasterizer: PASS\nAverage execution time of the rasterizer kernel: 492.442480 (us)\n"
+    "wall_s": 3.108139359999999,
+    "output": "Gaussians: 200000, image: 1280 x 720 (3600 tiles), MPM grid: 64^3\nMPM step: PASS\nAverage execution time of the MPM step (p2g, grid, g2p): 478.262670 (us)\n4D preprocess (125157 of 200000 gaussians visible): PASS\nAverage execution time of the 4D preprocess kernel: 253.389240 (us)\nGaussian instances after tiling: 1750716 (486.3 per tile)\nRasterizer: PASS\nAverage execution time of the rasterizer kernel: 481.716570 (us)\n"
    },
    "sycl": {
     "built": true,
@@ -4045,10 +4045,10 @@
     "metrics": {
      "average execution time of the mpm step (p#g, grid, g#p): # (us)": 2.0,
      "average execution time of the #d preprocess : # (us)": 4.0,
-     "average execution time of the rasterizer : # (us)": 555.03835
+     "average execution time of the rasterizer : # (us)": 547.54178
     },
-    "wall_s": 3.0513589390000107,
-    "output": "Gaussians: 200000, image: 1280 x 720 (3600 tiles), MPM grid: 64^3\nMPM step: PASS\nAverage execution time of the MPM step (p2g, grid, g2p): 474.167640 (us)\n4D preprocess (125157 of 200000 gaussians visible): PASS\nAverage execution time of the 4D preprocess kernel: 249.649420 (us)\nGaussian instances after tiling: 1750716 (486.3 per tile)\nRasterizer: PASS\nAverage execution time of the rasterizer kernel: 555.038350 (us)\n"
+    "wall_s": 3.136133805,
+    "output": "Gaussians: 200000, image: 1280 x 720 (3600 tiles), MPM grid: 64^3\nMPM step: PASS\nAverage execution time of the MPM step (p2g, grid, g2p): 467.321310 (us)\n4D preprocess (125157 of 200000 gaussians visible): PASS\nAverage execution time of the 4D preprocess kernel: 254.206190 (us)\nGaussian instances after tiling: 1750716 (486.3 per tile)\nRasterizer: PASS\nAverage execution time of the rasterizer kernel: 548.026360 (us)\n"
    },
    "cu2sycl": {
     "built": true,
@@ -4062,10 +4062,10 @@
     "metrics": {
      "average execution time of the mpm step (p#g, grid, g#p): # (us)": 2.0,
      "average execution time of the #d preprocess : # (us)": 4.0,
-     "average execution time of the rasterizer : # (us)": 555.72618
+     "average execution time of the rasterizer : # (us)": 543.90131
     },
-    "wall_s": 3.0710592009999687,
-    "output": "Gaussians: 200000, image: 1280 x 720 (3600 tiles), MPM grid: 64^3\nMPM step: PASS\nAverage execution time of the MPM step (p2g, grid, g2p): 489.762100 (us)\n4D preprocess (125157 of 200000 gaussians visible): PASS\nAverage execution time of the 4D preprocess kernel: 262.900300 (us)\nGaussian instances after tiling: 1750716 (486.3 per tile)\nRasterizer: PASS\nAverage execution time of the rasterizer kernel: 562.273170 (us)\n"
+    "wall_s": 3.120290575000002,
+    "output": "Gaussians: 200000, image: 1280 x 720 (3600 tiles), MPM grid: 64^3\nMPM step: PASS\nAverage execution time of the MPM step (p2g, grid, g2p): 482.806410 (us)\n4D preprocess (125157 of 200000 gaussians visible): PASS\nAverage execution time of the 4D preprocess kernel: 265.121400 (us)\nGaussian instances after tiling: 1750716 (486.3 per tile)\nRasterizer: PASS\nAverage execution time of the rasterizer kernel: 543.901310 (us)\n"
    },
    "gpu": "NVIDIA L4, 610.57.04"
   },
@@ -4518,11 +4518,11 @@
     ],
     "timed_out": false,
     "metrics": {
-     "average execution time of : # (s)": 0.00799135,
-     "average execution time of : # (s)#2": 0.00691044
+     "average execution time of : # (s)": 0.00797232,
+     "average execution time of : # (s)#2": 0.00690248
     },
-    "wall_s": 15.233189576000001,
-    "output": "Number of matrix rows and cols: 1024 512\nAverage execution time of kernels: 0.00799135 (s)\nAverage execution time of kernels: 0.00691044 (s)\n"
+    "wall_s": 15.11289765,
+    "output": "Number of matrix rows and cols: 1024 512\nAverage execution time of kernels: 0.00797232 (s)\nAverage execution time of kernels: 0.00690248 (s)\n"
    },
    "sycl": {
     "built": true,
@@ -4534,11 +4534,11 @@
     ],
     "timed_out": false,
     "metrics": {
-     "average execution time of : # (s)": 0.00812553,
-     "average execution time of : # (s)#2": 0.00661858
+     "average execution time of : # (s)": 0.00810114,
+     "average execution time of : # (s)#2": 0.00657955
     },
-    "wall_s": 15.017899169000003,
-    "output": "Number of matrix rows and cols: 1024 512\nAverage execution time of kernels: 0.00812553 (s)\nAverage execution time of kernels: 0.00666087 (s)\n"
+    "wall_s": 14.895436857,
+    "output": "Number of matrix rows and cols: 1024 512\nAverage execution time of kernels: 0.0081596 (s)\nAverage execution time of kernels: 0.00662996 (s)\n"
    },
    "cu2sycl": {
     "built": true,
@@ -4550,13 +4550,13 @@
     ],
     "timed_out": false,
     "metrics": {
-     "average execution time of : # (s)": 0.00802422,
-     "average execution time of : # (s)#2": 0.00642543
+     "average execution time of : # (s)": 0.00806628,
+     "average execution time of : # (s)#2": 0.00644084
     },
-    "wall_s": 14.765088235000007,
-    "output": "Number of matrix rows and cols: 1024 512\nAverage execution time of kernels: 0.00805865 (s)\nAverage execution time of kernels: 0.00642543 (s)\n"
+    "wall_s": 14.718882494999995,
+    "output": "Number of matrix rows and cols: 1024 512\nAverage execution time of kernels: 0.00808381 (s)\nAverage execution time of kernels: 0.00645721 (s)\n"
    },
-   "gpu": "NVIDIA L4, 610.57.04"
+   "gpu": "NVIDIA L4, 620.70.06"
   },
   {
    "name": "jacobi",
@@ -5264,15 +5264,15 @@
     ],
     "timed_out": false,
     "metrics": {
-     "average execution time of sequencemask : # (us)": 2884.246826,
-     "average execution time of windowmask : # (us)": 3330.621338,
-     "average execution time of uppermask : # (us)": 3515.638428,
-     "average execution time of lowermask : # (us)": 3481.621826,
-     "average execution time of upperdiagmask : # (us)": 3509.962158,
-     "average execution time of lowerdiagmask : # (us)": 3478.149414
+     "average execution time of sequencemask : # (us)": 2873.618164,
+     "average execution time of windowmask : # (us)": 3331.186035,
+     "average execution time of uppermask : # (us)": 3494.04248,
+     "average execution time of lowermask : # (us)": 3471.695312,
+     "average execution time of upperdiagmask : # (us)": 3489.595947,
+     "average execution time of lowerdiagmask : # (us)": 3467.04248
     },
-    "wall_s": 10.25331630200003,
-    "output": "\nM = 512, N = 512, B = 512\nAverage execution time of sequenceMask kernel: 2884.368408 (us)\nPASS, Mask ratio: 0.737675\nAverage execution time of windowMask kernel: 3332.461670 (us)\nPASS, Mask ratio: 0.555565\nAverage execution time of upperMask kernel: 3515.638428 (us)\nPASS, Mask ratio: 0.499023\nAverage execution time of lowerMask kernel: 3485.067139 (us)\nPASS, Mask ratio: 0.499023\nAverage execution time of upperDiagMask kernel: 3512.510254 (us)\nPASS, Mask ratio: 0.500977\nAverage execution time of lowerDiagMask kernel: 3478.149414 (us)\nPASS, Mask ratio: 0.500977\n"
+    "wall_s": 21.316842976999993,
+    "output": "\nM = 512, N = 512, B = 512\nAverage execution time of sequenceMask kernel: 2874.025635 (us)\nPASS, Mask ratio: 0.737675\nAverage execution time of windowMask kernel: 3331.186035 (us)\nPASS, Mask ratio: 0.555565\nAverage execution time of upperMask kernel: 3494.042480 (us)\nPASS, Mask ratio: 0.499023\nAverage execution time of lowerMask kernel: 3471.695312 (us)\nPASS, Mask ratio: 0.499023\nAverage execution time of upperDiagMask kernel: 3490.084717 (us)\nPASS, Mask ratio: 0.500977\nAverage execution time of lowerDiagMask kernel: 3468.636475 (us)\nPASS, Mask ratio: 0.500977\n"
    },
    "sycl": {
     "built": true,
@@ -5284,15 +5284,15 @@
     ],
     "timed_out": false,
     "metrics": {
-     "average execution time of sequencemask : # (us)": 2885.306152,
-     "average execution time of windowmask : # (us)": 3331.093994,
-     "average execution time of uppermask : # (us)": 3515.982422,
-     "average execution time of lowermask : # (us)": 3483.053711,
-     "average execution time of upperdiagmask : # (us)": 3513.117188,
-     "average execution time of lowerdiagmask : # (us)": 3479.387451
+     "average execution time of sequencemask : # (us)": 2882.303467,
+     "average execution time of windowmask : # (us)": 3333.526611,
+     "average execution time of uppermask : # (us)": 3495.176514,
+     "average execution time of lowermask : # (us)": 3470.873047,
+     "average execution time of upperdiagmask : # (us)": 3490.483398,
+     "average execution time of lowerdiagmask : # (us)": 3467.417236
     },
-    "wall_s": 8.929026488999966,
-    "output": "\nM = 512, N = 512, B = 512\nAverage execution time of sequenceMask kernel: 2885.306152 (us)\nPASS, Mask ratio: 0.737675\nAverage execution time of windowMask kernel: 3333.097900 (us)\nPASS, Mask ratio: 0.555565\nAverage execution time of upperMask kernel: 3517.068115 (us)\nPASS, Mask ratio: 0.499023\nAverage execution time of lowerMask kernel: 3484.237305 (us)\nPASS, Mask ratio: 0.499023\nAverage execution time of upperDiagMask kernel: 3513.117188 (us)\nPASS, Mask ratio: 0.500977\nAverage execution time of lowerDiagMask kernel: 3480.048096 (us)\nPASS, Mask ratio: 0.500977\n"
+    "wall_s": 18.147367384999995,
+    "output": "\nM = 512, N = 512, B = 512\nAverage execution time of sequenceMask kernel: 2882.303467 (us)\nPASS, Mask ratio: 0.737675\nAverage execution time of windowMask kernel: 3335.847412 (us)\nPASS, Mask ratio: 0.555565\nAverage execution time of upperMask kernel: 3495.176514 (us)\nPASS, Mask ratio: 0.499023\nAverage execution time of lowerMask kernel: 3472.903320 (us)\nPASS, Mask ratio: 0.499023\nAverage execution time of upperDiagMask kernel: 3490.483398 (us)\nPASS, Mask ratio: 0.500977\nAverage execution time of lowerDiagMask kernel: 3467.417236 (us)\nPASS, Mask ratio: 0.500977\n"
    },
    "cu2sycl": {
     "built": true,
@@ -5304,17 +5304,17 @@
     ],
     "timed_out": false,
     "metrics": {
-     "average execution time of sequencemask : # (us)": 2883.534912,
-     "average execution time of windowmask : # (us)": 3331.008545,
-     "average execution time of uppermask : # (us)": 3516.898438,
-     "average execution time of lowermask : # (us)": 3484.340332,
-     "average execution time of upperdiagmask : # (us)": 3512.007568,
-     "average execution time of lowerdiagmask : # (us)": 3479.968994
+     "average execution time of sequencemask : # (us)": 2878.353027,
+     "average execution time of windowmask : # (us)": 3334.991455,
+     "average execution time of uppermask : # (us)": 3496.656982,
+     "average execution time of lowermask : # (us)": 3472.286621,
+     "average execution time of upperdiagmask : # (us)": 3491.432617,
+     "average execution time of lowerdiagmask : # (us)": 3468.008789
     },
-    "wall_s": 14.088572914999986,
-    "output": "\nM = 512, N = 512, B = 512\nAverage execution time of sequenceMask kernel: 2883.534912 (us)\nPASS, Mask ratio: 0.737675\nAverage execution time of windowMask kernel: 3331.008545 (us)\nPASS, Mask ratio: 0.555565\nAverage execution time of upperMask kernel: 3517.481934 (us)\nPASS, Mask ratio: 0.499023\nAverage execution time of lowerMask kernel: 3484.556885 (us)\nPASS, Mask ratio: 0.499023\nAverage execution time of upperDiagMask kernel: 3513.481201 (us)\nPASS, Mask ratio: 0.500977\nAverage execution time of lowerDiagMask kernel: 3480.308105 (us)\nPASS, Mask ratio: 0.500977\n"
+    "wall_s": 18.041586769000006,
+    "output": "\nM = 512, N = 512, B = 512\nAverage execution time of sequenceMask kernel: 2878.353027 (us)\nPASS, Mask ratio: 0.737675\nAverage execution time of windowMask kernel: 3334.991455 (us)\nPASS, Mask ratio: 0.555565\nAverage execution time of upperMask kernel: 3496.656982 (us)\nPASS, Mask ratio: 0.499023\nAverage execution time of lowerMask kernel: 3472.286621 (us)\nPASS, Mask ratio: 0.499023\nAverage execution time of upperDiagMask kernel: 3491.432617 (us)\nPASS, Mask ratio: 0.500977\nAverage execution time of lowerDiagMask kernel: 3469.323486 (us)\nPASS, Mask ratio: 0.500977\n"
    },
-   "gpu": "NVIDIA L4, 620.70.06"
+   "gpu": "NVIDIA L4, 610.57.04"
   },
   {
    "name": "matern",
@@ -6657,15 +6657,15 @@
     ],
     "timed_out": false,
     "metrics": {
-     "total  execution time # (ms)": 149.421,
-     "total  execution time # (ms)#2": 150.457,
-     "total  execution time # (ms)#3": 149.222,
-     "total  execution time # (ms)#4": 150.395,
-     "total  execution time # (ms)#5": 150.37,
-     "total  execution time # (ms)#6": 149.467
+     "total  execution time # (ms)": 150.892,
+     "total  execution time # (ms)#2": 151.129,
+     "total  execution time # (ms)#3": 151.145,
+     "total  execution time # (ms)#4": 150.83,
+     "total  execution time # (ms)#5": 151.224,
+     "total  execution time # (ms)#6": 150.556
     },
-    "wall_s": 12.491009924999958,
-    "output": "\nUsing 1 streams.\nEach stream will calculate 2123366400 pixels.\nFor each stream, block size = (16,16,1), grid size = (3840,2160,1), total threads = 2123366400\nTotal kernel execution time 149.421 (ms)\nchecksum = 158\n\nUsing 2 streams.\nEach stream will calculate 1061683200 pixels.\nFor each stream, block size = (16,16,1), grid size = (3840,1080,1), total threads = 1061683200\nTotal kernel execution time 150.457 (ms)\nchecksum = 158\n\nUsing 4 streams.\nEach stream will calculate 530841600 pixels.\nFor each stream, block size = (16,16,1), grid size = (3840,540,1), total threads = 530841600\nTotal kernel execution time 149.222 (ms)\nchecksum = 158\n\nUsing 8 streams.\nEach stream will calculate 265420800 pixels.\nFor each stream, block size = (16,16,1), grid size = (3840,270,1), total threads = 265420800\nTotal kernel execution time 150.395 (ms)\nchecksum = 158\n\nUsing 16 streams.\nEach stream will calculate 132710400 pixels.\nFor each stream, block size = (16,16,1), grid size = (3840,135,1), total threads = 132710400\nTotal kernel execution time 150.37 (ms)\nchecksum = 158\n\nUsing 32 streams.\nEach stream will calculate 66355200 pixels.\nFor each stream, block size = (16,16,1), grid size = (3840,68,1), total threads = 66846720\nTotal kernel execution time 149.467 (ms)\nchecksum = 158\n"
+    "wall_s": 23.921928980999997,
+    "output": "\nUsing 1 streams.\nEach stream will calculate 2123366400 pixels.\nFor each stream, block size = (16,16,1), grid size = (3840,2160,1), total threads = 2123366400\nTotal kernel execution time 151.661 (ms)\nchecksum = 158\n\nUsing 2 streams.\nEach stream will calculate 1061683200 pixels.\nFor each stream, block size = (16,16,1), grid size = (3840,1080,1), total threads = 1061683200\nTotal kernel execution time 151.336 (ms)\nchecksum = 158\n\nUsing 4 streams.\nEach stream will calculate 530841600 pixels.\nFor each stream, block size = (16,16,1), grid size = (3840,540,1), total threads = 530841600\nTotal kernel execution time 151.145 (ms)\nchecksum = 158\n\nUsing 8 streams.\nEach stream will calculate 265420800 pixels.\nFor each stream, block size = (16,16,1), grid size = (3840,270,1), total threads = 265420800\nTotal kernel execution time 151.028 (ms)\nchecksum = 158\n\nUsing 16 streams.\nEach stream will calculate 132710400 pixels.\nFor each stream, block size = (16,16,1), grid size = (3840,135,1), total threads = 132710400\nTotal kernel execution time 151.76 (ms)\nchecksum = 158\n\nUsing 32 streams.\nEach stream will calculate 66355200 pixels.\nFor each stream, block size = (16,16,1), grid size = (3840,68,1), total threads = 66846720\nTotal kernel execution time 151.908 (ms)\nchecksum = 158\n"
    },
    "sycl": {
     "built": true,
@@ -6677,15 +6677,15 @@
     ],
     "timed_out": false,
     "metrics": {
-     "total  execution time # (ms)": 163.847,
-     "total  execution time # (ms)#2": 163.05,
-     "total  execution time # (ms)#3": 163.293,
-     "total  execution time # (ms)#4": 163.765,
-     "total  execution time # (ms)#5": 163.194,
-     "total  execution time # (ms)#6": 163.344
+     "total  execution time # (ms)": 165.312,
+     "total  execution time # (ms)#2": 165.58,
+     "total  execution time # (ms)#3": 165.474,
+     "total  execution time # (ms)#4": 165.436,
+     "total  execution time # (ms)#5": 163.902,
+     "total  execution time # (ms)#6": 164.919
     },
-    "wall_s": 13.242214369000067,
-    "output": "\nUsing 1 streams.\nEach stream will calculate 2123366400 pixels.\nFor each stream, block size = (16,16,1), grid size = (3840,2160,1), total threads = 2123366400\nTotal kernel execution time 163.847 (ms)\nchecksum = 158\n\nUsing 2 streams.\nEach stream will calculate 1061683200 pixels.\nFor each stream, block size = (16,16,1), grid size = (3840,1080,1), total threads = 1061683200\nTotal kernel execution time 163.05 (ms)\nchecksum = 158\n\nUsing 4 streams.\nEach stream will calculate 530841600 pixels.\nFor each stream, block size = (16,16,1), grid size = (3840,540,1), total threads = 530841600\nTotal kernel execution time 163.293 (ms)\nchecksum = 158\n\nUsing 8 streams.\nEach stream will calculate 265420800 pixels.\nFor each stream, block size = (16,16,1), grid size = (3840,270,1), total threads = 265420800\nTotal kernel execution time 163.765 (ms)\nchecksum = 158\n\nUsing 16 streams.\nEach stream will calculate 132710400 pixels.\nFor each stream, block size = (16,16,1), grid size = (3840,135,1), total threads = 132710400\nTotal kernel execution time 163.194 (ms)\nchecksum = 158\n\nUsing 32 streams.\nEach stream will calculate 66355200 pixels.\nFor each stream, block size = (16,16,1), grid size = (3840,68,1), total threads = 66846720\nTotal kernel execution time 163.344 (ms)\nchecksum = 158\n"
+    "wall_s": 19.733058960999998,
+    "output": "\nUsing 1 streams.\nEach stream will calculate 2123366400 pixels.\nFor each stream, block size = (16,16,1), grid size = (3840,2160,1), total threads = 2123366400\nTotal kernel execution time 166.994 (ms)\nchecksum = 158\n\nUsing 2 streams.\nEach stream will calculate 1061683200 pixels.\nFor each stream, block size = (16,16,1), grid size = (3840,1080,1), total threads = 1061683200\nTotal kernel execution time 167.244 (ms)\nchecksum = 158\n\nUsing 4 streams.\nEach stream will calculate 530841600 pixels.\nFor each stream, block size = (16,16,1), grid size = (3840,540,1), total threads = 530841600\nTotal kernel execution time 165.474 (ms)\nchecksum = 158\n\nUsing 8 streams.\nEach stream will calculate 265420800 pixels.\nFor each stream, block size = (16,16,1), grid size = (3840,270,1), total threads = 265420800\nTotal kernel execution time 166.969 (ms)\nchecksum = 158\n\nUsing 16 streams.\nEach stream will calculate 132710400 pixels.\nFor each stream, block size = (16,16,1), grid size = (3840,135,1), total threads = 132710400\nTotal kernel execution time 166.254 (ms)\nchecksum = 158\n\nUsing 32 streams.\nEach stream will calculate 66355200 pixels.\nFor each stream, block size = (16,16,1), grid size = (3840,68,1), total threads = 66846720\nTotal kernel execution time 166.145 (ms)\nchecksum = 158\n"
    },
    "cu2sycl": {
     "built": true,
@@ -6697,17 +6697,17 @@
     ],
     "timed_out": false,
     "metrics": {
-     "total  execution time # (ms)": 134.93,
-     "total  execution time # (ms)#2": 68.5847,
-     "total  execution time # (ms)#3": 36.7078,
-     "total  execution time # (ms)#4": 18.9354,
-     "total  execution time # (ms)#5": 10.2902,
-     "total  execution time # (ms)#6": 7.2759
+     "total  execution time # (ms)": 158.127,
+     "total  execution time # (ms)#2": 156.391,
+     "total  execution time # (ms)#3": 157.266,
+     "total  execution time # (ms)#4": 157.164,
+     "total  execution time # (ms)#5": 157.331,
+     "total  execution time # (ms)#6": 157.646
     },
-    "wall_s": 12.495678896000072,
-    "output": "\nUsing 1 streams.\nEach stream will calculate 2123366400 pixels.\nFor each stream, block size = (16,16,1), grid size = (3840,2160,1), total threads = 2123366400\nTotal kernel execution time 134.93 (ms)\nchecksum = 0\n\nUsing 2 streams.\nEach stream will calculate 1061683200 pixels.\nFor each stream, block size = (16,16,1), grid size = (3840,1080,1), total threads = 1061683200\nTotal kernel execution time 68.5847 (ms)\nchecksum = 0\n\nUsing 4 streams.\nEach stream will calculate 530841600 pixels.\nFor each stream, block size = (16,16,1), grid size = (3840,540,1), total threads = 530841600\nTotal kernel execution time 36.7078 (ms)\nchecksum = 0\n\nUsing 8 streams.\nEach stream will calculate 265420800 pixels.\nFor each stream, block size = (16,16,1), grid size = (3840,270,1), total threads = 265420800\nTotal kernel execution time 18.9503 (ms)\nchecksum = 0\n\nUsing 16 streams.\nEach stream will calculate 132710400 pixels.\nFor each stream, block size = (16,16,1), grid size = (3840,135,1), total threads = 132710400\nTotal kernel execution time 10.3099 (ms)\nchecksum = 0\n\nUsing 32 streams.\nEach stream will calculate 66355200 pixels.\nFor each stream, block size = (16,16,1), grid size = (3840,68,1), total threads = 66846720\nTotal kernel execution time 7.2759 (ms)\nchecksum = 0\n"
+    "wall_s": 21.932060278000023,
+    "output": "\nUsing 1 streams.\nEach stream will calculate 2123366400 pixels.\nFor each stream, block size = (16,16,1), grid size = (3840,2160,1), total threads = 2123366400\nTotal kernel execution time 158.28 (ms)\nchecksum = 158\n\nUsing 2 streams.\nEach stream will calculate 1061683200 pixels.\nFor each stream, block size = (16,16,1), grid size = (3840,1080,1), total threads = 1061683200\nTotal kernel execution time 157.691 (ms)\nchecksum = 158\n\nUsing 4 streams.\nEach stream will calculate 530841600 pixels.\nFor each stream, block size = (16,16,1), grid size = (3840,540,1), total threads = 530841600\nTotal kernel execution time 157.853 (ms)\nchecksum = 158\n\nUsing 8 streams.\nEach stream will calculate 265420800 pixels.\nFor each stream, block size = (16,16,1), grid size = (3840,270,1), total threads = 265420800\nTotal kernel execution time 157.446 (ms)\nchecksum = 158\n\nUsing 16 streams.\nEach stream will calculate 132710400 pixels.\nFor each stream, block size = (16,16,1), grid size = (3840,135,1), total threads = 132710400\nTotal kernel execution time 157.331 (ms)\nchecksum = 158\n\nUsing 32 streams.\nEach stream will calculate 66355200 pixels.\nFor each stream, block size = (16,16,1), grid size = (3840,68,1), total threads = 66846720\nTotal kernel execution time 157.646 (ms)\nchecksum = 158\n"
    },
-   "gpu": "NVIDIA L4, 620.70.06"
+   "gpu": "NVIDIA L4, 610.57.04"
   },
   {
    "name": "perplexity",
@@ -6722,10 +6722,10 @@
     ],
     "timed_out": false,
     "metrics": {
-     "average  execution time: # (s)": 0.008516
+     "average  execution time: # (s)": 0.008519
     },
-    "wall_s": 1.4611257689999775,
-    "output": "Average kernel execution time: 0.008516 (s)\nPASS\n"
+    "wall_s": 1.473888315,
+    "output": "Average kernel execution time: 0.008519 (s)\nPASS\n"
    },
    "sycl": {
     "built": true,
@@ -6737,10 +6737,10 @@
     ],
     "timed_out": false,
     "metrics": {
-     "average  execution time: # (s)": 0.009541
+     "average  execution time: # (s)": 0.009525
     },
-    "wall_s": 1.5608278530000348,
-    "output": "Average kernel execution time: 0.009548 (s)\nPASS\n"
+    "wall_s": 1.5839932959999956,
+    "output": "Average kernel execution time: 0.009525 (s)\nPASS\n"
    },
    "cu2sycl": {
     "built": true,
@@ -6752,10 +6752,10 @@
     ],
     "timed_out": false,
     "metrics": {
-     "average  execution time: # (s)": 0.009552
+     "average  execution time: # (s)": 0.009521
     },
-    "wall_s": 1.565869035999981,
-    "output": "Average kernel execution time: 0.009555 (s)\nPASS\n"
+    "wall_s": 1.571368831000001,
+    "output": "Average kernel execution time: 0.009523 (s)\nPASS\n"
    },
    "gpu": "NVIDIA L4, 610.57.04"
   },
@@ -8047,33 +8047,33 @@
     ],
     "timed_out": false,
     "metrics": {
-     "average execution time of : # (us)": 577.974792,
-     "average execution time of : # (us)#2": 555.521118,
-     "average execution time of : # (us)#3": 498.317474,
-     "average execution time of : # (us)#4": 499.006317,
-     "average execution time of : # (us)#5": 498.951447,
-     "average execution time of : # (us)#6": 2763.003418,
-     "average execution time of : # (us)#7": 2758.038086,
-     "average execution time of : # (us)#8": 2764.375732,
-     "average execution time of : # (us)#9": 2762.21167,
-     "average execution time of : # (us)#10": 2763.265625,
-     "average execution time of : # (us)#11": 544.633118,
-     "average execution time of : # (us)#12": 545.728699,
-     "average execution time of : # (us)#13": 498.751801,
-     "average execution time of : # (us)#14": 556.18042,
-     "average execution time of : # (us)#15": 556.790283,
-     "average execution time of : # (us)#16": 2764.224609,
-     "average execution time of : # (us)#17": 2760.441895,
-     "average execution time of : # (us)#18": 3076.21875,
-     "average execution time of : # (us)#19": 2762.708496,
-     "average execution time of : # (us)#20": 2763.49292
+     "average execution time of : # (us)": 551.068298,
+     "average execution time of : # (us)#2": 545.903809,
+     "average execution time of : # (us)#3": 459.241943,
+     "average execution time of : # (us)#4": 458.880951,
+     "average execution time of : # (us)#5": 461.043701,
+     "average execution time of : # (us)#6": 2758.602295,
+     "average execution time of : # (us)#7": 2754.869629,
+     "average execution time of : # (us)#8": 2763.007812,
+     "average execution time of : # (us)#9": 2760.884033,
+     "average execution time of : # (us)#10": 2760.51416,
+     "average execution time of : # (us)#11": 534.31543,
+     "average execution time of : # (us)#12": 535.997864,
+     "average execution time of : # (us)#13": 461.695343,
+     "average execution time of : # (us)#14": 544.133972,
+     "average execution time of : # (us)#15": 544.151672,
+     "average execution time of : # (us)#16": 2758.358154,
+     "average execution time of : # (us)#17": 2754.034912,
+     "average execution time of : # (us)#18": 3069.333008,
+     "average execution time of : # (us)#19": 2761.654297,
+     "average execution time of : # (us)#20": 2760.306152
     },
-    "wall_s": 28.517570616999933,
-    "output": "INT32 scatter (mul, div, sum, min, max)\nAverage execution time of kernel: 577.974792 (us)\nPASS\n\nAverage execution time of kernel: 555.521118 (us)\nPASS\n\nAverage execution time of kernel: 498.317474 (us)\nPASS\n\nAverage execution time of kernel: 499.006317 (us)\nPASS\n\nAverage execution time of kernel: 498.951447 (us)\nPASS\n\nINT64 scatter (mul, div, sum, min, max)\nAverage execution time of kernel: 2763.003418 (us)\nPASS\n\nAverage execution time of kernel: 2758.038086 (us)\nPASS\n\nAverage execution time of kernel: 2764.375732 (us)\nPASS\n\nAverage execution time of kernel: 2762.211670 (us)\nPASS\n\nAverage execution time of kernel: 2763.265625 (us)\nPASS\n\nFP32 scatter (mul, div, sum, min, max)\nAverage execution time of kernel: 544.633118 (us)\nPASS\n\nAverage execution time of kernel: 545.728699 (us)\nPASS\n\nAverage execution time of kernel: 498.751801 (us)\nPASS\n\nAverage execution time of kernel: 556.180420 (us)\nPASS\n\nAverage execution time of kernel: 556.790283 (us)\nPASS\n\nFP64 scatter (mul, div, sum, min, max)\nAverage execution time of kernel: 2764.224609 (us)\nPASS\n\nAverage execution time of kernel: 2760.441895 (us)\nPASS\n\nAverage execution time of kernel: 3076.218750 (us)\nPASS\n\nAverage execution time of kernel: 2762.708496 (us)\nPASS\n\nAverage execution time of kernel: 2763.492920 (us)\nPASS\n\n"
+    "wall_s": 15.270765930000001,
+    "output": "INT32 scatter (mul, div, sum, min, max)\nAverage execution time of kernel: 551.068298 (us)\nPASS\n\nAverage execution time of kernel: 545.903809 (us)\nPASS\n\nAverage execution time of kernel: 459.241943 (us)\nPASS\n\nAverage execution time of kernel: 458.880951 (us)\nPASS\n\nAverage execution time of kernel: 461.043701 (us)\nPASS\n\nINT64 scatter (mul, div, sum, min, max)\nAverage execution time of kernel: 2758.602295 (us)\nPASS\n\nAverage execution time of kernel: 2754.869629 (us)\nPASS\n\nAverage execution time of kernel: 2763.007812 (us)\nPASS\n\nAverage execution time of kernel: 2760.884033 (us)\nPASS\n\nAverage execution time of kernel: 2760.514160 (us)\nPASS\n\nFP32 scatter (mul, div, sum, min, max)\nAverage execution time of kernel: 534.315430 (us)\nPASS\n\nAverage execution time of kernel: 535.997864 (us)\nPASS\n\nAverage execution time of kernel: 461.695343 (us)\nPASS\n\nAverage execution time of kernel: 544.133972 (us)\nPASS\n\nAverage execution time of kernel: 544.151672 (us)\nPASS\n\nFP64 scatter (mul, div, sum, min, max)\nAverage execution time of kernel: 2758.358154 (us)\nPASS\n\nAverage execution time of kernel: 2754.034912 (us)\nPASS\n\nAverage execution time of kernel: 3069.333008 (us)\nPASS\n\nAverage execution time of kernel: 2761.654297 (us)\nPASS\n\nAverage execution time of kernel: 2760.306152 (us)\nPASS\n\n"
    },
    "sycl": {
     "built": false,
-    "build_log": "warning: Undefined function _Z29__clc_atomic_compare_exchangePU3AS1mmmiii found in /tmp/main-sm_89-a3febe.bc. This may result in runtime errors.\nwarning: Undefined function _Z29__clc_atomic_compare_exchangePU3AS1mmmiii found in /tmp/main-sm_89-a3febe.bc. This may result in runtime errors.\nptxas fatal   : Unresolved extern function '_Z29__clc_atomic_compare_exchangePU3AS1mmmiii'\nllvm-foreach: command failed with error code: 255\nllvm-foreach: command: \"/usr/local/cuda/bin/ptxas\" \"-m64\" \"-O3\" \"--gpu-name\" \"sm_89\" \"--output-file\" \"/tmp/main-sm_89-bf24c6-5cad75.o\" \"/tmp/main-sm_89-e94f0b-6f6fbd.s\"\nptxas fatal   : Unresolved extern function '_Z29__clc_atomic_compare_exchangePU3AS1mmmiii'\nllvm-foreach: command failed with error code: 255\nllvm-foreach: command: \"/usr/local/cuda/bin/ptxas\" \"-m64\" \"-O3\" \"--gpu-name\" \"sm_89\" \"--output-file\" \"/tmp/main-sm_89-bf24c6-a60448.o\" \"/tmp/main-sm_89-e94f0b-80794a.s\"\nclang++: error: ptxas command failed with exit code 255 (use -v to see invocation)\nDPC++ compiler 7.2.0 build based on:\nclang version 23.1.1 (https://github.com/intel/llvm 5680988bb38bd45f13081394fba43588c5f5e395)\nTarget: x86_64-unknown-linux-gnu\nThread model: posix\nInstalledDir: /opt/dpcpp/bin\nclang++: note: diagnostic msg: Error generating preprocessed source(s).\n"
+    "build_log": "warning: Undefined function _Z29__clc_atomic_compare_exchangePU3AS1mmmiii found in /tmp/main-sm_89-b41eb5.bc. This may result in runtime errors.\nwarning: Undefined function _Z29__clc_atomic_compare_exchangePU3AS1mmmiii found in /tmp/main-sm_89-b41eb5.bc. This may result in runtime errors.\nptxas fatal   : Unresolved extern function '_Z29__clc_atomic_compare_exchangePU3AS1mmmiii'\nllvm-foreach: command failed with error code: 255\nllvm-foreach: command: \"/usr/local/cuda/bin/ptxas\" \"-m64\" \"-O3\" \"--gpu-name\" \"sm_89\" \"--output-file\" \"/tmp/main-sm_89-2f74c1-b97a55.o\" \"/tmp/main-sm_89-24de4b-5d94f9.s\"\nptxas fatal   : Unresolved extern function '_Z29__clc_atomic_compare_exchangePU3AS1mmmiii'\nllvm-foreach: command failed with error code: 255\nllvm-foreach: command: \"/usr/local/cuda/bin/ptxas\" \"-m64\" \"-O3\" \"--gpu-name\" \"sm_89\" \"--output-file\" \"/tmp/main-sm_89-2f74c1-349971.o\" \"/tmp/main-sm_89-24de4b-826453.s\"\nclang++: error: ptxas command failed with exit code 255 (use -v to see invocation)\nDPC++ compiler 7.2.0 build based on:\nclang version 23.1.1 (https://github.com/intel/llvm 5680988bb38bd45f13081394fba43588c5f5e395)\nTarget: x86_64-unknown-linux-gnu\nThread model: posix\nInstalledDir: /opt/dpcpp/bin\nclang++: note: diagnostic msg: Error generating preprocessed source(s).\n"
    },
    "cu2sycl": {
     "built": true,
@@ -8084,31 +8084,31 @@
     ],
     "timed_out": false,
     "metrics": {
-     "average execution time of : # (us)": 21091.886719,
-     "average execution time of : # (us)#2": 21079.136719,
-     "average execution time of : # (us)#3": 21003.498047,
-     "average execution time of : # (us)#4": 21005.382812,
-     "average execution time of : # (us)#5": 20969.255859,
-     "average execution time of : # (us)#6": 22721.595703,
-     "average execution time of : # (us)#7": 22723.126953,
-     "average execution time of : # (us)#8": 22709.150391,
-     "average execution time of : # (us)#9": 22712.822266,
-     "average execution time of : # (us)#10": 22706.447266,
-     "average execution time of : # (us)#11": 21048.935547,
-     "average execution time of : # (us)#12": 21050.910156,
-     "average execution time of : # (us)#13": 20943.958984,
-     "average execution time of : # (us)#14": 21039.898438,
-     "average execution time of : # (us)#15": 21041.554688,
-     "average execution time of : # (us)#16": 22740.800781,
-     "average execution time of : # (us)#17": 22711.115234,
-     "average execution time of : # (us)#18": 22710.410156,
-     "average execution time of : # (us)#19": 22708.935547,
-     "average execution time of : # (us)#20": 22707.570312
+     "average execution time of : # (us)": 21182.544922,
+     "average execution time of : # (us)#2": 21165.320312,
+     "average execution time of : # (us)#3": 21055.050781,
+     "average execution time of : # (us)#4": 21054.546875,
+     "average execution time of : # (us)#5": 21051.542969,
+     "average execution time of : # (us)#6": 22785.617188,
+     "average execution time of : # (us)#7": 22792.132812,
+     "average execution time of : # (us)#8": 22787.072266,
+     "average execution time of : # (us)#9": 22789.539062,
+     "average execution time of : # (us)#10": 22785.089844,
+     "average execution time of : # (us)#11": 21163.216797,
+     "average execution time of : # (us)#12": 21160.091797,
+     "average execution time of : # (us)#13": 21051.722656,
+     "average execution time of : # (us)#14": 21163.283203,
+     "average execution time of : # (us)#15": 21159.427734,
+     "average execution time of : # (us)#16": 22792.046875,
+     "average execution time of : # (us)#17": 22784.564453,
+     "average execution time of : # (us)#18": 22786.724609,
+     "average execution time of : # (us)#19": 22791.730469,
+     "average execution time of : # (us)#20": 22786.664062
     },
-    "wall_s": 70.95085990900009,
-    "output": "INT32 scatter (mul, div, sum, min, max)\nAverage execution time of kernel: 21091.886719 (us)\nPASS\n\nAverage execution time of kernel: 21079.136719 (us)\nPASS\n\nAverage execution time of kernel: 21003.498047 (us)\nPASS\n\nAverage execution time of kernel: 21005.382812 (us)\nPASS\n\nAverage execution time of kernel: 20969.255859 (us)\nPASS\n\nINT64 scatter (mul, div, sum, min, max)\nAverage execution time of kernel: 22721.595703 (us)\nPASS\n\nAverage execution time of kernel: 22723.126953 (us)\nPASS\n\nAverage execution time of kernel: 22709.150391 (us)\nPASS\n\nAverage execution time of kernel: 22712.822266 (us)\nPASS\n\nAverage execution time of kernel: 22706.447266 (us)\nPASS\n\nFP32 scatter (mul, div, sum, min, max)\nAverage execution time of kernel: 21048.935547 (us)\nPASS\n\nAverage execution time of kernel: 21050.910156 (us)\nPASS\n\nAverage execution time of kernel: 20943.958984 (us)\nPASS\n\nAverage execution time of kernel: 21039.898438 (us)\nPASS\n\nAverage execution time of kernel: 21041.554688 (us)\nPASS\n\nFP64 scatter (mul, div, sum, min, max)\nAverage execution time of kernel: 22740.800781 (us)\nPASS\n\nAverage execution time of kernel: 22711.115234 (us)\nPASS\n\nAverage execution time of kernel: 22710.410156 (us)\nPASS\n\nAverage execution time of kernel: 22708.935547 (us)\nPASS\n\nAverage execution time of kernel: 22707.570312 (us)\nPASS\n\n"
+    "wall_s": 53.95252373699999,
+    "output": "INT32 scatter (mul, div, sum, min, max)\nAverage execution time of kernel: 21182.544922 (us)\nPASS\n\nAverage execution time of kernel: 21165.320312 (us)\nPASS\n\nAverage execution time of kernel: 21055.050781 (us)\nPASS\n\nAverage execution time of kernel: 21054.546875 (us)\nPASS\n\nAverage execution time of kernel: 21051.542969 (us)\nPASS\n\nINT64 scatter (mul, div, sum, min, max)\nAverage execution time of kernel: 22785.617188 (us)\nPASS\n\nAverage execution time of kernel: 22792.132812 (us)\nPASS\n\nAverage execution time of kernel: 22787.072266 (us)\nPASS\n\nAverage execution time of kernel: 22789.539062 (us)\nPASS\n\nAverage execution time of kernel: 22785.089844 (us)\nPASS\n\nFP32 scatter (mul, div, sum, min, max)\nAverage execution time of kernel: 21163.216797 (us)\nPASS\n\nAverage execution time of kernel: 21160.091797 (us)\nPASS\n\nAverage execution time of kernel: 21051.722656 (us)\nPASS\n\nAverage execution time of kernel: 21163.283203 (us)\nPASS\n\nAverage execution time of kernel: 21159.427734 (us)\nPASS\n\nFP64 scatter (mul, div, sum, min, max)\nAverage execution time of kernel: 22792.046875 (us)\nPASS\n\nAverage execution time of kernel: 22784.564453 (us)\nPASS\n\nAverage execution time of kernel: 22786.724609 (us)\nPASS\n\nAverage execution time of kernel: 22791.730469 (us)\nPASS\n\nAverage execution time of kernel: 22786.664062 (us)\nPASS\n\n"
    },
-   "gpu": "NVIDIA L4, 610.57.04"
+   "gpu": "NVIDIA L4, 620.70.06"
   },
   {
    "name": "schur-complement",
@@ -8690,10 +8690,10 @@
     ],
     "timed_out": false,
     "metrics": {
-     "average execution time of stddev : # (s)": 0.018344
+     "average execution time of stddev : # (s)": 0.018329
     },
-    "wall_s": 22.634616811,
-    "output": "Average execution time of stddev kernels: 0.018344 (s)\nPASS\n"
+    "wall_s": 38.580521126,
+    "output": "Average execution time of stddev kernels: 0.018329 (s)\nPASS\n"
    },
    "sycl": {
     "built": true,
@@ -8704,10 +8704,10 @@
     ],
     "timed_out": false,
     "metrics": {
-     "average execution time of stddev : # (s)": 0.220695
+     "average execution time of stddev : # (s)": 0.220763
     },
-    "wall_s": 42.71540345800008,
-    "output": "Average execution time of stddev kernels: 0.220695 (s)\nPASS\n"
+    "wall_s": 61.20123794,
+    "output": "Average execution time of stddev kernels: 0.220763 (s)\nPASS\n"
    },
    "cu2sycl": {
     "built": true,
@@ -8718,12 +8718,12 @@
     ],
     "timed_out": false,
     "metrics": {
-     "average execution time of stddev : # (s)": 0.018396
+     "average execution time of stddev : # (s)": 0.0184
     },
-    "wall_s": 23.875471105999964,
-    "output": "Average execution time of stddev kernels: 0.018396 (s)\nPASS\n"
+    "wall_s": 35.790542285000015,
+    "output": "Average execution time of stddev kernels: 0.018400 (s)\nPASS\n"
    },
-   "gpu": "NVIDIA L4, 620.70.06"
+   "gpu": "NVIDIA L4, 610.57.04"
   },
   {
    "name": "stencil1d",
@@ -9156,10 +9156,10 @@
     ],
     "timed_out": false,
     "metrics": {
-     "average raycast time: # ms": 0.262
+     "average raycast time: # ms": 0.255
     },
-    "wall_s": 1.277873244000034,
-    "output": "Spheres=12  Image=1280x720  Reps=1000\nSparse volume: 22930 active blocks out of 262144 (8.7% occupancy)\nReference: 75380 / 921600 pixels hit a surface\nRaycast: PASS\nAverage Raycast time: 0.262 ms\n"
+    "wall_s": 1.045959421,
+    "output": "Spheres=12  Image=1280x720  Reps=1000\nSparse volume: 22930 active blocks out of 262144 (8.7% occupancy)\nReference: 75380 / 921600 pixels hit a surface\nRaycast: PASS\nAverage Raycast time: 0.256 ms\n"
    },
    "sycl": {
     "built": true,
@@ -9171,10 +9171,10 @@
     ],
     "timed_out": false,
     "metrics": {
-     "average raycast time: # ms": 0.286
+     "average raycast time: # ms": 0.284
     },
-    "wall_s": 1.3417522129999497,
-    "output": "Spheres=12  Image=1280x720  Reps=1000\nSparse volume: 22930 active blocks out of 262144 (8.7% occupancy)\nReference: 75380 / 921600 pixels hit a surface\nRaycast: PASS\nAverage Raycast time: 0.286 ms\n"
+    "wall_s": 1.1147171159999996,
+    "output": "Spheres=12  Image=1280x720  Reps=1000\nSparse volume: 22930 active blocks out of 262144 (8.7% occupancy)\nReference: 75380 / 921600 pixels hit a surface\nRaycast: PASS\nAverage Raycast time: 0.284 ms\n"
    },
    "cu2sycl": {
     "built": true,
@@ -9186,12 +9186,12 @@
     ],
     "timed_out": false,
     "metrics": {
-     "average raycast time: # ms": 0.301
+     "average raycast time: # ms": 0.302
     },
-    "wall_s": 1.4040278830000261,
-    "output": "Spheres=12  Image=1280x720  Reps=1000\nSparse volume: 22930 active blocks out of 262144 (8.7% occupancy)\nReference: 75380 / 921600 pixels hit a surface\nRaycast: PASS\nAverage Raycast time: 0.301 ms\n"
+    "wall_s": 1.156537021,
+    "output": "Spheres=12  Image=1280x720  Reps=1000\nSparse volume: 22930 active blocks out of 262144 (8.7% occupancy)\nReference: 75380 / 921600 pixels hit a surface\nRaycast: PASS\nAverage Raycast time: 0.302 ms\n"
    },
-   "gpu": "NVIDIA L4, 610.57.04"
+   "gpu": "NVIDIA L4, 620.70.06"
   },
   {
    "name": "tensorAccessor",
@@ -9866,7 +9866,7 @@
    "cuda": {
     "built": true,
     "build_log": "",
-    "passed": true,
+    "passed": false,
     "rc": [
      0,
      0
@@ -9875,13 +9875,13 @@
     "metrics": {
      "average execution time of compute_tendencies (# ): # (us)": 7.0
     },
-    "wall_s": 14.146142549999922,
-    "output": "Grid: 256 x 256 x 64 (interior), WENO order 9, halo 5\nImmersed building: 65536 / 4194304 cells (1.6%)\nAverage execution time of compute_tendencies (7 kernels): 12711.107780 (us)\nMax relative error: 1.947594e+00 (1861 / 20971520 elements exceed 1e-2)\nFAIL\n"
+    "wall_s": 14.186066093,
+    "output": "Grid: 256 x 256 x 64 (interior), WENO order 9, halo 5\nImmersed building: 65536 / 4194304 cells (1.6%)\nAverage execution time of compute_tendencies (7 kernels): 12110.741420 (us)\nMax relative error: 1.947594e+00 (1861 / 20971520 elements exceed 1e-2)\nFAIL\n"
    },
    "sycl": {
     "built": true,
     "build_log": "",
-    "passed": true,
+    "passed": false,
     "rc": [
      0,
      0
@@ -9890,13 +9890,13 @@
     "metrics": {
      "average execution time of compute_tendencies (# ): # (us)": 7.0
     },
-    "wall_s": 13.57854469599988,
-    "output": "Grid: 256 x 256 x 64 (interior), WENO order 9, halo 5\nImmersed building: 65536 / 4194304 cells (1.6%)\nAverage execution time of compute_tendencies (7 kernels): 12693.975230 (us)\nMax relative error: 1.947597e+00 (1097 / 20971520 elements exceed 1e-2)\nFAIL\n"
+    "wall_s": 13.493266442000003,
+    "output": "Grid: 256 x 256 x 64 (interior), WENO order 9, halo 5\nImmersed building: 65536 / 4194304 cells (1.6%)\nAverage execution time of compute_tendencies (7 kernels): 12000.040030 (us)\nMax relative error: 1.947597e+00 (1097 / 20971520 elements exceed 1e-2)\nFAIL\n"
    },
    "cu2sycl": {
     "built": true,
     "build_log": "",
-    "passed": true,
+    "passed": false,
     "rc": [
      0,
      0
@@ -9905,8 +9905,8 @@
     "metrics": {
      "average execution time of compute_tendencies (# ): # (us)": 7.0
     },
-    "wall_s": 13.265388295000093,
-    "output": "Grid: 256 x 256 x 64 (interior), WENO order 9, halo 5\nImmersed building: 65536 / 4194304 cells (1.6%)\nAverage execution time of compute_tendencies (7 kernels): 12642.668090 (us)\nMax relative error: 1.947597e+00 (1097 / 20971520 elements exceed 1e-2)\nFAIL\n"
+    "wall_s": 13.496951351999996,
+    "output": "Grid: 256 x 256 x 64 (interior), WENO order 9, halo 5\nImmersed building: 65536 / 4194304 cells (1.6%)\nAverage execution time of compute_tendencies (7 kernels): 12190.139060 (us)\nMax relative error: 1.947597e+00 (1097 / 20971520 elements exceed 1e-2)\nFAIL\n"
    },
    "gpu": "NVIDIA L4, 610.57.04"
   },

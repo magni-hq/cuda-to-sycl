@@ -74,7 +74,7 @@ class Function:
 
     def param_ranges(self) -> list[tuple[int, int]]:
         f = self.file
-        parts = f.split_commas(self.lparen + 1, self.rparen)
+        parts = _split_params(f, self.lparen + 1, self.rparen)
         if len(parts) == 1 and parts[0][0] == parts[0][1]:
             return []
         if len(parts) == 1 and f.compact(*parts[0]) == "void":
@@ -278,6 +278,33 @@ def _scan_scope(f: SourceFile, u: Unit, a: int, b: int, in_class: bool, qual: st
             decl_start = p
             continue
         p += 1
+
+
+def _split_params(f: SourceFile, a: int, b: int) -> list[tuple[int, int]]:
+    """Split a parameter list at top-level commas, treating 'Name<...>' as a
+    template argument list (commas inside it do not separate parameters)."""
+    out = []
+    start = p = a
+    seen_eq = False
+    while p < b:
+        t = f.t(p)
+        if t in ("(", "[", "{") and p in f.match:
+            p = f.match[p] + 1
+            continue
+        if t == "=":
+            seen_eq = True                 # default argument: '<' may be a comparison
+        if t == "<" and not seen_eq and p > a and (f.is_ident(p - 1) or f.t(p - 1) == "::"):
+            q = f.skip_angles(p)
+            if q <= b:
+                p = q
+                continue
+        if t == ",":
+            out.append((start, p))
+            start = p + 1
+            seen_eq = False
+        p += 1
+    out.append((start, b))
+    return out
 
 
 def _top_level(head: list[str]) -> list[str]:

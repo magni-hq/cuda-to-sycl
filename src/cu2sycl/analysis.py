@@ -81,6 +81,7 @@ class Project:
         self.diags = diags
         self.user_macros: set[str] = set()
         self.device_allocs: set[str] = set()
+        self.ref_params: dict[str, set[int]] = {}
         self.uses_streams = True
         self.funcs: dict[str, list[Function]] = {}
         self.globals: dict[str, GlobalVar] = {}

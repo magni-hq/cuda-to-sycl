@@ -7,17 +7,17 @@ Hosts: NVIDIA L4, 610.57.04, NVIDIA L4, 620.70.06.
 | variant | builds | passes |
 |---|---|---|
 | CUDA (nvcc) | 180/181 | 167/181 |
-| native SYCL (HeCBench port) | 176/181 | 159/181 |
+| native SYCL (HeCBench port) | 176/181 | 158/181 |
 | cu2sycl (from the CUDA program) | 175/181 | 162/181 |
 
-On the **154** benchmarks where all three pass (geomean speed, higher = faster):
+On the **153** benchmarks where all three pass (geomean speed, higher = faster):
 
 | | vs CUDA | vs native SYCL |
 |---|---|---|
-| native SYCL | 0.892× | 1 |
-| cu2sycl | 0.975× | 1.092× |
+| native SYCL | 0.893× | 1 |
+| cu2sycl | 0.978× | 1.094× |
 
-cu2sycl vs native SYCL: faster on 25, within ±3% on 111, slower on 18.
+cu2sycl vs native SYCL: faster on 25, within ±3% on 110, slower on 18.
 
 Ratios come from the timing lines each program prints (kernel / region timers); † marks programs without comparable timer output, where whole-process wall time is used.
 
@@ -38,7 +38,7 @@ Ratios come from the timing lines each program prints (kernel / region timers); 
 | ga | 0.93 | 0.83 |
 | rainflow | 0.93 | 1.02 |
 | expdist | 0.94 | 0.97 |
-| svt | 0.95 | 0.87 |
+| svt | 0.94 | 0.84 |
 | dpid | 0.95 | 0.96 |
 
 ### All benchmarks
@@ -46,7 +46,7 @@ Ratios come from the timing lines each program prints (kernel / region timers); 
 | benchmark | cuda | native SYCL | cu2sycl | SYCL / CUDA | cu2sycl / CUDA | cu2sycl / SYCL |
 |---|---|---|---|---|---|---|
 | ace | PASS | PASS | PASS | 1.04 | 1.05 | 1.00 |
-| adam | PASS | PASS | PASS | 0.74 | 1.27 | 1.72 |
+| adam | PASS | FAIL | PASS | – | 1.27 | – |
 | adv | PASS | PASS | PASS | 0.96 | 0.95 | 0.99 |
 | aidw | PASS | PASS | PASS | 0.97 | 0.96 | 0.99 |
 | aligned-types | PASS | PASS | PASS | 0.99 | 0.99 | 1.00 |
@@ -57,8 +57,8 @@ Ratios come from the timing lines each program prints (kernel / region timers); 
 | atomicIntrinsics | PASS | TIMEOUT | TIMEOUT | – | – | – |
 | atomicPerf | PASS | TIMEOUT | PASS | – | 0.44 | – |
 | atomicReduction | PASS | PASS | PASS | 1.00† | 0.99† | 1.00† |
-| axpby | PASS | PASS | PASS | 0.07 | 0.07 | 1.00 |
-| babelstream | PASS | PASS | PASS | 1.10† | 1.10† | 1.01† |
+| axpby | PASS | PASS | PASS | 0.07 | 0.83 | 11.45 |
+| babelstream | PASS | PASS | PASS | 1.07† | 1.08† | 1.01† |
 | backprop | PASS | PASS | PASS | 1.04 | 23.17 | 22.25 |
 | base64e | PASS | PASS | PASS | 0.94 | 0.94 | 1.00 |
 | bezier-surface | PASS | PASS | PASS | 0.78 | 0.81 | 1.03 |
@@ -130,7 +130,7 @@ Ratios come from the timing lines each program prints (kernel / region timers); 
 | hwt1d | PASS | PASS | PASS | 1.01 | 1.01 | 1.00 |
 | is | PASS | PASS | PASS | 0.44 | 0.47 | 1.07 |
 | iso2dfd | PASS | PASS | PASS | 1.00 | 1.02 | 1.02 |
-| jaccard | PASS | PASS | PASS | 1.01 | 1.03 | 1.02 |
+| jaccard | PASS | PASS | PASS | 1.02 | 1.03 | 1.01 |
 | jacobi | PASS | PASS | PASS | 0.07 | 0.95 | 14.36 |
 | jenkins-hash | PASS | PASS | PASS | 0.97 | 0.98 | 1.00 |
 | kalman | PASS | PASS | PASS | 1.00 | 1.00 | 1.00 |
@@ -169,7 +169,7 @@ Ratios come from the timing lines each program prints (kernel / region timers); 
 | page-rank | PASS | PASS | PASS | 0.95 | 0.86 | 0.91 |
 | particle-diffusion | PASS | PASS | PASS | 1.00 | 1.00 | 1.00 |
 | pathfinder | PASS | PASS | PASS | 0.95 | 1.49 | 1.57 |
-| perlin | PASS | PASS | PASS | 0.92 | 5.35 | 5.84 |
+| perlin | PASS | PASS | PASS | 0.91 | 0.96 | 1.05 |
 | perplexity | PASS | PASS | PASS | 0.89 | 0.89 | 1.00 |
 | pnpoly | PASS | PASS | PASS | 0.97 | 0.96 | 1.00 |
 | pointwise | PASS | PASS | PASS | 0.79 | 0.88 | 1.12 |
@@ -192,7 +192,7 @@ Ratios come from the timing lines each program prints (kernel / region timers); 
 | s8n | PASS | PASS | PASS | 0.98 | 0.98 | 1.00 |
 | scan | TIMEOUT | TIMEOUT | TIMEOUT | – | – | – |
 | scan2 | PASS | PASS | PASS | 1.00 | 1.00 | 1.00 |
-| scatter | PASS | no-build | PASS | – | 0.06 | – |
+| scatter | PASS | no-build | PASS | – | 0.05 | – |
 | schur-complement | PASS | PASS | PASS | 1.00 | 1.00 | 1.00 |
 | score | PASS | PASS | PASS | 1.08 | 0.95 | 0.89 |
 | sdma | PASS | PASS | PASS | 1.04† | 1.03† | 0.99† |
@@ -209,7 +209,7 @@ Ratios come from the timing lines each program prints (kernel / region timers); 
 | stencil3d | PASS | PASS | PASS | 1.00 | 1.00 | 1.00 |
 | storeKVCache | TIMEOUT | FAIL | TIMEOUT | – | – | – |
 | streamPriority | TIMEOUT | TIMEOUT | TIMEOUT | – | – | – |
-| svt | PASS | PASS | PASS | 0.92 | 0.87 | 0.95 |
+| svt | PASS | PASS | PASS | 0.90 | 0.84 | 0.94 |
 | tensorAccessor | PASS | PASS | PASS | 1.00 | 1.00 | 1.00 |
 | tensorT | PASS | PASS | PASS | 1.01 | 1.00 | 1.00 |
 | threadcpy | PASS | PASS | PASS | 0.99 | 0.99 | 1.00 |

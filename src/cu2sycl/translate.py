@@ -230,6 +230,22 @@ class FileTranslator:
             else:
                 rw.replace(q, q + 1, "")
                 self._eat_space_after(q)
+        if fn.is_kernel and fn.name in self.proj.ref_params:
+            params = fn.param_ranges()
+            for i in self.proj.ref_params[fn.name]:
+                if i >= len(params):
+                    continue
+                a, b = params[i]
+                name_p = _param_name_pos(f, a, b)
+                if name_p is None:
+                    continue
+                tnames = {tp.name for tp in fn.tparams}
+                ty = [f.t(x) for x in range(a, name_p) if f.t(x) not in ("const", "struct", "class", "typename")]
+                if len(ty) == 1 and ty[0] in tnames:
+                    rw.insert_before(name_p, "&")          # deduced template type: T&
+                else:
+                    # by value when small, by reference to the staged copy when large
+                    rw.replace(a, name_p, lambda r, a=a, name_p=name_p: f"cu2sycl::arg_t<{r(a, name_p).strip()}>")
         if not fn.is_device_code:
             return
         imps = self.proj.implicit_of(fn.name)
@@ -1195,9 +1211,16 @@ class FileTranslator:
             q, is_default = self._stream(ctx, f, ln.cfg[3] if len(ln.cfg) > 3 else None)
             kargs: list[str] = []
             n_user = len(ln.args)
+            staged_ix = self.proj.ref_params.get(kname, set())
             for i, (a, b2) in enumerate(ln.args):
                 txt = r(a, b2)
-                if self._needs_hoist(a, b2, locals_):
+                if i in staged_ix and i < len(pnames):
+                    # large by-value structs are slow kernel arguments in DPC++: pass a
+                    # device copy instead (small ones pass through unchanged)
+                    nm = f"{pnames[i]}_arg"
+                    hoist.append(f"auto {nm} = cu2sycl::stage({q}, {txt});")
+                    kargs.append(f"cu2sycl::unstage({nm})")
+                elif self._needs_hoist(a, b2, locals_):
                     nm = f"{pnames[i]}_arg" if i < len(pnames) else f"arg{i}_"
                     hoist.append(f"auto {nm} = {txt};")
                     kargs.append(nm)
@@ -1463,6 +1486,7 @@ def translate_sources(sources: dict[str, str], opts: Options | None = None,
     proj = Project(units, opts, diags)
     proj.user_macros = defined_names(sources) - expanded
     _device_allocs(proj)
+    _ref_params(proj, sources)
     _macro_facts(proj)
     proj.run()
     _item_names(proj)
@@ -1496,6 +1520,143 @@ def _device_allocs(proj: Project) -> None:
                     names.add(f.t(q))
     proj.device_allocs = names
     proj.uses_streams = streams
+
+
+def _param_name_pos(f: SourceFile, a: int, b: int) -> int | None:
+    end = b
+    for p in range(a, b):
+        if f.t(p) == "=":
+            end = p
+            break
+    for p in range(end - 1, a - 1, -1):
+        if f.is_ident(p) and f.t(p) not in TYPE_KEYWORDS:
+            return p
+    return None
+
+
+_ASSIGN = {"=", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<=", ">>=", "++", "--"}
+
+
+def _ref_params(proj: Project, sources: dict[str, str]) -> None:
+    """Kernel parameters passed by value whose type is a project class or a
+    template type parameter, and which the kernel never modifies: these become
+    'const T&' and their launch arguments are staged (cu2sycl::stage), because
+    DPC++ launch cost grows with the byte size of kernel arguments."""
+    classes = {m.group(2) for t in sources.values()
+               for m in re.finditer(r"\b(struct|class)\s+([A-Za-z_]\w*)\s*(?:final\s*)?[:{<]", t)}
+    out: dict[str, set[int]] = {}
+    for name, fns in proj.funcs.items():
+        defs = [d for d in fns if d.body and d.is_kernel]
+        if len(defs) != 1 or len(fns) > 1 and any(d.is_kernel != defs[0].is_kernel for d in fns):
+            continue
+        k = defs[0]
+        f = k.file
+        tparams = {tp.name for tp in k.tparams}
+        ix = set()
+        for i, (a, b) in enumerate(k.param_ranges()):
+            toks = [f.t(p) for p in range(a, b)]
+            if any(t in ("*", "&", "&&", "[", "(", "=", "...", "volatile") for t in toks):
+                continue
+            name_p = _param_name_pos(f, a, b)
+            if name_p is None or name_p == a:
+                continue
+            ty = [t for t in toks[: name_p - a] if t not in ("const", "struct", "class", "typename")]
+            base = ty[-1] if ty else ""
+            if ty and ty[-1] == ">":                     # Foo<...>: name before '<'
+                depth = 0
+                for t in reversed(ty):
+                    depth += t == ">"
+                    depth -= t == "<"
+                    if depth == 0 and t not in ("<", ">"):
+                        base = t
+                        break
+            if not (base in classes or base in tparams and len(ty) == 1):
+                continue
+            if base in tparams and base not in classes and _scalar_targ(proj, name, k, base):
+                continue                                     # e.g. index_t = int
+            pname = f.t(name_p)
+            if _modified(f, k.body, pname, proj, set(k.param_names())):
+                continue
+            ix.add(i)
+        if ix:
+            out[name] = ix
+    proj.ref_params = out
+
+
+_SCALARS = {"int", "unsigned", "long", "short", "char", "float", "double", "bool", "size_t",
+            "int64_t", "uint64_t", "int32_t", "uint32_t", "int16_t", "uint16_t", "int8_t",
+            "uint8_t", "unsigned int", "long long", "unsigned long long", "unsigned long"}
+
+
+def _scalar_targ(proj: Project, kname: str, k, tparam: str) -> bool:
+    """Is template parameter 'tparam' of kernel k bound to a scalar type at a launch?"""
+    names = [tp.name for tp in k.tparams]
+    j = names.index(tparam)
+    for ln in proj.launches:
+        if ln.callee == kname and ln.targs is not None and j < len(ln.targs):
+            if " ".join(ln.targs[j].split()) in _SCALARS:
+                return True
+    return False
+
+
+def _modified(f: SourceFile, body: tuple[int, int], name: str, proj: Project | None = None,
+              fn_params: set[str] | None = None, depth: int = 0) -> bool:
+    """Could the object 'name' be written in this body (directly, through a
+    member/subscript, or by a callee that takes it by non-const reference)?"""
+    if depth > 4:
+        return True
+    lb, rb = body
+    fn_params = fn_params or set()
+    for p in range(lb + 1, rb):
+        if f.t(p) != name or f.t(p - 1) in (".", "->", "::"):
+            continue
+        if f.t(p - 1) in ("++", "--", "&"):
+            return True
+        q = p + 1
+        while q < rb and f.t(q) in (".", "[", "->"):        # name.a.b[i] = ...
+            if f.t(q) == "[":
+                q = f.close_of(q) + 1
+            else:
+                q += 2
+        if f.t(q) in _ASSIGN:
+            return True
+        if f.t(q) == "(":                                   # op(x) / s.method(x)
+            return True
+        if f.t(p - 1) in ("(", ",") and f.t(p + 1) in (",", ")"):
+            # whole object passed to a call: inspect the callee's parameter
+            lp, argi, d = p - 1, 0, 0
+            while lp > lb:
+                t = f.t(lp)
+                if t in (")", "]", "}"):
+                    d += 1
+                elif t in ("(", "[", "{"):
+                    if d == 0:
+                        break
+                    d -= 1
+                elif t == "," and d == 0:
+                    argi += 1
+                lp -= 1
+            if f.t(lp) != "(" or not f.is_ident(lp - 1) or proj is None:
+                return True
+            callee = f.t(lp - 1)
+            if callee in fn_params:
+                callee = "operator()"
+            defs = [d_ for d_ in proj.funcs.get(callee, []) if d_.body]
+            if not defs:
+                return True
+            for d_ in defs:
+                prs = d_.param_ranges()
+                if argi >= len(prs):
+                    continue
+                a, b = prs[argi]
+                toks = [d_.file.t(x) for x in range(a, b)]
+                if "&" not in toks or "const" in toks:
+                    continue                                 # by value or const&
+                pn = _param_name_pos(d_.file, a, b)
+                if pn is None or _modified(d_.file, d_.body, d_.file.t(pn), proj,
+                                           set(d_.param_names()), depth + 1):
+                    return True
+    return False
 
 
 def _externals(proj: Project) -> None:
