@@ -1,0 +1,95 @@
+"""Command-line driver:  cu2sycl [options] <files or dirs> -o <outdir>"""
+from __future__ import annotations
+
+import argparse
+import json
+import shutil
+import sys
+import time
+from pathlib import Path
+
+from . import __version__
+from .analysis import Options
+from .translate import translate_sources
+
+CUDA_EXTS = {".cu", ".cuh"}
+CXX_EXTS = {".h", ".hpp", ".hh", ".cpp", ".cc", ".cxx", ".inl"}
+RUNTIME_DIR = Path(__file__).parent / "runtime"
+
+
+def _collect(inputs: list[str]) -> tuple[Path, list[Path]]:
+    files: list[Path] = []
+    roots: list[Path] = []
+    for s in inputs:
+        p = Path(s)
+        if p.is_dir():
+            roots.append(p)
+            files += sorted(x for x in p.rglob("*") if x.suffix.lower() in CUDA_EXTS | CXX_EXTS)
+        elif p.is_file():
+            roots.append(p.parent)
+            files.append(p)
+        else:
+            raise SystemExit(f"cu2sycl: no such file or directory: {s}")
+    import os
+    root = Path(os.path.commonpath([str(r.resolve()) for r in roots])) if roots else Path.cwd()
+    return root, files
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="cu2sycl", description="Translate CUDA sources to SYCL 2020.")
+    ap.add_argument("inputs", nargs="+", help=".cu/.cuh files or directories")
+    ap.add_argument("-o", "--out", default="sycl_out", help="output directory (default: sycl_out)")
+    ap.add_argument("--stdout", action="store_true", help="print the translation of a single file")
+    ap.add_argument("--index-type", choices=["faithful", "native"], default="faithful",
+                    help="faithful: thread indices are 32-bit unsigned like CUDA; native: size_t")
+    ap.add_argument("--warp", choices=["faithful", "fast"], default="faithful",
+                    help="faithful: CUDA-exact out-of-range shuffle semantics; fast: raw SYCL group ops")
+    ap.add_argument("--shared", choices=["accessor", "group-local"], default="accessor",
+                    help="__shared__ arrays: hoist to local_accessor (portable) or group_local_memory (extension)")
+    ap.add_argument("--no-peephole", action="store_true", help="disable global-id idiom recognition")
+    ap.add_argument("--no-nd-inference", action="store_true", help="always use 3-D nd_items")
+    ap.add_argument("--no-comments", action="store_true", help="do not emit diagnostic comments")
+    ap.add_argument("--report", help="write a JSON migration report to this file")
+    ap.add_argument("--no-runtime", action="store_true", help="do not copy cu2sycl/runtime.hpp to the output")
+    ap.add_argument("-q", "--quiet", action="store_true")
+    ap.add_argument("--version", action="version", version=f"cu2sycl {__version__}")
+    a = ap.parse_args(argv)
+
+    opts = Options(index_type=a.index_type, warp=a.warp, shared=a.shared,
+                   peephole=not a.no_peephole, nd1=not a.no_nd_inference, comments=not a.no_comments)
+    root, files = _collect(a.inputs)
+    t0 = time.perf_counter()
+    sources = {str(p): p.read_text(encoding="utf-8", errors="surrogateescape") for p in files}
+    results, diags = translate_sources(sources, opts)
+    dt = time.perf_counter() - t0
+
+    if a.stdout:
+        for r in results:
+            sys.stdout.write(r.text)
+    else:
+        out = Path(a.out)
+        for r in results:
+            rel = r.out_path.resolve().relative_to(root) if r.out_path.resolve().is_relative_to(root) else Path(r.out_path.name)
+            dst = out / rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            dst.write_text(r.text, encoding="utf-8", errors="surrogateescape", newline="")
+        if not a.no_runtime:
+            shutil.copytree(RUNTIME_DIR, out / "include", dirs_exist_ok=True)
+    if not a.quiet:
+        for d in diags.items:
+            if d.level != "note":
+                print(d, file=sys.stderr)
+        print(f"cu2sycl: {len(results)} file(s) in {dt * 1000:.1f} ms, "
+              f"{diags.count('error')} error(s), {diags.count('warning')} warning(s), "
+              f"{diags.count('note')} note(s)", file=sys.stderr)
+    if a.report:
+        Path(a.report).write_text(json.dumps({
+            "files": [str(r.path) for r in results],
+            "seconds": dt,
+            "diagnostics": [d.__dict__ for d in diags.items],
+        }, indent=2))
+    return 1 if diags.count("error") else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

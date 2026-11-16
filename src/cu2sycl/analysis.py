@@ -1,0 +1,374 @@
+"""Project-wide semantic analysis.
+
+Computes, for every device function, the *implicit parameters* it needs in
+SYCL (the nd_item, hoisted ``__shared__`` arrays, the dynamic shared-memory
+buffer, device symbols), propagated transitively through the device call
+graph, and the ND-range dimensionality of every kernel.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+import re
+
+from .diagnostics import Diagnostics
+from .parse import Function, GlobalVar, Launch, SharedDecl, Unit
+from .source import SourceFile
+from .tables import ATOMICS, COMPONENT, FENCES, INDEX_BUILTINS, LEGACY_SHUFFLES, SHUFFLES
+
+WARP_FUNCS = set(SHUFFLES) | set(LEGACY_SHUFFLES) | {
+    "__ballot_sync", "__any_sync", "__all_sync", "__ballot", "__any", "__all", "__syncwarp",
+    "__activemask", "__reduce_add_sync", "__reduce_min_sync", "__reduce_max_sync",
+    "__reduce_and_sync", "__reduce_or_sync", "__reduce_xor_sync", "__match_any_sync"}
+GROUP_FUNCS = {"__syncthreads", "__syncthreads_count", "__syncthreads_and", "__syncthreads_or",
+               "__barrier_sync"}
+
+
+@dataclass
+class Options:
+    index_type: str = "faithful"     # 'faithful' (unsigned int, CUDA wraparound) | 'native' (size_t)
+    warp: str = "faithful"           # 'faithful' (CUDA-exact shuffles) | 'fast' (raw SYCL)
+    shared: str = "accessor"         # 'accessor' (hoist to local_accessor) | 'group-local'
+    peephole: bool = True            # global-id / global-range idiom recognition
+    nd1: bool = True                 # infer 1-D/2-D nd_ranges when possible
+    sg_size: int = 32
+    comments: bool = True            # emit cu2sycl review comments inline
+
+
+@dataclass
+class Implicit:
+    kind: str                      # 'item' | 'smem' | 'dyn' | 'sym'
+    key: str                       # unique key
+    shared: SharedDecl | None = None
+    sym: GlobalVar | None = None
+
+    def param_name(self, fn_qual: str) -> str:
+        if self.kind == "item":
+            return "item"
+        if self.kind == "dyn":
+            return "dyn_smem"
+        if self.kind == "sym":
+            return self.sym.name
+        sd = self.shared
+        if sd.owner.qualname == fn_qual:
+            return sd.name
+        return f"{_ident(sd.owner.name)}_{sd.name}"
+
+
+def _ident(s: str) -> str:
+    return re.sub(r"\W", "_", s)
+
+
+@dataclass
+class FnFacts:
+    fn: Function
+    dims_used: int = 0
+    uses_item: bool = False
+    uses_sg: bool = False
+    calls: set[str] = field(default_factory=set)
+    shared: list[SharedDecl] = field(default_factory=list)
+    syms: set[str] = field(default_factory=set)
+    dyn: bool = False
+
+
+class Project:
+    def __init__(self, units: list[Unit], opts: Options, diags: Diagnostics):
+        self.units = units
+        self.opts = opts
+        self.diags = diags
+        self.funcs: dict[str, list[Function]] = {}
+        self.globals: dict[str, GlobalVar] = {}
+        self.launches: list[Launch] = []
+        self.shared: list[SharedDecl] = []
+        for u in units:
+            for fn in u.functions:
+                self.funcs.setdefault(fn.name, []).append(fn)
+            for g in u.globals:
+                if g.name not in self.globals or not g.is_extern:
+                    self.globals[g.name] = g
+            self.launches += u.launches
+            self.shared += u.shared
+        self.device_names = {n for n, fs in self.funcs.items() if any(f.is_device_code for f in fs)}
+        self.kernel_names = {n for n, fs in self.funcs.items() if any(f.is_kernel for f in fs)}
+        self.facts: dict[str, FnFacts] = {}
+        self.implicits: dict[str, list[Implicit]] = {}
+        self.dims: dict[str, int] = {}          # function name -> nd_item dimensionality
+        self.sg_required: dict[str, bool] = {}  # function name -> needs sub-group size 32
+        self.hoisted: set[str] = set()          # SharedDecl keys hoisted to local_accessor
+        self.dim3_names: dict[SourceFile, set[str]] = {}
+
+    # ------------------------------------------------------------------
+    def run(self) -> None:
+        for name in self.device_names:
+            for fn in self.funcs[name]:
+                if fn.body and fn.is_device_code:
+                    self._facts(fn)
+        self._decide_hoisting()
+        self._propagate()
+        self._dimensions()
+
+    # ------------------------------------------------------------------
+    def _facts(self, fn: Function) -> None:
+        f = fn.file
+        ff = self.facts.get(fn.name)
+        if ff is None:
+            ff = self.facts[fn.name] = FnFacts(fn)
+        lb, rb = fn.body
+        locals_ = set(fn.param_names())
+        for p in range(lb + 1, rb):
+            s = f.t(p)
+            if not f.is_ident(p):
+                continue
+            prev = f.t(p - 1)
+            if prev in (".", "->", "::"):
+                continue
+            if s in INDEX_BUILTINS and f.t(p + 1) == "." and f.t(p + 2) in COMPONENT:
+                ff.uses_item = True
+                ff.dims_used = max(ff.dims_used, COMPONENT[f.t(p + 2)] + 1)
+            elif s in GROUP_FUNCS:
+                ff.uses_item = True
+            elif s in WARP_FUNCS or s == "warpSize":
+                if s != "warpSize":
+                    ff.uses_item = True
+                ff.uses_sg = True
+            elif s in self.device_names and s != fn.name and (f.t(p + 1) == "(" or f.t(p + 1) == "<"):
+                ff.calls.add(s)
+            elif s in self.globals and s not in locals_ and f.t(p + 1) != "(":
+                ff.syms.add(s)
+            elif s == fn.name and f.t(p + 1) == "(":
+                ff.calls.add(s)  # recursion – harmless
+        for sd in self.shared:
+            if sd.owner is fn:
+                if sd.is_extern:
+                    ff.dyn = True
+                else:
+                    ff.shared.append(sd)
+
+    def _decide_hoisting(self) -> None:
+        launch_files: dict[str, set[SourceFile]] = {}
+        explicit: dict[str, bool] = {}
+        for ln in self.launches:
+            launch_files.setdefault(ln.callee, set()).add(ln.file)
+            explicit[ln.callee] = explicit.get(ln.callee, True) and ln.targs is not None
+        # reverse call graph: which kernels reach each device function
+        reach = self._kernels_reaching()
+        for sd in self.shared:
+            if sd.is_extern:
+                continue
+            owner = sd.owner
+            ok = self.opts.shared == "accessor"
+            tnames = {tp.name for tp in owner.tparams}
+            dep = bool(tnames) and _mentions(sd.type_text + " " + " ".join(sd.dims), tnames)
+            if dep and (not owner.is_kernel or not explicit.get(owner.name, False)):
+                ok = False
+            for k in reach.get(owner.name, set()):
+                files = launch_files.get(k, set())
+                kdefs = [d for d in self.funcs.get(k, []) if d.body]
+                if any(fl is not (kdefs[0].file if kdefs else None) for fl in files):
+                    ok = False  # launched from another translation unit
+            if any(d.file is not owner.file for d in self.funcs.get(owner.name, []) if d.body is None) \
+                    and not owner.is_kernel:
+                pass
+            if ok:
+                self.hoisted.add(sd.key)
+            else:
+                if self.opts.shared == "accessor":
+                    why = ("its size depends on template parameters that are not explicit at every launch"
+                           if dep else "its kernel is launched from another translation unit")
+                    self.diags.note(owner.file, sd.stmt[0], "SHM-GROUPLOCAL",
+                                    f"__shared__ '{sd.name}' allocated with group_local_memory because {why}")
+                # needs the group -> item
+                self.facts[owner.name].uses_item = True
+
+    def _kernels_reaching(self) -> dict[str, set[str]]:
+        reach: dict[str, set[str]] = {}
+        for k in self.kernel_names:
+            stack = [k]
+            seen = set()
+            while stack:
+                n = stack.pop()
+                if n in seen:
+                    continue
+                seen.add(n)
+                reach.setdefault(n, set()).add(k)
+                ff = self.facts.get(n)
+                if ff:
+                    stack.extend(ff.calls)
+        return reach
+
+    def _propagate(self) -> None:
+        own: dict[str, list[Implicit]] = {}
+        for name, ff in self.facts.items():
+            lst: list[Implicit] = []
+            if ff.uses_item:
+                lst.append(Implicit("item", "item"))
+            for sd in ff.shared:
+                if sd.key in self.hoisted:
+                    lst.append(Implicit("smem", sd.key, shared=sd))
+            if ff.dyn:
+                lst.append(Implicit("dyn", "dyn"))
+            for s in sorted(ff.syms):
+                lst.append(Implicit("sym", "sym:" + s, sym=self.globals[s]))
+            own[name] = lst
+            self.sg_required[name] = ff.uses_sg
+        result = {n: list(v) for n, v in own.items()}
+        changed = True
+        while changed:
+            changed = False
+            for name, ff in self.facts.items():
+                keys = {i.key for i in result[name]}
+                for c in sorted(ff.calls):
+                    for imp in result.get(c, []):
+                        if imp.key not in keys:
+                            result[name].append(imp)
+                            keys.add(imp.key)
+                            changed = True
+                    if self.sg_required.get(c) and not self.sg_required[name]:
+                        self.sg_required[name] = True
+                        changed = True
+        order = {"item": 0, "smem": 1, "dyn": 2, "sym": 3}
+        for name, lst in result.items():
+            lst.sort(key=lambda i: (order[i.kind], i.key))
+            self.implicits[name] = lst
+            for fn in self.funcs[name]:
+                if lst and fn.is_host_device:
+                    self.diags.warn(fn.file, fn.name_p, "HD-IMPLICIT",
+                                    f"__host__ __device__ function '{name}' uses device-only state; "
+                                    "the host overload will not compile")
+
+    # ------------------------------------------------------------------
+    def launch_dims(self, ln: Launch, i: int) -> int:
+        """Dimensionality class (1..3) of launch config expression i."""
+        f = ln.file
+        if i >= len(ln.cfg):
+            return 1
+        a, b = ln.cfg[i]
+        toks = [f.t(p) for p in range(a, b)]
+        if not toks:
+            return 1
+        if toks[0] in ("dim3", "cu2sycl::dim3") and len(toks) > 1 and toks[1] in ("(", "{"):
+            close = f.close_of(a + 1)
+            if close == b - 1:
+                return max(1, len(f.split_commas(a + 2, close)))
+            return 3
+        if "dim3" in toks:
+            return 3
+        d3 = self._dim3_names(f)
+        if len(toks) == 1 and toks[0] in d3:
+            return self._dim3_var_dims(ln, toks[0])
+        for p in range(a, b):
+            if f.is_ident(p) and f.t(p) in d3 and f.t(p - 1) not in (".", "->"):
+                # e.g. 'grid.x' (scalar member) or a dim3-returning call
+                if f.t(p + 1) == "." and f.t(p + 2) in COMPONENT:
+                    continue
+                return 3
+        return 1
+
+    def _dim3_names(self, f: SourceFile) -> set[str]:
+        s = self.dim3_names.get(f)
+        if s is None:
+            s = set()
+            for p in range(len(f.sig) - 1):
+                if f.t(p) == "dim3" and f.is_ident(p + 1):
+                    q = p + 1
+                    s.add(f.t(q))
+                    # 'dim3 a(..), b(..);'
+                    while True:
+                        r = q + 1
+                        if f.t(r) in ("(", "{"):
+                            r = f.close_of(r) + 1
+                        elif f.t(r) == "=":
+                            while f.t(r) not in (",", ";", ")", "") :
+                                if f.t(r) in ("(", "{", "["):
+                                    r = f.close_of(r)
+                                r += 1
+                        if f.t(r) == "," and f.is_ident(r + 1) and f.t(r + 2) in ("(", "{", "=", ",", ";"):
+                            q = r + 1
+                            s.add(f.t(q))
+                            continue
+                        break
+            self.dim3_names[f] = s
+        return s
+
+    def _dim3_var_dims(self, ln: Launch, name: str) -> int:
+        f = ln.file
+        fn = ln.func
+        a, b = (fn.body if fn and fn.body else (0, len(f.sig)))
+        best = None
+        for p in range(a, b):
+            if f.t(p) == name and f.t(p - 1) in ("dim3", ","):
+                if f.t(p - 1) == "," and not self._in_dim3_decl(f, p):
+                    continue
+                if f.t(p + 1) in ("(", "{"):
+                    c = f.close_of(p + 1)
+                    best = max(best or 0, len(f.split_commas(p + 2, c)))
+                elif f.t(p + 1) == "=" and f.t(p + 2) == "dim3" and f.t(p + 3) in ("(", "{"):
+                    c = f.close_of(p + 3)
+                    best = max(best or 0, len(f.split_commas(p + 4, c)))
+                elif f.t(p + 1) == "=":
+                    return 3
+                else:
+                    best = max(best or 0, 1)
+            if f.t(p) == name and f.t(p + 1) == "." and f.t(p + 2) in ("y", "z") and f.t(p + 3) in (
+                    "=", "+=", "-=", "*=", "/=", "++", "--"):
+                return 3
+        if best is None:
+            return 3  # parameter or unknown origin
+        return best
+
+    @staticmethod
+    def _in_dim3_decl(f: SourceFile, p: int) -> bool:
+        q = p - 1
+        while q > 0 and f.t(q) not in (";", "{", "}"):
+            if f.t(q) == "dim3":
+                return True
+            if f.t(q) in (")", "]", "}") and q in f.match:
+                q = f.match[q]
+            q -= 1
+        return False
+
+    def _dimensions(self) -> None:
+        # kernel launch requirements
+        launch_need: dict[str, int] = {}
+        for ln in self.launches:
+            d = max(self.launch_dims(ln, 0), self.launch_dims(ln, 1))
+            launch_need[ln.callee] = max(launch_need.get(ln.callee, 1), d)
+        # usage requirement, transitive
+        usage: dict[str, int] = {}
+        for name, ff in self.facts.items():
+            usage[name] = ff.dims_used
+        # union-find over functions linked by item-passing calls
+        parent = {n: n for n in self.facts}
+
+        def find(x):
+            while parent[x] != x:
+                parent[x] = parent[parent[x]]
+                x = parent[x]
+            return x
+
+        for name, ff in self.facts.items():
+            if not any(i.kind == "item" for i in self.implicits.get(name, [])):
+                continue
+            for c in ff.calls:
+                if c in parent and any(i.kind == "item" for i in self.implicits.get(c, [])):
+                    parent[find(name)] = find(c)
+        comp: dict[str, int] = {}
+        for name in self.facts:
+            r = find(name)
+            need = max(usage.get(name, 0), launch_need.get(name, 1 if name in self.kernel_names else 0))
+            comp[r] = max(comp.get(r, 1), need)
+        for name in self.facts:
+            d = comp[find(name)]
+            if not self.opts.nd1:
+                d = 3
+            self.dims[name] = max(1, min(3, d))
+        # kernels without device facts (empty bodies etc.)
+        for k in self.kernel_names:
+            self.dims.setdefault(k, 3 if not self.opts.nd1 else max(1, launch_need.get(k, 1)))
+
+    # ------------------------------------------------------------------
+    def implicit_of(self, name: str) -> list[Implicit]:
+        return self.implicits.get(name, [])
+
+
+def _mentions(text: str, names: set[str]) -> bool:
+    return any(re.search(r"\b" + re.escape(n) + r"\b", text) for n in names)

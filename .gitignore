@@ -1,0 +1,10 @@
+__pycache__/
+*.egg-info/
+.pytest_cache/
+build/
+sycl_out/
+bench/out/
+bench/results/raw/
+*.o
+*.out
+a.exe

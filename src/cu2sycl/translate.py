@@ -1,0 +1,1237 @@
+"""Code generation: CUDA translation units -> SYCL 2020 source."""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from .analysis import GROUP_FUNCS, WARP_FUNCS, Implicit, Options, Project
+from .diagnostics import Diagnostics
+from .lexer import K
+from .parse import Function, GlobalVar, Launch, SharedDecl, TYPE_KEYWORDS, Unit, parse
+from .source import Rewriter, SourceFile
+from .tables import (ATOMIC_SCOPES, ATOMICS, COMPONENT, CUDA_INCLUDES, DEFAULT_STREAMS, FENCES,
+                     INDEX_BUILTINS, INTRINSICS, LEGACY_SHUFFLES, NOOP_APIS, SHUFFLES, STATUS_APIS,
+                     TYPE_MAP)
+
+FULL_MASKS = {"0xffffffff", "0xFFFFFFFF", "0xffffffffu", "0xFFFFFFFFu", "0xffffffffU",
+              "0xFFFFFFFFU", "~0", "~0u", "-1", "0xffffffffUL", "FULL_MASK", "__activemask()",
+              "FULLMASK", "MASK", "WARP_MASK", "FULL_WARP_MASK", "full_mask", "mask"}
+EXT_LOCAL = "sycl::ext::oneapi::group_local_memory_for_overwrite"
+LOCAL_AS = "sycl::access::address_space::local_space"
+GENERIC_AS = "sycl::access::address_space::generic_space"
+
+
+def out_name(path: Path) -> Path:
+    suf = path.suffix.lower()
+    if suf == ".cu":
+        return path.with_suffix(".cpp")
+    if suf == ".cuh":
+        return path.with_suffix(".hpp")
+    return path
+
+
+# ---------------------------------------------------------------------------
+# helpers
+# ---------------------------------------------------------------------------
+
+def call_parts(f: SourceFile, p: int):
+    """p: identifier of a call.  Returns (lparen, rparen, [arg ranges]) or None."""
+    lp = p + 1
+    if f.t(lp) == "<":
+        lp = f.skip_angles(lp)
+    if f.t(lp) != "(":
+        return None
+    rp = f.close_of(lp)
+    args = f.split_commas(lp + 1, rp)
+    if len(args) == 1 and args[0][0] == args[0][1]:
+        args = []
+    return lp, rp, args
+
+
+def is_statement_call(f: SourceFile, a: int, rp: int) -> bool:
+    if f.t(rp + 1) != ";":
+        return False
+    prev = f.t(a - 1)
+    if prev in (";", "{", "}", "else", "do", ":"):
+        return True
+    if prev == ")" and (a - 1) in f.match:
+        o = f.match[a - 1]
+        if f.t(o - 1) in ("if", "for", "while"):
+            return True
+        if f.compact(o, a) == "(void)":
+            return True
+    return False
+
+
+def paren(s: str) -> str:
+    s = s.strip()
+    if re.fullmatch(r"[\w.:\->\[\]]+", s) or re.fullmatch(r"[\w:]+\([^()]*\)", s):
+        return s
+    if s.startswith("(") and _balanced_outer(s):
+        return s
+    return f"({s})"
+
+
+def _balanced_outer(s: str) -> bool:
+    depth = 0
+    for i, c in enumerate(s):
+        if c == "(":
+            depth += 1
+        elif c == ")":
+            depth -= 1
+            if depth == 0 and i != len(s) - 1:
+                return False
+    return depth == 0
+
+
+def subst_words(text: str, mapping: dict[str, str]) -> str:
+    if not mapping:
+        return text
+    pat = re.compile(r"\b(" + "|".join(re.escape(k) for k in mapping) + r")\b")
+    return pat.sub(lambda m: mapping[m.group(1)], text)
+
+
+def strip_addr(s: str) -> str | None:
+    """'&x' / '(void**)&x' / 'reinterpret_cast<void**>(&x)' -> 'x'."""
+    s = s.strip()
+    m = re.fullmatch(r"\(\s*void\s*\*\s*\*\s*\)\s*(.*)", s, re.S)
+    if m:
+        s = m.group(1).strip()
+    m = re.fullmatch(r"(?:reinterpret_cast|static_cast)\s*<\s*void\s*\*\s*\*\s*>\s*\((.*)\)", s, re.S)
+    if m:
+        s = m.group(1).strip()
+    while s.startswith("(") and _balanced_outer(s):
+        s = s[1:-1].strip()
+    if s.startswith("&") and not s.startswith("&&"):
+        return s[1:].strip()
+    return None
+
+
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class Ctx:
+    """Per-function rewriting context."""
+    fn: Function | None
+    device: bool
+    dims: int = 3
+    item: str = "item"
+    shared_names: set[str] = field(default_factory=set)
+    queue: str = "cu2sycl::default_queue()"
+    uses_queue: bool = False
+
+
+class FileTranslator:
+    def __init__(self, proj: Project, unit: Unit):
+        self.proj = proj
+        self.unit = unit
+        self.f = unit.file
+        self.opts: Options = proj.opts
+        self.diags: Diagnostics = proj.diags
+        self.rw = Rewriter(self.f)
+        self.covered_bodies: list[tuple[int, int]] = []
+
+    # ------------------------------------------------------------------
+    def run(self) -> str:
+        f = self.f
+        for fn in self.unit.functions:
+            self._signature(fn)
+            if fn.body:
+                self.covered_bodies.append(fn.body)
+                if fn.is_device_code:
+                    self._device_body(fn)
+                else:
+                    self._host_body(fn)
+        for g in self.unit.globals:
+            self._global_var(g)
+        # tokens outside any function body: type renames + API calls in
+        # initializers
+        inside = sorted(self.covered_bodies)
+        p = 0
+        bi = 0
+        n = len(f.sig)
+        ctx = Ctx(None, device=False)
+        while p < n:
+            while bi < len(inside) and inside[bi][1] < p:
+                bi += 1
+            if bi < len(inside) and inside[bi][0] <= p <= inside[bi][1]:
+                p = inside[bi][1] + 1
+                continue
+            p = self._host_token(ctx, p)
+        text = self.rw.render_file()
+        text = self._pp_pass(text)
+        return text
+
+    # ------------------------------------------------------------------
+    # signatures
+    # ------------------------------------------------------------------
+    def _signature(self, fn: Function) -> None:
+        f, rw = self.f, self.rw
+        for q in fn.quals:
+            s = f.t(q)
+            if s in ("__launch_bounds__", "__cluster_dims__", "__maxnreg__") and f.t(q + 1) == "(":
+                rw.replace(q, f.close_of(q + 1) + 1, "")
+                self._eat_space_after(f.close_of(q + 1))
+            elif s in ("__forceinline__", "__inline__"):
+                has_inline = "inline" in {f.t(x) for x in range(fn.spec_start, fn.name_p)}
+                rw.replace(q, q + 1, "" if has_inline else "inline")
+                if has_inline:
+                    self._eat_space_after(q)
+            else:
+                rw.replace(q, q + 1, "")
+                self._eat_space_after(q)
+        if not fn.is_device_code:
+            return
+        imps = self.proj.implicit_of(fn.name)
+        if not imps:
+            return
+        decls = [self._param_decl(fn, i) for i in imps]
+        params = fn.param_ranges()
+        if not params and f.compact(fn.lparen + 1, fn.rparen) == "void":
+            rw.replace(fn.lparen + 1, fn.rparen, ", ".join(decls))
+        elif not params:
+            rw.insert_before(fn.rparen, ", ".join(decls))
+        else:
+            rw.insert_before(fn.rparen, ", " + ", ".join(decls))
+            if any("=" in [f.t(x) for x in range(a, b)] for a, b in params):
+                self.diags.warn(f, fn.name_p, "DEFAULT-ARGS",
+                                f"'{fn.name}' has default arguments; implicit SYCL parameters were appended after them")
+
+    def _eat_space_after(self, p: int) -> None:
+        # remove one run of spaces following token p (keeps newlines)
+        f = self.f
+        tk = f.tok(p)
+        nxt = f.tok(p + 1)
+        gap = f.text[tk.end:nxt.start]
+        if gap and gap.strip(" \t") == "" and p + 1 < len(f.sig):
+            # implemented by replacing the *next* token with itself and
+            # dropping the gap: simplest is to mark via a zero-width trick.
+            self._drop_gaps.add(p)
+
+    @property
+    def _drop_gaps(self) -> set[int]:
+        if not hasattr(self, "_dg"):
+            self._dg: set[int] = set()
+            self.rw.drop_gap_after = self._dg  # type: ignore[attr-defined]
+        return self._dg
+
+    def item_name(self, name: str) -> str:
+        return self.proj.item_names.get(name, "item")
+
+    def _param_decl(self, fn: Function, imp: Implicit) -> str:
+        if imp.kind == "item":
+            return f"const sycl::nd_item<{self.proj.dims.get(fn.name, 3)}>& {self.item_name(fn.name)}"
+        if imp.kind == "dyn":
+            return "cu2sycl::smem_chunk* dyn_smem"
+        if imp.kind == "smem":
+            sd = imp.shared
+            name = imp.param_name(fn.qualname)
+            vol = "volatile " if sd.is_volatile else ""
+            if sd.dims:
+                return f"{vol}{sd.type_text} (&{name}){''.join('[' + d + ']' for d in sd.dims)}"
+            return f"{vol}{sd.type_text}& {name}"
+        g = imp.sym
+        const = "const " if g.space == "constant" else ""
+        if g.dims:
+            return f"{const}{g.type_text} (&{g.name}){''.join('[' + d + ']' for d in g.dims)}"
+        return f"{const}{g.type_text}& {g.name}"
+
+    def _imp_arg(self, caller: Function, imp: Implicit) -> str:
+        if imp.kind == "item":
+            return self.item_name(caller.name)
+        if imp.kind == "smem":
+            return imp.param_name(caller.qualname)
+        if imp.kind == "dyn":
+            return "dyn_smem"
+        return imp.sym.name
+
+    # ------------------------------------------------------------------
+    # globals (__constant__ / __device__ variables)
+    # ------------------------------------------------------------------
+    def _global_var(self, g: GlobalVar) -> None:
+        f = self.f
+        a, b = g.decl
+        same = [x for x in self.unit.globals if x.decl == g.decl]
+        if same[0] is not g:
+            return
+        parts = []
+        for x in same:
+            t = x.type_text + "".join(f"[{d}]" for d in x.dims)
+            if x.space == "managed":
+                self.diags.warn(f, a, "MANAGED-GLOBAL",
+                                f"__managed__ variable '{x.name}' is mapped to a device symbol; host access needs explicit copies")
+            spec = ("extern " if x.is_extern else "") + ("static " if x.is_static else "")
+            init = ""
+            if x.init is not None and not x.is_extern:
+                iv = x.init.strip()
+                init = "{" + iv + "}" if iv.startswith("{") else "{" + iv + "}"
+            parts.append(f"{spec}cu2sycl::symbol<{t}> {x.name}{init}")
+        self.rw.replace(a, b, ";\n".join(parts))
+
+    # ------------------------------------------------------------------
+    # device code
+    # ------------------------------------------------------------------
+    def _device_body(self, fn: Function) -> None:
+        f = self.f
+        proj = self.proj
+        lb, rb = fn.body
+        ctx = Ctx(fn, device=True, dims=proj.dims.get(fn.name, 3), item=self.item_name(fn.name))
+        # shared declarations owned by this function
+        own = [sd for sd in self.unit.shared if sd.owner is fn]
+        ctx.shared_names = {sd.name for sd in own}
+        for imp in proj.implicit_of(fn.name):
+            if imp.kind == "smem":
+                ctx.shared_names.add(imp.param_name(fn.qualname))
+        stmts: dict[tuple[int, int], list[SharedDecl]] = {}
+        for sd in own:
+            stmts.setdefault(sd.stmt, []).append(sd)
+        skip: list[tuple[int, int]] = []
+        for (a, b), sds in stmts.items():
+            self._shared_stmt(ctx, a, b, sds)
+            skip.append((a, b))
+        p = lb + 1
+        while p < rb:
+            jumped = False
+            for a, b in skip:
+                if a <= p < b:
+                    p = b
+                    jumped = True
+                    break
+            if jumped:
+                continue
+            p = self._device_token(ctx, p)
+
+    def _shared_stmt(self, ctx: Ctx, a: int, b: int, sds: list[SharedDecl]) -> None:
+        out = []
+        for sd in sds:
+            if sd.is_extern:
+                vol = "volatile " if sd.is_volatile else ""
+                out.append(f"{vol}{sd.type_text}* {sd.name} = reinterpret_cast<{vol}{sd.type_text}*>(dyn_smem);")
+            elif sd.key in self.proj.hoisted:
+                continue
+            else:
+                vol = "volatile " if sd.is_volatile else ""
+                dims = "".join(f"[{d}]" for d in sd.dims)
+                if dims:
+                    out.append(f"{vol}{sd.type_text} (&{sd.name}){dims} = "
+                               f"*{EXT_LOCAL}<{sd.type_text}{dims}>({ctx.item}.get_group());")
+                else:
+                    out.append(f"{vol}{sd.type_text}& {sd.name} = *{EXT_LOCAL}<{sd.type_text}>({ctx.item}.get_group());")
+        indent = self.f.line_indent(a)
+        text = ("\n" + indent).join(out)
+        self.rw.replace(a, b, text)
+        if not out:
+            self._remove_line_if_empty(a, b)
+
+    def _remove_line_if_empty(self, a: int, b: int) -> None:
+        """If [a, b) occupies whole lines, also drop the line break."""
+        f = self.f
+        start = f.tok(a).start
+        end = f.tok(b - 1).end
+        ls = f.text.rfind("\n", 0, start) + 1
+        le = f.text.find("\n", end)
+        if f.text[ls:start].strip() == "" and (le == -1 or f.text[end:le].strip() == ""):
+            if not hasattr(self.rw, "drop_line_after"):
+                self.rw.drop_line_after = set()
+                self.rw.drop_line_before = set()
+            self.rw.drop_line_after.add(b - 1)
+            self.rw.drop_line_before.add(a)
+
+    def _index(self, ctx: Ctx, builtin: str, comp: str) -> str:
+        c = COMPONENT[comp]
+        d = ctx.dims
+        if c >= d:
+            return "0u" if builtin in ("threadIdx", "blockIdx") else "1u"
+        dim = d - 1 - c
+        e = f"{ctx.item}.{INDEX_BUILTINS[builtin]}({dim})"
+        return f"unsigned({e})" if self.opts.index_type == "faithful" else e
+
+    def _try_peephole(self, ctx: Ctx, p: int) -> tuple[int, str] | None:
+        """Recognise blockIdx.c*blockDim.c+threadIdx.c (any operand order,
+        optional parentheses) and gridDim.c*blockDim.c."""
+        if not self.opts.peephole:
+            return None
+        f = self.f
+        toks = []
+        q = p
+        while q < len(f.sig) and len(toks) < 15:
+            toks.append(f.t(q))
+            q += 1
+        s = " ".join(toks)
+        bi = r"(blockIdx|blockDim) \. ([xyz])"
+        for pat, kind in (
+            (r"^\(? ?(blockIdx|blockDim) \. ([xyz]) \* (blockIdx|blockDim) \. \2 \)? ?\+ threadIdx \. \2", "gid"),
+            (r"^threadIdx \. ([xyz]) \+ \(? ?(blockIdx|blockDim) \. \1 \* (blockIdx|blockDim) \. \1 \)?", "gid2"),
+            (r"^(gridDim|blockDim) \. ([xyz]) \* (gridDim|blockDim) \. \2", "grange"),
+        ):
+            m = re.match(pat, s)
+            if not m:
+                continue
+            g = m.groups()
+            if kind == "gid":
+                if {g[0], g[2]} != {"blockIdx", "blockDim"}:
+                    continue
+                comp = g[1]
+                if m.group(0).startswith("(") != m.group(0).replace(" ", "").split("+")[0].endswith(")"):
+                    continue
+            elif kind == "gid2":
+                if {g[1], g[2]} != {"blockIdx", "blockDim"}:
+                    continue
+                comp = g[0]
+                txt = m.group(0)
+                if txt.count("(") != txt.count(")"):
+                    continue
+            else:
+                if {g[0], g[2]} != {"gridDim", "blockDim"}:
+                    continue
+                comp = g[1]
+            ntok = len(m.group(0).split(" "))
+            end = p + ntok
+            prev = f.t(p - 1)
+            nxt = f.t(end)
+            if prev in ("*", "/", "%", "-", ".", "->", "~", "!", ")", "&", "<<", ">>") or \
+               nxt in ("*", "/", "%", "[", "(", ".", "->", "++", "--"):
+                continue
+            if kind == "grange" and prev == "+":
+                pass
+            c = COMPONENT[comp]
+            if c >= ctx.dims:
+                continue
+            dim = ctx.dims - 1 - c
+            meth = "get_global_range" if kind == "grange" else "get_global_id"
+            e = f"{ctx.item}.{meth}({dim})"
+            return end, (f"unsigned({e})" if self.opts.index_type == "faithful" else e)
+        return None
+
+    def _device_token(self, ctx: Ctx, p: int) -> int:
+        f, rw, proj = self.f, self.rw, self.proj
+        s = f.t(p)
+        if s in ("blockIdx", "blockDim", "threadIdx", "gridDim", "(") and f.t(p - 1) not in (".", "->", "::"):
+            r = self._try_peephole(ctx, p)
+            if r is not None:
+                end, text = r
+                rw.replace(p, end, text)
+                return end
+        if s == "<<" and f.t(p + 1) == "<" and f.adjacent(p, p + 1):
+            self.diags.error(f, p, "DYN-PARALLELISM", "kernel launch from device code (dynamic parallelism) is not supported in SYCL")
+            return p + 1
+        if not f.is_ident(p):
+            return p + 1
+        if f.t(p - 1) in (".", "->") or (f.t(p - 1) == "::" and f.t(p - 2) not in ("",)):
+            return p + 1
+        if s in INDEX_BUILTINS and f.t(p + 1) == "." and f.t(p + 2) in COMPONENT:
+            rw.replace(p, p + 3, self._index(ctx, s, f.t(p + 2)))
+            return p + 3
+        if s == "warpSize":
+            rw.replace(p, p + 1, str(self.opts.sg_size))
+            return p + 1
+        if s in TYPE_MAP:
+            rw.replace(p, p + 1, TYPE_MAP[s])
+            return p + 1
+        cp = call_parts(f, p) if f.t(p + 1) in ("(", "<") else None
+        if cp is None:
+            return p + 1
+        lp, rp, args = cp
+        A = lambda i: (lambda r: r(*args[i]))  # noqa: E731
+        item = ctx.item
+        if s in GROUP_FUNCS:
+            g = f"{item}.get_group()"
+            if s in ("__syncthreads", "__barrier_sync"):
+                rw.replace(p, rp + 1, f"sycl::group_barrier({g})")
+            elif s == "__syncthreads_count":
+                rw.replace(p, rp + 1, lambda r: f"sycl::reduce_over_group({g}, ({r(*args[0])}) ? 1 : 0, sycl::plus<int>())")
+            elif s == "__syncthreads_and":
+                rw.replace(p, rp + 1, lambda r: f"sycl::all_of_group({g}, {r(*args[0])})")
+            elif s == "__syncthreads_or":
+                rw.replace(p, rp + 1, lambda r: f"sycl::any_of_group({g}, {r(*args[0])})")
+            return lp
+        if s in WARP_FUNCS:
+            self._warp(ctx, p, s, lp, rp, args)
+            return lp
+        base = s
+        scope = None
+        for suf, sc in ATOMIC_SCOPES.items():
+            if suf and s.endswith(suf) and s[: -len(suf)] in ATOMICS:
+                base, scope = s[: -len(suf)], sc
+        if base in ATOMICS and len(args) >= 2:
+            addr = f.text_of(*args[0])
+            root = re.match(r"\s*&?\s*\(?\s*([A-Za-z_]\w*)", addr)
+            local = bool(root and root.group(1) in ctx.shared_names)
+            tmpl = ""
+            if local or scope:
+                tmpl = f"<{LOCAL_AS if local else GENERIC_AS}" + (f", {scope}" if scope else "") + ">"
+            name = ATOMICS[base]
+            rw.replace(p, lp, f"cu2sycl::{name}{tmpl}")
+            return lp
+        if s in FENCES:
+            rw.replace(p, rp + 1, FENCES[s])
+            return rp + 1
+        if s in INTRINSICS:
+            tmpl = INTRINSICS[s]
+            nargs = len(set(re.findall(r"\{(\d)\}", tmpl)))
+            if len(args) < nargs:
+                return lp
+            if s.startswith("__ld"):
+                arg = f.text_of(*args[0]).strip()
+                a0, b0 = args[0]
+                if f.t(a0) == "&" and all(f.t(x) not in ("+", "-", "*", "/", "?", "<<", ">>")
+                                          or self._inside_brackets(x, a0, b0) for x in range(a0 + 1, b0)):
+                    rw.replace(p, rp + 1, lambda r, a0=a0, b0=b0: r(a0 + 1, b0))
+                    return lp
+            rw.replace(p, rp + 1, lambda r, tmpl=tmpl: tmpl.format(*[r(a, b) for a, b in args]))
+            return lp
+        if s in ("min", "max") and f.t(p - 1) != "::" and len(args) == 2:
+            rw.replace(p, p + 1, f"cu2sycl::{s}")
+            return lp
+        if s == "printf" and f.t(p - 1) != "::":
+            rw.replace(p, p + 1, "sycl::ext::oneapi::experimental::printf")
+            return lp
+        if s in proj.device_names and s in proj.implicits and f.t(p - 1) != "::":
+            callee_imps = proj.implicit_of(s)
+            if callee_imps and ctx.fn is not None:
+                extra = ", ".join(self._imp_arg(ctx.fn, i) for i in callee_imps)
+                rw.insert_before(rp, (", " if args else "") + extra)
+            return lp
+        if s.startswith("cuda") and s not in TYPE_MAP:
+            self.diags.warn(f, p, "DEVICE-API", f"CUDA runtime call '{s}' in device code is not supported")
+        return lp
+
+    def _inside_brackets(self, x: int, a: int, b: int) -> bool:
+        f = self.f
+        depth = 0
+        for q in range(a, x):
+            if f.t(q) in ("[", "("):
+                depth += 1
+            elif f.t(q) in ("]", ")"):
+                depth -= 1
+        return depth > 0
+
+    def _warp(self, ctx: Ctx, p: int, s: str, lp: int, rp: int, args) -> None:
+        f, rw = self.f, self.rw
+        sg = f"{ctx.item}.get_sub_group()"
+        legacy = s in LEGACY_SHUFFLES or s in ("__ballot", "__any", "__all")
+        if s in LEGACY_SHUFFLES:
+            s = LEGACY_SHUFFLES[s]
+            margs = [None] + list(args)
+            self.diags.note(f, p, "LEGACY-SHFL", "deprecated non-_sync warp shuffle")
+        elif legacy:
+            margs = [None] + list(args)
+            s = s + "_sync"
+        else:
+            margs = list(args)
+        if s not in ("__syncwarp", "__activemask") and margs and margs[0] is not None:
+            mask = f.compact(*margs[0])
+            if mask not in FULL_MASKS:
+                self.diags.warn(f, p, "PARTIAL-MASK",
+                                f"warp mask '{mask}' is treated as a full sub-group; verify convergence assumptions")
+
+        def R(r, i):
+            return r(*margs[i])
+
+        if s in SHUFFLES:
+            fast, faithful = SHUFFLES[s]
+            width = margs[3] if len(margs) > 3 else None
+            width_txt = f.compact(*width) if width else None
+            full_width = width_txt in (None, "32", "warpSize")
+            if self.opts.warp == "fast" and full_width:
+                rw.replace(p, rp + 1, lambda r: f"{fast}({sg}, {R(r, 1)}, {R(r, 2)})")
+            elif s == "__shfl_xor_sync" and full_width:
+                rw.replace(p, rp + 1, lambda r: f"{fast}({sg}, {R(r, 1)}, {R(r, 2)})")
+            else:
+                rw.replace(p, rp + 1, lambda r: f"{faithful}({sg}, {R(r, 1)}, {R(r, 2)}"
+                           + ("" if full_width else f", {r(*width)}") + ")")
+            return
+        if s == "__ballot_sync":
+            rw.replace(p, rp + 1, lambda r: f"cu2sycl::ballot({sg}, {R(r, 1)})")
+        elif s == "__any_sync":
+            rw.replace(p, rp + 1, lambda r: f"sycl::any_of_group({sg}, {R(r, 1)})")
+        elif s == "__all_sync":
+            rw.replace(p, rp + 1, lambda r: f"sycl::all_of_group({sg}, {R(r, 1)})")
+        elif s == "__syncwarp":
+            rw.replace(p, rp + 1, f"sycl::group_barrier({sg})")
+        elif s == "__activemask":
+            self.diags.warn(f, p, "ACTIVEMASK", "__activemask() assumed to be a full warp")
+            rw.replace(p, rp + 1, "0xffffffffu")
+        elif s.startswith("__reduce_") and s.endswith("_sync"):
+            op = s[len("__reduce_"):-len("_sync")]
+            fo = {"add": "sycl::plus<>()", "min": "sycl::minimum<>()", "max": "sycl::maximum<>()",
+                  "and": "sycl::bit_and<>()", "or": "sycl::bit_or<>()", "xor": "sycl::bit_xor<>()"}[op]
+            rw.replace(p, rp + 1, lambda r: f"sycl::reduce_over_group({sg}, {R(r, 1)}, {fo})")
+        else:
+            self.diags.warn(f, p, "UNSUPPORTED-WARP", f"'{s}' has no SYCL equivalent")
+
+    # ------------------------------------------------------------------
+    # host code
+    # ------------------------------------------------------------------
+    def _host_body(self, fn: Function) -> None:
+        f = self.f
+        lb, rb = fn.body
+        qname = "q"
+        idents = {f.t(x) for x in range(fn.lparen, rb) if f.is_ident(x)}
+        n = 0
+        while qname in idents:
+            n += 1
+            qname = f"q{n}" if n > 1 else "q_"
+        ctx = Ctx(fn, device=False, queue=qname)
+        self._locals = self._local_names(fn)
+        launches = {ln.stmt[0]: ln for ln in self.unit.launches if ln.func is fn}
+        p = lb + 1
+        while p < rb:
+            if p in launches:
+                ln = launches[p]
+                self._launch(ctx, ln)
+                p = ln.stmt[1]
+                continue
+            p = self._host_token(ctx, p)
+        if ctx.uses_queue:
+            indent = self._body_indent(fn)
+            self.rw.insert_after(lb, f"\n{indent}sycl::queue& {qname} = cu2sycl::default_queue();")
+
+    def _body_indent(self, fn: Function) -> str:
+        f = self.f
+        lb, rb = fn.body
+        if lb + 1 < rb and f.line_of(lb + 1) != f.line_of(lb):
+            return f.line_indent(lb + 1)
+        return f.line_indent(lb) + "    "
+
+    def _local_names(self, fn: Function) -> set[str]:
+        f = self.f
+        names = set(fn.param_names())
+        lb, rb = fn.body
+        for p in range(lb + 1, rb):
+            if not f.is_ident(p) or f.t(p) in TYPE_KEYWORDS:
+                continue
+            prev = f.t(p - 1)
+            nxt = f.t(p + 1)
+            if nxt in ("=", ";", ",", "[", "(", "{", ":", ")") and (
+                    (f.is_ident(p - 1) and prev not in ("return", "case", "goto", "new", "delete", "throw", "else", "do"))
+                    or prev in ("*", "&", ">", "&&")):
+                if prev in ("*", "&") and f.t(p - 2) == "," and nxt in (",", ";", "=", "["):
+                    names.add(f.t(p))  # 'float *a, *b;'
+                    continue
+                if prev in ("*", "&") and f.t(p - 2) in ("=", "(", ",", "return", "+", "-"):
+                    continue  # dereference / address-of expression
+                names.add(f.t(p))
+        return names
+
+    def _host_token(self, ctx: Ctx, p: int) -> int:
+        f, rw = self.f, self.rw
+        s = f.t(p)
+        if not f.is_ident(p):
+            return p + 1
+        if f.t(p - 1) in (".", "->"):
+            return p + 1
+        if s in TYPE_MAP:
+            rw.replace(p, p + 1, TYPE_MAP[s])
+            return p + 1
+        if s in ("min", "max") and f.t(p - 1) != "::" and f.t(p + 1) == "(":
+            cp = call_parts(f, p)
+            if cp and len(cp[2]) == 2:
+                rw.replace(p, p + 1, f"cu2sycl::{s}")
+            return p + 1
+        if s.startswith("cuda") and f.t(p + 1) == "(":
+            cp = call_parts(f, p)
+            if cp is None:
+                return p + 1
+            lp, rp, args = cp
+            res = self._api(ctx, p, s, args)
+            if res is None:
+                return p + 1
+            text_fn, status = res
+            stmt = is_statement_call(f, p, rp)
+            if status and not stmt:
+                rw.replace(p, rp + 1, lambda r: f"({text_fn(r)}, 0)")
+            else:
+                rw.replace(p, rp + 1, text_fn)
+            return lp
+        return p + 1
+
+    def _stream(self, ctx: Ctx, f: SourceFile, rng) -> tuple[str, bool]:
+        """Return (queue expression, is_default) for a stream argument."""
+        if rng is None:
+            return self._q(ctx), True
+        txt = f.compact(*rng)
+        if txt in DEFAULT_STREAMS:
+            return self._q(ctx), True
+        return f"cu2sycl::stream({f.text_of(*rng)})", False
+
+    def _q(self, ctx: Ctx) -> str:
+        if ctx.fn is not None and not ctx.device:
+            ctx.uses_queue = True
+            return ctx.queue
+        return "cu2sycl::default_queue()"
+
+    def _api(self, ctx: Ctx, p: int, name: str, args):
+        """Return (render-fn, returns_status) or None if not a known API."""
+        f = self.f
+        n = len(args)
+        A = lambda r, i: r(*args[i])  # noqa: E731
+
+        def stream_arg(i):
+            return args[i] if n > i else None
+
+        if name in NOOP_APIS:
+            self.diags.note(f, p, "NOOP", f"'{name}' has no SYCL equivalent and was removed")
+            return (lambda r: "0"), False
+        if name in STATUS_APIS:
+            return (lambda r: STATUS_APIS[name]), False
+        if name == "cudaGetErrorString" or name == "cudaGetErrorName":
+            return (lambda r: f"cu2sycl::error_string({A(r, 0)})"), False
+        if name in ("cudaMalloc", "cudaMallocManaged", "cudaMallocHost", "cudaHostAlloc", "cudaMallocAsync") and n >= 2:
+            kind = {"cudaMalloc": "device", "cudaMallocManaged": "shared", "cudaMallocHost": "host",
+                    "cudaHostAlloc": "host", "cudaMallocAsync": "device"}[name]
+            q = self._stream(ctx, f, args[2])[0] if name == "cudaMallocAsync" and n > 2 else self._q(ctx)
+
+            def gen(r, kind=kind, q=q):
+                target = strip_addr(r(*args[0]))
+                size = r(*args[1])
+                if target is None:
+                    return f"*reinterpret_cast<void**>({r(*args[0])}) = sycl::malloc_{kind}({size}, {q})"
+                ty = self._pointee_type(ctx, target)
+                if ty:
+                    m = re.fullmatch(r"\s*(.+?)\s*\*\s*sizeof\s*\(\s*(.+?)\s*\)\s*", size) or \
+                        re.fullmatch(r"\s*sizeof\s*\(\s*(.+?)\s*\)\s*\*\s*(.+?)\s*", size)
+                    if m:
+                        cnt, st = (m.group(1), m.group(2)) if size.strip().startswith("sizeof") is False else (m.group(2), m.group(1))
+                        if _norm(st) == _norm(ty):
+                            return f"{target} = sycl::malloc_{kind}<{ty}>({cnt}, {q})"
+                    if _norm(ty) in ("void",):
+                        return f"{target} = sycl::malloc_{kind}({size}, {q})"
+                    return f"{target} = static_cast<{ty}*>(sycl::malloc_{kind}({size}, {q}))"
+                return f"*reinterpret_cast<void**>(&{target}) = sycl::malloc_{kind}({size}, {q})"
+            return gen, True
+        if name in ("cudaFree", "cudaFreeHost", "cudaFreeAsync") and n >= 1:
+            q = self._q(ctx)
+            if name == "cudaFreeAsync":
+                return (lambda r: f"sycl::free({A(r, 0)}, {q})"), True
+            return (lambda r: f"sycl::free({A(r, 0)}, {q})"), True
+        if name in ("cudaMemcpy", "cudaMemcpyAsync") and n >= 3:
+            if name == "cudaMemcpy":
+                q = self._q(ctx)
+                return (lambda r: f"{q}.memcpy({A(r, 0)}, {A(r, 1)}, {A(r, 2)}).wait()"), True
+            q, _ = self._stream(ctx, f, stream_arg(4))
+            return (lambda r: f"{q}.memcpy({A(r, 0)}, {A(r, 1)}, {A(r, 2)})"), True
+        if name in ("cudaMemset", "cudaMemsetAsync") and n >= 3:
+            if name == "cudaMemset":
+                q = self._q(ctx)
+                return (lambda r: f"{q}.memset({A(r, 0)}, {A(r, 1)}, {A(r, 2)}).wait()"), True
+            q, _ = self._stream(ctx, f, stream_arg(3))
+            return (lambda r: f"{q}.memset({A(r, 0)}, {A(r, 1)}, {A(r, 2)})"), True
+        if name in ("cudaMemcpy2D", "cudaMemcpy2DAsync") and n >= 6:
+            if name == "cudaMemcpy2D":
+                q = self._q(ctx)
+                return (lambda r: f"cu2sycl::memcpy_2d({q}, {', '.join(A(r, i) for i in range(6))}).wait()"), True
+            q, _ = self._stream(ctx, f, stream_arg(7))
+            return (lambda r: f"cu2sycl::memcpy_2d({q}, {', '.join(A(r, i) for i in range(6))})"), True
+        if name in ("cudaMemcpyToSymbol", "cudaMemcpyToSymbolAsync", "cudaMemcpyFromSymbol",
+                    "cudaMemcpyFromSymbolAsync") and n >= 3:
+            to = "To" in name
+            is_async = name.endswith("Async")
+            off = (lambda r: A(r, 3)) if n > 3 else (lambda r: "0")
+            qarg = stream_arg(5)
+            qtxt = "nullptr"
+            if is_async and qarg is not None and f.compact(*qarg) not in DEFAULT_STREAMS:
+                qtxt = f.text_of(*qarg)
+
+            def gen(r, to=to, is_async=is_async, off=off, qtxt=qtxt):
+                tail = f", {off(r)}" + (f", {qtxt}, false" if is_async else "")
+                tail = "" if tail == ", 0" else tail
+                if to:
+                    return f"cu2sycl::memcpy_to_symbol({A(r, 0)}, {A(r, 1)}, {A(r, 2)}{tail})"
+                return f"cu2sycl::memcpy_from_symbol({A(r, 0)}, {A(r, 1)}, {A(r, 2)}{tail})"
+            return gen, True
+        if name == "cudaGetSymbolAddress" and n >= 2:
+            return (lambda r: f"cu2sycl::get_symbol_address({A(r, 0)}, {A(r, 1)})"), True
+        if name == "cudaMemPrefetchAsync" and n >= 2:
+            q, _ = self._stream(ctx, f, stream_arg(3))
+            return (lambda r: f"{q}.prefetch({A(r, 0)}, {A(r, 1)})"), True
+        if name in ("cudaDeviceSynchronize", "cudaThreadSynchronize"):
+            return (lambda r: "cu2sycl::device_synchronize()"), True
+        if name == "cudaStreamSynchronize" and n >= 1:
+            q, _ = self._stream(ctx, f, args[0])
+            return (lambda r: f"{q}.wait()"), True
+        if name in ("cudaStreamCreate", "cudaStreamCreateWithFlags", "cudaStreamCreateWithPriority") and n >= 1:
+            return (lambda r: f"*({A(r, 0)}) = cu2sycl::stream_create()" if strip_addr(A(r, 0)) is None
+                    else f"{strip_addr(A(r, 0))} = cu2sycl::stream_create()"), True
+        if name == "cudaStreamDestroy" and n >= 1:
+            return (lambda r: f"cu2sycl::stream_destroy({A(r, 0)})"), True
+        if name == "cudaStreamWaitEvent" and n >= 2:
+            return (lambda r: f"cu2sycl::stream_wait_event({A(r, 0)}, {A(r, 1)})"), True
+        if name == "cudaStreamQuery" and n >= 1:
+            return (lambda r: "0"), False
+        if name in ("cudaEventCreate", "cudaEventCreateWithFlags") and n >= 1:
+            return (lambda r: f"{strip_addr(A(r, 0))} = cu2sycl::event_create()" if strip_addr(A(r, 0))
+                    else f"*({A(r, 0)}) = cu2sycl::event_create()"), True
+        if name == "cudaEventDestroy" and n >= 1:
+            return (lambda r: f"cu2sycl::event_destroy({A(r, 0)})"), True
+        if name == "cudaEventRecord" and n >= 1:
+            def gen(r):
+                if n > 1 and f.compact(*args[1]) not in DEFAULT_STREAMS:
+                    return f"cu2sycl::event_record({A(r, 0)}, {A(r, 1)})"
+                return f"cu2sycl::event_record({A(r, 0)})"
+            return gen, True
+        if name == "cudaEventSynchronize" and n >= 1:
+            return (lambda r: f"cu2sycl::event_synchronize({A(r, 0)})"), True
+        if name == "cudaEventQuery" and n >= 1:
+            return (lambda r: f"(cu2sycl::event_query({A(r, 0)}) ? 0 : 600)"), False
+        if name == "cudaEventElapsedTime" and n >= 3:
+            def gen(r):
+                t = strip_addr(A(r, 0))
+                lhs = t if t else f"*({A(r, 0)})"
+                return f"{lhs} = cu2sycl::event_elapsed_ms({A(r, 1)}, {A(r, 2)})"
+            return gen, True
+        if name == "cudaGetDeviceCount" and n >= 1:
+            return (lambda r: f"{_deref(A(r, 0))} = cu2sycl::device_count()"), True
+        if name == "cudaGetDevice" and n >= 1:
+            return (lambda r: f"{_deref(A(r, 0))} = cu2sycl::get_device()"), True
+        if name == "cudaSetDevice" and n >= 1:
+            return (lambda r: f"cu2sycl::set_device({A(r, 0)})"), True
+        if name == "cudaGetDeviceProperties" and n >= 2:
+            return (lambda r: f"{_deref(A(r, 0))} = cu2sycl::device_properties({A(r, 1)})"), True
+        if name == "cudaMemGetInfo" and n >= 2:
+            return (lambda r: f"cu2sycl::mem_get_info({A(r, 0)}, {A(r, 1)})"), True
+        if name == "cudaDeviceGetAttribute" and n >= 3:
+            a1 = f.compact(*args[1])
+            if a1.startswith("cudaDevAttr") and a1[len("cudaDevAttr"):] in DEV_ATTRS:
+                field_ = DEV_ATTRS[a1[len("cudaDevAttr"):]]
+                return (lambda r: f"{_deref(A(r, 0))} = cu2sycl::device_properties({A(r, 2)}).{field_}"), True
+            self.diags.warn(f, p, "UNSUPPORTED-API", f"device attribute '{a1}' is not supported")
+            return None
+        self.diags.warn(f, p, "UNSUPPORTED-API", f"CUDA runtime API '{name}' is not translated")
+        return None
+
+    def _pointee_type(self, ctx: Ctx, target: str) -> str | None:
+        """Best-effort: the declared pointee type of pointer variable `target`."""
+        if not re.fullmatch(r"[A-Za-z_]\w*", target):
+            return None
+        f = self.f
+        ranges = []
+        if ctx.fn is not None and ctx.fn.body:
+            ranges.append((ctx.fn.lparen, ctx.fn.body[1]))
+        ranges.append((0, len(f.sig)))
+        for a, b in ranges:
+            for p in range(a, b):
+                if f.t(p) != target or f.t(p - 1) != "*":
+                    continue
+                if f.t(p + 1) not in (";", ",", "=", ")", "["):
+                    continue
+                # walk back over '*'s to the type
+                q = p - 1
+                stars = 0
+                while f.t(q) == "*":
+                    stars += 1
+                    q -= 1
+                if stars != 1:
+                    continue
+                # previous declarator in a comma list: 'float *a, *b'
+                while f.t(q) == "," or (f.is_ident(q) and f.t(q - 1) == "*" and f.t(q + 1) == ","):
+                    if f.t(q) == ",":
+                        q -= 1
+                        continue
+                    # skip 'a' and its '*'s
+                    q -= 1
+                    while f.t(q) == "*":
+                        q -= 1
+                end = q + 1
+                start = end
+                while start - 1 >= a and (f.is_ident(start - 1) or f.t(start - 1) in ("::", "<", ">")):
+                    start -= 1
+                toks = [f.t(x) for x in range(start, end)
+                        if f.t(x) not in ("static", "extern", "volatile", "__restrict__", "register")]
+                toks = [t for t in toks if t not in ("return", "else")]
+                if not toks or toks[-1] in ("<", "::"):
+                    continue
+                if any(t in ("=", "(", ")") for t in toks):
+                    continue
+                return " ".join(toks).replace(" :: ", "::")
+        return None
+
+    # ------------------------------------------------------------------
+    # kernel launches
+    # ------------------------------------------------------------------
+    def _launch(self, ctx: Ctx, ln: Launch) -> None:
+        f, rw, proj = self.f, self.rw, self.proj
+        kname = ln.callee
+        D = proj.dims.get(kname, 3)
+        imps = proj.implicit_of(kname)
+        kdef = next((d for d in proj.funcs.get(kname, []) if d.body), None)
+        if kdef is None:
+            kdef = next(iter(proj.funcs.get(kname, [])), None)
+        if kdef is None:
+            self.diags.warn(f, ln.stmt[0], "UNKNOWN-KERNEL",
+                            f"definition of kernel '{kname}' not found; assuming no implicit parameters")
+        pnames = kdef.param_names() if kdef else []
+        indent = f.line_indent(ln.stmt[0])
+        stmt_end = ln.stmt[1]
+        has_semi = f.t(stmt_end) == ";"
+        if not ln.is_stmt:
+            self.diags.warn(f, ln.stmt[0], "LAUNCH-EXPR", "kernel launch used inside an expression")
+        sg = self.opts.sg_size if proj.sg_required.get(kname) else None
+        # resolve the queue eagerly (marks the host function as needing it)
+        q_eager, _ = self._stream(ctx, f, ln.cfg[3] if len(ln.cfg) > 3 else None)
+        tmap: dict[str, str] = {}
+        if kdef and kdef.tparams and ln.targs:
+            for tp, ta in zip(kdef.tparams, ln.targs):
+                tmap[tp.name] = ta.strip()
+
+        def gen(r):
+            hoist: list[str] = []
+            cg: list[str] = []
+            uses_item_name = any(re.search(r"\bitem\b", f.text_of(a, b)) for a, b in ln.args + ln.cfg)
+            lam_item = "it" if uses_item_name else "item"
+
+            # --- launch configuration ---------------------------------
+            def cfg_txt(i):
+                return r(*ln.cfg[i]) if i < len(ln.cfg) else "1"
+
+            def has_call(i):
+                if i >= len(ln.cfg):
+                    return False
+                a, b = ln.cfg[i]
+                return any(f.t(x) == "(" and f.is_ident(x - 1) and f.t(x - 1) not in ("dim3",) for x in range(a, b))
+
+            def comps(i, var):
+                """components (x, y, z) texts for cfg i"""
+                if i >= len(ln.cfg):
+                    return ["1", "1", "1"]
+                a, b = ln.cfg[i]
+                cls = proj.launch_dims(ln, i)
+                toks = [f.t(x) for x in range(a, b)]
+                if toks and toks[0] == "dim3" and f.t(a + 1) in ("(", "{") and f.close_of(a + 1) == b - 1:
+                    parts = [r(x, y) for x, y in f.split_commas(a + 2, b - 1)]
+                    if any(f.t(x) == "(" and f.is_ident(x - 1) for x in range(a + 2, b - 1)) and D > 1:
+                        hoist.append(f"const dim3 {var}{r(a + 1, b)};" if f.t(a + 1) == "(" else f"const dim3 {var}{r(a + 1, b)};")
+                        return [f"{var}.x", f"{var}.y", f"{var}.z"]
+                    parts += ["1"] * (3 - len(parts))
+                    return parts[:3]
+                txt = r(a, b)
+                if cls == 1 and not ("dim3" in toks) and not (len(toks) == 1 and toks[0] in proj._dim3_names(f)):
+                    if has_call(i) and D > 1:
+                        hoist.append(f"const size_t {var} = {txt};")
+                        return [var, "1", "1"]
+                    return [txt, "1", "1"]
+                if len(toks) == 1:
+                    return [f"{txt}.x", f"{txt}.y", f"{txt}.z"]
+                hoist.append(f"const dim3 {var} = {txt};")
+                return [f"{var}.x", f"{var}.y", f"{var}.z"]
+
+            g = comps(0, "grid_")
+            b = comps(1, "block_")
+            if D == 1:
+                if has_call(1):
+                    hoist.append(f"const size_t block_ = {b[0]};")
+                    b = ["block_", "1", "1"]
+                gx, bx = g[0], b[0]
+                nd = f"sycl::nd_range<1>(sycl::range<1>({gx}) * {paren(bx)}, sycl::range<1>({bx}))"
+            else:
+                order = [2, 1, 0][3 - D:]
+                gl = ", ".join(g[2 - i] if False else g[[0, 1, 2][2 - i]] for i in [D - 1 - k for k in range(D)])
+                # build (slowest .. fastest) = (z, y, x) truncated to D
+                gs = [g[c] for c in reversed(range(D))]
+                bs = [b[c] for c in reversed(range(D))]
+                if len(ln.cfg) >= 2 and len(f.split_commas(*ln.cfg[0])) == 1 and D == 3 and \
+                        all(len([f.t(x) for x in range(*ln.cfg[i])]) == 1 for i in (0, 1)) and \
+                        all(f.t(ln.cfg[i][0]) in proj._dim3_names(f) for i in (0, 1)):
+                    G, B = r(*ln.cfg[0]), r(*ln.cfg[1])
+                    nd = f"sycl::nd_range<3>(sycl::range<3>({G}) * sycl::range<3>({B}), sycl::range<3>({B}))"
+                else:
+                    rg = f"sycl::range<{D}>({', '.join(gs)})"
+                    rb_ = f"sycl::range<{D}>({', '.join(bs)})"
+                    nd = f"sycl::nd_range<{D}>({rg} * {rb_}, {rb_})"
+            # --- shared memory ------------------------------------------
+            smem_bytes = cfg_txt(2) if len(ln.cfg) > 2 else None
+            q, is_default = self._stream(ctx, f, ln.cfg[3] if len(ln.cfg) > 3 else None)
+            kargs: list[str] = []
+            for i, (a, b2) in enumerate(ln.args):
+                txt = r(a, b2)
+                if self._needs_hoist(a, b2):
+                    nm = f"{pnames[i]}_arg" if i < len(pnames) else f"arg{i}_"
+                    hoist.append(f"auto {nm} = {txt};")
+                    kargs.append(nm)
+                else:
+                    kargs.append(txt)
+            for imp in imps:
+                if imp.kind == "item":
+                    kargs.append(lam_item)
+                elif imp.kind == "smem":
+                    sd = imp.shared
+                    pn = imp.param_name(kdef.qualname if kdef else kname)
+                    acc = f"{pn}_acc"
+                    ty = subst_words(sd.type_text, tmap)
+                    dims = [subst_words(d, tmap) for d in sd.dims]
+                    count = " * ".join(paren(d) if len(dims) > 1 else d for d in dims) if dims else "1"
+                    cg.append(f"sycl::local_accessor<{ty}, 1> {acc}(sycl::range<1>({count}), cgh);")
+                    vol = "volatile " if sd.is_volatile else ""
+                    if dims:
+                        kargs.append(f"*reinterpret_cast<{vol}{ty}(*){''.join('[' + d + ']' for d in dims)}>(&{acc}[0])")
+                    else:
+                        kargs.append(f"{acc}[0]")
+                elif imp.kind == "dyn":
+                    if smem_bytes is None:
+                        self.diags.warn(f, ln.stmt[0], "DYN-SMEM-SIZE",
+                                        f"kernel '{kname}' uses extern __shared__ memory but the launch passes no size")
+                        cnt = "1"
+                    else:
+                        cnt = f"({paren(smem_bytes)} + 15) / 16"
+                    cg.append(f"sycl::local_accessor<cu2sycl::smem_chunk, 1> dyn_smem_acc(sycl::range<1>({cnt}), cgh);")
+                    kargs.append("&dyn_smem_acc[0]")
+                elif imp.kind == "sym":
+                    nm = f"{imp.sym.name}_ptr"
+                    hoist.append(f"auto* {nm} = {imp.sym.name}.ptr();")
+                    kargs.append(f"*{nm}")
+            callee = r(*ln.callee_range)
+            if ln.targs is not None:
+                callee += "<" + ", ".join(t.strip() for t in ln.targs) + ">"
+            attr = f" [[sycl::reqd_sub_group_size({sg})]]" if sg else ""
+            call = f"{callee}({', '.join(kargs)});"
+            ind2 = indent + "    "
+            if cg:
+                inner = ind2 + "    "
+                lines = [f"{q}.submit([&](sycl::handler& cgh) {{"]
+                lines += [f"{ind2}{c}" for c in cg]
+                lines.append(f"{ind2}cgh.parallel_for(")
+                lines.append(f"{inner}{nd},")
+                lines.append(f"{inner}[=](sycl::nd_item<{D}> {lam_item}){attr} {{")
+                lines.append(f"{inner}    {call}")
+                lines.append(f"{inner}}});")
+                lines.append(f"{indent}}})")
+            else:
+                lines = [f"{q}.parallel_for("]
+                lines.append(f"{ind2}{nd},")
+                lines.append(f"{ind2}[=](sycl::nd_item<{D}> {lam_item}){attr} {{")
+                lines.append(f"{ind2}    {call}")
+                lines.append(f"{ind2}}})")
+            body = ("\n" + indent).join([lines[0]]) + "\n" + "\n".join(lines[1:])
+            if hoist:
+                hs = "".join(f"\n{ind2}{h}" for h in hoist)
+                body2 = body.replace("\n", "\n    ")
+                return "{" + hs + f"\n{ind2}" + body2 + (";" if has_semi else "") + f"\n{indent}}}"
+            return body + (";" if has_semi else "")
+
+        end = stmt_end + 1 if has_semi else stmt_end
+        rw.replace(ln.stmt[0], end, gen)
+        if not ln.cfg or len(ln.cfg) < 2:
+            self.diags.error(f, ln.stmt[0], "LAUNCH-CONFIG", "kernel launch without grid/block configuration")
+
+    def _needs_hoist(self, a: int, b: int) -> bool:
+        f = self.f
+        if b - a == 1:
+            k = f.kind(a)
+            if k in (K.NUMBER, K.STRING, K.CHAR):
+                return False
+            if f.is_ident(a):
+                return f.t(a) not in self._locals and f.t(a) not in ("true", "false", "nullptr")
+        for x in range(a, b):
+            t = f.t(x)
+            if t == "(" and f.is_ident(x - 1) and f.t(x - 1) not in ("sizeof",):
+                return True
+            if t in ("this", "->", "new", "++", "--", "=", "+=", "-="):
+                return True
+            if f.is_ident(x) and f.t(x - 1) not in (".", "->", "::") and f.t(x + 1) not in ("::", "(") \
+                    and t not in self._locals and t not in TYPE_KEYWORDS and not t[0].isupper() \
+                    and t not in ("sizeof", "true", "false", "nullptr"):
+                return True
+        return False
+
+    # ------------------------------------------------------------------
+    # preprocessor pass (on rendered output)
+    # ------------------------------------------------------------------
+    def _pp_pass(self, text: str) -> str:
+        lines = text.split("\n")
+        out: list[str] = []
+        inserted = False
+        is_cu = self.f.path.suffix.lower() in (".cu", ".cuh")
+        i = 0
+        while i < len(lines):
+            line = lines[i]
+            # gather continuation lines
+            full = line
+            j = i
+            while full.rstrip("\r").endswith("\\") and j + 1 < len(lines):
+                j += 1
+                full += "\n" + lines[j]
+            st = full.lstrip()
+            if st.startswith("#"):
+                m = re.match(r"#\s*include\s*([<\"])([^>\"]+)[>\"]", st)
+                if m:
+                    hdr = m.group(2).strip()
+                    base = hdr.split("/")[-1]
+                    if base in CUDA_INCLUDES:
+                        if base == "cooperative_groups.h":
+                            self.diags.warn(self.f, -1, "COOP-GROUPS", "cooperative_groups is not translated")
+                        if not inserted:
+                            out.append("#include <sycl/sycl.hpp>")
+                            out.append('#include "cu2sycl/runtime.hpp"')
+                            inserted = True
+                        i = j + 1
+                        continue
+                    if m.group(1) == '"' and (hdr.endswith(".cuh") or hdr.endswith(".cu")):
+                        new = str(out_name(Path(hdr))).replace("\\", "/")
+                        full = full.replace(hdr, new, 1)
+                elif re.match(r"#\s*(if|ifdef|ifndef|elif)\b", st) and "__CUDA_ARCH__" in st:
+                    if re.match(r"#\s*(ifdef|ifndef)\s+__CUDA_ARCH__\s*$", st.strip()) or \
+                       re.search(r"defined\s*\(?\s*__CUDA_ARCH__\s*\)?", st):
+                        full = full.replace("__CUDA_ARCH__", "__SYCL_DEVICE_ONLY__")
+                    else:
+                        self.diags.warn(self.f, -1, "CUDA-ARCH", f"'{st.strip()}' compares __CUDA_ARCH__; treated as device-only")
+                        full = re.sub(r"__CUDA_ARCH__\s*[<>=!]+\s*\d+", "defined(__SYCL_DEVICE_ONLY__)", full)
+                        full = full.replace("__CUDA_ARCH__", "defined(__SYCL_DEVICE_ONLY__)")
+                elif re.match(r"#\s*define\b", st):
+                    full = self._macro(full)
+            out.extend(full.split("\n"))
+            i = j + 1
+        if not inserted and is_cu:
+            # insert after leading comment block / pragma once
+            k = 0
+            while k < len(out) and (out[k].strip().startswith("//") or out[k].strip() == "" or
+                                    out[k].strip().startswith("#pragma once")):
+                k += 1
+            out[k:k] = ["#include <sycl/sycl.hpp>", '#include "cu2sycl/runtime.hpp"']
+        return "\n".join(out)
+
+    def _macro(self, full: str) -> str:
+        m = re.match(r"(\s*#\s*define\s+[A-Za-z_]\w*(?:\([^)]*\))?)(.*)", full, re.S)
+        if not m:
+            return full
+        head, body = m.group(1), m.group(2)
+        if not re.search(r"\b(cuda\w+|threadIdx|blockIdx|blockDim|gridDim|__syncthreads|__shfl\w*|atomic\w+|warpSize|__global__|__device__|__host__|__forceinline__)\b", body):
+            return full
+        return head + translate_fragment(body, self.proj)
+
+
+DEV_ATTRS = {
+    "MultiProcessorCount": "multiProcessorCount", "MaxThreadsPerBlock": "maxThreadsPerBlock",
+    "WarpSize": "warpSize", "MaxSharedMemoryPerBlock": "sharedMemPerBlock",
+    "ClockRate": "clockRate", "ComputeCapabilityMajor": "major", "ComputeCapabilityMinor": "minor",
+    "MaxBlockDimX": "maxThreadsDim[0]", "MaxBlockDimY": "maxThreadsDim[1]",
+    "MaxBlockDimZ": "maxThreadsDim[2]", "MaxGridDimX": "maxGridSize[0]",
+    "MaxGridDimY": "maxGridSize[1]", "MaxGridDimZ": "maxGridSize[2]",
+    "L2CacheSize": "l2CacheSize", "MaxThreadsPerMultiProcessor": "maxThreadsPerMultiProcessor",
+    "ConcurrentKernels": "concurrentKernels", "ManagedMemory": "managedMemory",
+    "UnifiedAddressing": "unifiedAddressing", "MemoryBusWidth": "memoryBusWidth",
+}
+
+
+def _norm(t: str) -> str:
+    return re.sub(r"\s+", " ", t.replace("const", "")).strip()
+
+
+def _deref(s: str) -> str:
+    t = strip_addr(s)
+    return t if t else f"*({s})"
+
+
+# ---------------------------------------------------------------------------
+# fragments (macro bodies)
+# ---------------------------------------------------------------------------
+
+def translate_fragment(text: str, proj: Project) -> str:
+    """Translate a code fragment (e.g. a macro body) without function context.
+    Device builtins are mapped assuming a 3-D nd_item named 'item'."""
+    from .parse import Unit
+    f = SourceFile("<macro>", text)
+    u = Unit(f)
+    ft = FileTranslator(proj, u)
+    ctx_d = Ctx(None, device=True, dims=3)
+    ctx_h = Ctx(None, device=False)
+    p = 0
+    has_device = any(f.t(x) in INDEX_BUILTINS or f.t(x) in GROUP_FUNCS or f.t(x) in WARP_FUNCS
+                     or f.t(x) in ATOMICS for x in range(len(f.sig)))
+    while p < len(f.sig):
+        s = f.t(p)
+        if s.startswith("cuda") or s in TYPE_MAP:
+            p = ft._host_token(ctx_h, p)
+        elif has_device:
+            p = ft._device_token(ctx_d, p)
+        elif s in ("__device__", "__host__", "__global__", "__forceinline__"):
+            ft.rw.replace(p, p + 1, "" if s != "__forceinline__" else "inline")
+            p += 1
+        else:
+            p += 1
+    return ft.rw.render_file()
+
+
+# ---------------------------------------------------------------------------
+# driver
+# ---------------------------------------------------------------------------
+
+@dataclass
+class Result:
+    path: Path
+    out_path: Path
+    text: str
+
+
+def translate_sources(sources: dict[str, str], opts: Options | None = None,
+                      diags: Diagnostics | None = None) -> tuple[list[Result], Diagnostics]:
+    opts = opts or Options()
+    diags = diags or Diagnostics()
+    files = [SourceFile(p, t) for p, t in sources.items()]
+    units = [parse(f) for f in files]
+    proj = Project(units, opts, diags)
+    _macro_facts(proj)
+    proj.run()
+    _item_names(proj)
+    results = []
+    for u in units:
+        ft = FileTranslator(proj, u)
+        text = ft.run()
+        if opts.comments:
+            text = _inline_comments(text, u.file, diags)
+        results.append(Result(u.file.path, out_name(u.file.path), text))
+    return results, diags
+
+
+def _item_names(proj: Project) -> None:
+    proj.item_names = {}
+    for name, fns in proj.funcs.items():
+        clash = False
+        for fn in fns:
+            f = fn.file
+            hi = fn.body[1] if fn.body else fn.rparen
+            if any(f.t(x) == "item" for x in range(fn.lparen, hi)):
+                clash = True
+        if clash:
+            proj.item_names[name] = "nd_item"
+
+
+def _macro_facts(proj: Project) -> None:
+    """Functions that use macros containing device builtins get those facts;
+    such macros are translated assuming a 3-D nd_item named 'item'."""
+    mac_builtin: set[str] = set()
+    for u in proj.units:
+        f = u.file
+        for m in re.finditer(r"^[ \t]*#[ \t]*define[ \t]+([A-Za-z_]\w*)(.*(?:\\\r?\n.*)*)", f.text, re.M):
+            if re.search(r"\b(threadIdx|blockIdx|blockDim|gridDim|__syncthreads|__shfl\w*_sync)\b", m.group(2)):
+                mac_builtin.add(m.group(1))
+    proj.builtin_macros = mac_builtin
+    if not mac_builtin:
+        return
+    orig = proj._facts
+
+    def facts_with_macros(fn):
+        orig(fn)
+        ff = proj.facts[fn.name]
+        f = fn.file
+        lb, rb = fn.body
+        for p in range(lb + 1, rb):
+            if f.t(p) in mac_builtin:
+                ff.uses_item = True
+                ff.dims_used = 3
+                ff.uses_sg = True
+    proj._facts = facts_with_macros
+
+
+def _inline_comments(text: str, f: SourceFile, diags: Diagnostics) -> str:
+    """Append '// cu2sycl: ...' review comments for warnings (not notes)."""
+    ws = [d for d in diags.for_file(f) if d.level != "note" and d.line > 0]
+    if not ws:
+        return text
+    # map by searching the original line text in output is fragile; instead
+    # put a summary block at the top of the file.
+    lines = ["// cu2sycl: review the following translation diagnostics:"]
+    for d in ws:
+        lines.append(f"//   line {d.line}: [{d.code}] {d.message}")
+    return "\n".join(lines) + "\n" + text

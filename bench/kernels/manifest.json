@@ -1,0 +1,96 @@
+{
+  "version": 1,
+  "protocol": {
+    "args": "<prog> [scale]  (integer problem-size multiplier, default 1)",
+    "warmup_iters": 2,
+    "timed_iters": 10,
+    "stdout_lines": ["RESULT <name> PASS | RESULT <name> FAIL <detail>", "TIME_MS <name> <median_ms>"],
+    "exit_code": "0 iff PASS"
+  },
+  "programs": [
+    {
+      "name": "vector_add",
+      "cu": "vector_add/vector_add.cu",
+      "sycl_ref": "vector_add/vector_add.sycl.cpp",
+      "features": ["grid_stride_loop", "cudaMalloc", "cudaMemcpy", "cudaMemset", "cudaFree", "error_check_macro", "cudaGetErrorString", "cudaDeviceGetAttribute", "cudaEvent_timing", "__restrict__"],
+      "default_args": []
+    },
+    {
+      "name": "saxpy_streams",
+      "cu": "saxpy_streams/saxpy_streams.cu",
+      "sycl_ref": "saxpy_streams/saxpy_streams.sycl.cpp",
+      "features": ["cudaStream_t", "cudaStreamCreate", "cudaMemcpyAsync", "cudaMallocHost", "cudaFreeHost", "kernel_launch_on_stream", "cudaStreamSynchronize", "cudaEventRecord_on_stream", "chunked_overlap"],
+      "default_args": []
+    },
+    {
+      "name": "reduction",
+      "cu": "reduction/reduction.cu",
+      "sycl_ref": "reduction/reduction.sycl.cpp",
+      "features": ["template_kernel", "static_shared_array_template_sized", "__syncthreads", "__shfl_down_sync", "#pragma_unroll", "static_assert", "multi_pass"],
+      "default_args": []
+    },
+    {
+      "name": "matmul_tiled",
+      "cu": "matmul_tiled/matmul_tiled.cu",
+      "sycl_ref": "matmul_tiled/matmul_tiled.sycl.cpp",
+      "features": ["dim3_2d", "__shared__2d_array", "#define_tile", "threadIdx.y", "blockIdx.y", "__syncthreads", "#pragma_unroll"],
+      "default_args": []
+    },
+    {
+      "name": "transpose",
+      "cu": "transpose/transpose.cu",
+      "sycl_ref": "transpose/transpose.sycl.cpp",
+      "features": ["__shared__padded_tile", "dim3_2d_non_square_block", "coalescing", "__syncthreads", "index_variable_reuse"],
+      "default_args": []
+    },
+    {
+      "name": "histogram",
+      "cu": "histogram/histogram.cu",
+      "sycl_ref": "histogram/histogram.sycl.cpp",
+      "features": ["shared_atomicAdd", "global_atomicAdd", "privatization", "uchar4", "reinterpret_cast_vector_type", "cudaMemset", "__syncthreads"],
+      "default_args": []
+    },
+    {
+      "name": "stencil2d",
+      "cu": "stencil2d/stencil2d.cu",
+      "sycl_ref": "stencil2d/stencil2d.sycl.cpp",
+      "features": ["__constant__", "cudaMemcpyToSymbol", "dim3_2d", "ping_pong_buffers", "early_return_bounds", "host_lambda_launch"],
+      "default_args": []
+    },
+    {
+      "name": "softmax_rows",
+      "cu": "softmax_rows/softmax_rows.cu",
+      "sycl_ref": "softmax_rows/softmax_rows.sycl.cpp",
+      "features": ["warp_per_row", "__shfl_xor_sync", "warpSize", "__device__", "__forceinline__", "expf", "fmaxf", "FLT_MAX"],
+      "default_args": []
+    },
+    {
+      "name": "nbody",
+      "cu": "nbody/nbody.cu",
+      "sycl_ref": "nbody/nbody.sycl.cpp",
+      "features": ["float4", "float3", "make_float4", "make_float3", "rsqrtf", "extern_shared_dynamic", "launch_3rd_param_shmem", "#pragma_unroll_n", "__device__", "__forceinline__"],
+      "default_args": []
+    },
+    {
+      "name": "scan",
+      "cu": "scan/scan.cu",
+      "sycl_ref": "scan/scan.sycl.cpp",
+      "features": ["__shfl_up_sync", "device_function_calls___syncthreads", "device_function_reads_threadIdx", "device_function_local___shared__", "blockDim_in_device_function", "multi_kernel_recursive_host", "nullptr_kernel_arg"],
+      "default_args": []
+    },
+    {
+      "name": "spmv_csr",
+      "cu": "spmv_csr/spmv_csr.cu",
+      "sycl_ref": "spmv_csr/spmv_csr.sycl.cpp",
+      "features": ["__ldg", "__restrict__", "__launch_bounds__", "cudaMallocManaged", "cudaDeviceSynchronize", "warp_per_row", "__shfl_down_sync", "host_access_managed_memory"],
+      "default_args": []
+    },
+    {
+      "name": "atomics_misc",
+      "cu": "atomics_misc/atomics_misc.cu",
+      "sycl_ref": "atomics_misc/atomics_misc.sycl.cpp",
+      "features": ["atomicCAS_float_max_loop", "__int_as_float", "__float_as_int", "atomicMin", "atomicMax", "atomicExch", "atomicSub", "atomicAdd_double", "__CUDA_ARCH__", "__double_as_longlong", "__ballot_sync", "__popc", "__shfl_xor_sync_double", "__threadfence", "struct_in_device_memory", "INT_MAX_FLT_MAX"],
+      "default_args": []
+    }
+  ]
+}

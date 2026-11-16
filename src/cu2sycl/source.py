@@ -1,0 +1,301 @@
+"""Source file model: tokens, significant-token view, bracket matching and a
+nesting-aware rewriter.
+
+Positions used throughout the translator are *significant-token indices*
+(``p``) into ``SourceFile.sig``; ``SourceFile.tok(p)`` returns the token.  The
+rewriter records edits over half-open significant ranges ``[a, b)`` and
+renders them back to text, preserving all trivia (whitespace, comments) and
+preprocessor lines that are not touched.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Callable
+
+from .lexer import K, Token, tokenize
+
+OPEN = {"(": ")", "[": "]", "{": "}"}
+CLOSE = {v: k for k, v in OPEN.items()}
+
+
+class SourceFile:
+    def __init__(self, path: str | Path, text: str):
+        self.path = Path(path)
+        self.text = text
+        self.toks: list[Token] = tokenize(text)
+        # significant tokens: not trivia, not preprocessor, not EOF
+        self.sig: list[int] = [
+            i for i, t in enumerate(self.toks)
+            if not t.trivia and not t.in_pp and t.kind is not K.EOF
+        ]
+        self.match: dict[int, int] = {}
+        self._match_brackets()
+
+    # -- basic access -----------------------------------------------------
+    def __len__(self) -> int:
+        return len(self.sig)
+
+    def tok(self, p: int) -> Token:
+        if 0 <= p < len(self.sig):
+            return self.toks[self.sig[p]]
+        return self.toks[-1]  # EOF
+
+    def t(self, p: int) -> str:
+        """Text of significant token p ('' when out of range)."""
+        if 0 <= p < len(self.sig):
+            return self.toks[self.sig[p]].text
+        return ""
+
+    def kind(self, p: int) -> K:
+        return self.tok(p).kind
+
+    def is_ident(self, p: int) -> bool:
+        return self.kind(p) is K.IDENT
+
+    def adjacent(self, p: int, q: int) -> bool:
+        """True if sig tokens p and q touch in the source (no trivia between)."""
+        return self.tok(p).end == self.tok(q).start
+
+    def text_of(self, a: int, b: int) -> str:
+        """Original source text covering sig tokens [a, b) (incl. inner trivia)."""
+        if a >= b:
+            return ""
+        return self.text[self.tok(a).start:self.tok(b - 1).end]
+
+    def compact(self, a: int, b: int) -> str:
+        """Token texts of [a, b) joined with single spaces where needed."""
+        out: list[str] = []
+        for p in range(a, b):
+            s = self.t(p)
+            if out and _needs_space(out[-1], s):
+                out.append(" ")
+            out.append(s)
+        return "".join(out)
+
+    def line_indent(self, p: int) -> str:
+        """Leading whitespace of the line containing sig token p."""
+        start = self.tok(p).start
+        ls = self.text.rfind("\n", 0, start) + 1
+        j = ls
+        while j < len(self.text) and self.text[j] in " \t":
+            j += 1
+        return self.text[ls:j]
+
+    def line_of(self, p: int) -> int:
+        return self.text.count("\n", 0, self.tok(p).start) + 1
+
+    # -- brackets ---------------------------------------------------------
+    def _match_brackets(self) -> None:
+        stack: list[int] = []
+        for p in range(len(self.sig)):
+            tk = self.tok(p)
+            if tk.kind is not K.PUNCT:
+                continue
+            s = tk.text
+            if s in OPEN:
+                stack.append(p)
+            elif s in CLOSE:
+                # tolerate imbalance (e.g. from #if branches): pop to a match
+                while stack and self.t(stack[-1]) != CLOSE[s]:
+                    stack.pop()
+                if stack:
+                    q = stack.pop()
+                    self.match[q] = p
+                    self.match[p] = q
+
+    def close_of(self, p: int) -> int:
+        return self.match.get(p, len(self.sig))
+
+    def split_commas(self, a: int, b: int) -> list[tuple[int, int]]:
+        """Split [a, b) at top-level commas (respects (), [], {} and simple <>)."""
+        parts: list[tuple[int, int]] = []
+        start = a
+        p = a
+        angle = 0
+        while p < b:
+            s = self.t(p)
+            if s in OPEN and p in self.match:
+                p = self.match[p] + 1
+                continue
+            if s == "<" and self._looks_template_open(p):
+                angle += 1
+            elif s == ">" and angle:
+                angle -= 1
+            elif s == ">>" and angle:
+                angle = max(0, angle - 2)
+            elif s == "," and angle == 0:
+                parts.append((start, p))
+                start = p + 1
+            p += 1
+        if start < b or parts:
+            parts.append((start, b))
+        return parts
+
+    def _looks_template_open(self, p: int) -> bool:
+        prev = self.t(p - 1)
+        return prev in ("static_cast", "reinterpret_cast", "const_cast", "dynamic_cast",
+                        "template", "vector", "array", "tuple", "pair", "complex",
+                        "numeric_limits", "atomic_ref", "unique_ptr", "shared_ptr")
+
+    def skip_angles(self, p: int) -> int:
+        """p is at '<'; return index just past the matching '>'."""
+        depth = 0
+        n = len(self.sig)
+        while p < n:
+            s = self.t(p)
+            if s in ("(", "[", "{") and p in self.match:
+                p = self.match[p] + 1
+                continue
+            if s == "<":
+                depth += 1
+            elif s == ">":
+                depth -= 1
+            elif s == ">>":
+                depth -= 2
+            elif s in (";", "{", "}"):
+                return p
+            p += 1
+            if depth <= 0:
+                return p
+        return p
+
+
+def _needs_space(a: str, b: str) -> bool:
+    if not a or not b:
+        return False
+    wa = a[-1].isalnum() or a[-1] == "_"
+    wb = b[0].isalnum() or b[0] == "_"
+    if wa and wb:
+        return True
+    # avoid gluing operators into new tokens ('-' '-' -> '--', '<' '<' etc.)
+    if a[-1] in "+-<>&|=" and b[0] in "+-<>&|=":
+        return True
+    return False
+
+
+# ---------------------------------------------------------------------------
+# Rewriter
+# ---------------------------------------------------------------------------
+
+Render = Callable[[int, int], str]
+
+
+@dataclass
+class _Edit:
+    a: int
+    b: int
+    fn: Callable[[Render], str]
+    prio: int = 0
+
+
+@dataclass
+class Rewriter:
+    """Nesting-aware edit list over significant-token ranges.
+
+    * ``replace(a, b, fn)`` replaces sig tokens [a, b).  ``fn(render)`` builds
+      the replacement; it may call ``render(x, y)`` for any sub-range of
+      [a, b) to obtain that sub-range *with inner edits applied*.
+    * ``insert_before(p, text)`` / ``insert_after(p, text)`` add text.
+    Edits must nest properly (no partial overlap); for edits sharing a start
+    the widest wins at the outer level.
+    """
+
+    src: SourceFile
+    edits: list[_Edit] = field(default_factory=list)
+    before: dict[int, list[str]] = field(default_factory=dict)
+    after: dict[int, list[str]] = field(default_factory=dict)
+
+    def replace(self, a: int, b: int, fn: Callable[[Render], str] | str, prio: int = 0) -> None:
+        if isinstance(fn, str):
+            s = fn
+            fn = lambda _r, s=s: s  # noqa: E731
+        self.edits.append(_Edit(a, b, fn, prio))
+
+    def insert_before(self, p: int, text: str) -> None:
+        self.before.setdefault(p, []).append(text)
+
+    def insert_after(self, p: int, text: str) -> None:
+        self.after.setdefault(p, []).append(text)
+
+    def covered(self, p: int) -> bool:
+        return any(e.a <= p < e.b for e in self.edits)
+
+    def render_file(self) -> str:
+        self._index()
+        src = self.src
+        body = self._render(0, len(src.sig))
+        # leading / trailing text outside the first/last significant token
+        if not src.sig:
+            return src.text
+        head = src.text[: src.tok(0).start]
+        tail = src.text[src.tok(len(src.sig) - 1).end:]
+        return head + body + tail
+
+    # -- internals --------------------------------------------------------
+    def _index(self) -> None:
+        self._by_start: dict[int, list[_Edit]] = {}
+        for e in self.edits:
+            self._by_start.setdefault(e.a, []).append(e)
+        for lst in self._by_start.values():
+            lst.sort(key=lambda e: (-(e.b - e.a), -e.prio))
+        self._active: set[int] = set()
+
+    def _gap(self, p: int) -> str:
+        """Source text between sig token p and p+1 (trivia / pp lines)."""
+        src = self.src
+        g = src.text[src.tok(p).end: src.tok(p + 1).start]
+        dla = getattr(self, "drop_line_after", None)
+        if dla and p in dla:
+            k = g.find("\n")
+            if k != -1 and g[:k].strip(" \t\r") == "":
+                return g[k + 1:]
+        drop = getattr(self, "drop_gap_after", None)
+        if drop and p in drop:
+            lines_before = getattr(self, "drop_line_before", set())
+            if (p + 1) in lines_before or g.strip(" \t") == "":
+                return ""
+            # drop only the leading spaces of the gap
+            return g.lstrip(" \t")
+        dl = getattr(self, "drop_line_before", None)
+        if dl and (p + 1) in dl:
+            # removing a whole line: drop the indentation before it
+            k = g.rfind("\n")
+            if k != -1 and g[k + 1:].strip(" \t") == "":
+                return g[:k + 1]
+        return g
+
+    def _render(self, a: int, b: int) -> str:
+        src = self.src
+        out: list[str] = []
+        p = a
+        while p < b:
+            edit = None
+            for e in self._by_start.get(p, ()):
+                if e.b <= b and id(e) not in self._active and e.b > e.a:
+                    edit = e
+                    break
+            for s in self.before.get(p, ()):
+                out.append(s)
+            if edit is not None:
+                self._active.add(id(edit))
+                try:
+                    out.append(edit.fn(self._render))
+                finally:
+                    self._active.discard(id(edit))
+                q = edit.b
+                # zero-width edits at the end are not supported; keep trivia
+                # between q-1 and q.
+                for s in self.after.get(q - 1, ()):
+                    out.append(s)
+                if q < b:
+                    out.append(self._gap(q - 1))
+                p = q
+                continue
+            out.append(src.t(p))
+            for s in self.after.get(p, ()):
+                out.append(s)
+            if p + 1 < b:
+                out.append(self._gap(p))
+            p += 1
+        return "".join(out)
