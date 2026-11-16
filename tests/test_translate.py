@@ -1222,3 +1222,58 @@ def test_qualifier_with_nested_template_args():
     assert qualifier(f, pos["f"]) == "A"
     assert qualifier(f, pos["g"]) == "ns"
     assert qualifier(f, pos["h"]) is None
+
+
+def test_cublas_and_cub_headers_map_to_shims():
+    t = T("#include <cuda_runtime.h>\n#include <cublas_v2.h>\n#include <cublasLt.h>\n#include <cub/cub.cuh>\n"
+          "#include <cub/block/block_scan.cuh>\n#include <cuda/iterator>\n#include <iterator>\n"
+          "void f(cublasHandle_t h, cudaStream_t s) { cublasSetStream(h, s); }\n")
+    assert t.text.count('#include "cu2sycl/cublas.hpp"') == 1
+    assert t.text.count('#include "cu2sycl/cub.hpp"') == 1
+    assert "cublas_v2.h" not in t.text and "cublasLt.h" not in t.text and "cub/" not in t.text
+    assert "cuda/iterator" not in t.text and "#include <iterator>" in t.text
+    assert "cublasSetStream(h, s)" in t.text and "sycl::queue* s" in t.text.replace("sycl::queue *", "sycl::queue*")
+    assert "UNSUPPORTED-API" not in t.codes
+
+
+def test_shim_header_lookup():
+    from cu2sycl.tables import shim_header
+    assert shim_header("cublas_v2.h") == "cublas.hpp"
+    assert shim_header("cublasLt.h") == "cublas.hpp"
+    assert shim_header("cub/cub.cuh") == "cub.hpp"
+    assert shim_header("cub/device/device_radix_sort.cuh") == "cub.hpp"
+    assert shim_header("cuda/iterator") == "cub.hpp"
+    assert shim_header("iterator") is None
+    assert shim_header("cuda_fp16.h") == "fp16.hpp"
+
+
+def test_cub_block_collectives_get_the_item():
+    t = T("#include <cub/cub.cuh>\n"
+          "template <typename T, int B> __global__ void k(const T *in, T *out) {\n"
+          "  using BlockScanT = cub::BlockScan<T, B>;\n"
+          "  __shared__ typename BlockScanT::TempStorage ts;\n"
+          "  T x = in[threadIdx.x], y, agg;\n"
+          "  BlockScanT(ts).InclusiveSum(x, y, agg);\n"
+          "  out[threadIdx.x] = y; }\n"
+          "__device__ float bsum(float v) {\n"
+          "  typedef cub::BlockReduce<float, 128> R;\n"
+          "  __shared__ R::TempStorage ts;\n"
+          "  return R(ts).Sum(v); }\n"
+          "__global__ void k2(float *o) { cub::BlockLoad<float, 128, 2> ld; float r[2]; ld.Load(o, r);\n"
+          "  o[0] = bsum(r[0]); }\n"
+          "void h(float *p, float *q) { k<float, 128><<<1, 128>>>(p, q); k2<<<1, 128>>>(p); }\n")
+    n = t.norm()
+    assert "BlockScanT(ts, item).InclusiveSum(x, y, agg)" in n
+    assert "using BlockScanT = cub::BlockScan<T, B>;" in n
+    assert "typename BlockScanT::TempStorage" in n
+    assert "typedef cub::BlockReduce<float, 128> R;" in n      # the typedef is not a construction
+    assert "return R(ts, item).Sum(v)" in n
+    assert re.search(r"float bsum\(float v, const sycl::nd_item<\d>& item\)", n)
+    assert "cub::BlockLoad<float, 128, 2> ld(item);" in n
+
+
+def test_cub_unqualified_under_using_namespace():
+    t = T("#include <cub/cub.cuh>\nusing namespace cub;\n"
+          "__global__ void k(int *o) { BlockStore<int, 64, 1>().Store(o, (int (&)[1])o[threadIdx.x]); }\n"
+          "void h(int *o) { k<<<1, 64>>>(o); }\n")
+    assert "BlockStore<int, 64, 1>(item).Store(" in t.norm()

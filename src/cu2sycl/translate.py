@@ -13,8 +13,8 @@ from .parse import Function, GlobalVar, Launch, SharedDecl, TYPE_KEYWORDS, Unit,
 from .source import Rewriter, SourceFile
 from .typeinfer import MATH_D, MATH_F, Ty, TypeEnv, _norm_base, float_literal
 from .tables import (ATOMIC_SCOPES, ATOMICS, COMPONENT, CUDA_INCLUDES, DEFAULT_STREAMS, FENCES,
-                     INDEX_BUILTINS, INTRINSICS, LEGACY_SHUFFLES, NOOP_APIS, SHIM_HEADERS, SHUFFLES, STATUS_APIS,
-                     TYPE_MAP)
+                     INDEX_BUILTINS, INTRINSICS, LEGACY_SHUFFLES, NOOP_APIS, SHUFFLES, STATUS_APIS,
+                     TYPE_MAP, shim_header)
 
 FULL_MASKS = {"0xffffffff", "0xFFFFFFFF", "0xffffffffu", "0xFFFFFFFFu", "0xffffffffU",
               "0xFFFFFFFFU", "~0", "~0u", "-1", "0xffffffffUL", "FULL_MASK", "__activemask()",
@@ -707,6 +707,9 @@ class FileTranslator:
                 else:
                     rw.insert_before(rp, (", " if args else "") + extra)
             return p + 1
+        if proj.is_cub_block(f, p):
+            self._cub_ctor(ctx, p)
+            return p + 1
         if f.t(p - 1) in (".", "->") or (f.t(p - 1) == "::" and f.t(p - 2) not in ("",)):
             return p + 1
         if s in INDEX_BUILTINS and f.t(p + 1) == "." and f.t(p + 2) in COMPONENT:
@@ -1058,6 +1061,29 @@ class FileTranslator:
                 rw.replace(p, rp + 1, text_fn)
             return lp
         return p + 1
+
+    def _cub_ctor(self, ctx: Ctx, p: int) -> None:
+        """Construction of a CUB block collective: pass the item as an extra
+        trailing argument ('BlockScanT(ts)' -> 'BlockScanT(ts, item)',
+        'cub::BlockReduce<T, 128> r;' -> '... r(item);').  Other uses of the
+        name (types, 'X::TempStorage', alias declarations) are left alone."""
+        f, rw = self.f, self.rw
+        q = p - 1
+        while q >= 0 and f.t(q) not in (";", "{", "}", ")"):
+            if f.t(q) == "typedef":                                    # 'typedef cub::BlockScan<..> S;'
+                return
+            q -= 1
+        a = p + 1
+        if f.t(a) == "<":
+            a = f.skip_angles(a)
+        if f.t(a) == "(":
+            close = f.close_of(a)
+            rw.insert_before(close, (", " if close > a + 1 else "") + ctx.item)
+        elif f.is_ident(a) and f.t(a + 1) in ("(", "{"):
+            close = f.close_of(a + 1)
+            rw.insert_before(close, (", " if close > a + 2 else "") + ctx.item)
+        elif f.is_ident(a) and f.t(a + 1) == ";":
+            rw.insert_after(a, f"({ctx.item})")
 
     def _stream(self, ctx: Ctx, f: SourceFile, rng) -> tuple[str, bool]:
         """Return (queue expression, is_default) for a stream argument."""
@@ -1578,11 +1604,12 @@ class FileTranslator:
                     base = hdr.split("/")[-1]
                     local = m.group(1) == '"' and \
                         resolved(self.f.path.parent / hdr) in self.proj.unit_paths()
-                    if base in SHIM_HEADERS and not local:
+                    shim_hdr = shim_header(hdr)
+                    if shim_hdr and not local:
                         if not inserted:
                             out.extend(self._include_lines())
                             inserted = True
-                        shim = f'#include "cu2sycl/{SHIM_HEADERS[base]}"'
+                        shim = f'#include "cu2sycl/{shim_hdr}"'
                         if shim not in out:
                             out.append(shim)
                         i = j + 1

@@ -15,7 +15,7 @@ import re
 from .diagnostics import Diagnostics
 from .parse import Function, GlobalVar, Launch, SharedDecl, Unit
 from .source import SourceFile
-from .tables import ATOMICS, COMPONENT, FENCES, INDEX_BUILTINS, LEGACY_SHUFFLES, SHUFFLES
+from .tables import ATOMICS, COMPONENT, CUB_BLOCK_CLASSES, FENCES, INDEX_BUILTINS, LEGACY_SHUFFLES, SHUFFLES
 
 WARP_FUNCS = set(SHUFFLES) | set(LEGACY_SHUFFLES) | {
     "__ballot_sync", "__any_sync", "__all_sync", "__ballot", "__any", "__all", "__syncwarp",
@@ -145,6 +145,20 @@ class Project:
                 self.type_alias[m.group(1)] = m.group(2)
         self.ctor_names = {n for n in self.device_names
                            if any(f.in_class and f.qualname.endswith(f"{n}::{n}") for f in self.funcs[n])}
+        # aliases of CUB block collectives ('using BlockScanT = cub::BlockScan<T, 256>;')
+        cub_rx = "|".join(sorted(CUB_BLOCK_CLASSES))
+        self.cub_aliases: set[str] = set()
+        self.cub_files: set[SourceFile] = set()   # files with 'using namespace cub;'
+        for u in units:
+            t = u.file.text
+            ns = re.search(r"\busing\s+namespace\s+(?:::)?cub\s*;", t) is not None
+            if ns:
+                self.cub_files.add(u.file)
+            q = r"(?:(?:::)?cub::)" + ("?" if ns else "")
+            for m in re.finditer(rf"\busing\s+([A-Za-z_]\w*)\s*=\s*(?:typename\s+)?{q}(?:{cub_rx})\s*<", t):
+                self.cub_aliases.add(m.group(1))
+            for m in re.finditer(rf"\btypedef\s+(?:typename\s+)?{q}(?:{cub_rx})\s*<[^;{{}}]*>\s+([A-Za-z_]\w*)\s*;", t):
+                self.cub_aliases.add(m.group(1))
         self.kernel_names = {n for n, fs in self.funcs.items() if any(f.is_kernel for f in fs)}
         self.facts: dict[str, FnFacts] = {}
         self.implicits: dict[str, list[Implicit]] = {}
@@ -153,6 +167,16 @@ class Project:
         self.hoisted: set[str] = set()          # SharedDecl keys hoisted to local_accessor
         self.linear: set[str] = set()           # functions using cu2sycl::warp_item<D>
         self.dim3_names: dict[SourceFile, set[str]] = {}
+
+    def is_cub_block(self, f: SourceFile, p: int) -> bool:
+        """Does the identifier at p name a CUB block collective ('cub::BlockScan',
+        an alias of one, or 'BlockScan' under 'using namespace cub')?"""
+        s, prev = f.t(p), f.t(p - 1)
+        if s in CUB_BLOCK_CLASSES:
+            if prev == "::":
+                return f.t(p - 2) == "cub"
+            return prev not in (".", "->") and f in self.cub_files and s not in self.funcs
+        return s in self.cub_aliases and prev not in (".", "->", "::")
 
     # ------------------------------------------------------------------
     def run(self) -> None:
@@ -184,6 +208,9 @@ class Project:
                     ff.uses_item = True
                 if s in ("tiled_partition", "thread_block_tile", "coalesced_threads"):
                     ff.uses_sg = True
+                continue
+            if self.is_cub_block(f, p):
+                ff.uses_item = True                   # CUB collectives take the item
                 continue
             if prev == "::" and f.t(p + 1) == "(" and s in self.device_names and qualifier(f, p) and \
                     any(d.qualname.endswith(f"{qualifier(f, p)}::{s}") for d in self.funcs.get(s, [])):
