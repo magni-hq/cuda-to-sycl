@@ -134,31 +134,36 @@ separate hand-written CUDA and SYCL programs. Every self-contained pair was used
 
 and all three ran back to back on the same NVIDIA L4.
 
-| | builds | passes | speed vs CUDA (154 where all pass) | vs native SYCL |
+| | builds | passes | speed vs CUDA (156 where all pass) | vs native SYCL |
 |---|---|---|---|---|
-| CUDA (nvcc) | 180/181 | 167/181 | 1.00× | |
-| HeCBench native SYCL port | 176/181 | 159/181 | 0.892× | 1.00× |
-| **cu2sycl** (from the CUDA program) | **175/181** | **162/181** | **0.975×** | **1.092×** |
+| CUDA (nvcc) | 180/181 | 166/181 | 1.00× | |
+| HeCBench native SYCL port | 176/181 | 157/181 | 0.899× | 1.00× |
+| **cu2sycl** (from the CUDA program) | **180/181** | **167/181** | **0.998×** | **1.111×** |
 
-* Against the native port, cu2sycl is faster on 25 programs, within ±3% on 111 and
-  slower on 18.
-* cu2sycl passes 7 programs that the native port fails: `asta`, `atomicPerf`, `bh`,
-  `marchingCubes`, `ntt`, `pso` and `scatter`. Four of those native ports don't even
-  build. The native port passes 4 that cu2sycl can't translate: `blockAccess` and
-  `btree` (CUB-style block classes), `f8cast` (fp8) and `matrixT` (kernels launched
-  through function pointers).
-* **Where the gap closed.** On NVIDIA, DPC++ 7.2 compiles `float` atomic add into a
-  compare-exchange loop and has no 64-bit compare-exchange at all. cu2sycl's runtime
-  emits the native PTX atomics instead. That alone takes `jacobi` from 0.06× to
-  0.95× of CUDA, and `stddev` from 0.08× to 1.00×; HeCBench's own ports stay at
-  0.07×/0.08×.
-* **Where the native ports win.** In the three biggest cases (`atomicCAS`, `ecdh`,
-  `rfs`) cu2sycl matches CUDA (1.0–1.3×) and the hand port is faster than CUDA
-  itself, so the port does something different from the CUDA original.
-* **Remaining gaps.** 29 programs run below 0.9× of CUDA under cu2sycl. On 27 of them
-  the hand-written port is also below 0.95×, which points at the compiler, not the
-  translation. The two cu2sycl-specific ones are `nbnxm` (warp code in 3-D blocks,
-  where cu2sycl rebuilds CUDA's lane order) and `threadfence`.
+* **Parity with CUDA.** Over all 166 programs where both CUDA and cu2sycl pass, the
+  geomean is also 0.998×. No program that passes under CUDA or under the native port
+  fails under cu2sycl.
+* **Against the native port.** cu2sycl is faster on 32 programs, within ±3% on 102
+  and slower on 22. It passes 10 programs that the native port fails, including
+  `atomicPerf`, `bh`, `marchingCubes`, `scatter` and `filter`.
+* **What closed the gap.** DPC++ is a good compiler, but a straight translation hits a
+  few costs that nvcc doesn't have. cu2sycl handles each one:
+  * Event-free launches and copies (`sycl_ext_oneapi_enqueue_functions`).
+  * Large by-value kernel structs staged in device memory: launch cost grows about
+    10 ns per argument byte, and run-time-indexed structs end up in local memory.
+  * Native PTX for `float` atomic add, 64-bit CAS and `atomicInc`/`atomicDec`; DPC++
+    7.2 makes these compare-exchange loops.
+  * `#pragma unroll` on small constant loops over per-thread arrays, which nvcc
+    unrolls on its own.
+  * `pow` of literals folded at translation time.
+
+  These take `jacobi` from 0.06× to 0.95× of CUDA, `scatter` from 0.06× to 0.99×,
+  `axpby` from 0.07× to 0.83× and `geglu` from 0.81× to 1.00×. HeCBench's own
+  `jacobi` and `axpby` ports stay at 0.07×, and its `scatter` port doesn't build.
+* **Remaining gaps.** 26 programs run below 0.9× of CUDA under cu2sycl. On 23 of
+  them the hand-written port is also below 0.95×, which points at DPC++ code
+  generation (for example, 16-byte struct copies split into 64-bit accesses). The
+  cu2sycl-specific ones are `mandelbrot`, `zoom` and `nbnxm`.
 
 Full per-program table: [bench/results/hecbench.md](bench/results/hecbench.md).
 How to rerun it: [bench/README.md](bench/README.md#hecbench-translated-vs-hand-written-sycl).
@@ -166,10 +171,10 @@ How to rerun it: [bench/README.md](bench/README.md#hecbench-translated-vs-hand-w
 ## Tests
 
 ```bash
-python -m pytest -q            # 256 unit tests + 24 compile-and-run programs
+python -m pytest -q            # 266 unit tests + 25 compile-and-run programs
 ```
 
-The 24 programs in `tests/programs/` exercise semantics such as out-of-range
+The 25 programs in `tests/programs/` exercise semantics such as out-of-range
 shuffles, width-16 shuffles, warp lane order in 2-D/3-D blocks, unsigned index
 wraparound, aliased dynamic shared memory, `atomicInc` wraparound, streams and
 events. Each is translated, compiled with DPC++ and run on the SYCL CPU device.
@@ -189,8 +194,8 @@ tools/              reproducible toolchain setup (DPC++, OpenCL CPU, SYCLomatic,
 
 ## Limitations
 
-The following are not supported: textures, dynamic parallelism, grid-wide and
-coalesced cooperative groups, CUDA libraries (cuBLAS/thrust/CUB), inline PTX, the
-driver API, `__half`/fp8, kernels launched through function pointers, and
-`__constant__` variable templates. Warp masks are assumed to be full; a partial mask
+The following are not supported: textures, dynamic parallelism, grid-wide
+cooperative groups, CUDA libraries (cuBLAS/thrust/CUB), inline PTX, the driver API,
+`__half` and fp8 arithmetic (fp8 conversions are supported), and `__constant__`
+variable templates. Warp masks are assumed to be full; a partial mask
 produces a warning.
