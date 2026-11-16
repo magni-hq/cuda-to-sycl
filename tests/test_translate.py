@@ -1767,6 +1767,55 @@ def test_launch_kernel_ex_in_expression_is_reported():
     assert "UNSUPPORTED-API" in t.codes
 
 
+GGML_PDL = (
+    "#include <utility>\n"
+    "#if !defined(GGML_USE_HIP) && (CUDART_VERSION >= 12030 || CUDART_VERSION >= 11080)\n"
+    "#define USE_PDL\n#endif\n"
+    "#if CUDART_VERSION >= 11070\n#define USE_CUB\n#endif\n"
+    "struct lparams { dim3 grid; dim3 block; size_t smem; cudaStream_t stream; };\n"
+    "bool can_use_pdl(const void * k);\n"
+    "template <typename Kernel, typename... Args>\n"
+    "static void klaunch(Kernel kernel, const lparams & lp, Args&&... args) {\n"
+    "#if defined(USE_PDL)\n"
+    "    if (can_use_pdl(reinterpret_cast<const void *>(kernel))) {\n"
+    "        cudaLaunchConfig_t cfg = {};\n"
+    "        cfg.gridDim = lp.grid; cfg.blockDim = lp.block; cfg.dynamicSmemBytes = lp.smem; cfg.stream = lp.stream;\n"
+    "        CUDA_CHECK(cudaLaunchKernelEx(&cfg, kernel, std::forward<Args>(args)...));\n"
+    "        return;\n"
+    "    }\n"
+    "#endif\n"
+    "#ifdef USE_CUB\n"
+    "    cub_marker();\n"
+    "#endif\n"
+    "    kernel<<<lp.grid, lp.block, lp.smem, lp.stream>>>(std::forward<Args>(args)...);\n"
+    "}\n")
+
+
+def test_launch_wrapper_copy_keeps_only_the_plain_launch_of_a_pdl_wrapper():
+    # USE_PDL is defined for CUDART_VERSION 12000, but its block is a
+    # cudaLaunchKernelEx alternative to the <<<>>> fallback: copies keep only
+    # the fallback.  USE_CUB (also on at 12000) is kept like in the rest of the TU.
+    t = T(GGML_PDL + LEX_KERNEL +
+          "void run(const int * in, int * out, cudaStream_t s) {\n"
+          "    const lparams lp = {dim3(2), dim3(32), 128, s};\n"
+          "    klaunch(k, lp, in, out, 5);\n"
+          "}\n")
+    run = code_only(t.text).split("void run")[1]
+    assert "can_use_pdl" not in run and "cfg_ex_" not in run
+    assert "cub_marker();" in run
+    assert run.count("k(in, out, 5, item, &dyn_smem_acc[0]);") == 1
+
+
+def test_version_test_three_valued():
+    from cu2sycl.wrappers import version_test
+    assert version_test("CUDART_VERSION >= 11080") is True
+    assert version_test("CUDART_VERSION >= 12080") is False
+    assert version_test("!defined(GGML_USE_HIP) && CUDART_VERSION >= 11080") is None
+    assert version_test("!defined(GGML_USE_HIP) && CUDART_VERSION >= 12080") is False
+    assert version_test("defined(X) || CUDART_VERSION >= 11000") is True
+    assert version_test("CUDART_VERSION < 11020") is False
+
+
 def test_fp8_header_and_types_used_in_kernel():
     t = T("#include <cuda_fp8.h>\n"
           "__global__ void k(const unsigned char * q, float * o, const __nv_fp8x2_e4m3 * p, float2 * o2) {\n"
