@@ -158,3 +158,32 @@ time and tokens; aggregates only.
 
 Also report the translate-first arm's MCP call rate (16/16 by design) for
 reference; it is not rerun.
+
+## Amendment 3 (final-evaluation set; drawn, not run)
+
+The cu2sycl MCP server is about to be optimised, and the 16 held-out programs
+above are now its known benchmark. The final evaluation therefore uses a fresh
+set that nobody has tuned on or looked at.
+
+Selection (`finaleval_select.py`, seed `20261117`):
+- Start from the sealed hold-out programs (`bench/holdout/manifest.json`).
+- Use the same self-contained rule as the first draw: no `deps`, no `extract`,
+  no `../<other>/` paths in the arguments.
+- Keep only programs whose CUDA build passes in `bench/results/holdout.json`.
+  Only the `cuda` verdict is read.
+- Drop the burned programs (`bench/holdout/burned.json`) and the 16 programs
+  in `holdout_programs.json`.
+- Draw `random.Random(20261117).sample(sorted(eligible), min(16, n))`, with at
+  least 12 required.
+
+Result: 20 eligible, 16 drawn. The names are kept only in the git-ignored
+`_private/finaleval_programs.json`. Committed record:
+
+    sha256("\n".join(sorted(names)) + "\n") =
+    b87de60172cc19cf49942467bd9b5b1fc7ea4e9be274a398251f87b5ccf7ee58
+
+The names are not shared with any other session or with the MCP's developers.
+The set is run once, when the optimised MCP commit is fixed. Arms: raw
+`agent`, optional `agentmcp` and translate-first `agentmcpt`, all against
+that commit. Prompts, limits, isolation, scoring and reporting are as above,
+and the report gives aggregates only. The hash is checked before the run.
