@@ -494,6 +494,20 @@ class FileTranslator:
             body_a = rp + 1
             body_b = f.close_of(body_a) + 1 if f.t(body_a) == "{" else next(
                 (x + 1 for x in range(body_a, rb) if f.t(x) == ";"), rb)
+            # like nvcc, only small loops: few iterations when the bound is a
+            # literal, a short body, and no calls into user device functions
+            if cond[1] - cond[0] == 3 and f.kind(cond[0] + 2) is K.NUMBER:
+                try:
+                    if int(f.t(cond[0] + 2).rstrip("uUlL"), 0) > 32:
+                        continue
+                except ValueError:
+                    pass
+            def big_call(x):
+                if f.t(x) not in self.proj.device_names or f.t(x + 1) != "(":
+                    return False
+                return any(d.body and d.body[1] - d.body[0] > 200 for d in self.proj.funcs.get(f.t(x), []))
+            if body_b - body_a > 400 or any(big_call(x) for x in range(body_a, body_b)):
+                continue
             uses = any(f.t(x) in arrays and f.t(x + 1) == "[" and
                        var in {f.t(y) for y in range(x + 2, f.close_of(x + 1))}
                        for x in range(body_a, body_b))
