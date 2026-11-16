@@ -358,7 +358,10 @@ def cmd_report(a) -> None:
              f"HeCBench commit `{data.get('hecbench_commit', '?')[:10]}`; {n} benchmarks selected "
              f"(self-contained, no CUDA libraries, no input files). Each benchmark's CUDA program was "
              "compiled with nvcc; HeCBench's hand-written SYCL port and the cu2sycl translation of the "
-             f"CUDA program were compiled with DPC++ for the same GPU. Best of {data.get('rounds', '?')} interleaved runs.", "",
+             f"CUDA program were compiled with DPC++ for the same GPU. All three variants of a benchmark run "
+             f"back to back in the same container; best of {data.get('rounds', '?')} interleaved rounds (one round "
+             "for programs over 30 s).", "",
+             "Hosts: " + ", ".join(sorted({r.get("gpu", data.get("gpu", "?")) for r in rows})) + ".", "",
              "| variant | builds | passes |", "|---|---|---|"]
     for v, lab in zip(V, ["CUDA (nvcc)", "native SYCL (HeCBench port)", "cu2sycl (from the CUDA program)"]):
         lines.append(f"| {lab} | {cnt[v]['build']}/{n} | {cnt[v]['pass']}/{n} |")

@@ -77,3 +77,34 @@ programs' warm-up iterations).
 
 The runtime header (`src/cu2sycl/runtime`) is snapshotted into `bench/out/<backend>/_runtime` at the
 start of a run, so a run is consistent even if the translator changes meanwhile.
+
+## HeCBench: translated vs hand-written SYCL
+
+[HeCBench](https://github.com/zjin-lcf/HeCBench) ships each benchmark as separate
+hand-written CUDA and SYCL programs that print the same result and timing lines. That
+makes it a direct test of "translate the CUDA program" against "a person wrote it in SYCL".
+`bench/hecbench/` drives it:
+
+```bash
+git clone --depth 1 --filter=blob:limit=2m --sparse https://github.com/zjin-lcf/HeCBench
+git -C HeCBench sparse-checkout set --no-cone '/src/*-cuda/' '/src/*-sycl/'
+python bench/hecbench/hec.py prepare --hec HeCBench/src   # select, stage, translate (writes suite.json)
+python bench/hecbench/hec.py local                        # optional: CPU compile check in WSL
+modal run bench/hecbench/hec_modal.py::main               # build (CPU) + run (GPU) everything
+modal run bench/hecbench/hec_modal.py::main --only a,b --variants cu2sycl   # rebuild cu2sycl for a subset
+python bench/hecbench/hec.py report                       # bench/results/hecbench.md
+```
+
+- **Selection.** `suite.json` holds the benchmarks that have both versions, run with
+  fixed arguments, need no input files, and use no CUDA libraries, textures, inline PTX,
+  CUDA graphs, MPI or multiple GPUs.
+- **Builds.** `nvcc -O3 -arch=sm_XX` for CUDA. DPC++ `-O3` for `nvptx64`, on the same SM,
+  for both SYCL variants. The flags come from HeCBench's Makefiles.
+- **Running.** All three binaries of a benchmark run back to back in one GPU container,
+  over two interleaved rounds (one round when a program runs longer than 30 s). The best
+  value of each timing line is kept. Results from different containers aren't mixed,
+  because different hosts' drivers measurably change some programs.
+- **Verdicts.** A variant passes if it exits like the CUDA program, prints no failure,
+  and prints the success line the CUDA program printed.
+- **Speed.** A speed ratio is the geomean over the timing lines each program prints. When
+  those don't line up, process wall time is used instead (marked †).

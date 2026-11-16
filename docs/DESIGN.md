@@ -55,7 +55,10 @@ Clang installation to run.
    become `__SYCL_DEVICE_ONLY__`, and macro bodies that contain CUDA constructs
    (error-check macros, `#define TID (blockIdx.x*blockDim.x+threadIdx.x)`) are
    translated as fragments. Functions that use such macros are given a 3-D item
-   so that the macro's mapping is consistent everywhere.
+   so that the macro's mapping is consistent everywhere. Macros that contain a
+   kernel launch (`#define RUN(K) K<<<g, b>>>(...)`) can't be translated on their
+   own, because the right launch depends on the kernel, so they are expanded at
+   their use sites first (`macros.py`); every other macro stays a macro.
 
 ## Semantics choices (and switches)
 
@@ -77,13 +80,22 @@ Clang installation to run.
   `p = sycl::malloc_device<T>(n, q)` when `p`'s declaration can be found,
   otherwise a `static_cast` or `void**` form.
 * A launch becomes `q.parallel_for(nd_range, [=](nd_item) { kernel(args..., item, ...); })`,
-  or `q.submit` when local accessors are needed. Kernel arguments that the device
-  lambda can't safely capture (calls, members, non-locals) are hoisted to host
-  locals first.
+  or `q.submit` when local accessors are needed. CUDA evaluates launch arguments
+  on the host, so arguments that the device lambda can't evaluate itself (calls,
+  globals, `a[i]`, `p->x`, `*p`) are hoisted to host locals first.
+* `cudaMemset` on device memory and device-to-device `cudaMemcpy` don't block
+  the host in CUDA, and they don't in the translation either when the program
+  uses no explicit streams (with streams, a host wait keeps the CUDA
+  legacy-stream ordering).
+* Implicit parameters go *before* defaulted parameters and parameter packs, so
+  calls that rely on defaults keep compiling. Device functions and kernels that
+  are defined in one `.cu` and declared or launched from another get
+  `SYCL_EXTERNAL`.
 * Status-returning APIs keep working inside expressions (`CUDA_CHECK(cudaMalloc(...))`):
   they become `(stmt, 0)`. SYCL reports errors through exceptions.
-* Events are recorded with a `host_task`, so recording stays asynchronous and
-  `cudaEventElapsedTime` measures completion-to-completion time.
+* Events use `sycl_ext_oneapi_profiling_tag` where the device supports it, so
+  `cudaEventElapsedTime` is a device-timestamp difference like CUDA's. Elsewhere
+  a `host_task` records the completion time.
 
 ## The runtime header
 
@@ -94,12 +106,23 @@ atomics (`cu2sycl::atomic_add<local_space>(p, v)` deduces `T`), CUDA-exact
 shuffles, and cooperative-groups `thread_block`/`thread_block_tile`. Everything
 else in the output is plain SYCL.
 
+Two backend workarounds live there too. On the CUDA backend, DPC++ 7.2 lowers
+`float` atomic add to a compare-exchange loop and has no 64-bit
+compare-exchange, so `cu2sycl::atomic_add<float>` and 64-bit `atomic_cas` emit
+`atom.<scope>.add.f32` / `atom.<scope>.cas.b64` directly when compiling for
+NVPTX. Every other target uses `sycl::atomic_ref`. On HeCBench this is the
+difference between 0.07× and 0.95× of CUDA for `jacobi` (one contended float
+atomic per block).
+`cuComplex.h` maps to `cu2sycl/cucomplex.hpp`, which has the same arithmetic as
+the CUDA header.
+
 ## Known limitations
 
 * Not supported: textures/surfaces, dynamic parallelism, `grid_group`,
   CUDA libraries (cuBLAS, cuFFT, thrust, CUB), inline PTX, the driver API,
   `__half`.
 * There is no full C++ semantic analysis. Overloaded device functions share
-  implicit parameters by name, and macros that hide kernel launches aren't
-  translated.
+  implicit parameters by name. Kernels launched through function pointers,
+  `__constant__` variable templates and `cooperative_groups::coalesced_threads`
+  aren't translated.
 * Warp masks are assumed to be full. A partial mask produces a warning.
