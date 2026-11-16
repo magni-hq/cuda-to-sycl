@@ -20,7 +20,10 @@ import tarfile
 import modal
 
 GPU = os.environ.get("CU2SYCL_MODAL_GPU", "L4")
-SM = {"L4": "89", "A10G": "86", "T4": "75", "A100": "80", "H100": "90", "L40S": "89"}[GPU]
+SM = {"L4": "89", "A10G": "86", "T4": "75", "A100": "80", "A100-80GB": "80", "H100": "90", "L40S": "89"}[GPU]
+# binaries and results are kept per GPU type (L4 keeps the original locations)
+BINROOT = "/bins" if GPU == "L4" else f"/bins/{GPU}"
+TAG = "" if GPU == "L4" else "_" + GPU.replace("-", "_")
 DPCPP_URL = "https://github.com/intel/llvm/releases/download/v7.2.0/sycl_linux.tar.gz"
 
 image = (
@@ -75,7 +78,7 @@ def build(src_tgz: bytes, jobs: list[dict]) -> dict:
             rc, log = r.returncode, (r.stdout + r.stderr).decode(errors="replace")
         except subprocess.TimeoutExpired:
             rc, log = -9, "build timeout"
-        dst = pathlib.Path("/bins") / d
+        dst = pathlib.Path(BINROOT) / d
         if dst.exists():
             shutil.rmtree(dst)
         if rc == 0 and (work / d / "main").exists():
@@ -104,7 +107,7 @@ def run(src_tgz: bytes, b: dict, rounds: int, variants: list[str] | None = None)
     res = {}
     variants = variants or ["cuda", "sycl", "cu2sycl"]
     for v in variants:
-        src = pathlib.Path("/bins") / f"{b['name']}-{v}" / "main"
+        src = pathlib.Path(BINROOT) / f"{b['name']}-{v}" / "main"
         if src.exists():
             (work / f"{b['name']}-{v}").mkdir(exist_ok=True)
             shutil.copy2(src, work / f"{b['name']}-{v}" / "main")
@@ -218,13 +221,14 @@ def main(only: str = "", shards: int = 6, rounds: int = 2, build_only: bool = Fa
     import hec  # noqa: E402
 
     suite_doc = json.loads(hec.SUITE.read_text())
+    results_path = hec.RESULTS.with_name(f"hecbench{TAG}.json")
     suite = suite_doc["benchmarks"]
     if only:
         keep = set(only.split(","))
         suite = [b for b in suite if b["name"] in keep]
     stage = hec.STAGE
     want = set(variants.split(",")) if variants else {"cuda", "sycl", "cu2sycl"}
-    logs_path = hec.WORK / "modal_build.json"
+    logs_path = hec.WORK / f"modal_build{TAG}.json"
     logs = json.loads(logs_path.read_text()) if logs_path.exists() else {}
     if not skip_build:
         src_tgz = _tar(stage, sorted(p.name for p in stage.iterdir()))
@@ -257,8 +261,8 @@ def main(only: str = "", shards: int = 6, rounds: int = 2, build_only: bool = Fa
         gpu = r["gpu"]
 
     rows = {}
-    if hec.RESULTS.exists():
-        old = json.loads(hec.RESULTS.read_text())
+    if results_path.exists():
+        old = json.loads(results_path.read_text())
         rows = {r["name"]: r for r in old["benchmarks"]}
     for b in suite:
         row = dict(rows.get(b["name"], {}), name=b["name"], args=b["args"])
@@ -286,7 +290,7 @@ def main(only: str = "", shards: int = 6, rounds: int = 2, build_only: bool = Fa
     names = {b["name"] for b in suite_doc["benchmarks"]}
     res = {"gpu": gpu, "hecbench_commit": suite_doc["hecbench_commit"], "rounds": rounds,
            "benchmarks": [rows[n] for n in sorted(rows) if n in names]}
-    hec.RESULTS.write_text(json.dumps(res, indent=1) + "\n", encoding="utf-8", newline="\n")
-    print(f"wrote {hec.RESULTS}")
-    sys.argv = ["hec.py", "report"]
+    results_path.write_text(json.dumps(res, indent=1) + "\n", encoding="utf-8", newline="\n")
+    print(f"wrote {results_path}")
+    sys.argv = ["hec.py", "report", "--input", str(results_path), "--output", str(results_path.with_suffix(".md"))]
     hec.main()

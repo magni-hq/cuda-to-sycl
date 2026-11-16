@@ -17,6 +17,8 @@ On the **157** benchmarks where all three pass (geomean speed, higher = faster):
 | native SYCL | 0.902× | 1 |
 | cu2sycl | 1.000× | 1.109× |
 
+Median speed vs CUDA: native SYCL 0.998×, cu2sycl 0.996×. cu2sycl is within ±10% of CUDA on 119, slower on 27, faster on 11; counting nothing above 1.1× (every win capped), the geomean is 0.960×.
+
 cu2sycl vs native SYCL: faster on 32, within ±3% on 103, slower on 22.
 
 Ratios come from the timing lines each program prints (kernel / region timers); † marks programs without comparable timer output, where whole-process wall time is used.
