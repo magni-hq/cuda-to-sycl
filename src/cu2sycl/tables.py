@@ -12,7 +12,7 @@ COMPONENT = {"x": 0, "y": 1, "z": 2}
 
 # Types / constants renamed everywhere (host and device code).
 TYPE_MAP = {
-    "cudaStream_t": "sycl::queue*",
+    "cudaStream_t": "cu2sycl::stream_t",  # a typedef keeps `const cudaStream_t` a const pointer
     "cudaEvent_t": "cu2sycl::event_t",
     "cudaError_t": "int",
     "cudaError": "int",

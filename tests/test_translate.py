@@ -126,7 +126,7 @@ def test_extern_c():
 
 def test_type_renames():
     t = T("void h() { cudaStream_t s; cudaEvent_t e; cudaError_t err = cudaSuccess; cudaDeviceProp p; }\n")
-    assert t.has("sycl::queue* s;", "cu2sycl::event_t e;", "int err = 0;", "cu2sycl::device_prop p;")
+    assert t.has("cu2sycl::stream_t s;", "cu2sycl::event_t e;", "int err = 0;", "cu2sycl::device_prop p;")
 
 
 # ---------------------------------------------------------------------------
@@ -1222,3 +1222,10 @@ def test_qualifier_with_nested_template_args():
     assert qualifier(f, pos["f"]) == "A"
     assert qualifier(f, pos["g"]) == "ns"
     assert qualifier(f, pos["h"]) is None
+
+
+def test_const_stream_parameter_stays_a_const_pointer():
+    # `const cudaStream_t` is `sycl::queue * const`, not `const sycl::queue *`
+    t = T("struct P { cudaStream_t s; P(const cudaStream_t s_) : s(s_) {} };\n")
+    assert "const cu2sycl::stream_t s_" in t.text
+    assert "const sycl::queue*" not in t.text
