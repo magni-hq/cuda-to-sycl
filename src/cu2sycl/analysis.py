@@ -173,6 +173,12 @@ class Project:
         lb, rb = fn.body
         locals_ = set(fn.param_names())
         params = set(locals_)
+        # locals that shadow a same-named global elsewhere in the project
+        # ('float a = ...;' vs some other file's '__device__ const float a')
+        for p in range(lb + 1, rb):
+            if f.is_ident(p) and f.t(p) in self.globals and f.t(p + 1) in ("=", ";", ",", "[", "{") and \
+                    f.is_ident(p - 1) and f.t(p - 1) not in ("return", "case", "else", "do", "goto", "throw"):
+                locals_.add(f.t(p))
         init = fn.init_list()
         for p in [*range(*init), *range(lb + 1, rb)] if init else range(lb + 1, rb):
             s = f.t(p)

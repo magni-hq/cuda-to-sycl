@@ -1360,6 +1360,15 @@ def test_launch_member_argument_is_hoisted():
     assert "auto x_arg = p.ptr;" in t.text and "k(x_arg, item);" in t.text
 
 
+def test_local_shadows_device_global_of_another_file():
+    res, _ = translate_sources({
+        "a.cu": "__device__ const float a = 1.0f;\n",
+        "b.cu": "__global__ void k(float * o) { const float a = o[1]; o[0] = a; }\n"
+                "void h(float * o) { k<<<1, 1>>>(o); }\n"}, Options())
+    b = next(r.text for r in res if r.path.name == "b.cu")
+    assert "a.ptr()" not in b and "k(o);" in b
+
+
 def test_hoisted_launch_args_have_unique_names():
     # unnamed kernel parameters: names derived from the types must not clash
     t = T("__global__ void k(long long, long long, float * o) { o[0] = 1; }\n"
