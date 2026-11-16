@@ -1560,6 +1560,7 @@ class FileTranslator:
         lines = text.split("\n")
         out: list[str] = []
         inserted = False
+        uses_arch = arch_noted = False
         is_cu = self.f.path.suffix.lower() in (".cu", ".cuh")
         i = 0
         while i < len(lines):
@@ -1597,15 +1598,20 @@ class FileTranslator:
                         new = str(out_name(Path(hdr))).replace("\\", "/")
                         full = full.replace(hdr, new, 1)
                 elif re.match(r"#\s*(if|ifdef|ifndef|elif)\b", st) and "__CUDA_ARCH__" in st:
-                    if re.match(r"#\s*(ifdef|ifndef)\s+__CUDA_ARCH__\s*$", st.strip()) or \
-                       re.search(r"defined\s*\(?\s*__CUDA_ARCH__\s*\)?", st):
-                        full = full.replace("__CUDA_ARCH__", "__SYCL_DEVICE_ONLY__")
-                    else:
-                        self.diags.warn(self.f, -1, "CUDA-ARCH", f"'{st.strip()}' compares __CUDA_ARCH__; treated as device-only")
-                        full = re.sub(r"__CUDA_ARCH__\s*[<>=!]+\s*\d+", "defined(__SYCL_DEVICE_ONLY__)", full)
-                        full = full.replace("__CUDA_ARCH__", "defined(__SYCL_DEVICE_ONLY__)")
+                    full, arch_value = _arch_directive(full)
+                    if arch_value and not arch_noted:
+                        arch_noted = True
+                        self.diags.note(self.f, -1, "CUDA-ARCH",
+                                        f"__CUDA_ARCH__ comparisons resolve to {self.opts.cuda_arch} in device code "
+                                        f"(--cuda-arch; undefined on the host)")
+                    uses_arch |= arch_value
                 elif re.match(r"#\s*define\b", st):
                     full = fold_pow_text(self._macro(full))
+                    full, used = _arch_value_uses(full)
+                    uses_arch |= used
+            elif "__CUDA_ARCH__" in full:
+                full, used = _arch_value_uses(full)
+                uses_arch |= used
             out.extend(full.split("\n"))
             i = j + 1
         if not inserted and (is_cu or re.search(r"\b(sycl|cu2sycl)::", text)):
@@ -1615,6 +1621,18 @@ class FileTranslator:
                                     out[k].strip().startswith("#pragma once")):
                 k += 1
             out[k:k] = self._include_lines()
+            inserted = True
+        if uses_arch or (inserted and self.opts.cuda_arch != DEFAULT_CUDA_ARCH):
+            # one arch level per translation; the runtime (device properties)
+            # reads the same macro, so host-side dispatch on the compute
+            # capability agrees with the device-side #if branches.  Files that
+            # include the runtime get the prologue first unless the level is the
+            # default, which is also the runtime's fallback (compute capability 8.0)
+            k = 0
+            while k < len(out) and (out[k].strip().startswith("//") or out[k].strip() == "" or
+                                    out[k].strip().startswith("#pragma once")):
+                k += 1
+            out[k:k] = arch_prologue(self.opts.cuda_arch)
         return "\n".join(out)
 
     def _include_lines(self) -> list[str]:
@@ -1633,6 +1651,70 @@ class FileTranslator:
         if not re.search(r"\b(cuda\w+|threadIdx|blockIdx|blockDim|gridDim|__syncthreads|__shfl\w*|atomic\w+|warpSize|__global__|__device__|__host__|__forceinline__|__align__|__launch_bounds__)\b", body):
             return full
         return head + translate_fragment(body, self.proj)
+
+
+# ---------------------------------------------------------------------------
+# __CUDA_ARCH__ policy
+#
+# CUDA compiles device code once per target arch with __CUDA_ARCH__ set to that
+# arch, and leaves it undefined in the host pass.  SYCL has one device pass and
+# no arch number, so cu2sycl resolves the macro against a single arch level
+# chosen at translation time (Options.cuda_arch, --cuda-arch):
+#   #ifdef __CUDA_ARCH__ / defined(__CUDA_ARCH__)  -> __SYCL_DEVICE_ONLY__
+#   __CUDA_ARCH__ in #if / #elif expressions      -> CU2SYCL_CUDA_ARCH, defined
+#       only in the device pass, so the host pass sees 0 exactly as in CUDA
+#   other value uses (code, #define bodies)        -> CU2SYCL_CUDA_ARCH_LEVEL,
+#       defined in both passes (SYCL parses device code in the host pass too)
+# The level can be overridden at compile time with -DCU2SYCL_CUDA_ARCH_LEVEL=N.
+# The runtime reports it as the device's compute capability, so host code that
+# dispatches on cudaDeviceProp::major/minor picks the kernels whose device-side
+# branches were compiled.
+# ---------------------------------------------------------------------------
+DEFAULT_CUDA_ARCH = 800
+ARCH_DEVICE = "CU2SYCL_CUDA_ARCH"
+ARCH_LEVEL = "CU2SYCL_CUDA_ARCH_LEVEL"
+
+
+def arch_prologue(level: int) -> list[str]:
+    return [f"#ifndef {ARCH_LEVEL}",
+            f"#define {ARCH_LEVEL} {level}  // cu2sycl --cuda-arch: CUDA arch level of device code",
+            "#endif",
+            f"#if defined(__SYCL_DEVICE_ONLY__) && !defined({ARCH_DEVICE})",
+            f"#define {ARCH_DEVICE} {ARCH_LEVEL}",
+            "#endif"]
+
+
+def _split_comment(line: str) -> tuple[str, str]:
+    i = line.find("//")
+    return (line, "") if i < 0 else (line[:i], line[i:])
+
+
+def _arch_directive(full: str) -> tuple[str, bool]:
+    """Rewrite __CUDA_ARCH__ in an #if/#ifdef/#ifndef/#elif directive.
+    Returns the new text and whether a value use (needs the prologue) remained."""
+    out, value = [], False
+    for ln in full.split("\n"):
+        code, com = _split_comment(ln)
+        code = re.sub(r"^(\s*#\s*if(?:n)?def\s+)__CUDA_ARCH__\b", r"\1__SYCL_DEVICE_ONLY__", code)
+        code = re.sub(r"\bdefined\s*\(\s*__CUDA_ARCH__\s*\)", "defined(__SYCL_DEVICE_ONLY__)", code)
+        code = re.sub(r"\bdefined\s+__CUDA_ARCH__\b", "defined __SYCL_DEVICE_ONLY__", code)
+        if re.search(r"\b__CUDA_ARCH__\b", code):
+            value = True
+            code = re.sub(r"\b__CUDA_ARCH__\b", ARCH_DEVICE, code)
+        out.append(code + com)
+    return "\n".join(out), value
+
+
+def _arch_value_uses(full: str) -> tuple[str, bool]:
+    """__CUDA_ARCH__ used as a value outside a conditional directive."""
+    out, used = [], False
+    for ln in full.split("\n"):
+        code, com = _split_comment(ln)
+        if re.search(r"\b__CUDA_ARCH__\b", code):
+            used = True
+            code = re.sub(r"\b__CUDA_ARCH__\b", ARCH_LEVEL, code)
+        out.append(code + com)
+    return "\n".join(out), used
 
 
 STRAY_QUALS = {"__host__", "__device__", "__global__", "__forceinline__", "__inline__", "__noinline__",

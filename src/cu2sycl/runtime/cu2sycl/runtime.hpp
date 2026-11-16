@@ -180,8 +180,15 @@ inline device_prop device_properties(int dev = -1) {
   p.maxGridSize[1] = p.maxGridSize[2] = 65535;
   p.clockRate = (int)d.get_info<sycl::info::device::max_clock_frequency>() * 1000;
   p.multiProcessorCount = (int)d.get_info<sycl::info::device::max_compute_units>();
+#ifdef CU2SYCL_CUDA_ARCH_LEVEL
+  // report the arch level device code was translated for (cu2sycl --cuda-arch),
+  // so host dispatch on the compute capability matches the device #if branches
+  p.major = CU2SYCL_CUDA_ARCH_LEVEL / 100;
+  p.minor = CU2SYCL_CUDA_ARCH_LEVEL % 100 / 10;
+#else
   p.major = 8;
   p.minor = 0;
+#endif
   p.l2CacheSize = (int)d.get_info<sycl::info::device::global_mem_cache_size>();
   p.maxThreadsPerMultiProcessor = p.maxThreadsPerBlock;
   p.concurrentKernels = 1;

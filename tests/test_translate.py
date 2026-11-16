@@ -109,10 +109,29 @@ def test_cuda_arch_ifdef():
     assert "CUDA-ARCH" not in t.codes
 
 
-def test_cuda_arch_version_compare_warns():
-    t = T("#if __CUDA_ARCH__ >= 700\nint a;\n#endif\n")
+def test_cuda_arch_version_compare():
+    # comparisons use a device-only macro (0 on the host, like CUDA) set from --cuda-arch
+    t = T("#if __CUDA_ARCH__ >= 700\nint a;\n#elif !defined(__CUDA_ARCH__)\nint h;\n#endif\n", cuda_arch=720)
     assert "CUDA-ARCH" in t.codes
-    assert "__CUDA_ARCH__" not in t.text and "__SYCL_DEVICE_ONLY__" in t.text
+    assert "__CUDA_ARCH__" not in t.text
+    assert "#if CU2SYCL_CUDA_ARCH >= 700" in t.text
+    assert "#elif !defined(__SYCL_DEVICE_ONLY__)" in t.text
+    assert "#define CU2SYCL_CUDA_ARCH_LEVEL 720" in t.norm()
+    assert re.search(r"#if defined\(__SYCL_DEVICE_ONLY__\) && !defined\(CU2SYCL_CUDA_ARCH\)\s*"
+                     r"#define CU2SYCL_CUDA_ARCH CU2SYCL_CUDA_ARCH_LEVEL", t.text)
+    # the prologue precedes the first use
+    assert t.text.index("#define CU2SYCL_CUDA_ARCH ") < t.text.index("#if CU2SYCL_CUDA_ARCH >=")
+
+
+def test_cuda_arch_value_uses():
+    # value uses (code, #define bodies) get the level, defined in both SYCL passes
+    t = T("#ifdef __CUDA_ARCH__\n#define NDC f(__FILE__, __CUDA_ARCH__) // __CUDA_ARCH__\n#endif\n"
+          "__device__ int g() { return __CUDA_ARCH__; }\n", cuda_arch=610)
+    assert "#define NDC f(__FILE__, CU2SYCL_CUDA_ARCH_LEVEL) // __CUDA_ARCH__" in t.text
+    assert "return CU2SYCL_CUDA_ARCH_LEVEL;" in t.text
+    assert "#define CU2SYCL_CUDA_ARCH_LEVEL 610" in t.text
+    assert T("#if defined __CUDA_ARCH__ && __CUDA_ARCH__ < 800\nint a;\n#endif\n").has(
+        "#if defined __SYCL_DEVICE_ONLY__ && CU2SYCL_CUDA_ARCH < 800")
 
 
 def test_extern_c():
