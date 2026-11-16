@@ -13,7 +13,7 @@ from .parse import Function, GlobalVar, Launch, SharedDecl, TYPE_KEYWORDS, Unit,
 from .source import Rewriter, SourceFile
 from .typeinfer import MATH_D, MATH_F, Ty, TypeEnv, _norm_base, float_literal
 from .tables import (ATOMIC_SCOPES, ATOMICS, COMPONENT, CUDA_INCLUDES, DEFAULT_STREAMS, FENCES,
-                     INDEX_BUILTINS, INTRINSICS, LEGACY_SHUFFLES, NOOP_APIS, SHUFFLES, STATUS_APIS,
+                     INDEX_BUILTINS, INTRINSICS, LEGACY_SHUFFLES, NOOP_APIS, SHIM_HEADERS, SHUFFLES, STATUS_APIS,
                      TYPE_MAP)
 
 FULL_MASKS = {"0xffffffff", "0xFFFFFFFF", "0xffffffffu", "0xFFFFFFFFu", "0xffffffffU",
@@ -1578,12 +1578,13 @@ class FileTranslator:
                     base = hdr.split("/")[-1]
                     local = m.group(1) == '"' and \
                         resolved(self.f.path.parent / hdr) in self.proj.unit_paths()
-                    if base in ("cuComplex.h", "cuda_fp8.h") and not local:
+                    if base in SHIM_HEADERS and not local:
                         if not inserted:
                             out.extend(self._include_lines())
                             inserted = True
-                        out.append('#include "cu2sycl/cucomplex.hpp"' if base == "cuComplex.h"
-                                   else '#include "cu2sycl/fp8.hpp"')
+                        shim = f'#include "cu2sycl/{SHIM_HEADERS[base]}"'
+                        if shim not in out:
+                            out.append(shim)
                         i = j + 1
                         continue
                     if (base in CUDA_INCLUDES or hdr.startswith("cooperative_groups")) and not local:

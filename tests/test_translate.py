@@ -45,6 +45,14 @@ def test_cuda_includes_replaced():
     assert "#include <cstdio>" in t.text
 
 
+def test_fp16_bf16_includes_use_shim_once():
+    t = T("#include <cuda_fp16.h>\n#include <cuda_bf16.h>\n"
+          "__global__ void k(half *a) { a[0] = __float2half(1.f); }\n")
+    assert "cuda_fp16.h" not in t.text and "cuda_bf16.h" not in t.text
+    assert t.text.count('#include "cu2sycl/fp16.hpp"') == 1
+    assert t.text.index("cu2sycl/runtime.hpp") < t.text.index("cu2sycl/fp16.hpp")
+
+
 def test_resolved_paths_are_cached():
     from cu2sycl.analysis import resolved
     resolved.cache_clear()

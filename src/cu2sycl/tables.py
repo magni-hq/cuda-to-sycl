@@ -38,6 +38,14 @@ TYPE_MAP = {
 DEFAULT_STREAMS = {"0", "0u", "NULL", "nullptr", "cudaStreamDefault", "cudaStreamLegacy",
                    "cudaStreamPerThread", "(cudaStream_t)0", "cudaStream_t(0)", "{}"}
 
+# CUDA headers replaced by a cu2sycl shim header of the same purpose
+SHIM_HEADERS = {
+    "cuComplex.h": "cucomplex.hpp",
+    "cuda_fp8.h": "fp8.hpp",
+    "cuda_fp16.h": "fp16.hpp",
+    "cuda_bf16.h": "fp16.hpp",
+}
+
 CUDA_INCLUDES = {
     "cuda_runtime.h", "cuda.h", "cuda_runtime_api.h", "device_launch_parameters.h",
     "device_functions.h", "cuda_device_runtime_api.h", "vector_types.h", "vector_functions.h",
