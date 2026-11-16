@@ -508,8 +508,11 @@ def _body_info(w: Wrapper):
 
 
 def instantiate(idx: _Index, w: Wrapper, f: SourceFile, call: Call, kexpr: str, indent: str,
-                off: set[str], macro_params: set[str] | None) -> str:
-    """Replacement text for `call` (a statement) with the wrapper body inlined."""
+                off: set[str], macro_params: set[str] | None, outer: frozenset = frozenset()) -> str:
+    """Replacement text for `call` (a statement) with the wrapper body inlined.
+    `outer`: template parameter names of the calling function, which no
+    declaration in the copied body may reuse ('declaration shadows template
+    parameter')."""
     wf = w.fn.file
     lb, rb = w.fn.body
     declared, modified = _body_info(w)
@@ -549,6 +552,7 @@ def instantiate(idx: _Index, w: Wrapper, f: SourceFile, call: Call, kexpr: str, 
     call_texts = args + call.targs + [kexpr]
     call_idents = set().union(*(_idents(t) for t in call_texts)) if call_texts else set()
     body_idents = {wf.t(p) for p in range(lb + 1, rb) if wf.is_ident(p)}
+    own_names = {p.name for p in w.params} | {t.name for t in w.tparams}
     for i in nonpack:
         if i == w.kparam:
             continue
@@ -576,10 +580,19 @@ def instantiate(idx: _Index, w: Wrapper, f: SourceFile, call: Call, kexpr: str, 
     if pack_i is not None:
         if pack_i == w.kparam:
             raise _Fail("kernel parameter is a pack")
-    for t in [kexpr] + pack_elems + [v for k, v in tmap.items()]:
-        if _idents(t) & declared:
-            raise _Fail("call argument names collide with the wrapper's locals: "
-                        + ", ".join(sorted(_idents(t) & declared)))
+    # Body declarations are private to the copy: rename those that would hide
+    # a caller name used in substituted text (kernel expression, pack
+    # elements, template arguments) or reuse a template parameter of the
+    # calling function, which C++ forbids.
+    caller_names = set(outer).union(*(_idents(t) for t in [kexpr] + pack_elems + list(tmap.values())))
+    renamed: dict[str, str] = {}
+    taken = body_idents | caller_names | set(subst.values())
+    for n in sorted((_all_declared(w) - own_names) & caller_names):
+        new = n + "_"
+        while new in taken:
+            new += "_"
+        taken.add(new)
+        renamed[n] = new
     if macro_params is not None:
         own = body_idents - set(subst) - set(tmap) - {p.name for p in w.params}
         if own & macro_params:
@@ -638,6 +651,8 @@ def instantiate(idx: _Index, w: Wrapper, f: SourceFile, call: Call, kexpr: str, 
             rep[sig[k]] = subst[t.text]
         elif t.text in tmap:
             rep[sig[k]] = tmap[t.text]
+        elif t.text in renamed:
+            rep[sig[k]] = renamed[t.text]
         elif t.text in deduced:
             raise _Fail(f"template parameter '{t.text}' is used in the body")
         k += 1
@@ -663,6 +678,23 @@ def instantiate(idx: _Index, w: Wrapper, f: SourceFile, call: Call, kexpr: str, 
             out.append(inner + ln)
     out.append(indent + "}")
     return "\n".join(out)
+
+
+def _all_declared(w: Wrapper) -> set[str]:
+    """Every name the wrapper body declares, including lambda parameters and
+    loop variables (unlike _body_info, which skips parenthesised ones)."""
+    f = w.fn.file
+    lb, rb = w.fn.body
+    out: set[str] = set()
+    for p in range(lb + 1, rb):
+        s = f.t(p)
+        if not f.is_ident(p) or s in TYPE_KEYWORDS or f.t(p - 1) in (".", "->", "::"):
+            continue
+        prev = f.t(p - 1)
+        if f.t(p + 1) in ("=", ";", ",", "(", "{", "[", ":", ")") and (
+                (f.is_ident(p - 1) and prev not in NOT_DECL_PREV) or prev in ("*", "&", "&&")):
+            out.add(s)
+    return out
 
 
 def _is_value_tparam(w: Wrapper, tp: TParam) -> bool:
@@ -927,8 +959,10 @@ def _inline_one(idx, f, unit, call, w, off, macro_params, diags, decl_uses):
                        f"'{f.text_of(a, b).strip()}' is not a known __global__ function")
         return None
     indent = f.line_indent(call.start) if macro_params is None else "    "
+    fn = _enclosing_fn(unit, call.start) if unit is not None else None
+    outer = frozenset(tp.name for tp in fn.tparams) if fn is not None else frozenset()
     try:
-        r = _render_tree(chain, lambda ke, ind: instantiate(idx, w, f, call, ke, ind, off, macro_params),
+        r = _render_tree(chain, lambda ke, ind: instantiate(idx, w, f, call, ke, ind, off, macro_params, outer),
                          indent)
     except _Fail as e:
         if macro_params is None:

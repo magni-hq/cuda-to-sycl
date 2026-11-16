@@ -1435,6 +1435,26 @@ def test_launch_wrapper_unknown_kernel_left_alone():
     assert "static_assert(sizeof(Kernel) == 0" not in t.text
 
 
+def test_launch_wrapper_copy_renames_shadowing_locals():
+    # the copy's lambda parameter 'D' would shadow the caller's template
+    # parameter; its local 'v' would hide the caller's 'v' in the kernel expr
+    t = T("template <int D, bool V> __global__ void k(int * x) { x[threadIdx.x] = D + V; }\n"
+          "template <typename K>\n"
+          "void lw(K kern, int * x) {\n"
+          "    auto f = [](const int D) { return D * 2; };\n"
+          "    const int v = f(3);\n"
+          "    kern<<<1, v>>>(x);\n"
+          "}\n"
+          "template <int D> void run(int * x) {\n"
+          "    constexpr bool v = D > 2;\n"
+          "    lw(k<D, v>, x);\n"
+          "}\n"
+          "template void run<4>(int *);\n")
+    run = code_only(t.text).split("void run")[1]
+    assert "const int D_) { return D_ * 2; }" in run
+    assert "const int v_ = f(3);" in run and "k<D, v>(x, item);" in run
+
+
 def test_launch_wrapper_return_becomes_break():
     t = T("__global__ void k(int * x) { x[threadIdx.x] = 1; }\n"
           "template <typename K>\n"
