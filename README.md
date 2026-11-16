@@ -137,11 +137,11 @@ and all three ran back to back on the same NVIDIA L4.
 | | builds | passes | speed vs CUDA (156 where all pass) | vs native SYCL |
 |---|---|---|---|---|
 | CUDA (nvcc) | 180/181 | 166/181 | 1.00× | |
-| HeCBench native SYCL port | 176/181 | 157/181 | 0.899× | 1.00× |
-| **cu2sycl** (from the CUDA program) | **180/181** | **167/181** | **0.998×** | **1.111×** |
+| HeCBench native SYCL port | 176/181 | 157/181 | 0.901× | 1.00× |
+| **cu2sycl** (from the CUDA program) | **180/181** | **167/181** | **1.000×** | **1.110×** |
 
 * **Parity with CUDA.** Over all 166 programs where both CUDA and cu2sycl pass, the
-  geomean is also 0.998×. No program that passes under CUDA or under the native port
+  geomean is also 1.000×. No program that passes under CUDA or under the native port
   fails under cu2sycl.
 * **Against the native port.** cu2sycl is faster on 32 programs, within ±3% on 102
   and slower on 22. It passes 10 programs that the native port fails, including
@@ -160,10 +160,14 @@ and all three ran back to back on the same NVIDIA L4.
   These take `jacobi` from 0.06× to 0.95× of CUDA, `scatter` from 0.06× to 0.99×,
   `axpby` from 0.07× to 0.83× and `geglu` from 0.81× to 1.00×. HeCBench's own
   `jacobi` and `axpby` ports stay at 0.07×, and its `scatter` port doesn't build.
-* **Remaining gaps.** 26 programs run below 0.9× of CUDA under cu2sycl. On 23 of
+* **Remaining gaps.** 27 programs run below 0.9× of CUDA under cu2sycl. On 23 of
   them the hand-written port is also below 0.95×, which points at DPC++ code
   generation (for example, 16-byte struct copies split into 64-bit accesses). The
-  cu2sycl-specific ones are `mandelbrot`, `zoom` and `nbnxm`.
+  others are `nbnxm`, `keccaktreehash`, `chi2` and `zoom`. Run on its own, `zoom` is
+  at parity (2018 µs vs 2018 µs for zoom-in).
+* **What is timed.** Ratios use each program's GPU timing lines. Timers that cover a
+  program's own CPU reference code ("serial time", "CPU time", "host time") are left
+  out, because they compare host compilers rather than GPU code.
 
 Full per-program table: [bench/results/hecbench.md](bench/results/hecbench.md).
 How to rerun it: [bench/README.md](bench/README.md#hecbench-translated-vs-hand-written-sycl).

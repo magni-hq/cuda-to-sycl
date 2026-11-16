@@ -14,8 +14,8 @@ On the **156** benchmarks where all three pass (geomean speed, higher = faster):
 
 | | vs CUDA | vs native SYCL |
 |---|---|---|
-| native SYCL | 0.899× | 1 |
-| cu2sycl | 0.998× | 1.111× |
+| native SYCL | 0.901× | 1 |
+| cu2sycl | 1.000× | 1.110× |
 
 cu2sycl vs native SYCL: faster on 32, within ±3% on 102, slower on 22.
 
@@ -28,10 +28,11 @@ Ratios come from the timing lines each program prints (kernel / region timers); 
 | quicksort | 0.37 | 0.78 |
 | ecdh | 0.64 | 1.02 |
 | rfs | 0.65 | 1.00 |
-| mandelbrot | 0.76 | 0.83 |
+| mandelbrot | 0.66 | 1.02 |
 | zoom | 0.82 | 0.80 |
 | atomicCAS | 0.87 | 1.78 |
 | nbnxm | 0.88 | 0.62 |
+| keccaktreehash | 0.89 | 0.88 |
 | fluidSim | 0.91 | 0.96 |
 | wedford | 0.91 | 1.00 |
 | jenkins-hash | 0.92 | 0.98 |
@@ -39,7 +40,6 @@ Ratios come from the timing lines each program prints (kernel / region timers); 
 | rainflow | 0.93 | 1.02 |
 | ga | 0.93 | 0.83 |
 | crs | 0.94 | 0.98 |
-| keccaktreehash | 0.94 | 0.97 |
 
 ### All benchmarks
 
@@ -61,7 +61,7 @@ Ratios come from the timing lines each program prints (kernel / region timers); 
 | babelstream | PASS | PASS | PASS | 1.05† | 1.10† | 1.05† |
 | backprop | PASS | PASS | PASS | 1.13 | 24.57 | 21.79 |
 | base64e | PASS | PASS | PASS | 0.94 | 0.94 | 1.00 |
-| bezier-surface | PASS | PASS | PASS | 0.79 | 0.82 | 1.03 |
+| bezier-surface | PASS | PASS | PASS | 0.72 | 0.72 | 1.00 |
 | bh | PASS | TIMEOUT | PASS | – | 0.99 | – |
 | bilateral | PASS | PASS | PASS | 1.00 | 1.00 | 1.00 |
 | bincount | PASS | PASS | PASS | 1.00 | 1.00 | 1.01 |
@@ -79,7 +79,7 @@ Ratios come from the timing lines each program prints (kernel / region timers); 
 | ced | FAIL | FAIL | FAIL | – | – | – |
 | chacha20 | PASS | PASS | PASS | 1.03 | 1.03 | 1.00 |
 | chemv | PASS | PASS | PASS | 0.98 | 0.98 | 1.00 |
-| chi2 | PASS | PASS | PASS | 1.07 | 0.96 | 0.97 |
+| chi2 | PASS | PASS | PASS | 1.02† | 0.90 | 0.97† |
 | clink | FAIL | FAIL | FAIL | – | – | – |
 | complex | PASS | PASS | PASS | 1.06 | 1.10 | 1.03 |
 | compute-score | PASS | PASS | PASS | 0.81 | 0.81 | 1.00 |
@@ -129,20 +129,20 @@ Ratios come from the timing lines each program prints (kernel / region timers); 
 | hmm | PASS | PASS | PASS | 0.66 | 0.66 | 1.00 |
 | hwt1d | PASS | PASS | PASS | 0.92 | 0.95 | 1.04 |
 | is | PASS | PASS | PASS | 0.54 | 0.55 | 1.00 |
-| iso2dfd | PASS | PASS | PASS | 1.00 | 0.99 | 1.01 |
+| iso2dfd | PASS | PASS | PASS | 1.00 | 1.01 | 1.01 |
 | jaccard | PASS | PASS | PASS | 1.01 | 1.03 | 1.02 |
 | jacobi | PASS | PASS | PASS | 0.07 | 0.95 | 14.54 |
 | jenkins-hash | PASS | PASS | PASS | 1.07 | 0.98 | 0.92 |
 | kalman | PASS | PASS | PASS | 1.00 | 1.00 | 1.00 |
-| keccaktreehash | PASS | PASS | PASS | 1.03 | 0.97 | 0.94 |
+| keccaktreehash | PASS | PASS | PASS | 0.99 | 0.88 | 0.89 |
 | keogh | PASS | PASS | PASS | 0.95 | 0.95 | 1.00 |
 | knn | PASS | PASS | PASS | 0.98† | 1.01† | 1.03† |
 | layout | PASS | PASS | PASS | 1.04 | 1.04 | 1.00 |
-| lfib4 | PASS | PASS | PASS | 0.56 | 0.57 | 1.02 |
+| lfib4 | PASS | PASS | PASS | 0.76† | 0.83† | 1.09† |
 | lif | PASS | PASS | PASS | 1.02 | 1.14 | 1.11 |
 | linearprobing | PASS | PASS | PASS | 1.86 | 1.85 | 0.99 |
 | lombscargle | PASS | PASS | PASS | 0.94 | 1.00 | 1.06 |
-| mandelbrot | PASS | PASS | PASS | 1.09 | 0.83 | 0.76 |
+| mandelbrot | PASS | PASS | PASS | 1.53 | 1.02 | 0.66 |
 | marchingCubes | PASS | TIMEOUT | PASS | – | 1.00 | – |
 | mask | PASS | PASS | PASS | 1.00 | 1.00 | 1.00 |
 | matern | PASS | PASS | PASS | 0.97 | 0.99 | 1.03 |

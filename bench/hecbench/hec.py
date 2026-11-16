@@ -239,13 +239,18 @@ TIME_RE = re.compile(
     r"(?P<val>[-+]?\d+(?:\.\d*)?(?:[eE][-+]?\d+)?)\s*(?P<unit>\(?\s*[a-zA-Z/%]*\)?)")
 
 
+HOST_TIMER_RE = re.compile(r"(?i)\bcpu\b|serial time|host execution time|host time")
+
+
 def parse_metrics(out: str) -> dict[str, float]:
     """Timing lines -> {normalized label: value}.  Labels are the line text with
-    numbers stripped, so the same printf in CUDA and SYCL lines up."""
+    numbers stripped, so the same printf in CUDA and SYCL lines up.  Timers of
+    the programs' CPU reference code are skipped: they compare host compilers,
+    not GPU code."""
     res: dict[str, float] = {}
     for line in out.splitlines():
         m = TIME_RE.search(line.strip())
-        if not m:
+        if not m or HOST_TIMER_RE.search(line):
             continue
         label = re.sub(r"[-+]?\d+(?:\.\d*)?(?:[eE][-+]?\d+)?", "#", line.strip()).lower()
         label = re.sub(r"\s+", " ", label)
@@ -323,6 +328,8 @@ def ratio(base: dict, other: dict) -> float | None:
     """geomean over shared metrics of other-speed / base-speed (>1 = other faster)."""
     logs = []
     for k, v in base.items():
+        if HOST_TIMER_RE.search(k):
+            continue
         if k in other and other[k] > 0:
             r = (other[k] / v) if higher_is_better(k) else (v / other[k])
             logs.append(math.log(r))
