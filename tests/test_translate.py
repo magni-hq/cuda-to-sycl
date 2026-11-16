@@ -822,7 +822,8 @@ def test_launch_args_needing_hoisting():
           "int get_n();\nvoid h(float *o, P p) { k<<<get_n(), 128>>>(o, get_n()); k<<<1, 1>>>(p.ptr, p.n); k<<<1, 1>>>(o, p.get()); }\n")
     assert "auto n_arg = get_n();" in t.text
     assert "k(o, n_arg" in t.text
-    assert "k(p.ptr, p.n" in t.text
+    # members are copied out first: '[=]' on 'p.ptr' would capture all of 'p'
+    assert "auto o_arg = p.ptr;" in t.text and "k(o_arg, n_arg" in t.text
     assert re.search(r"auto n_arg = p\.get\(\);", t.text)
 
 
@@ -1334,3 +1335,146 @@ def test_cuda_arch_list_defined_with_level():
     t = T("#ifdef __CUDA_ARCH_LIST__\nint highest() { return __CUDA_ARCH_LIST__; }\n#endif\n", cuda_arch=720)
     assert re.search(r"#ifndef __CUDA_ARCH_LIST__\s*#define __CUDA_ARCH_LIST__ CU2SYCL_CUDA_ARCH_LEVEL", t.text)
     assert "#define CU2SYCL_CUDA_ARCH_LEVEL 720" in t.text
+# ---------------------------------------------------------------------------
+# launch wrappers inlined at their call sites
+
+WRAPPER = (
+    "#include <utility>\n"
+    "#if CUDART_VERSION >= 12030\n#define USE_PDL\n#endif\n"
+    "struct lparams { dim3 grid; dim3 block; size_t smem; cudaStream_t stream;\n"
+    "  lparams(const dim3& g, const dim3& b, size_t s, cudaStream_t q) : grid(g), block(b), smem(s), stream(q) {} };\n"
+    "template <typename Kernel, typename... Args>\n"
+    "static void klaunch(Kernel kernel, const lparams & lp, Args&&... args) {\n"
+    "#if defined(USE_PDL)\n"
+    "    if (use_pdl(reinterpret_cast<const void *>(kernel))) {\n"
+    "        cudaLaunchKernelEx(&cfg, kernel, std::forward<Args>(args)...);\n"
+    "        return;\n"
+    "    }\n"
+    "#endif\n"
+    "    kernel<<<lp.grid, lp.block, lp.smem, lp.stream>>>(std::forward<Args>(args)...);\n"
+    "}\n")
+
+SCALE = ("template <typename T, int B>\n"
+         "__global__ void scale(T * x, T s, int n) {\n"
+         "    __shared__ T buf[B];\n"
+         "    int i = blockIdx.x * blockDim.x + threadIdx.x;\n"
+         "    buf[threadIdx.x] = s; __syncthreads();\n"
+         "    if (i < n) x[i] *= buf[threadIdx.x];\n"
+         "}\n")
+
+
+def test_launch_wrapper_inlined_with_template_kernel():
+    t = T(WRAPPER + SCALE +
+          "void run(float * x, int n, cudaStream_t st) {\n"
+          "    const lparams lp(dim3((n + 255) / 256), dim3(256), 0, st);\n"
+          "    klaunch(scale<float, 256>, lp, x, 2.0f, n);\n"
+          "}\n")
+    code = code_only(t.text)
+    # direct launch: implicit item and the hoisted __shared__ array are passed
+    assert "scale<float, 256>(x, 2.0f, n, item, *reinterpret_cast<float(*)[256]>(&buf_acc[0]));" in code
+    assert "std::forward" not in code.split("void run")[1]
+    # a dim3 data member of the params struct is a 3-D range
+    assert "const dim3 grid_ = lp.grid;" in code and "sycl::nd_range<3>" in code
+    assert "cu2sycl::stream(lp.stream)" in code
+    # the PDL branch (macro only defined for CUDA >= 12.3) is not copied
+    assert "cudaLaunchKernelEx" not in code.split("void run")[1]
+    # the wrapper is no longer instantiated: its body is a stub
+    assert re.search(r"static void klaunch\([^)]*\) \{\s*static_assert\(sizeof\(Kernel\) == 0", code)
+    assert "LAUNCH-WRAPPER" in t.codes and "UNKNOWN-KERNEL" not in t.codes
+
+
+def test_launch_wrapper_kernel_from_local_ternary():
+    t = T(WRAPPER +
+          "template <bool G> __global__ void k(float * x) { x[threadIdx.x] = G; }\n"
+          "void run(float * x, cudaStream_t st, bool g) {\n"
+          "    const lparams lp(dim3(1), dim3(32), 0, st);\n"
+          "    auto kernel = g ? k<true> : k<false>;\n"
+          "    klaunch(kernel, lp, x);\n"
+          "}\n")
+    code = code_only(t.text)
+    assert "auto kernel" not in code
+    assert re.search(r"if \(g\) \{.*k<true>\(x, item\);.*\} else \{.*k<false>\(x, item\);", code, re.S)
+
+
+def test_launch_wrapper_transitive_and_param_binding():
+    # a helper taking the kernel as a function pointer and passing it on
+    t = T(WRAPPER +
+          "__global__ void z(float * x, int n) { if (threadIdx.x < n) x[threadIdx.x] = 0; }\n"
+          "typedef void (*kt)(float *, int);\n"
+          "template <int N>\n"
+          "void helper(kt k, float * x, int n, cudaStream_t st) {\n"
+          "    n = n * N;\n"
+          "    const lparams lp(dim3(1), dim3(N), 0, st);\n"
+          "    klaunch(k, lp, x, n);\n"
+          "}\n"
+          "void run(float * x, int n, cudaStream_t st) {\n"
+          "    kt kp = z;\n"
+          "    helper<4>(kp, x, n + 1, st);\n"
+          "}\n")
+    code = code_only(t.text)
+    run = code.split("void run")[1]
+    # 'n' is modified in the helper: bound to a fresh local, the template
+    # argument is substituted, and the local kernel pointer is resolved
+    assert "int n_ = n + 1;" in run and "n_ = n_ * 4;" in run
+    assert "z(x, n_, item);" in run
+    assert "kt kp" not in run
+    assert "LAUNCH-WRAPPER" in t.codes
+
+
+def test_launch_wrapper_inside_macro():
+    t = T(WRAPPER + SCALE +
+          "#define LAUNCH(T, B) \\\n"
+          "    { const lparams lp(dim3((n + B - 1) / B), dim3(B), 0, st); \\\n"
+          "      klaunch(scale<T, B>, lp, x, (T) 2, n); }\n"
+          "void run(float * x, int n, cudaStream_t st) {\n"
+          "    LAUNCH(float, 128)\n"
+          "}\n")
+    code = code_only(t.text)
+    assert "scale<float, 128>(x, (float) 2, n, item," in code
+
+
+def test_launch_wrapper_unknown_kernel_left_alone():
+    t = T(WRAPPER +
+          "void run(void (*k)(float *), float * x, cudaStream_t st) {\n"
+          "    const lparams lp(dim3(1), dim3(32), 0, st);\n"
+          "    klaunch(k, lp, x);\n"
+          "}\n")
+    assert any(d.code == "LAUNCH-WRAPPER" and d.level == "warning" for d in t.diags.items)
+    assert "static_assert(sizeof(Kernel) == 0" not in t.text
+
+
+def test_launch_wrapper_return_becomes_break():
+    t = T("__global__ void k(int * x) { x[threadIdx.x] = 1; }\n"
+          "template <typename K>\n"
+          "void lw(K kern, int * x, int n) {\n"
+          "    if (n == 0) return;\n"
+          "    kern<<<1, n>>>(x);\n"
+          "}\n"
+          "void run(int * x, int n) { lw(k, x, n); n++; }\n")
+    code = code_only(t.text)
+    assert re.search(r"do \{\s*if \(n == 0\) break;.*k\(x, item\);.*\} while \(0\);", code, re.S)
+
+
+def test_launch_member_argument_is_hoisted():
+    # '[=]' on 'pool.ptr' would copy the whole (non-copyable) pool object
+    t = T("struct pool { float * ptr; pool(const pool &) = delete; pool() {} };\n"
+          "__global__ void k(float * x) { x[threadIdx.x] = 1; }\n"
+          "void run() { pool p; k<<<1, 32>>>(p.ptr); }\n")
+    assert "auto x_arg = p.ptr;" in t.text and "k(x_arg, item);" in t.text
+
+
+def test_local_shadows_device_global_of_another_file():
+    res, _ = translate_sources({
+        "a.cu": "__device__ const float a = 1.0f;\n",
+        "b.cu": "__global__ void k(float * o) { const float a = o[1]; o[0] = a; }\n"
+                "void h(float * o) { k<<<1, 1>>>(o); }\n"}, Options())
+    b = next(r.text for r in res if r.path.name == "b.cu")
+    assert "a.ptr()" not in b and "k(o);" in b
+
+
+def test_hoisted_launch_args_have_unique_names():
+    # unnamed kernel parameters: names derived from the types must not clash
+    t = T("__global__ void k(long long, long long, float * o) { o[0] = 1; }\n"
+          "long long f(); void h(float * o) { k<<<1, 1>>>(f(), f(), o); }\n")
+    names = re.findall(r"auto (\w+) = f\(\);", t.text)
+    assert len(names) == 2 and len(set(names)) == 2
