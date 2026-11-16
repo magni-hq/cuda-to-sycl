@@ -10,6 +10,9 @@
 #pragma once
 
 #include <sycl/sycl.hpp>
+#if __has_include(<sycl/ext/oneapi/experimental/profiling_tag.hpp>)
+#include <sycl/ext/oneapi/experimental/profiling_tag.hpp>
+#endif
 
 #include <algorithm>
 #include <chrono>
@@ -237,6 +240,7 @@ struct event_impl {
   sycl::event ev;
   std::chrono::steady_clock::time_point t{};
   bool recorded = false;
+  bool device_time = false;   // ev carries a device timestamp (profiling tag)
 };
 using event_t = event_impl *;
 
@@ -245,9 +249,19 @@ inline void event_destroy(event_t e) {
   if (e && e->recorded) e->ev.wait();
   delete e;
 }
+// Like cudaEventRecord: a device-side timestamp when the backend supports
+// profiling tags (CUDA, Level Zero), otherwise a host timestamp taken when the
+// preceding work completes.
 inline void event_record(event_t e, sycl::queue *s = nullptr) {
+  sycl::queue &q = stream(s);
   e->recorded = true;
-  e->ev = stream(s).submit([&](sycl::handler &h) {
+  if (q.get_device().has(sycl::aspect::ext_oneapi_queue_profiling_tag)) {
+    e->device_time = true;
+    e->ev = sycl::ext::oneapi::experimental::submit_profiling_tag(q);
+    return;
+  }
+  e->device_time = false;
+  e->ev = q.submit([&](sycl::handler &h) {
     h.host_task([e] { e->t = std::chrono::steady_clock::now(); });
   });
 }
@@ -261,6 +275,12 @@ inline bool event_query(event_t e) {
 inline float event_elapsed_ms(event_t a, event_t b) {
   event_synchronize(a);
   event_synchronize(b);
+  if (a->device_time && b->device_time) {
+    namespace P = sycl::info::event_profiling;
+    auto t0 = a->ev.get_profiling_info<P::command_end>();
+    auto t1 = b->ev.get_profiling_info<P::command_end>();
+    return (float)((double)((long long)(t1 - t0)) * 1e-6);
+  }
   return std::chrono::duration<float, std::milli>(b->t - a->t).count();
 }
 inline void stream_wait_event(sycl::queue *s, event_t e) {

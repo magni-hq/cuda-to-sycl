@@ -481,7 +481,7 @@ def test_atomics_shared_vs_global():
           "  atomicCAS(g, 0, 1); atomicExch(g, 2); atomicInc((unsigned*)g, 10u); atomicDec((unsigned*)g, 10u);\n"
           "  atomicSub(g, 1); atomicMin(g, 1); atomicAnd(g, 1); atomicOr(g, 1); atomicXor(g, 1);\n"
           "}\nvoid h(int *g, float *d, double *dd) { k<<<1, 32>>>(g, d, dd); }\n")
-    L = "sycl::access::address_space::local_space"
+    L = "sycl::access::address_space::local_space, sycl::memory_scope::work_group"
     assert f"cu2sycl::atomic_add<{L}>(&s, 1);" in t.text
     assert f"cu2sycl::atomic_add<{L}>(&c[1], 1u);" in t.text
     assert f"cu2sycl::atomic_max<{L}>(&c[0], 3u);" in t.text
@@ -496,7 +496,7 @@ def test_atomics_shared_vs_global():
 def test_atomics_on_hoisted_shared_from_callee_are_local():
     t = T("__device__ void bump() { __shared__ int cnt; atomicAdd(&cnt, 1); }\n"
           "__global__ void k(int *o) { bump(); }\nvoid h(int *o) { k<<<1, 1>>>(o); }\n")
-    assert "cu2sycl::atomic_add<sycl::access::address_space::local_space>(&cnt, 1);" in t.text
+    assert "cu2sycl::atomic_add<sycl::access::address_space::local_space, sycl::memory_scope::work_group>(&cnt, 1);" in t.text
 
 
 def test_scoped_atomics():
@@ -968,7 +968,7 @@ def test_extern_shared_with_align():
 def test_shared_struct_atomic_member():
     t = T("struct C { int n; };\n__global__ void k(int *o) { __shared__ C c; atomicAdd(&c.n, 1); o[0] = c.n; }\n"
           "void h(int *o) { k<<<1, 1>>>(o); }\n")
-    assert "cu2sycl::atomic_add<sycl::access::address_space::local_space>(&c.n, 1);" in t.text
+    assert "cu2sycl::atomic_add<sycl::access::address_space::local_space, sycl::memory_scope::work_group>(&c.n, 1);" in t.text
     assert "C& c" in kernel_sig(t.text, "k")
 
 

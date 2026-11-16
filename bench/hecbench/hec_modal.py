@@ -90,7 +90,7 @@ def build(src_tgz: bytes, jobs: list[dict]) -> dict:
 
 
 @app.function(gpu=GPU, cpu=4.0, memory=16384, timeout=1800, volumes={"/bins": VOL}, max_containers=8)
-def run(src_tgz: bytes, b: dict, rounds: int) -> dict:
+def run(src_tgz: bytes, b: dict, rounds: int, variants: list[str] | None = None) -> dict:
     """Run one benchmark's variants back to back (rounds interleaved)."""
     import shutil
     import subprocess
@@ -102,13 +102,14 @@ def run(src_tgz: bytes, b: dict, rounds: int) -> dict:
     gpu = subprocess.run(["nvidia-smi", "--query-gpu=name,driver_version", "--format=csv,noheader"],
                          capture_output=True, text=True).stdout.strip()
     res = {}
-    for v in ("cuda", "sycl", "cu2sycl"):
+    variants = variants or ["cuda", "sycl", "cu2sycl"]
+    for v in variants:
         src = pathlib.Path("/bins") / f"{b['name']}-{v}" / "main"
         if src.exists():
             (work / f"{b['name']}-{v}").mkdir(exist_ok=True)
             shutil.copy2(src, work / f"{b['name']}-{v}" / "main")
     for rnd in range(rounds):
-        for v in ("cuda", "sycl", "cu2sycl"):
+        for v in variants:
             d = work / f"{b['name']}-{v}"
             if not (d / "main").exists() or any(x["timed_out"] for x in res.get(v, [])):
                 continue
@@ -164,7 +165,7 @@ def _bench_tgz(stage: pathlib.Path, b: dict) -> bytes:
 
 @app.local_entrypoint()
 def main(only: str = "", shards: int = 6, rounds: int = 2, build_only: bool = False, variants: str = "",
-         skip_build: bool = False):
+         skip_build: bool = False, run_variants: str = ""):
     here = pathlib.Path(__file__).resolve().parent
     sys.path.insert(0, str(here))
     import hec  # noqa: E402
@@ -197,8 +198,9 @@ def main(only: str = "", shards: int = 6, rounds: int = 2, build_only: bool = Fa
 
     runs = {}
     gpu = "?"
+    rv = run_variants.split(",") if run_variants else ["cuda", "sycl", "cu2sycl"]
     for r in run.map([_bench_tgz(stage, b) for b in suite], suite, [rounds] * len(suite),
-                     return_exceptions=True):
+                     [rv] * len(suite), return_exceptions=True):
         if isinstance(r, Exception):
             print(f"run error: {r}")
             continue
@@ -210,8 +212,8 @@ def main(only: str = "", shards: int = 6, rounds: int = 2, build_only: bool = Fa
         old = json.loads(hec.RESULTS.read_text())
         rows = {r["name"]: r for r in old["benchmarks"]}
     for b in suite:
-        row = {"name": b["name"], "args": b["args"]}
-        for v in ("cuda", "sycl", "cu2sycl"):
+        row = dict(rows.get(b["name"], {}), name=b["name"], args=b["args"])
+        for v in rv:
             lg = logs.get(f"{b['name']}-{v}", {"rc": None, "log": ""})
             rr = runs.get(b["name"], {}).get(v, [])
             ent = {"built": lg["rc"] == 0, "build_log": "" if lg["rc"] == 0 else lg["log"][-3000:]}

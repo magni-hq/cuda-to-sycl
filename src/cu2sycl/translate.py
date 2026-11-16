@@ -578,6 +578,8 @@ class FileTranslator:
             root = re.match(r"\s*&?\s*\(?\s*([A-Za-z_]\w*)", addr)
             local = bool(root and root.group(1) in ctx.shared_names)
             tmpl = ""
+            if local and not scope:
+                scope = "sycl::memory_scope::work_group"     # shared memory is block-visible only
             if local or scope:
                 tmpl = f"<{LOCAL_AS if local else GENERIC_AS}" + (f", {scope}" if scope else "") + ">"
             name = ATOMICS[base]
