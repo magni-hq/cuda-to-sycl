@@ -187,3 +187,13 @@ The set is run once, when the optimised MCP commit is fixed. Arms: raw
 `agent`, optional `agentmcp` and translate-first `agentmcpt`, all against
 that commit. Prompts, limits, isolation, scoring and reporting are as above,
 and the report gives aggregates only. The hash is checked before the run.
+
+## Amendment 4 (final-evaluation run details; before any final-set port was written)
+
+- **Server:** cu2sycl-mcp `200f685`, the optimised server. It runs from its own pinned checkout and environment; the translator it imports stays pinned at `ca8624a`. perf/parity has no translator changes after `ca8624a`.
+- **Not included:** the translator fixes on `fix/holdout-bug-classes`.
+- **Prompt:** `PROMPT_FINAL.md`. It is `PROMPT.md` with one mechanical change: the `[mcp]` tool list names the two tools the server now has (`translate_project`, `translate_cuda`). `explain_diagnostic` and `list_supported_features` no longer exist. `check_compile` stays blocked in the client, as before.
+- **Arms:** raw `agent`, optional `agentmcp` and translate-first `agentmcpt`. Each arm uses the same rendered prompt as before, apart from that tool list.
+- **Run:** one CPU build and one L4 run of all six variants in the same containers: `cuda`, native `sycl`, `cu2sycl` at `ca8624a`, and the three agent arms.
+- **Unchanged:** scoring, the rule-fail check, isolation audits and aggregates-only reporting.
+- **Before the run:** a dev sanity check of `200f685` against `c125997` ran on 6 tuned-suite programs (CPU compile only). It showed no regression in tokens, file reads, compiles or compile success. No held-out program was involved.

@@ -53,8 +53,26 @@ SETS = {
                 "stage": HERE / "_work" / "holdout" / "src",
                 "suite": HERE / "_work" / "holdout" / "suite.json",
                 "results": PRIVATE / "holdout.json",
-                "times": PRIVATE / "translate_times_holdout.json", "arms": ["agent", "agentmcp", "agentmcpt"]},
+                "times": PRIVATE / "translate_times_holdout.json", "arms": ["agent", "agentmcp", "agentmcpt"],
+                "mcp": {"agentmcp2": "v2"}},
+    # dev sanity check of an MCP server change on tuned programs (CPU compile only, no GPU run)
+    "dev": {"programs": HERE / "programs.json", "names": ["keccaktreehash", "qem", "bh", "marchingCubes",
+                                                          "stencil3d", "shuffle"],
+            "prompt": {"agentmcpt_old": HERE / "PROMPT.md", "*": HERE / "PROMPT_FINAL.md"},
+            "ports": HERE / "_work" / "dev" / "ports", "sessions": HERE / "_work" / "dev" / "sessions.json",
+            "arms": ["agentmcpt_old", "agentmcpt", "agentmcp"], "mcp": {"agentmcpt_old": "v2", "*": "v3"}},
+    # final evaluation (PREREG Amendment 3): fresh held-out programs, optimised MCP server
+    "final": {"programs": PRIVATE / "finaleval_programs.json", "prompt": HERE / "PROMPT_FINAL.md",
+              "ports": PRIVATE / "final" / "ports", "sessions": PRIVATE / "sessions_final.json",
+              "stage": HERE / "_work" / "final" / "src", "suite": HERE / "_work" / "final" / "suite.json",
+              "results": PRIVATE / "final.json", "times": PRIVATE / "translate_times_final.json",
+              "arms": ["agent", "agentmcp", "agentmcpt"], "mcp": {"*": "v3"},
+              "sha256": "b87de60172cc19cf49942467bd9b5b1fc7ea4e9be274a398251f87b5ccf7ee58"},
 }
+
+
+def _per_arm(v, arm: str):
+    return (v.get(arm, v.get("*")) if isinstance(v, dict) else v)
 
 
 def cfg(a) -> dict:
@@ -65,7 +83,12 @@ def programs(c: dict) -> list[dict]:
     """Program entries with name/args/cuda_sources (+ the manifest fields for held-out)."""
     doc = json.loads(c["programs"].read_text())
     if "programs" in doc:
-        return doc["programs"]
+        return [p for p in doc["programs"] if p["name"] in c["names"]] if "names" in c else doc["programs"]
+    if "sha256" in c:  # Amendment 3: the drawn names must match the committed hash
+        import hashlib
+        h = hashlib.sha256(("\n".join(sorted(doc["names"])) + "\n").encode()).hexdigest()
+        if h != c["sha256"]:
+            sys.exit(f"program list hash {h} does not match the pre-registered {c['sha256']}")
     man = {b["name"]: b for b in json.loads((ROOT / "bench/holdout/manifest.json").read_text())["benchmarks"]}
     return [man[n] for n in doc["names"]]
 
@@ -83,7 +106,7 @@ def to_wsl(p: Path) -> str:
 def cmd_scratch(a) -> None:
     c, sc = cfg(a), Path(a.scratch)
     for p in programs(c):
-        d = sc / a.arm / p["name"] if a.set == "holdout" else sc / p["name"]
+        d = sc / a.arm / p["name"] if a.set != "tuned" else sc / p["name"]
         (d / "out").mkdir(parents=True, exist_ok=True)
         if not (d / "cuda").exists():
             shutil.copytree(HEC / f"{p['name']}-cuda", d / "cuda",
@@ -94,21 +117,21 @@ def cmd_scratch(a) -> None:
 def render(a, name: str) -> str:
     c, sc = cfg(a), Path(a.scratch)
     p = next(x for x in programs(c) if x["name"] == name)
-    text = c["prompt"].read_text(encoding="utf-8").split("\n---\n", 1)[1].strip()
-    if a.set == "holdout":
+    text = _per_arm(c["prompt"], a.arm).read_text(encoding="utf-8").split("\n---\n", 1)[1].strip()
+    if a.set != "tuned":
         d = sc / a.arm / name
-        for tag, keep in (("mcp", a.arm in ("agentmcp", "agentmcpt", "agentmcp2")), ("mcpt", a.arm == "agentmcpt")):
+        for tag, keep in (("mcp", a.arm.startswith("agentmcp")), ("mcpt", a.arm.startswith("agentmcpt"))):
             text = re.sub(rf"\[{tag}\]\n?(.*?)\[/{tag}\]\n?", (lambda m: m.group(1)) if keep else "", text,
                           flags=re.S)
         sub = {"{PROG_DIR}": str(d), "{COMPILE}": str(sc / "_tools" / "modal_compile.sh"),
-               "{MCP}": str(sc / "_tools" / ("v2" if a.arm == "agentmcp2" else "") / "cu2sycl_mcp.sh")}
+               "{MCP}": str(sc / "_tools" / (_per_arm(c.get("mcp", {}), a.arm) or "") / "cu2sycl_mcp.sh")}
     else:
         d = sc / name
         sub = {"{WSL_OUT_DIR}": to_wsl(d / "out"), "{WSL_COMPILE}": to_wsl(sc / "sycl_compile.sh")}
     sub.update({"{NAME}": name, "{CUDA_DIR}": str(d / "cuda"), "{OUT_DIR}": str(d / "out"),
                 "{SOURCES}": ", ".join(p["cuda_sources"]), "{ARGS}": p["args"] or "(no arguments)"})
     for k, v in sub.items():
-        if a.set == "holdout":
+        if a.set != "tuned":
             v = v.replace("\\", "/")  # paths are used inside bash commands
         text = text.replace(k, v)
     return text
@@ -121,7 +144,7 @@ def cmd_prompt(a) -> None:
 def cmd_collect(a) -> None:
     c, sc = cfg(a), Path(a.scratch)
     for p in programs(c):
-        src = (sc / a.arm / p["name"] if a.set == "holdout" else sc / p["name"]) / "out"
+        src = (sc / a.arm / p["name"] if a.set != "tuned" else sc / p["name"]) / "out"
         dst = port_dir(c, a.arm, p["name"])
         if not (src / "port.json").exists():
             print(f"{p['name']}: no port.json")
@@ -184,7 +207,7 @@ def cmd_fmtcheck(a) -> None:
                 out.setdefault(n, {})[arm] = miss
                 if miss and (a.set == "tuned" or a.verbose):
                     print(f"{n} [{arm}]: {len(miss)} CUDA format string(s) not found: {miss[:4]}")
-    path = (PRIVATE if a.set == "holdout" else HERE) / f"fmtcheck_{a.set}.json"
+    path = (PRIVATE if a.set in ("holdout", "final") else HERE / "_work" if a.set == "dev" else HERE) / f"fmtcheck_{a.set}.json"
     path.parent.mkdir(exist_ok=True)
     path.write_text(json.dumps(out, indent=1) + "\n", encoding="utf-8", newline="\n")
     tot = {arm: sum(bool(v.get(arm)) for v in out.values()) for arm in c["arms"] + ["cu2sycl"]}
@@ -252,7 +275,7 @@ def cmd_stage(a) -> None:
                 shutil.copytree(port_dir(c, arm, n), ag)
     c["times"].parent.mkdir(exist_ok=True)
     c["times"].write_text(json.dumps(times, indent=1) + "\n", encoding="utf-8", newline="\n")
-    if a.set == "holdout":
+    if a.set in ("holdout", "final"):
         man = json.loads((ROOT / "bench/holdout/manifest.json").read_text())
         c["suite"].write_text(json.dumps({"hecbench_commit": man["hecbench_commit"], "benchmarks": progs}, indent=1),
                               encoding="utf-8", newline="\n")
@@ -677,7 +700,7 @@ def main() -> None:
     for name in ("scratch", "prompt", "collect", "audit", "fmtcheck", "stage", "modal", "similarity"):
         p = sp.add_parser(name)
         p.add_argument("--set", choices=SETS, required=True)
-        p.add_argument("--arm", choices=["agent", "agentmcp", "agentmcpt", "agentmcp2"], default="agent")
+        p.add_argument("--arm", choices=["agent", "agentmcp", "agentmcpt", "agentmcp2", "agentmcpt_old"], default="agent")
         if name in ("stage", "modal"):
             p.add_argument("--arms", help="comma list: stage/run only cuda + these arms (Amendment 2)")
             p.add_argument("--results", help="results file (default: the set's)")
