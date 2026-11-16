@@ -1,23 +1,23 @@
 # HeCBench: CUDA vs native SYCL vs cu2sycl (NVIDIA L4, 610.57.04)
 
-HeCBench commit `4426c9fbdb`; 181 benchmarks selected (self-contained, no CUDA libraries, no input files). Each benchmark's CUDA program was compiled with nvcc; HeCBench's hand-written SYCL port and the cu2sycl translation of the CUDA program were compiled with DPC++ for the same GPU. All three variants of a benchmark run back to back in the same container; best of 2 interleaved rounds (one round for programs over 30 s).
+HeCBench commit `4426c9fbdb`; 183 benchmarks selected (self-contained, no CUDA libraries, no input files). Each benchmark's CUDA program was compiled with nvcc; HeCBench's hand-written SYCL port and the cu2sycl translation of the CUDA program were compiled with DPC++ for the same GPU. All three variants of a benchmark run back to back in the same container; best of 2 interleaved rounds (one round for programs over 30 s).
 
 Hosts: NVIDIA L4, 610.57.04, NVIDIA L4, 620.70.06.
 
 | variant | builds | passes |
 |---|---|---|
-| CUDA (nvcc) | 180/181 | 166/181 |
-| native SYCL (HeCBench port) | 176/181 | 157/181 |
-| cu2sycl (from the CUDA program) | 180/181 | 167/181 |
+| CUDA (nvcc) | 182/183 | 167/183 |
+| native SYCL (HeCBench port) | 178/183 | 158/183 |
+| cu2sycl (from the CUDA program) | 182/183 | 168/183 |
 
-On the **156** benchmarks where all three pass (geomean speed, higher = faster):
+On the **157** benchmarks where all three pass (geomean speed, higher = faster):
 
 | | vs CUDA | vs native SYCL |
 |---|---|---|
-| native SYCL | 0.901× | 1 |
-| cu2sycl | 1.000× | 1.110× |
+| native SYCL | 0.902× | 1 |
+| cu2sycl | 1.000× | 1.109× |
 
-cu2sycl vs native SYCL: faster on 32, within ±3% on 102, slower on 22.
+cu2sycl vs native SYCL: faster on 32, within ±3% on 103, slower on 22.
 
 Ratios come from the timing lines each program prints (kernel / region timers); † marks programs without comparable timer output, where whole-process wall time is used.
 
@@ -78,6 +78,7 @@ Ratios come from the timing lines each program prints (kernel / region timers); 
 | cbsfil | PASS | PASS | PASS | 1.04 | 1.04 | 1.00 |
 | ced | FAIL | FAIL | FAIL | – | – | – |
 | chacha20 | PASS | PASS | PASS | 1.03 | 1.03 | 1.00 |
+| channelShuffle | TIMEOUT | TIMEOUT | TIMEOUT | – | – | – |
 | chemv | PASS | PASS | PASS | 0.98 | 0.98 | 1.00 |
 | chi2 | PASS | PASS | PASS | 1.02† | 0.90 | 0.97† |
 | clink | FAIL | FAIL | FAIL | – | – | – |
@@ -174,6 +175,7 @@ Ratios come from the timing lines each program prints (kernel / region timers); 
 | pnpoly | PASS | PASS | PASS | 0.97 | 0.96 | 1.00 |
 | pointwise | PASS | PASS | PASS | 0.82 | 0.88 | 1.07 |
 | pool | PASS | PASS | PASS | 0.98 | 0.96 | 0.98 |
+| prefetch | PASS | PASS | PASS | 1.00 | 1.00 | 1.00 |
 | present | PASS | PASS | PASS | 0.93 | 0.95 | 1.01 |
 | projectile | PASS | PASS | PASS | 1.00 | 1.00 | 1.00 |
 | pso | PASS | no-build | PASS | – | 1.06 | – |

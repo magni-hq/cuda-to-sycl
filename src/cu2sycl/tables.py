@@ -33,6 +33,13 @@ TYPE_MAP = {
     "cudaHostAllocPortable": "0",
     "cudaHostAllocMapped": "0",
     "cudaMemAttachGlobal": "0",
+    "cudaMemAttachHost": "0",
+    "cudaMemLocation": "cu2sycl::mem_location",
+    "cudaMemLocationType": "cu2sycl::mem_location_type",
+    "cudaMemLocationTypeDevice": "cu2sycl::mem_location_device",
+    "cudaMemLocationTypeHost": "cu2sycl::mem_location_host",
+    "cudaMemLocationTypeInvalid": "cu2sycl::mem_location_invalid",
+    "cudaCpuDeviceId": "(-1)",
 }
 
 DEFAULT_STREAMS = {"0", "0u", "NULL", "nullptr", "cudaStreamDefault", "cudaStreamLegacy",

@@ -37,8 +37,8 @@ RESULTS = ROOT / "bench" / "results" / "hecbench.json"
 EXCLUDE_RE = re.compile(
     r"cublas|thrust|cub/|cub::|curand|cufft|cusparse|cusolver|nvrtc|cudnn|nvml|cuda_fp16|cuda_bf16|"
     r"__half|__nv_bfloat|asm\s*\(|asm volatile|tex[123]D|cudaTexture|cudaArray|this_grid|wmma|"
-    r"cuda::|<cuda/|cudaGraph|cudaLaunchCooperative|cudaMallocAsync|nvcuda|cuda_runtime_api|__ldg|"
-    r"cudaMemAdvise|cudaMemPrefetch|cudaFuncSetAttribute|cudaOccupancy|clock64|__nanosleep|"
+    r"cuda::|<cuda/|cudaGraph|cudaLaunchCooperative|cudaMallocAsync|nvcuda|"
+    r"cudaOccupancy|clock64|__nanosleep|"
     r"mpi.h|PeerAccess|nccl"
 )
 DATA_RE = re.compile(r"\.\./|\$\(|\.(txt|bin|dat|csv|bmp|ppm|pgm|raw|gz|graph|egr|mtx|jpg|png|in|xyz|obj|pdb)\b|^\s*$")

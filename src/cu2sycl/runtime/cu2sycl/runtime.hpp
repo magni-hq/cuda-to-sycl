@@ -160,6 +160,8 @@ struct device_prop {
   std::size_t sharedMemPerMultiprocessor;
   int regsPerMultiprocessor;
   int deviceOverlap;
+  int concurrentManagedAccess;
+  int pageableMemoryAccess;
 };
 
 inline device_prop device_properties(int dev = -1) {
@@ -197,6 +199,8 @@ inline device_prop device_properties(int dev = -1) {
   p.memPitch = 0x7fffffff;
   p.sharedMemPerMultiprocessor = p.sharedMemPerBlock;
   p.regsPerMultiprocessor = 65536;
+  p.concurrentManagedAccess = d.has(sycl::aspect::usm_shared_allocations);
+  p.pageableMemoryAccess = d.has(sycl::aspect::usm_system_allocations);
   return p;
 }
 
@@ -216,6 +220,12 @@ inline void mem_get_info(std::size_t *free_b, std::size_t *total_b) {
 // Errors (SYCL reports errors through exceptions; status codes are always 0)
 // ---------------------------------------------------------------------------
 inline const char *error_string(int e) { return e == 0 ? "no error" : "cu2sycl error"; }
+
+enum mem_location_type { mem_location_invalid = 0, mem_location_device = 1, mem_location_host = 2 };
+struct mem_location {   // cudaMemLocation (prefetch / advise targets)
+  mem_location_type type;
+  int id;
+};
 
 enum memcpy_kind {
   memcpy_host_to_host = 0,

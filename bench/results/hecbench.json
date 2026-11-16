@@ -1872,6 +1872,47 @@
    "gpu": "NVIDIA L4, 610.57.04"
   },
   {
+   "name": "channelShuffle",
+   "args": "2 224 224 100",
+   "gpu": "NVIDIA L4, 610.57.04",
+   "cuda": {
+    "built": true,
+    "build_log": "",
+    "passed": false,
+    "rc": [
+     -9
+    ],
+    "timed_out": true,
+    "metrics": {},
+    "wall_s": 240.003414649,
+    "output": ""
+   },
+   "sycl": {
+    "built": true,
+    "build_log": "",
+    "passed": false,
+    "rc": [
+     -9
+    ],
+    "timed_out": true,
+    "metrics": {},
+    "wall_s": 240.00472211400006,
+    "output": ""
+   },
+   "cu2sycl": {
+    "built": true,
+    "build_log": "",
+    "passed": false,
+    "rc": [
+     -9
+    ],
+    "timed_out": true,
+    "metrics": {},
+    "wall_s": 240.00433138200003,
+    "output": ""
+   }
+  },
+  {
    "name": "chemv",
    "args": "",
    "cuda": {
@@ -7066,6 +7107,113 @@
     "output": "Average kernel execution time: 0.025141 (s)\nPASS\n"
    },
    "gpu": "NVIDIA L4, 620.70.06"
+  },
+  {
+   "name": "prefetch",
+   "args": "100",
+   "gpu": "NVIDIA L4, 610.57.04",
+   "cuda": {
+    "built": true,
+    "build_log": "",
+    "passed": true,
+    "rc": [
+     0,
+     0
+    ],
+    "timed_out": false,
+    "metrics": {
+     "average execution time: # (ms)": 4.37746,
+     "average execution time: # (ms)#2": 4.385926,
+     "average execution time: # (ms)#3": 4.381277,
+     "average execution time: # (ms)#4": 4.383117,
+     "average execution time: # (ms)#5": 4.132973,
+     "average execution time: # (ms)#6": 4.378224,
+     "average execution time: # (ms)#7": 4.385606,
+     "average execution time: # (ms)#8": 4.38064,
+     "average execution time: # (ms)#9": 4.387859,
+     "average execution time: # (ms)#10": 4.381803,
+     "average execution time: # (ms)#11": 3.994223,
+     "average execution time: # (ms)#12": 4.000026,
+     "average execution time: # (ms)#13": 4.012446,
+     "average execution time: # (ms)#14": 3.995186,
+     "average execution time: # (ms)#15": 3.989958,
+     "average execution time: # (ms)#16": 3.993732,
+     "average execution time: # (ms)#17": 4.008923,
+     "average execution time: # (ms)#18": 4.002516,
+     "average execution time: # (ms)#19": 3.993626,
+     "average execution time: # (ms)#20": 4.017554
+    },
+    "wall_s": 18.33530213600001,
+    "output": "info: set device to 0\nConcurrent managed access with prefetch\nAverage execution time: 4.394830 (ms)\nPASS\nConcurrent managed access with prefetch\nAverage execution time: 4.390343 (ms)\nPASS\nConcurrent managed access with prefetch\nAverage execution time: 4.381277 (ms)\nPASS\nConcurrent managed access with prefetch\nAverage execution time: 4.388006 (ms)\nPASS\nConcurrent managed access with prefetch\nAverage execution time: 4.132973 (ms)\nPASS\nConcurrent managed access with prefetch\nAverage execution time: 4.384129 (ms)\nPASS\nConcurrent managed access with prefetch\nAverage execution time: 4.385606 (ms)\nPASS\nConcurrent managed access with prefetch\nAverage execution time: 4.381551 (ms)\nPASS\nConcurrent managed access with prefetch\nAverage execution time: 4.387859 (ms)\nPASS\nConcurrent managed access with prefetch\nAverage execution time: 4.383554 (ms)\nPASS\nConcurrent managed access without prefetch\nAverage execution time: 3.994223 (ms)\nPASS\nConcurrent managed access without prefetch\nAverage execution time: 4.000026 (ms)\nPASS\nConcurrent managed access without prefetch\nAverage execution time: 4.018798 (ms)\nPASS\nConcurrent managed access without prefetch\nAverage execution time: 3.995186 (ms)\nPASS\nConcurrent managed access without prefetch\nAverage execution time: 3.989958 (ms)\nPASS\nConcurrent managed access without prefetch\nAverage execution time: 3.993732 (ms)\nPASS\nConcurrent managed access without prefetch\nAverage execution time: 4.018635 (ms)\nPASS\nConcurrent managed access without prefetch\nAverage execution time: 4.002516 (ms)\nPASS\nConcurrent managed access without prefetch\nAverage execution time: 3.993626 (ms)\nPASS\nConcurrent managed access without prefetch\nAverage execution time: 4.017554 (ms)\nPASS\n"
+   },
+   "sycl": {
+    "built": true,
+    "build_log": "",
+    "passed": true,
+    "rc": [
+     0,
+     0
+    ],
+    "timed_out": false,
+    "metrics": {
+     "average execution time: # (ms)": 4.406466,
+     "average execution time: # (ms)#2": 4.40639,
+     "average execution time: # (ms)#3": 4.402227,
+     "average execution time: # (ms)#4": 4.398719,
+     "average execution time: # (ms)#5": 4.396848,
+     "average execution time: # (ms)#6": 4.401416,
+     "average execution time: # (ms)#7": 4.401975,
+     "average execution time: # (ms)#8": 4.402358,
+     "average execution time: # (ms)#9": 4.402294,
+     "average execution time: # (ms)#10": 4.394675,
+     "average execution time: # (ms)#11": 3.97649,
+     "average execution time: # (ms)#12": 3.963053,
+     "average execution time: # (ms)#13": 3.968852,
+     "average execution time: # (ms)#14": 3.974705,
+     "average execution time: # (ms)#15": 3.978923,
+     "average execution time: # (ms)#16": 3.969413,
+     "average execution time: # (ms)#17": 3.965938,
+     "average execution time: # (ms)#18": 3.978907,
+     "average execution time: # (ms)#19": 3.970137,
+     "average execution time: # (ms)#20": 3.969169
+    },
+    "wall_s": 14.999439131000003,
+    "output": "Concurrent managed access with prefetch\nAverage execution time: 4.414135 (ms)\nPASS\nConcurrent managed access with prefetch\nAverage execution time: 4.406390 (ms)\nPASS\nConcurrent managed access with prefetch\nAverage execution time: 4.402227 (ms)\nPASS\nConcurrent managed access with prefetch\nAverage execution time: 4.398719 (ms)\nPASS\nConcurrent managed access with prefetch\nAverage execution time: 4.397077 (ms)\nPASS\nConcurrent managed access with prefetch\nAverage execution time: 4.401416 (ms)\nPASS\nConcurrent managed access with prefetch\nAverage execution time: 4.402901 (ms)\nPASS\nConcurrent managed access with prefetch\nAverage execution time: 4.402358 (ms)\nPASS\nConcurrent managed access with prefetch\nAverage execution time: 4.402294 (ms)\nPASS\nConcurrent managed access with prefetch\nAverage execution time: 4.394675 (ms)\nPASS\nConcurrent managed access without prefetch\nAverage execution time: 3.988583 (ms)\nPASS\nConcurrent managed access without prefetch\nAverage execution time: 3.977105 (ms)\nPASS\nConcurrent managed access without prefetch\nAverage execution time: 3.968852 (ms)\nPASS\nConcurrent managed access without prefetch\nAverage execution time: 3.974705 (ms)\nPASS\nConcurrent managed access without prefetch\nAverage execution time: 3.979719 (ms)\nPASS\nConcurrent managed access without prefetch\nAverage execution time: 3.976094 (ms)\nPASS\nConcurrent managed access without prefetch\nAverage execution time: 3.965938 (ms)\nPASS\nConcurrent managed access without prefetch\nAverage execution time: 3.986443 (ms)\nPASS\nConcurrent managed access without prefetch\nAverage execution time: 3.970137 (ms)\nPASS\nConcurrent managed access without prefetch\nAverage execution time: 3.973115 (ms)\nPASS\n"
+   },
+   "cu2sycl": {
+    "built": true,
+    "build_log": "",
+    "passed": true,
+    "rc": [
+     0,
+     0
+    ],
+    "timed_out": false,
+    "metrics": {
+     "average execution time: # (ms)": 4.404222,
+     "average execution time: # (ms)#2": 4.402081,
+     "average execution time: # (ms)#3": 4.400434,
+     "average execution time: # (ms)#4": 4.400788,
+     "average execution time: # (ms)#5": 4.400299,
+     "average execution time: # (ms)#6": 4.396586,
+     "average execution time: # (ms)#7": 4.400424,
+     "average execution time: # (ms)#8": 4.401132,
+     "average execution time: # (ms)#9": 4.401678,
+     "average execution time: # (ms)#10": 4.395703,
+     "average execution time: # (ms)#11": 3.967135,
+     "average execution time: # (ms)#12": 3.966783,
+     "average execution time: # (ms)#13": 3.968345,
+     "average execution time: # (ms)#14": 3.972713,
+     "average execution time: # (ms)#15": 3.968021,
+     "average execution time: # (ms)#16": 3.969637,
+     "average execution time: # (ms)#17": 3.967027,
+     "average execution time: # (ms)#18": 3.963841,
+     "average execution time: # (ms)#19": 3.970587,
+     "average execution time: # (ms)#20": 3.970984
+    },
+    "wall_s": 14.976158962999989,
+    "output": "info: set device to 0\nConcurrent managed access with prefetch\nAverage execution time: 4.406683 (ms)\nPASS\nConcurrent managed access with prefetch\nAverage execution time: 4.402081 (ms)\nPASS\nConcurrent managed access with prefetch\nAverage execution time: 4.400434 (ms)\nPASS\nConcurrent managed access with prefetch\nAverage execution time: 4.400788 (ms)\nPASS\nConcurrent managed access with prefetch\nAverage execution time: 4.400299 (ms)\nPASS\nConcurrent managed access with prefetch\nAverage execution time: 4.396586 (ms)\nPASS\nConcurrent managed access with prefetch\nAverage execution time: 4.400424 (ms)\nPASS\nConcurrent managed access with prefetch\nAverage execution time: 4.402497 (ms)\nPASS\nConcurrent managed access with prefetch\nAverage execution time: 4.401678 (ms)\nPASS\nConcurrent managed access with prefetch\nAverage execution time: 4.395703 (ms)\nPASS\nConcurrent managed access without prefetch\nAverage execution time: 3.967135 (ms)\nPASS\nConcurrent managed access without prefetch\nAverage execution time: 3.966783 (ms)\nPASS\nConcurrent managed access without prefetch\nAverage execution time: 3.981427 (ms)\nPASS\nConcurrent managed access without prefetch\nAverage execution time: 3.972713 (ms)\nPASS\nConcurrent managed access without prefetch\nAverage execution time: 3.968648 (ms)\nPASS\nConcurrent managed access without prefetch\nAverage execution time: 3.974062 (ms)\nPASS\nConcurrent managed access without prefetch\nAverage execution time: 3.975719 (ms)\nPASS\nConcurrent managed access without prefetch\nAverage execution time: 3.975083 (ms)\nPASS\nConcurrent managed access without prefetch\nAverage execution time: 3.970587 (ms)\nPASS\nConcurrent managed access without prefetch\nAverage execution time: 3.970984 (ms)\nPASS\n"
+   }
   },
   {
    "name": "present",
