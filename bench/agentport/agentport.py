@@ -616,6 +616,61 @@ def cmd_report(a) -> None:
     print("\n".join(lines))
 
 
+# ------------------------------------------------------------------ Amendment 2
+AMEND2_RESULTS = PRIVATE / "holdout_amend2.json"
+
+
+def cmd_amend2(a) -> None:
+    """Aggregates for PREREG Amendment 2: optional MCP arm, old (052735c) vs new (c125997) server guidance."""
+    H = SETS["holdout"]
+    g = lambda xs: f"{hec.geomean(xs):.3f}×" if xs else "–"
+    md = lambda xs: f"{hec.median(xs):.3f}×" if xs else "–"
+    ovr = json.loads((HERE / "rule_overrides.json").read_text()).get("holdout", {})
+    rows = {r["name"]: r for r in json.loads(AMEND2_RESULTS.read_text())["benchmarks"]}
+    old = {r["name"]: r for r in json.loads(H["results"].read_text())["benchmarks"]}
+    sess = json.loads(H["sessions"].read_text())
+    names = [p["name"] for p in programs(H)]
+    arms = {"agentmcp": "optional MCP, server 052735c (rerun binaries)", "agentmcp2": "optional MCP, server c125997"}
+    res = {}
+    for v in arms:
+        k, sp, st = {}, {}, [0, 0, 0]
+        for n in names:
+            f = fail_kind(rows.get(n, {}), v)
+            if f == "PASS" and ovr.get(n, {}).get(v):
+                f = "rule fail"
+            k[f] = k.get(f, 0) + 1
+            if f == "PASS":
+                x, _ = hec.compare(rows[n], "cuda", v)
+                if x:
+                    sp[n] = x
+                q = strict_agree(rows[n], v)
+                st[0 if q else 1 if q is False else 2] += 1
+        res[v] = (k, sp, st)
+    lines = ["| arm | agents calling a cu2sycl tool | passes | median speed vs CUDA | geomean speed vs CUDA | "
+             "failures | numeric check (agree / disagree / no result line) |", "|---|---|---|---|---|---|---|"]
+    for v, lab in arms.items():
+        k, sp, st = res[v]
+        used = sum(1 for n in names if sess[v][n].get("mcp_calls"))
+        fails = ", ".join(f"{c} {x}" for x, c in sorted(k.items()) if x != "PASS") or "–"
+        lines.append(f"| {lab} | {used}/16 | {k.get('PASS', 0)}/16 | {md(list(sp.values()))} | "
+                     f"{g(list(sp.values()))} | {fails} | {' / '.join(map(str, st))} |")
+    both = [n for n in names if n in res["agentmcp"][1] and n in res["agentmcp2"][1]]
+    lines += ["", f"On the {len(both)} programs where both pass (same run): "
+              + ", ".join(f"{arms[v].split(',')[1].strip()} median {md([res[v][1][n] for n in both])}, "
+                          f"geomean {g([res[v][1][n] for n in both])}" for v in arms) + ".", "",
+              "| arm | agent wall time (median / total) | tokens (median / total) | tool calls (median) | "
+              "compiler calls (median / max) |", "|---|---|---|---|---|"]
+    for v, lab in arms.items():
+        S = [sess[v][n] for n in names]
+        w, t = [x["wall_s"] for x in S], [x["tokens"] for x in S]
+        lines.append(f"| {lab} | {hec.median(w) / 60:.1f} / {sum(w) / 60:.0f} min | {hec.median(t):,.0f} / {sum(t):,} | "
+                     f"{hec.median([x['tool_calls'] for x in S]):.0f} | {hec.median([x['compiles'] for x in S]):.0f} / "
+                     f"{max(x['compiles'] for x in S)} |")
+    op = sum(fail_kind(old.get(n, {}), "agentmcp") == "PASS" for n in names)
+    lines += ["", f"Reference: the earlier run of the same `agentmcp` binaries passed {op}/16."]
+    print("\n".join(lines))
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     sp = ap.add_subparsers(dest="cmd", required=True)
@@ -632,10 +687,12 @@ def main() -> None:
             p.add_argument("name")
         if name == "fmtcheck":
             p.add_argument("--verbose", action="store_true")
+    sp.add_parser("amend2")
     p = sp.add_parser("report"); p.add_argument("--output"); p.add_argument("--preamble"); p.add_argument("--postamble")
     a = ap.parse_args()
     {"scratch": cmd_scratch, "prompt": cmd_prompt, "collect": cmd_collect, "audit": cmd_audit,
-     "fmtcheck": cmd_fmtcheck, "similarity": cmd_similarity, "stage": cmd_stage, "modal": cmd_modal, "report": cmd_report}[a.cmd](a)
+     "fmtcheck": cmd_fmtcheck, "similarity": cmd_similarity, "stage": cmd_stage, "modal": cmd_modal, "report": cmd_report,
+     "amend2": cmd_amend2}[a.cmd](a)
 
 
 if __name__ == "__main__":

@@ -173,6 +173,29 @@ The translator and MCP server were frozen for this benchmark. These went to the 
 - Agents reported a `sqrtf` left unqualified in one device function. It compiled, but is worth checking.
 - Several agents rewrote cu2sycl's runtime-based launches into plain SYCL because they could not see that the runtime's queue uses `sycl::default_selector_v`. The MCP tool descriptions could say so.
 
+## Amendment 2: does server guidance change optional MCP use? (held-out set, NVIDIA L4)
+
+cu2sycl-mcp `c125997` recommends translating first in its server instructions, tool descriptions and guide. It also explains the runtime's queue. The optional arm was rerun with that server and nothing else changed: same 16 held-out programs, same prompt, same 3-compile limit, scoring and isolation. The server was pinned in a separate checkout, and the translator stayed pinned at `ca8624a`. The new ports and the old optional arm's ports were built and run back to back in the same L4 containers. Pre-registered as Amendment 2 in [`PREREG.md`](../agentport/PREREG.md) before any new port was written. Aggregates only.
+
+| arm | agents calling a cu2sycl tool | passes | median speed vs CUDA | geomean speed vs CUDA | failures | numeric check (agree / disagree / no result line) |
+|---|---|---|---|---|---|---|
+| optional MCP, server 052735c (rerun binaries) | 0/16 | 16/16 | 1.000× | 0.980× | – | 13 / 0 / 3 |
+| optional MCP, server c125997 | 1/16 | 15/16 | 0.999× | 0.987× | 1 crash | 12 / 0 / 3 |
+
+On the 15 programs where both pass (same run): server 052735c (rerun binaries) median 1.000×, geomean 0.994×, server c125997 median 0.999×, geomean 0.987×.
+
+| arm | agent wall time (median / total) | tokens (median / total) | tool calls (median) | compiler calls (median / max) |
+|---|---|---|---|---|
+| optional MCP, server 052735c (rerun binaries) | 2.3 / 40 min | 75,106 / 1,238,564 | 8 | 1 / 2 |
+| optional MCP, server c125997 | 2.5 / 43 min | 77,496 / 1,272,383 | 8 | 1 / 2 |
+
+Reference: the earlier run of the same `agentmcp` binaries passed 16/16.
+
+**Result: the guidance barely changed behaviour.**
+- **MCP use:** 1 of 16 agents called a cu2sycl tool, against 0 of 16 with the old server. The translate-first arm calls it in 16 of 16 because its prompt requires it. That one agent listed the tools, ran `translate_project` and then shipped a hand port instead. It gave three reasons: the output uses `sycl::ext::oneapi::group_local_memory_for_overwrite` (a DPC++ extension, while the prompt asks for SYCL 2020), it depends on the cu2sycl runtime wrappers, and it added SYCL includes to host-only files that the prompt says to copy unchanged.
+- **Discovery:** the other 15 agents never opened the tool list, so the new instructions and descriptions never reached them. Guidance inside the server only works once an agent asks the server something. With an optional tool, the prompt is what decides whether it gets used.
+- **Correctness and cost:** pass rate, speed, wall time and tokens are within run-to-run noise of the old optional arm. The one new failure is a run-time abort on a launch of more than `INT_MAX` work-items under DPC++'s default `-fsycl-id-queries-fit-in-int`. This is the class the new `ID-RANGE-INT` diagnostic warns about. The agent mentioned the risk in its report but did not add the flag.
+
 ## Files
 
 - `bench/agentport/PREREG.md`: pre-registration and amendment.
