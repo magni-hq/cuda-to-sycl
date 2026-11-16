@@ -728,3 +728,35 @@ def diag_ops(variant: str = "cu2sycl", ops: str = "", env: str = "", wrap: str =
             print("    last:", c[:200])
         if r.get("sanitizer"):
             print(r["sanitizer"][:3000])
+
+
+@app.function(gpu=GPU, cpu=8.0, memory=32768, timeout=3600, volumes={VOL: vol})
+def diag_cmd_run(variant: str, cmd: str, env_extra: dict) -> dict:
+    """Run a shell command next to a staged backend (host tools in ./bin on
+    PATH, model at ./model.gguf) and keep its output, SYCL build logs in full."""
+    import shutil
+
+    vol.reload()
+    vroot = pathlib.Path(VOL)
+    run = pathlib.Path("/tmp/run")
+    shutil.copytree(vroot / "host" / "bin", run / "bin", symlinks=True)
+    shutil.copy2(vroot / "models" / MODEL["name"], run / "model.gguf")
+    cwd = run / f"be-{variant}"
+    cwd.mkdir()
+    shutil.copy2(vroot / "backends" / variant / "libggml-cuda.so", cwd)
+    binp = run / "bin"
+    env = {**os.environ, "PATH": f"{binp}:{os.environ['PATH']}",
+           "LD_LIBRARY_PATH": f"{binp}:{os.environ.get('LD_LIBRARY_PATH', '')}", "MODEL": str(run / "model.gguf"),
+           **env_extra}
+    rc, txt = _sh(cmd, cwd=cwd, env=env, timeout=3000)
+    i = txt.find("Build program log")
+    return {"rc": rc, "build_log": txt[i:i + 20000] if i >= 0 else "", "head": txt[:3000], "tail": txt[-6000:]}
+
+
+@app.local_entrypoint()
+def diag_cmd(cmd: str, variant: str = "cu2sycl", env: str = ""):
+    ev = dict(kv.split("=", 1) for kv in env.split(";") if kv)
+    res = diag_cmd_run.remote(variant, cmd, ev)
+    (WORK / f"diag_cmd_{variant}.json").write_text(json.dumps(res, indent=1), encoding="utf-8")
+    print("rc", res["rc"])
+    print(res["build_log"][:6000] or res["tail"][-4000:])
