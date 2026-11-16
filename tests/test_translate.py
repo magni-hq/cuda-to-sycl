@@ -45,6 +45,16 @@ def test_cuda_includes_replaced():
     assert "#include <cstdio>" in t.text
 
 
+def test_resolved_paths_are_cached():
+    from cu2sycl.analysis import resolved
+    resolved.cache_clear()
+    res, _ = translate_sources({f"a/k{i}.cu": '#include "util.cuh"\n' for i in range(5)} |
+                               {"a/util.cuh": "#pragma once\n"}, Options())
+    assert all('#include "util.hpp"' in r.text for r in res if r.path.name != "util.cuh")
+    info = resolved.cache_info()
+    assert info.hits > info.misses
+
+
 def test_includes_inserted_without_cuda_header():
     t = T("// header comment\n__global__ void k(int *a) { a[0] = 1; }\n")
     assert t.text.startswith("// header comment\n#include <sycl/sycl.hpp>")

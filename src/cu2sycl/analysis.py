@@ -8,6 +8,8 @@ graph, and the ND-range dimensionality of every kernel.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from functools import lru_cache
+from pathlib import Path
 import re
 
 from .diagnostics import Diagnostics
@@ -58,6 +60,13 @@ class Implicit:
             return sd.name
         # qualified owner name keeps same-named members of different classes apart
         return f"{_ident(sd.owner.qualname.replace('::', '_'))}_{sd.name}"
+
+
+@lru_cache(maxsize=None)
+def resolved(p: Path) -> Path:
+    """Path.resolve() is a filesystem call; include matching asks for the same
+    paths once per (file, include) pair, which is quadratic on big projects."""
+    return p.resolve()
 
 
 def _ident(s: str) -> str:
@@ -245,18 +254,24 @@ class Project:
                 # needs the group -> item
                 self.facts[owner.name].uses_item = True
 
+    def unit_paths(self) -> dict[Path, SourceFile]:
+        """Resolved path -> project file."""
+        if "_unit_paths" not in self.__dict__:
+            self.__dict__["_unit_paths"] = {resolved(u.file.path): u.file for u in self.units}
+        return self.__dict__["_unit_paths"]
+
     def includes_of(self, f: SourceFile) -> set[SourceFile]:
         """Project files transitively #included (with quotes) by f."""
         cache = self.__dict__.setdefault("_inc_cache", {})
         if f in cache:
             return cache[f]
-        by_path = {u.file.path.resolve(): u.file for u in self.units}
+        by_path = self.unit_paths()
         out: set[SourceFile] = set()
         stack = [f]
         while stack:
             cur = stack.pop()
             for m in re.finditer(r'^[ 	]*#[ 	]*include[ 	]*"([^"]+)"', cur.text, re.M):
-                cand = (cur.path.parent / m.group(1)).resolve()
+                cand = resolved(cur.path.parent / m.group(1))
                 g = by_path.get(cand)
                 if g is not None and g not in out:
                     out.add(g)

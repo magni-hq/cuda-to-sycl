@@ -5,7 +5,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .analysis import GROUP_FUNCS, WARP_FUNCS, Implicit, Options, Project
+from .analysis import GROUP_FUNCS, WARP_FUNCS, Implicit, Options, Project, resolved
 from .diagnostics import Diagnostics
 from .lexer import K
 from .macros import DEFINE, defined_names, expand_project
@@ -1576,8 +1576,8 @@ class FileTranslator:
                 if m:
                     hdr = m.group(2).strip()
                     base = hdr.split("/")[-1]
-                    local = m.group(1) == '"' and (self.f.path.parent / hdr).resolve() in \
-                        {u.file.path.resolve() for u in self.proj.units}
+                    local = m.group(1) == '"' and \
+                        resolved(self.f.path.parent / hdr) in self.proj.unit_paths()
                     if base in ("cuComplex.h", "cuda_fp8.h") and not local:
                         if not inserted:
                             out.extend(self._include_lines())
