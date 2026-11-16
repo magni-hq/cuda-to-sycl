@@ -97,11 +97,11 @@ def render(a, name: str) -> str:
     text = c["prompt"].read_text(encoding="utf-8").split("\n---\n", 1)[1].strip()
     if a.set == "holdout":
         d = sc / a.arm / name
-        for tag, keep in (("mcp", a.arm in ("agentmcp", "agentmcpt")), ("mcpt", a.arm == "agentmcpt")):
+        for tag, keep in (("mcp", a.arm in ("agentmcp", "agentmcpt", "agentmcp2")), ("mcpt", a.arm == "agentmcpt")):
             text = re.sub(rf"\[{tag}\]\n?(.*?)\[/{tag}\]\n?", (lambda m: m.group(1)) if keep else "", text,
                           flags=re.S)
         sub = {"{PROG_DIR}": str(d), "{COMPILE}": str(sc / "_tools" / "modal_compile.sh"),
-               "{MCP}": str(sc / "_tools" / "cu2sycl_mcp.sh")}
+               "{MCP}": str(sc / "_tools" / ("v2" if a.arm == "agentmcp2" else "") / "cu2sycl_mcp.sh")}
     else:
         d = sc / name
         sub = {"{WSL_OUT_DIR}": to_wsl(d / "out"), "{WSL_COMPILE}": to_wsl(sc / "sycl_compile.sh")}
@@ -199,6 +199,21 @@ def cmd_stage(a) -> None:
     stage.mkdir(parents=True, exist_ok=True)
     times = {}
     progs = programs(c)
+    if a.arms:  # only cuda + the given arms; cu2sycl/sycl/translate times untouched
+        for p in progs:
+            n = p["name"]
+            for v in ["cuda"] + a.arms.split(","):
+                dst = stage / f"{n}-{v}"
+                if dst.exists():
+                    shutil.rmtree(dst)
+                src = HEC / f"{n}-cuda" if v == "cuda" else port_dir(c, v, n)
+                if v == "cuda" or (src / "port.json").exists():
+                    shutil.copytree(src, dst, ignore=shutil.ignore_patterns("*.o", "main", ".git"))
+            for dep in p.get("deps", []):
+                if not (stage / dep).exists():
+                    shutil.copytree(HEC / dep, stage / dep)
+        print(f"staged cuda + {a.arms} for {len(progs)} programs in {stage}")
+        return
     for p in progs:
         n = p["name"]
         for v in ("cuda", "sycl"):
@@ -250,11 +265,12 @@ def cmd_modal(a) -> None:
     names = ",".join(p["name"] for p in programs(c))
     env = dict(os.environ, PYTHONIOENCODING="utf-8", CU2SYCL_HEC_APP=f"cu2sycl-agentport-{a.set}",
                CU2SYCL_HEC_STAGE=str(c["stage"]), CU2SYCL_HEC_SUITE=str(c["suite"]))
-    variants = ",".join(["cuda", "sycl", "cu2sycl"] + c["arms"])
+    variants = ",".join(["cuda"] + a.arms.split(",") if a.arms else ["cuda", "sycl", "cu2sycl"] + c["arms"])
+    results = Path(a.results) if a.results else c["results"]
     cmd = [sys.executable, "-m", "modal", "run", str(ROOT / "bench/hecbench/hec_modal.py") + "::main",
            "--only", names, "--shards", "6", "--rounds", "2", "--variants", variants,
-           "--run-variants", variants, "--results", str(c["results"])]
-    c["results"].parent.mkdir(exist_ok=True)
+           "--run-variants", variants, "--results", str(results)]
+    results.parent.mkdir(exist_ok=True)
     sys.exit(subprocess.run(cmd, cwd=ROOT, env=env).returncode)
 
 
@@ -606,7 +622,10 @@ def main() -> None:
     for name in ("scratch", "prompt", "collect", "audit", "fmtcheck", "stage", "modal", "similarity"):
         p = sp.add_parser(name)
         p.add_argument("--set", choices=SETS, required=True)
-        p.add_argument("--arm", choices=["agent", "agentmcp", "agentmcpt"], default="agent")
+        p.add_argument("--arm", choices=["agent", "agentmcp", "agentmcpt", "agentmcp2"], default="agent")
+        if name in ("stage", "modal"):
+            p.add_argument("--arms", help="comma list: stage/run only cuda + these arms (Amendment 2)")
+            p.add_argument("--results", help="results file (default: the set's)")
         if name in ("scratch", "prompt", "collect"):
             p.add_argument("--scratch", required=True)
         if name == "prompt":

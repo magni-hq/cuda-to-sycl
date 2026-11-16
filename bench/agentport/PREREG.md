@@ -125,3 +125,36 @@ scoring and reporting as the other arms. The `agent` and `agentmcp` prompts
 are unchanged (the new `[mcpt]` block renders to nothing for them). All three
 agent arms are built and run in the same single CPU build pass and the same
 batched L4 run as `cuda`, `sycl` and `cu2sycl`.
+
+## Amendment 2 (before any port of the new arm was written)
+
+Question: does the MCP server's own guidance change whether an agent that is
+merely *offered* cu2sycl uses it? cu2sycl-mcp `c125997` makes
+"`translate_project` first, then review" the recommended workflow in the
+server instructions, the tool descriptions and the guide, and explains the
+runtime's queue (in-order `sycl::queue` on `sycl::default_selector_v`).
+
+| variant | what it is |
+|---|---|
+| `agentmcp2` | the optional `agentmcp` arm rerun with cu2sycl-mcp `c125997` instead of `052735c` |
+
+Identical to `agentmcp` in everything else: the same 16 held-out programs,
+the same rendered prompt (`PROMPT.md` with the `[mcp]` blocks, no `[mcpt]`
+block; only the scratch paths differ), model, compiler helper, 3-compile limit,
+isolation and audit, scoring and reporting. The translator imported by the
+server stays pinned at `ca8624a`. The server runs from a separate checkout of
+cu2sycl-mcp at `c125997` with its own environment.
+
+One client change: `mcp_call.py list` now also prints the server's
+`instructions` field, as a native MCP client passes it to the model. This
+counts as part of the guidance under test. It does not affect the earlier
+arms' results, since none of their agents called `list` or any other tool.
+
+Run: a CPU build and one L4 run of `cuda`, `agentmcp2` and the old `agentmcp`
+ports in the same containers (rounds reversed, best of two), so the two
+optional arms are compared on the same run. Report against `agentmcp`: MCP
+call rate (agents with ≥1 cu2sycl tool call), passes, speed vs CUDA, wall
+time and tokens; aggregates only.
+
+Also report the translate-first arm's MCP call rate (16/16 by design) for
+reference; it is not rerun.

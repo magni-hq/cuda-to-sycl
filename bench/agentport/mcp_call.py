@@ -54,9 +54,15 @@ def main() -> int:
     send({"jsonrpc": "2.0", "id": 1, "method": "initialize",
           "params": {"protocolVersion": "2025-06-18", "capabilities": {},
                      "clientInfo": {"name": "agentport-mcp-call", "version": "1"}}})
-    recv(1)
+    init = recv(1)
     send({"jsonrpc": "2.0", "method": "notifications/initialized"})
     if tool == "list":
+        # a native MCP client shows the server's instructions to the model; so does `list`
+        # (added for Amendment 2; no agent of the earlier arms ever called `list`)
+        instr = init.get("result", {}).get("instructions")
+        if instr:
+            print("Server instructions: " + instr.strip())
+            print()
         send({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
         r = recv(2)
         for t in r["result"]["tools"]:

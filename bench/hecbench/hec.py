@@ -192,7 +192,7 @@ def build_commands(b: dict, target: str) -> dict[str, str]:
         "sycl": f"cd {n}-sycl && $CU2SYCL_SYCLCXX {sy} -O3 -std=c++17 -w -DUSE_GPU "
                 f"{' '.join(b['sycl_flags'])} {' '.join(b['sycl_sources'])} -o main {ld}",
     }
-    for arm in ("agent", "agentmcp", "agentmcpt"):  # ports written by LLM agents (bench/agentport)
+    for arm in ("agent", "agentmcp", "agentmcpt", "agentmcp2"):  # ports written by LLM agents (bench/agentport)
         port = STAGE / f"{n}-{arm}" / "port.json"
         if port.exists():
             pj = json.loads(port.read_text())
