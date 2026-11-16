@@ -54,9 +54,13 @@ def _tar(root: pathlib.Path, paths: list[str]) -> bytes:
     return buf.getvalue()
 
 
-@app.function(cpu=16.0, memory=32768, timeout=3600)
+VOL = modal.Volume.from_name("cu2sycl-hecbench-bins", create_if_missing=True)
+
+
+@app.function(cpu=8.0, memory=16384, timeout=3600, volumes={"/bins": VOL})
 def build(src_tgz: bytes, jobs: list[dict]) -> dict:
-    """jobs: [{name, variant, cmd}] -> builds in parallel; returns binaries + logs."""
+    """jobs: [{name, variant, cmd}] -> builds in parallel; binaries go to the volume."""
+    import shutil
     import subprocess
     import tempfile
     from concurrent.futures import ThreadPoolExecutor
@@ -71,51 +75,96 @@ def build(src_tgz: bytes, jobs: list[dict]) -> dict:
             rc, log = r.returncode, (r.stdout + r.stderr).decode(errors="replace")
         except subprocess.TimeoutExpired:
             rc, log = -9, "build timeout"
+        dst = pathlib.Path("/bins") / d
+        if dst.exists():
+            shutil.rmtree(dst)
+        if rc == 0 and (work / d / "main").exists():
+            dst.mkdir(parents=True)
+            shutil.copy2(work / d / "main", dst / "main")
         return d, rc, log[-6000:]
 
-    with ThreadPoolExecutor(12) as ex:
+    with ThreadPoolExecutor(8) as ex:
         res = list(ex.map(one, jobs))
-    built = [f"{d}/main" for d, rc, _ in res if rc == 0 and (work / d / "main").exists()]
-    return {"logs": {d: {"rc": rc, "log": log} for d, rc, log in res}, "bins": _tar(work, built)}
+    VOL.commit()
+    return {d: {"rc": rc, "log": log} for d, rc, log in res}
 
 
-@app.function(gpu=GPU, cpu=4.0, memory=16384, timeout=3600)
-def run(src_tgz: bytes, bins_tgz: list[bytes], benches: list[dict], rounds: int) -> dict:
+@app.function(gpu=GPU, cpu=4.0, memory=16384, timeout=1800, volumes={"/bins": VOL}, max_containers=8)
+def run(src_tgz: bytes, b: dict, rounds: int) -> dict:
+    """Run one benchmark's variants back to back (rounds interleaved)."""
+    import shutil
     import subprocess
     import tempfile
     import time
 
     work = pathlib.Path(tempfile.mkdtemp())
     _untar(src_tgz, work)
-    for b in bins_tgz:
-        _untar(b, work)
     gpu = subprocess.run(["nvidia-smi", "--query-gpu=name,driver_version", "--format=csv,noheader"],
                          capture_output=True, text=True).stdout.strip()
-    out = {}
-    for b in benches:
-        res = {}
-        for rnd in range(rounds):
-            for v in ("cuda", "sycl", "cu2sycl"):
-                d = work / f"{b['name']}-{v}"
-                if not (d / "main").exists():
-                    continue
-                (d / "main").chmod(0o755)
-                t0 = time.monotonic()
-                try:
-                    r = subprocess.run(f"./main {b['args']}", shell=True, cwd=d, capture_output=True, timeout=300)
-                    rc, txt, to = r.returncode, (r.stdout + r.stderr).decode(errors="replace"), False
-                except subprocess.TimeoutExpired as e:
-                    rc, txt, to = -9, ((e.stdout or b"") + (e.stderr or b"")).decode(errors="replace"), True
-                res.setdefault(v, []).append({"rc": rc, "out": txt[-8000:], "wall": time.monotonic() - t0,
-                                              "timed_out": to})
-                if to:
-                    break
-        out[b["name"]] = res
-    return {"gpu": gpu, "runs": out}
+    res = {}
+    for v in ("cuda", "sycl", "cu2sycl"):
+        src = pathlib.Path("/bins") / f"{b['name']}-{v}" / "main"
+        if src.exists():
+            (work / f"{b['name']}-{v}").mkdir(exist_ok=True)
+            shutil.copy2(src, work / f"{b['name']}-{v}" / "main")
+    for rnd in range(rounds):
+        for v in ("cuda", "sycl", "cu2sycl"):
+            d = work / f"{b['name']}-{v}"
+            if not (d / "main").exists() or any(x["timed_out"] for x in res.get(v, [])):
+                continue
+            (d / "main").chmod(0o755)
+            t0 = time.monotonic()
+            try:
+                r = subprocess.run(f"./main {b['args']}", shell=True, cwd=d, capture_output=True, timeout=240)
+                rc, txt, to = r.returncode, (r.stdout + r.stderr).decode(errors="replace"), False
+            except subprocess.TimeoutExpired as e:
+                rc, txt, to = -9, ((e.stdout or b"") + (e.stderr or b"")).decode(errors="replace"), True
+            res.setdefault(v, []).append({"rc": rc, "out": txt[-8000:], "wall": time.monotonic() - t0,
+                                          "timed_out": to})
+    return {"gpu": gpu, "name": b["name"], "runs": res}
+
+
+@app.function(cpu=4.0, memory=8192, timeout=1800)
+def shell(src_tgz: bytes, cmd: str) -> str:
+    """Run a shell command over an unpacked source tree (e.g. dump PTX)."""
+    import subprocess
+    import tempfile
+
+    work = pathlib.Path(tempfile.mkdtemp())
+    _untar(src_tgz, work)
+    r = subprocess.run(["bash", "-c", cmd], cwd=work, capture_output=True, timeout=1700)
+    return (r.stdout + r.stderr).decode(errors="replace")
 
 
 @app.local_entrypoint()
-def main(only: str = "", shards: int = 6, rounds: int = 2, build_only: bool = False, variants: str = ""):
+def sh(cmd: str, only: str = "", extra: str = ""):
+    """modal run bench/hecbench/hec_modal.py::sh --only scatter --cmd '...'
+    (--extra DIR ships a local directory as ./extra)."""
+    here = pathlib.Path(__file__).resolve().parent
+    sys.path.insert(0, str(here))
+    import hec  # noqa: E402
+
+    suite = {b["name"]: b for b in json.loads(hec.SUITE.read_text())["benchmarks"]}
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as t:
+        for n in filter(None, only.split(",")):
+            for d in [f"{n}-{v}" for v in ("cuda", "sycl", "cu2sycl")] + list(suite[n]["deps"]):
+                if (hec.STAGE / d).exists():
+                    t.add(hec.STAGE / d, arcname=d)
+        if extra:
+            t.add(extra, arcname="extra")
+        t.add(hec.ROOT / "src" / "cu2sycl" / "runtime", arcname="cu2sycl_runtime")
+    print(shell.remote(buf.getvalue(), cmd))
+
+
+def _bench_tgz(stage: pathlib.Path, b: dict) -> bytes:
+    dirs = [f"{b['name']}-{v}" for v in ("cuda", "sycl", "cu2sycl")] + list(b["deps"])
+    return _tar(stage, dirs)
+
+
+@app.local_entrypoint()
+def main(only: str = "", shards: int = 6, rounds: int = 2, build_only: bool = False, variants: str = "",
+         skip_build: bool = False):
     here = pathlib.Path(__file__).resolve().parent
     sys.path.insert(0, str(here))
     import hec  # noqa: E402
@@ -126,62 +175,64 @@ def main(only: str = "", shards: int = 6, rounds: int = 2, build_only: bool = Fa
         keep = set(only.split(","))
         suite = [b for b in suite if b["name"] in keep]
     stage = hec.STAGE
-    names = {p.name for p in stage.iterdir()}
-    src_tgz = _tar(stage, sorted(names))
-    print(f"{len(suite)} benchmarks, source tarball {len(src_tgz) / 1e6:.1f} MB")
-
     want = set(variants.split(",")) if variants else {"cuda", "sycl", "cu2sycl"}
-    jobs = [{"name": b["name"], "variant": v, "cmd": c}
-            for b in suite for v, c in hec.build_commands(b, "gpu").items() if v in want]
-    shard_jobs = [jobs[i::shards] for i in range(shards)]
-    built = list(build.map([src_tgz] * shards, shard_jobs))
-    logs = {}
-    for r in built:
-        logs.update(r["logs"])
-    bins = [r["bins"] for r in built]
-    ok = sum(1 for x in logs.values() if x["rc"] == 0)
-    print(f"built {ok}/{len(jobs)}")
-    if build_only:
-        dst = hec.WORK / "modal_build.json"
-        dst.write_text(json.dumps(logs, indent=1), encoding="utf-8")
+    logs_path = hec.WORK / "modal_build.json"
+    logs = json.loads(logs_path.read_text()) if logs_path.exists() else {}
+    if not skip_build:
+        src_tgz = _tar(stage, sorted(p.name for p in stage.iterdir()))
+        print(f"{len(suite)} benchmarks, source tarball {len(src_tgz) / 1e6:.1f} MB")
+        jobs = [{"name": b["name"], "variant": v, "cmd": c}
+                for b in suite for v, c in hec.build_commands(b, "gpu").items() if v in want]
+        shards = max(1, min(shards, len(jobs)))
+        for r in build.map([src_tgz] * shards, [jobs[i::shards] for i in range(shards)]):
+            logs.update(r)
+        logs_path.write_text(json.dumps(logs, indent=1), encoding="utf-8")
         for v in sorted(want):
-            bad = sorted(k[: -len(v) - 1] for k, x in logs.items() if k.endswith("-" + v) and x["rc"] != 0)
-            print(f"{v}: {sum(1 for k, x in logs.items() if k.endswith('-' + v) and x['rc'] == 0)} ok, "
-                  f"failed: {','.join(bad)}")
+            mine = {k: x for k, x in logs.items() if k.endswith("-" + v) and k[: -len(v) - 1] in
+                    {b["name"] for b in suite}}
+            bad = sorted(k[: -len(v) - 1] for k, x in mine.items() if x["rc"] != 0)
+            print(f"{v}: {len(mine) - len(bad)}/{len(mine)} built; failed: {','.join(bad)}")
+    if build_only:
         return
 
-    bshards = [suite[i::shards] for i in range(shards)]
-    runs = list(run.map([src_tgz] * shards, [bins] * shards, bshards, [rounds] * shards))
-    gpu = runs[0]["gpu"]
-    allruns = {}
-    for r in runs:
-        allruns.update(r["runs"])
+    runs = {}
+    gpu = "?"
+    for r in run.map([_bench_tgz(stage, b) for b in suite], suite, [rounds] * len(suite),
+                     return_exceptions=True):
+        if isinstance(r, Exception):
+            print(f"run error: {r}")
+            continue
+        runs[r["name"]] = r["runs"]
+        gpu = r["gpu"]
 
-    rows = []
+    rows = {}
+    if hec.RESULTS.exists():
+        old = json.loads(hec.RESULTS.read_text())
+        rows = {r["name"]: r for r in old["benchmarks"]}
     for b in suite:
         row = {"name": b["name"], "args": b["args"]}
         for v in ("cuda", "sycl", "cu2sycl"):
             lg = logs.get(f"{b['name']}-{v}", {"rc": None, "log": ""})
-            rr = allruns.get(b["name"], {}).get(v, [])
+            rr = runs.get(b["name"], {}).get(v, [])
             ent = {"built": lg["rc"] == 0, "build_log": "" if lg["rc"] == 0 else lg["log"][-3000:]}
             if rr:
                 ent["passed"] = all(hec.passed(x["out"], x["rc"]) for x in rr)
                 ent["timed_out"] = any(x["timed_out"] for x in rr)
-                ms = [hec.parse_metrics(x["out"]) for x in rr]
                 best = {}
-                for m in ms:
+                for m in (hec.parse_metrics(x["out"]) for x in rr):
                     for k, val in m.items():
-                        better = (lambda a, c: a > c) if hec.higher_is_better(k) else (lambda a, c: a < c)
-                        if k not in best or better(val, best[k]):
+                        hib = hec.higher_is_better(k)
+                        if k not in best or (val > best[k] if hib else val < best[k]):
                             best[k] = val
                 ent["metrics"] = best
                 ent["wall_s"] = min(x["wall"] for x in rr)
                 ent["output"] = rr[-1]["out"][-2500:]
             row[v] = ent
-        rows.append(row)
-    res = {"gpu": gpu, "hecbench_commit": suite_doc["hecbench_commit"], "rounds": rounds, "benchmarks": rows}
-    dst = hec.RESULTS if not only else hec.RESULTS.with_name("hecbench_partial.json")
-    dst.write_text(json.dumps(res, indent=1) + "\n", encoding="utf-8")
-    print(f"wrote {dst}")
-    sys.argv = ["hec.py", "report", "--input", str(dst), "--output", str(dst.with_suffix(".md"))]
+        rows[b["name"]] = row
+    names = {b["name"] for b in suite_doc["benchmarks"]}
+    res = {"gpu": gpu, "hecbench_commit": suite_doc["hecbench_commit"], "rounds": rounds,
+           "benchmarks": [rows[n] for n in sorted(rows) if n in names]}
+    hec.RESULTS.write_text(json.dumps(res, indent=1) + "\n", encoding="utf-8")
+    print(f"wrote {hec.RESULTS}")
+    sys.argv = ["hec.py", "report"]
     hec.main()

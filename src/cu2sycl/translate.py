@@ -363,6 +363,11 @@ class FileTranslator:
             self._shared_stmt(ctx, a, b, sds)
             skip.append((a, b))
         p = lb + 1
+        init = fn.init_list()
+        if init:                                     # constructor member-initializer list
+            q = init[0]
+            while q < init[1]:
+                q = self._device_token(ctx, q)
         while p < rb:
             jumped = False
             for a, b in skip:
@@ -523,6 +528,10 @@ class FileTranslator:
             return p + 1
         if s in TYPE_MAP:
             rw.replace(p, p + 1, self._type_text(p, s))
+            return p + 1
+        if s in proj.ctor_names and f.is_ident(p + 1) and f.t(p + 2) == ";" and ctx.fn is not None                 and proj.implicit_of(s) and f.t(p - 1) not in (".", "->", "::"):
+            extra = ", ".join(self._imp_arg(ctx.fn, i) for i in proj.implicit_of(s))
+            rw.insert_after(p + 1, f"({extra})")                       # 'B b;' -> 'B b(item);'
             return p + 1
         if s in proj.ctor_names and f.is_ident(p + 1) and f.t(p + 2) in ("(", "{") and ctx.fn is not None \
                 and proj.implicit_of(s):

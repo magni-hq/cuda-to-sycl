@@ -389,7 +389,7 @@ inline sycl::atomic_ref<atomic_t<T>, sycl::memory_order::relaxed, Sc, S> aref(T 
   inline T NAME(T *p, U v) { \
     return static_cast<T>(aref<S, Sc>(p).OP(static_cast<atomic_t<T>>(static_cast<T>(v)))); \
   }
-CU2SYCL_ATOMIC(atomic_add, fetch_add)
+CU2SYCL_ATOMIC(atomic_add_ref, fetch_add)
 CU2SYCL_ATOMIC(atomic_sub, fetch_sub)
 CU2SYCL_ATOMIC(atomic_min, fetch_min)
 CU2SYCL_ATOMIC(atomic_max, fetch_max)
@@ -399,12 +399,60 @@ CU2SYCL_ATOMIC(atomic_xor, fetch_xor)
 CU2SYCL_ATOMIC(atomic_exch, exchange)
 #undef CU2SYCL_ATOMIC
 
+#if defined(__SYCL_DEVICE_ONLY__) && defined(__NVPTX__)
+// PTX atomics for the cases DPC++'s CUDA backend lowers poorly: float add
+// becomes a compare-exchange loop and 64-bit compare-exchange is missing.
+// Generic addressing is valid for global and shared memory alike.
+#define CU2SYCL_PTX_SCOPED(SC, OP, ...) \
+  if constexpr (SC == sycl::memory_scope::work_group) { \
+    asm volatile("atom.relaxed.cta." OP __VA_ARGS__ : "memory"); \
+  } else if constexpr (SC == sycl::memory_scope::system) { \
+    asm volatile("atom.relaxed.sys." OP __VA_ARGS__ : "memory"); \
+  } else { \
+    asm volatile("atom.relaxed.gpu." OP __VA_ARGS__ : "memory"); \
+  }
+template <sycl::memory_scope Sc>
+inline float ptx_add_f32(float *p, float v) {
+  float r;
+  CU2SYCL_PTX_SCOPED(Sc, "add.f32 %0, [%1], %2;", : "=f"(r) : "l"(p), "f"(v))
+  return r;
+}
+template <sycl::memory_scope Sc>
+inline unsigned long long ptx_cas_b64(void *p, unsigned long long e, unsigned long long d) {
+  unsigned long long r;
+  CU2SYCL_PTX_SCOPED(Sc, "cas.b64 %0, [%1], %2, %3;", : "=l"(r) : "l"(p), "l"(e), "l"(d))
+  return r;
+}
+#undef CU2SYCL_PTX_SCOPED
+#endif
+
+template <sycl::access::address_space S = sycl::access::address_space::generic_space,
+          sycl::memory_scope Sc = sycl::memory_scope::device, class T, class U>
+inline T atomic_add(T *p, U v) {
+#if defined(__SYCL_DEVICE_ONLY__) && defined(__NVPTX__)
+  if constexpr (std::is_same_v<std::remove_cv_t<T>, float>) {
+    return ptx_add_f32<Sc>(p, static_cast<float>(v));
+  } else
+#endif
+  {
+    return atomic_add_ref<S, Sc>(p, v);
+  }
+}
+
 template <sycl::access::address_space S = sycl::access::address_space::generic_space,
           sycl::memory_scope Sc = sycl::memory_scope::device, class T, class U, class V>
 inline T atomic_cas(T *p, U expected, V desired) {
-  atomic_t<T> e = static_cast<atomic_t<T>>(static_cast<T>(expected));
-  aref<S, Sc>(p).compare_exchange_strong(e, static_cast<atomic_t<T>>(static_cast<T>(desired)));
-  return static_cast<T>(e);
+#if defined(__SYCL_DEVICE_ONLY__) && defined(__NVPTX__)
+  if constexpr (sizeof(T) == 8 && std::is_integral_v<T>) {
+    return static_cast<T>(ptx_cas_b64<Sc>(p, static_cast<unsigned long long>(static_cast<T>(expected)),
+                                         static_cast<unsigned long long>(static_cast<T>(desired))));
+  } else
+#endif
+  {
+    atomic_t<T> e = static_cast<atomic_t<T>>(static_cast<T>(expected));
+    aref<S, Sc>(p).compare_exchange_strong(e, static_cast<atomic_t<T>>(static_cast<T>(desired)));
+    return static_cast<T>(e);
+  }
 }
 template <sycl::access::address_space S = sycl::access::address_space::generic_space,
           sycl::memory_scope Sc = sycl::memory_scope::device>

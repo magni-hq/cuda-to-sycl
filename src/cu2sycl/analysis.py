@@ -54,7 +54,8 @@ class Implicit:
         sd = self.shared
         if sd.owner.qualname == fn_qual:
             return sd.name
-        return f"{_ident(sd.owner.name)}_{sd.name}"
+        # qualified owner name keeps same-named members of different classes apart
+        return f"{_ident(sd.owner.qualname.replace('::', '_'))}_{sd.name}"
 
 
 def _ident(s: str) -> str:
@@ -123,7 +124,8 @@ class Project:
         lb, rb = fn.body
         locals_ = set(fn.param_names())
         params = set(locals_)
-        for p in range(lb + 1, rb):
+        init = fn.init_list()
+        for p in [*range(*init), *range(lb + 1, rb)] if init else range(lb + 1, rb):
             s = f.t(p)
             if not f.is_ident(p):
                 continue
@@ -151,7 +153,7 @@ class Project:
                 ff.uses_sg = True
             elif s in self.device_names and s != fn.name and (f.t(p + 1) == "(" or f.t(p + 1) == "<"):
                 ff.calls.add(s)
-            elif s in self.ctor_names and s != fn.name and f.is_ident(p + 1) and f.t(p + 2) in ("(", "{"):
+            elif s in self.ctor_names and s != fn.name and f.is_ident(p + 1) and f.t(p + 2) in ("(", "{", ";"):
                 ff.calls.add(s)                       # 'Local l(p);' constructs a device class
             elif s in params and f.t(p + 1) == "(" and "operator()" in self.device_names:
                 ff.calls.add("operator()")            # functor parameter 'op(x)' 
@@ -198,6 +200,8 @@ class Project:
                     and not owner.is_kernel:
                 pass
             local_dep = _local_type_names(owner, sd)
+            if owner.in_class and not local_dep:
+                local_dep = {"<class member>"}     # member typedefs are not visible at the launch
             if local_dep:
                 ok = False
             if dup:
@@ -207,7 +211,8 @@ class Project:
             else:
                 if self.opts.shared == "accessor":
                     why = ("another __shared__ variable in the same function has the same name" if dup else
-                           f"its type or size uses '{sorted(local_dep)[0]}', declared inside the function"
+                           ("it is declared in a member function" if "<class member>" in local_dep else
+                            f"its type or size uses '{sorted(local_dep)[0]}', declared inside the function")
                            if local_dep else
                            "its size depends on template parameters that are not explicit at every launch"
                            if dep else "its kernel is launched from another translation unit")

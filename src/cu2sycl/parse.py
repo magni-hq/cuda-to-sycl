@@ -81,6 +81,16 @@ class Function:
             return []
         return parts
 
+    def init_list(self) -> tuple[int, int] | None:
+        """Sig range of a constructor's ': member(init), ...' list, if any."""
+        if not self.body:
+            return None
+        f = self.file
+        q = self.rparen + 1
+        while q < self.body[0] and f.t(q) != ":":
+            q += 1
+        return (q + 1, self.body[0]) if q < self.body[0] else None
+
     def param_names(self) -> list[str]:
         out = []
         f = self.file
@@ -509,6 +519,9 @@ def _parse_var(f: SourceFile, a: int, b: int, type_start: int):
         # pointer declarators on non-first declarators: '*' before name
         extra = ""
         if a != type_start:
+            # 'T *s, *sn': the first declarator's '*' is not part of the shared type
+            while type_toks and f.t(type_toks[-1]) in ("*", "&"):
+                type_toks.pop()
             extra = "".join(f.t(p) for p in range(a, name_p) if f.t(p) in ("*", "&"))
         type_text = " ".join(f.t(p) for p in type_toks)
         type_text = _tidy_type(type_text) + extra
