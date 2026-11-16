@@ -21,6 +21,8 @@ WARP_FUNCS = set(SHUFFLES) | set(LEGACY_SHUFFLES) | {
     "__reduce_and_sync", "__reduce_or_sync", "__reduce_xor_sync", "__match_any_sync"}
 GROUP_FUNCS = {"__syncthreads", "__syncthreads_count", "__syncthreads_and", "__syncthreads_or",
                "__barrier_sync"}
+CG_FUNCS = {"this_thread_block", "tiled_partition", "thread_block", "thread_block_tile",
+            "coalesced_threads", "this_grid", "grid_group"}
 
 
 @dataclass
@@ -119,6 +121,12 @@ class Project:
             if not f.is_ident(p):
                 continue
             prev = f.t(p - 1)
+            if s in CG_FUNCS and prev == "::":
+                if s in ("this_thread_block", "tiled_partition", "this_grid", "coalesced_threads"):
+                    ff.uses_item = True
+                if s in ("tiled_partition", "thread_block_tile", "coalesced_threads"):
+                    ff.uses_sg = True
+                continue
             if prev in (".", "->", "::"):
                 continue
             if s in INDEX_BUILTINS and f.t(p + 1) == "." and f.t(p + 2) in COMPONENT:
@@ -126,6 +134,10 @@ class Project:
                 ff.dims_used = max(ff.dims_used, COMPONENT[f.t(p + 2)] + 1)
             elif s in GROUP_FUNCS:
                 ff.uses_item = True
+            elif s in CG_FUNCS:
+                ff.uses_item = True
+                if s in ("tiled_partition", "thread_block_tile", "coalesced_threads"):
+                    ff.uses_sg = True
             elif s in WARP_FUNCS or s == "warpSize":
                 if s != "warpSize":
                     ff.uses_item = True

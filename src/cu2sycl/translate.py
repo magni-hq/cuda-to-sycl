@@ -431,6 +431,18 @@ class FileTranslator:
             return p + 1
         if not f.is_ident(p):
             return p + 1
+        if s == "cooperative_groups":
+            rw.replace(p, p + 1, "cu2sycl::cg")
+            return p + 1
+        if s == "thread_block" and f.t(p + 1) != "<" and f.t(p - 1) == "::":
+            rw.replace(p, p + 1, f"thread_block<{ctx.dims}>")
+            return p + 1
+        if s == "this_thread_block" and f.t(p + 1) == "(" and f.t(p + 2) == ")":
+            rw.insert_before(p + 2, ctx.item)
+            return p + 3
+        if s in ("this_grid", "grid_group", "coalesced_threads", "coalesced_group") and f.t(p - 1) == "::":
+            self.diags.error(f, p, "COOP-GRID", f"cooperative_groups::{s} has no SYCL 2020 equivalent")
+            return p + 1
         if f.t(p - 1) in (".", "->") or (f.t(p - 1) == "::" and f.t(p - 2) not in ("",)):
             return p + 1
         if s in INDEX_BUILTINS and f.t(p + 1) == "." and f.t(p + 2) in COMPONENT:
@@ -688,6 +700,9 @@ class FileTranslator:
             return p + 1
         if s in TYPE_MAP:
             rw.replace(p, p + 1, TYPE_MAP[s])
+            return p + 1
+        if s == "cooperative_groups":
+            rw.replace(p, p + 1, "cu2sycl::cg")
             return p + 1
         if s in ("min", "max") and f.t(p - 1) != "::" and f.t(p + 1) == "(":
             cp = call_parts(f, p)
@@ -1121,9 +1136,7 @@ class FileTranslator:
                 if m:
                     hdr = m.group(2).strip()
                     base = hdr.split("/")[-1]
-                    if base in CUDA_INCLUDES:
-                        if base == "cooperative_groups.h":
-                            self.diags.warn(self.f, -1, "COOP-GROUPS", "cooperative_groups is not translated")
+                    if base in CUDA_INCLUDES or hdr.startswith("cooperative_groups"):
                         if not inserted:
                             out.append("#include <sycl/sycl.hpp>")
                             out.append('#include "cu2sycl/runtime.hpp"')

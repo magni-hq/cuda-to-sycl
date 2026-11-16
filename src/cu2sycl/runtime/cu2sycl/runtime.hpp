@@ -418,6 +418,87 @@ inline unsigned int ballot(sycl::sub_group sg, bool p) {
   return sycl::reduce_over_group(sg, p ? (1u << lane) : 0u, sycl::bit_or<unsigned int>());
 }
 
+// --- cooperative groups (thread_block / thread_block_tile) ------------------
+namespace cg {
+template <int D>
+struct thread_block {
+  sycl::nd_item<D> it;
+  void sync() const { sycl::group_barrier(it.get_group()); }
+  unsigned thread_rank() const { return (unsigned)it.get_local_linear_id(); }
+  unsigned size() const { return (unsigned)it.get_local_range().size(); }
+  unsigned num_threads() const { return size(); }
+  sycl::group<D> group() const { return it.get_group(); }
+  dim3 group_index() const { return idx3(it.get_group_id()); }
+  dim3 thread_index() const { return idx3(it.get_local_id()); }
+  dim3 group_dim() const { return idx3(it.get_local_range()); }
+  template <class V>
+  static dim3 idx3(V v) {
+    if constexpr (D == 1) return dim3((unsigned)v[0]);
+    else if constexpr (D == 2) return dim3((unsigned)v[1], (unsigned)v[0]);
+    else return dim3((unsigned)v[2], (unsigned)v[1], (unsigned)v[0]);
+  }
+};
+template <int D>
+inline thread_block<D> this_thread_block(const sycl::nd_item<D> &it) { return {it}; }
+
+/// A tile of N <= 32 consecutive threads.  N == 32 is exactly a sub-group;
+/// smaller tiles are segments of the sub-group.
+template <unsigned N>
+struct thread_block_tile {
+  sycl::sub_group sg;
+  unsigned lane() const { return (unsigned)sg.get_local_linear_id(); }
+  unsigned thread_rank() const { return lane() % N; }
+  /// index of this tile within the thread block
+  unsigned meta_group_rank() const {
+    return (unsigned)sg.get_group_linear_id() * (32u / N) + lane() / N;
+  }
+  unsigned meta_group_size() const { return (unsigned)sg.get_group_linear_range() * (32u / N); }
+  static constexpr unsigned size() { return N; }
+  static constexpr unsigned num_threads() { return N; }
+  void sync() const { sycl::group_barrier(sg); }
+  template <class T> T shfl(T v, int src) const { return cu2sycl::shfl(sg, v, src, (int)N); }
+  template <class T> T shfl_down(T v, unsigned d) const { return cu2sycl::shfl_down(sg, v, d, (int)N); }
+  template <class T> T shfl_up(T v, unsigned d) const { return cu2sycl::shfl_up(sg, v, d, (int)N); }
+  template <class T> T shfl_xor(T v, unsigned m) const { return cu2sycl::shfl_xor(sg, v, m, (int)N); }
+  unsigned ballot(bool p) const {
+    unsigned b = cu2sycl::ballot(sg, p);
+    if constexpr (N == 32) return b;
+    else return (b >> ((lane() / N) * N)) & ((1u << N) - 1u);
+  }
+  bool any(bool p) const { return ballot(p) != 0u; }
+  bool all(bool p) const {
+    if constexpr (N == 32) return sycl::all_of_group(sg, p);
+    else return ballot(p) == ((1u << N) - 1u);
+  }
+};
+template <unsigned N, int D>
+inline thread_block_tile<N> tiled_partition(const thread_block<D> &b) {
+  static_assert(N <= 32 && (N & (N - 1)) == 0, "tile size must be a power of two <= 32");
+  return {b.it.get_sub_group()};
+}
+
+template <class T> struct plus { T operator()(T a, T b) const { return a + b; } };
+template <class T> struct less { T operator()(T a, T b) const { return b < a ? b : a; } };
+template <class T> struct greater { T operator()(T a, T b) const { return a < b ? b : a; } };
+template <class T> struct bit_and { T operator()(T a, T b) const { return a & b; } };
+template <class T> struct bit_or { T operator()(T a, T b) const { return a | b; } };
+template <class T> struct bit_xor { T operator()(T a, T b) const { return a ^ b; } };
+
+template <class G> inline void sync(const G &g) { g.sync(); }
+
+/// cg::reduce over a tile (butterfly; every lane receives the result).
+template <unsigned N, class T, class Op>
+inline T reduce(const thread_block_tile<N> &t, T v, Op op) {
+  if constexpr (N == 32) {
+    if constexpr (std::is_same_v<Op, plus<T>>) return sycl::reduce_over_group(t.sg, v, sycl::plus<T>());
+    else if constexpr (std::is_same_v<Op, less<T>>) return sycl::reduce_over_group(t.sg, v, sycl::minimum<T>());
+    else if constexpr (std::is_same_v<Op, greater<T>>) return sycl::reduce_over_group(t.sg, v, sycl::maximum<T>());
+  }
+  for (unsigned m = N / 2; m > 0; m >>= 1) v = op(v, t.shfl_xor(v, m));
+  return v;
+}
+}  // namespace cg
+
 // --- bit / conversion intrinsics -------------------------------------------
 inline int ffs(int x) { return x == 0 ? 0 : (int)sycl::ctz((unsigned)x) + 1; }
 inline int ffsll(long long x) { return x == 0 ? 0 : (int)sycl::ctz((unsigned long long)x) + 1; }
