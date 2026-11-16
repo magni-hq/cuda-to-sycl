@@ -41,6 +41,35 @@ using half2 = __half2;
 using __nv_bfloat162 = cu2sycl::pair2<__nv_bfloat16>;
 using nv_bfloat162 = __nv_bfloat162;
 
+// Raw storage types (cuda_fp16.h / cuda_bf16.h): plain aggregates holding the
+// bits, convertible to the value types like CUDA's.  The value types are SYCL
+// classes, so the opposite direction is spelled with a cast helper below
+// (CUDA's '__half_raw r = h;' has no equivalent here).
+struct __half_raw {
+  unsigned short x;
+  operator sycl::half() const { return sycl::bit_cast<sycl::half>(x); }
+};
+struct __half2_raw {
+  unsigned short x, y;
+  operator __half2() const { return {sycl::bit_cast<sycl::half>(x), sycl::bit_cast<sycl::half>(y)}; }
+};
+struct __nv_bfloat16_raw {
+  unsigned short x;
+  operator __nv_bfloat16() const { return sycl::bit_cast<__nv_bfloat16>(x); }
+};
+struct __nv_bfloat162_raw {
+  unsigned short x, y;
+  operator __nv_bfloat162() const { return {sycl::bit_cast<__nv_bfloat16>(x), sycl::bit_cast<__nv_bfloat16>(y)}; }
+};
+namespace cu2sycl {
+inline __half_raw to_raw(sycl::half a) { return {sycl::bit_cast<unsigned short>(a)}; }
+inline __half2_raw to_raw(__half2 a) { return {sycl::bit_cast<unsigned short>(a.x), sycl::bit_cast<unsigned short>(a.y)}; }
+inline __nv_bfloat16_raw to_raw(__nv_bfloat16 a) { return {sycl::bit_cast<unsigned short>(a)}; }
+inline __nv_bfloat162_raw to_raw(__nv_bfloat162 a) {
+  return {sycl::bit_cast<unsigned short>(a.x), sycl::bit_cast<unsigned short>(a.y)};
+}
+}  // namespace cu2sycl
+
 #ifndef CUDART_INF_FP16
 #define CUDART_INF_FP16 (sycl::half(INFINITY))
 #define CUDART_ZERO_FP16 (sycl::half(0.0f))

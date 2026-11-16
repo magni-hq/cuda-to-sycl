@@ -1706,3 +1706,15 @@ def test_void_cast_of_status_api_and_isnanf_and_unsupported_apis():
     assert "cu2sycl::unsupported_api(900)" in t.text and "cu2sycl::unsupported_api(801)" in t.text
     assert "cg::grid_group" in t.text
     assert [d.level for d in t.diags.items if d.code == "COOP-GRID"] == ["warning", "warning"]
+
+
+def test_fp8_header_and_types_used_in_kernel():
+    t = T("#include <cuda_fp8.h>\n"
+          "__global__ void k(const unsigned char * q, float * o, const __nv_fp8x2_e4m3 * p, float2 * o2) {\n"
+          "    __nv_fp8_e4m3 v; v.__x = q[threadIdx.x];\n"
+          "    o[threadIdx.x] = static_cast<float>(v);\n"
+          "    o2[threadIdx.x] = __half22float2(static_cast<half2>(__nv_cvt_fp8x2_to_halfraw2(p[threadIdx.x].__x, __NV_E4M3)));\n"
+          "}\n")
+    assert '#include "cu2sycl/fp8.hpp"' in t.text
+    assert "v.__x = q[unsigned(item.get_local_id(2))];" in t.text or "v.__x = q[" in t.text
+    assert "__nv_cvt_fp8x2_to_halfraw2(" in t.text
