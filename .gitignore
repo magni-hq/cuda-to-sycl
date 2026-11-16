@@ -12,3 +12,5 @@ tests/_build/
 bench/hecbench/_work/
 .claude/
 bench/holdout/_work/
+bench/agentport/_private/
+bench/agentport/_work/

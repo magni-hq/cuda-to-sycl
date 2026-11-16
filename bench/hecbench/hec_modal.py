@@ -40,7 +40,9 @@ image = (
         "ONEAPI_DEVICE_SELECTOR": "cuda:gpu",
     })
 )
-app = modal.App("cu2sycl-hecbench", image=image)
+# CU2SYCL_HEC_APP gives a run its own app + binaries volume (e.g. bench/agentport)
+APP = os.environ.get("CU2SYCL_HEC_APP", "cu2sycl-hecbench")
+app = modal.App(APP, image=image)
 
 
 def _untar(data: bytes, dst: pathlib.Path) -> None:
@@ -57,7 +59,7 @@ def _tar(root: pathlib.Path, paths: list[str]) -> bytes:
     return buf.getvalue()
 
 
-VOL = modal.Volume.from_name("cu2sycl-hecbench-bins", create_if_missing=True)
+VOL = modal.Volume.from_name(f"{APP}-bins", create_if_missing=True)
 
 
 @app.function(cpu=8.0, memory=16384, timeout=3600, volumes={"/bins": VOL})
@@ -105,7 +107,7 @@ def run(src_tgz: bytes, b: dict, rounds: int, variants: list[str] | None = None)
     gpu = subprocess.run(["nvidia-smi", "--query-gpu=name,driver_version", "--format=csv,noheader"],
                          capture_output=True, text=True).stdout.strip()
     res = {}
-    variants = variants or ["cuda", "sycl", "cu2sycl"]
+    variants = variants or ["cuda", "sycl", "cu2sycl", "agent", "agentmcp"]
     for v in variants:
         src = pathlib.Path(BINROOT) / f"{b['name']}-{v}" / "main"
         if src.exists():
@@ -150,7 +152,7 @@ def run(src_tgz: bytes, b: dict, rounds: int, variants: list[str] | None = None)
     base_temp = gpu_temp()
     # The native port runs last in round 1: a killed (timed-out) process leaves
     # its queued kernels running on the GPU, which would slow whatever follows.
-    order = [v for v in ("cuda", "cu2sycl", "sycl") if v in variants]
+    order = [v for v in ("cuda", "cu2sycl", "sycl", "agent", "agentmcp") if v in variants]
     present = [v for v in order if (work / f"{b['name']}-{v}" / "main").exists()]
     for rnd in range(rounds):
         long_ = any(x["wall"] > 30 for xs in res.values() for x in xs)
@@ -209,25 +211,25 @@ def sh(cmd: str, only: str = "", extra: str = "", gpu: bool = False):
 
 
 def _bench_tgz(stage: pathlib.Path, b: dict) -> bytes:
-    dirs = [f"{b['name']}-{v}" for v in ("cuda", "sycl", "cu2sycl")] + list(b["deps"])
+    dirs = [f"{b['name']}-{v}" for v in ("cuda", "sycl", "cu2sycl", "agent", "agentmcp")] + list(b["deps"])
     return _tar(stage, dirs)
 
 
 @app.local_entrypoint()
 def main(only: str = "", shards: int = 6, rounds: int = 2, build_only: bool = False, variants: str = "",
-         skip_build: bool = False, run_variants: str = ""):
+         skip_build: bool = False, run_variants: str = "", results: str = ""):
     here = pathlib.Path(__file__).resolve().parent
     sys.path.insert(0, str(here))
     import hec  # noqa: E402
 
     suite_doc = json.loads(hec.SUITE.read_text())
-    results_path = hec.RESULTS.with_name(f"hecbench{TAG}.json")
+    results_path = pathlib.Path(results) if results else hec.RESULTS.with_name(f"hecbench{TAG}.json")
     suite = suite_doc["benchmarks"]
     if only:
         keep = set(only.split(","))
         suite = [b for b in suite if b["name"] in keep]
     stage = hec.STAGE
-    want = set(variants.split(",")) if variants else {"cuda", "sycl", "cu2sycl"}
+    want = set(variants.split(",")) if variants else {"cuda", "sycl", "cu2sycl", "agent", "agentmcp"}
     logs_path = hec.WORK / f"modal_build{TAG}.json"
     logs = json.loads(logs_path.read_text()) if logs_path.exists() else {}
     if not skip_build:
@@ -250,7 +252,7 @@ def main(only: str = "", shards: int = 6, rounds: int = 2, build_only: bool = Fa
     runs = {}
     hosts = {}
     gpu = "?"
-    rv = run_variants.split(",") if run_variants else ["cuda", "sycl", "cu2sycl"]
+    rv = run_variants.split(",") if run_variants else ["cuda", "sycl", "cu2sycl", "agent", "agentmcp"]
     for r in run.map([_bench_tgz(stage, b) for b in suite], suite, [rounds] * len(suite),
                      [rv] * len(suite), return_exceptions=True):
         if isinstance(r, Exception):
@@ -292,5 +294,7 @@ def main(only: str = "", shards: int = 6, rounds: int = 2, build_only: bool = Fa
            "benchmarks": [rows[n] for n in sorted(rows) if n in names]}
     results_path.write_text(json.dumps(res, indent=1) + "\n", encoding="utf-8", newline="\n")
     print(f"wrote {results_path}")
+    if results:
+        return
     sys.argv = ["hec.py", "report", "--input", str(results_path), "--output", str(results_path.with_suffix(".md"))]
     hec.main()
