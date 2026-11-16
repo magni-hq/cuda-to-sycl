@@ -23,9 +23,10 @@ gets a stub body, so its (untranslatable) launch is never instantiated.
 
 Preprocessor conditionals in a copied body are kept, except blocks guarded by
 a macro that is only ever defined under a CUDA toolkit version test
-(``CUDART_VERSION >= ...``): those macros are never defined for a SYCL build,
-so the guarded code (e.g. the PDL path that uses ``cudaLaunchKernelEx``) is
-dropped from the copy.
+(``CUDART_VERSION >= ...``).  Such macros switch on features of newer CUDA
+toolkits (ggml's PDL path through ``cudaLaunchKernelEx``) that have no SYCL
+counterpart, so the copy takes the path without them, whatever
+``CUDART_VERSION`` the runtime header reports.
 """
 from __future__ import annotations
 
@@ -380,8 +381,8 @@ class _Index:
 
 
 def off_macros(sources: dict[str, str]) -> set[str]:
-    """Macros only ever #defined under a CUDA toolkit version test: never
-    defined once the code is translated (cu2sycl defines no CUDART_VERSION)."""
+    """Macros only ever #defined under a CUDA toolkit version test, i.e.
+    switches for CUDA-toolkit features; inlined copies take their 'off' path."""
     rec: dict[str, list[bool]] = {}
     for text in sources.values():
         if "#" not in text:
@@ -508,8 +509,11 @@ def _body_info(w: Wrapper):
 
 
 def instantiate(idx: _Index, w: Wrapper, f: SourceFile, call: Call, kexpr: str, indent: str,
-                off: set[str], macro_params: set[str] | None) -> str:
-    """Replacement text for `call` (a statement) with the wrapper body inlined."""
+                off: set[str], macro_params: set[str] | None, outer: frozenset = frozenset()) -> str:
+    """Replacement text for `call` (a statement) with the wrapper body inlined.
+    `outer`: template parameter names of the calling function, which no
+    declaration in the copied body may reuse ('declaration shadows template
+    parameter')."""
     wf = w.fn.file
     lb, rb = w.fn.body
     declared, modified = _body_info(w)
@@ -549,6 +553,7 @@ def instantiate(idx: _Index, w: Wrapper, f: SourceFile, call: Call, kexpr: str, 
     call_texts = args + call.targs + [kexpr]
     call_idents = set().union(*(_idents(t) for t in call_texts)) if call_texts else set()
     body_idents = {wf.t(p) for p in range(lb + 1, rb) if wf.is_ident(p)}
+    own_names = {p.name for p in w.params} | {t.name for t in w.tparams}
     for i in nonpack:
         if i == w.kparam:
             continue
@@ -576,10 +581,19 @@ def instantiate(idx: _Index, w: Wrapper, f: SourceFile, call: Call, kexpr: str, 
     if pack_i is not None:
         if pack_i == w.kparam:
             raise _Fail("kernel parameter is a pack")
-    for t in [kexpr] + pack_elems + [v for k, v in tmap.items()]:
-        if _idents(t) & declared:
-            raise _Fail("call argument names collide with the wrapper's locals: "
-                        + ", ".join(sorted(_idents(t) & declared)))
+    # Body declarations are private to the copy: rename those that would hide
+    # a caller name used in substituted text (kernel expression, pack
+    # elements, template arguments) or reuse a template parameter of the
+    # calling function, which C++ forbids.
+    caller_names = set(outer).union(*(_idents(t) for t in [kexpr] + pack_elems + list(tmap.values())))
+    renamed: dict[str, str] = {}
+    taken = body_idents | caller_names | set(subst.values())
+    for n in sorted((_all_declared(w) - own_names) & caller_names):
+        new = n + "_"
+        while new in taken:
+            new += "_"
+        taken.add(new)
+        renamed[n] = new
     if macro_params is not None:
         own = body_idents - set(subst) - set(tmap) - {p.name for p in w.params}
         if own & macro_params:
@@ -638,6 +652,8 @@ def instantiate(idx: _Index, w: Wrapper, f: SourceFile, call: Call, kexpr: str, 
             rep[sig[k]] = subst[t.text]
         elif t.text in tmap:
             rep[sig[k]] = tmap[t.text]
+        elif t.text in renamed:
+            rep[sig[k]] = renamed[t.text]
         elif t.text in deduced:
             raise _Fail(f"template parameter '{t.text}' is used in the body")
         k += 1
@@ -663,6 +679,23 @@ def instantiate(idx: _Index, w: Wrapper, f: SourceFile, call: Call, kexpr: str, 
             out.append(inner + ln)
     out.append(indent + "}")
     return "\n".join(out)
+
+
+def _all_declared(w: Wrapper) -> set[str]:
+    """Every name the wrapper body declares, including lambda parameters and
+    loop variables (unlike _body_info, which skips parenthesised ones)."""
+    f = w.fn.file
+    lb, rb = w.fn.body
+    out: set[str] = set()
+    for p in range(lb + 1, rb):
+        s = f.t(p)
+        if not f.is_ident(p) or s in TYPE_KEYWORDS or f.t(p - 1) in (".", "->", "::"):
+            continue
+        prev = f.t(p - 1)
+        if f.t(p + 1) in ("=", ";", ",", "(", "{", "[", ":", ")") and (
+                (f.is_ident(p - 1) and prev not in NOT_DECL_PREV) or prev in ("*", "&", "&&")):
+            out.add(s)
+    return out
 
 
 def _is_value_tparam(w: Wrapper, tp: TParam) -> bool:
@@ -783,6 +816,7 @@ def _resolve_kernel(idx: _Index, f: SourceFile, unit: Unit, call: Call, w: Wrapp
         return None, None
     lb, rb = fn.body
     decl = None
+    bare = None
     for x in range(lb + 1, call.start):
         if f.t(x) != name or f.t(x - 1) in (".", "->", "::"):
             continue
@@ -794,6 +828,10 @@ def _resolve_kernel(idx: _Index, f: SourceFile, unit: Unit, call: Call, w: Wrapp
                 decl = x
         elif is_decl and f.t(x + 1) in (";", ","):
             decl = None
+            blk = _enclosing_block(f, x, lb, rb)
+            bare = x if f.t(x + 1) == ";" and blk[0] < call.start < blk[1] else None
+    if decl is None and bare is not None:
+        return _resolve_assigned(idx, f, fn, name, bare, call)
     if decl is None:
         return None, None
     blk = _enclosing_block(f, decl, lb, rb)
@@ -808,6 +846,108 @@ def _resolve_kernel(idx: _Index, f: SourceFile, unit: Unit, call: Call, w: Wrapp
     if chain is None:
         return None, None
     return chain, (name, decl, blk, stmt)
+
+
+def _resolve_assigned(idx: _Index, f: SourceFile, fn: Function, name: str, bare: int, call: Call):
+    """'T v; ... if (..) { constexpr bool c = ..; v = k<.., c>; } else { .. v = k2; } ... W(v, ..);'
+
+    Each assignment becomes 'v_sel = i;' and the call is inlined once per
+    assignment under 'if (v_sel == i)'.  Names declared constexpr in the
+    assignment's own blocks are replaced by their initialisers, and enclosing
+    'if constexpr' conditions are repeated at the call so kernels the original
+    never instantiated stay uninstantiated.
+    -> (('sel', var, [(guard | None, kernel expr)]), ('edits', [...]))"""
+    lb, rb = fn.body
+    dblk = _enclosing_block(f, bare, lb, rb)
+    dstmt = _stmt_bounds(f, bare, dblk[0], dblk[1])
+    if dstmt is None:
+        return None, None
+    idents = {f.t(p) for p in range(lb + 1, rb) if f.is_ident(p)}
+    sel = name + "_sel"
+    while sel in idents:
+        sel += "_"
+    branches: list[tuple[str | None, str]] = []
+    edits: list[tuple[int, int, str]] = []
+    for x in range(bare + 1, dblk[1]):
+        if f.t(x) != name or f.t(x - 1) in (".", "->", "::"):
+            continue
+        if x >= call.start:
+            if call.end < x and (f.t(x + 1) in ASSIGN_OPS or f.t(x - 1) == "&"):
+                return None, None  # reassigned after the call
+            continue
+        if f.t(x + 1) not in ASSIGN_OPS and f.t(x - 1) != "&":
+            continue                     # a read (e.g. a no-op cudaFuncSetAttribute)
+        if f.t(x + 1) != "=" or f.t(x - 1) not in (";", "{", "}", ")", ":", "else"):
+            return None, None
+        end = x + 2
+        while end < rb and f.t(end) != ";":
+            if f.t(end) in ("(", "[", "{") and end in f.match:
+                end = f.match[end]
+            end += 1
+        if idx.kernel_expr(f, x + 2, end) is None:
+            return None, None
+        consts, guards = _branch_context(f, x, lb, rb, call.start)
+        if consts is None:
+            return None, None
+        ke = _resolve_names(_render(f, x + 2, end), consts)
+        gs = [_resolve_names(g, consts) for g in guards]
+        guard = " && ".join(f"({g})" for g in gs) if gs else None
+        edits.append((f.tok(x).start, f.tok(end).end, f"{sel} = {len(branches)};"))
+        branches.append((guard, ke))
+    if not branches:
+        return None, None
+    # 'T v;' -> 'T v{}; int v_sel = -1;' (v itself is only read by no-op calls)
+    a = f.tok(bare).end
+    edits.append((a, f.tok(dstmt[1]).end, f"{{}}; int {sel} = -1;"))
+    return ("sel", sel, branches), ("edits", edits)
+
+
+def _branch_context(f: SourceFile, x: int, lb: int, rb: int, call_p: int):
+    """constexpr names declared in the blocks around x that do not also hold
+    the call, and the 'if constexpr' conditions selecting those blocks."""
+    consts: dict[str, str] = {}
+    guards: list[str] = []
+    blk = _enclosing_block(f, x, lb, rb)
+    while blk[0] > lb and not (blk[0] < call_p < blk[1]):
+        p = blk[0] + 1
+        while p < min(x, blk[1]):
+            if f.t(p) in ("(", "[", "{") and p in f.match and f.t(p) != "(":
+                p = f.match[p] + 1
+                continue
+            if f.t(p) == "constexpr" and f.t(p - 1) != "if":
+                q = p
+                while q < blk[1] and f.t(q) not in ("=", ";", "{"):
+                    q += 1
+                if f.t(q) == "=" and f.is_ident(q - 1):
+                    e = q + 1
+                    while e < blk[1] and f.t(e) != ";":
+                        if f.t(e) in ("(", "[", "{") and e in f.match:
+                            e = f.match[e]
+                        e += 1
+                    consts.setdefault(f.t(q - 1), _render(f, q + 1, e))
+                    p = e
+            p += 1
+        o = blk[0]
+        if f.t(o - 1) == ")" and o - 1 in f.match and f.t(f.match[o - 1] - 1) == "constexpr" \
+                and f.t(f.match[o - 1] - 2) == "if":
+            guards.append(_render(f, f.match[o - 1] + 1, o - 1))
+        elif f.t(o - 1) == "else" and f.t(o - 2) == "}" and o - 2 in f.match:
+            t0 = f.match[o - 2]
+            if f.t(t0 - 1) == ")" and t0 - 1 in f.match and f.t(f.match[t0 - 1] - 1) == "constexpr" \
+                    and f.t(f.match[t0 - 1] - 2) == "if":
+                guards.append("!(" + _render(f, f.match[t0 - 1] + 1, t0 - 1) + ")")
+        blk = _enclosing_block(f, blk[0], lb, rb)
+    return consts, guards
+
+
+def _resolve_names(text: str, consts: dict[str, str]) -> str:
+    for _ in range(4):
+        new = _subst_text(text, {k: f"({v})" if not re.fullmatch(r"[\w:]+", v) else v
+                                 for k, v in consts.items()})
+        if new == text:
+            break
+        text = new
+    return text
 
 
 def _ternary_chain(idx: _Index, f: SourceFile, a: int, b: int):
@@ -873,6 +1013,7 @@ def _rewrite_file(idx: _Index, path: str, off: set[str], diags: Diagnostics, sta
         if r is not None:
             edits.append((f.tok(call.start).start, f.tok(call.end).end, r))
             stats.inlined[w.fn.name] = stats.inlined.get(w.fn.name, 0) + 1
+    edits += sorted(decl_uses.pop("edits", ()))
     # local kernel variables that are no longer used
     for (name, decl, blk, stmt), n_inlined in decl_uses.items():
         uses = sum(1 for x in range(blk[0] + 1, blk[1])
@@ -927,14 +1068,19 @@ def _inline_one(idx, f, unit, call, w, off, macro_params, diags, decl_uses):
                        f"'{f.text_of(a, b).strip()}' is not a known __global__ function")
         return None
     indent = f.line_indent(call.start) if macro_params is None else "    "
+    fn = _enclosing_fn(unit, call.start) if unit is not None else None
+    outer = frozenset(tp.name for tp in fn.tparams) if fn is not None else frozenset()
     try:
-        r = _render_tree(chain, lambda ke, ind: instantiate(idx, w, f, call, ke, ind, off, macro_params),
+        r = _render_tree(chain, lambda ke, ind: instantiate(idx, w, f, call, ke, ind, off, macro_params, outer),
                          indent)
     except _Fail as e:
         if macro_params is None:
             diags.warn(f, call.start, "LAUNCH-WRAPPER", f"call of launch wrapper '{w.fn.name}' not inlined: {e}")
         return None
-    if decl is not None and decl_uses is not None:
+    if decl is not None and decl[0] == "edits":
+        if decl_uses is not None:
+            decl_uses.setdefault("edits", set()).update(decl[1])
+    elif decl is not None and decl_uses is not None:
         ent = decl_uses.setdefault(decl, [0, 0])
         ent[0] += 1
         ent[1] += 1
@@ -944,6 +1090,17 @@ def _inline_one(idx, f, unit, call, w, off, macro_params, diags, decl_uses):
 def _render_tree(tree, inst, indent: str) -> str:
     if isinstance(tree, str):
         return inst(tree, indent)
+    if tree[0] == "sel":
+        _, var, branches = tree
+        parts = []
+        for i, (guard, ke) in enumerate(branches):
+            if guard is None:
+                body = inst(ke, indent)
+            else:
+                ind = indent + "    "
+                body = "{\n" + ind + f"if constexpr ({guard}) " + inst(ke, ind) + "\n" + indent + "}"
+            parts.append(f"if ({var} == {i}) {body}")
+        return " else ".join(parts)
     cond, then, other = tree
     if isinstance(then, str):
         t = inst(then, indent)
