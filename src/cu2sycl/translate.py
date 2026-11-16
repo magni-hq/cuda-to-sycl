@@ -265,6 +265,8 @@ class FileTranslator:
                 self.diags.warn(f, a, "MANAGED-GLOBAL",
                                 f"__managed__ variable '{x.name}' is mapped to a device symbol; host access needs explicit copies")
             spec = ("extern " if x.is_extern else "") + ("static " if x.is_static else "")
+            if not spec and f.path.suffix.lower() in (".cuh", ".h", ".hpp", ".hh", ".inl"):
+                spec = "inline "  # C++17 inline variable: one definition across TUs
             init = ""
             if x.init is not None and not x.is_extern:
                 iv = x.init.strip()

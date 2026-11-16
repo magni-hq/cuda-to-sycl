@@ -175,7 +175,8 @@ class Project:
             for k in reach.get(owner.name, set()):
                 files = launch_files.get(k, set())
                 kdefs = [d for d in self.funcs.get(k, []) if d.body]
-                if any(fl is not (kdefs[0].file if kdefs else None) for fl in files):
+                kfile = kdefs[0].file if kdefs else None
+                if any(fl is not kfile and kfile not in self.includes_of(fl) for fl in files):
                     ok = False  # launched from another translation unit
             if any(d.file is not owner.file for d in self.funcs.get(owner.name, []) if d.body is None) \
                     and not owner.is_kernel:
@@ -190,6 +191,25 @@ class Project:
                                     f"__shared__ '{sd.name}' allocated with group_local_memory because {why}")
                 # needs the group -> item
                 self.facts[owner.name].uses_item = True
+
+    def includes_of(self, f: SourceFile) -> set[SourceFile]:
+        """Project files transitively #included (with quotes) by f."""
+        cache = self.__dict__.setdefault("_inc_cache", {})
+        if f in cache:
+            return cache[f]
+        by_path = {u.file.path.resolve(): u.file for u in self.units}
+        out: set[SourceFile] = set()
+        stack = [f]
+        while stack:
+            cur = stack.pop()
+            for m in re.finditer(r'^[ 	]*#[ 	]*include[ 	]*"([^"]+)"', cur.text, re.M):
+                cand = (cur.path.parent / m.group(1)).resolve()
+                g = by_path.get(cand)
+                if g is not None and g not in out:
+                    out.add(g)
+                    stack.append(g)
+        cache[f] = out
+        return out
 
     def _kernels_reaching(self) -> dict[str, set[str]]:
         reach: dict[str, set[str]] = {}
