@@ -1503,9 +1503,17 @@ class FileTranslator:
                 used_names.add(nm)
                 return nm
 
+            packs: list[str] = []          # hoisted pack expansions, in order
             for i, (a, b2) in enumerate(ln.args):
                 txt = r(a, b2)
-                if i in staged_ix and i < len(pnames):
+                if f.t(b2 - 1) == "..." and self._pack_needs_hoist(a, b2 - 1, locals_):
+                    # 'expr(p)...' evaluated on the host like every CUDA kernel
+                    # argument: pack the values into a tuple, unpack in the kernel
+                    j = len(packs)
+                    hoist.append(f"auto pk{j}_ = std::make_tuple({txt});")
+                    packs.append(f"pk{j}_")
+                    kargs.append(f"p{j}_...")
+                elif i in staged_ix and i < len(pnames):
                     # large by-value structs are slow kernel arguments in DPC++: pass a
                     # device copy instead (small ones pass through unchanged)
                     nm = arg_name(i)
@@ -1554,6 +1562,8 @@ class FileTranslator:
                 callee += "<" + ", ".join(t.strip() for t in ln.targs) + ">"
             attr = f" [[sycl::reqd_sub_group_size({sg})]]" if sg else ""
             call = f"{callee}({', '.join(kargs)});"
+            for j in reversed(range(len(packs))):
+                call = f"std::apply([&](auto... p{j}_) {{ {call} }}, pk{j}_);"
             ind2 = indent + "    "
             if cg:
                 inner = ind2 + "    "
@@ -1592,6 +1602,15 @@ class FileTranslator:
             return body + (";" if has_semi else "")
 
         return gen
+
+    def _pack_needs_hoist(self, a: int, b: int, locals_: set[str]) -> bool:
+        """Pattern [a, b) of a pack expansion 'pattern...': a bare parameter
+        pack ('args...') is captured by value as is; anything else that reads
+        memory or calls a function must run on the host."""
+        f = self.f
+        if b - a == 1 and f.is_ident(a):
+            return False
+        return any(f.t(x) in ("->", "[", "(", ".", "*", "&") for x in range(a, b))
 
     def _needs_hoist(self, a: int, b: int, locals_: set[str]) -> bool:
         f = self.f
