@@ -431,7 +431,12 @@ def main() -> None:
                     help="llama.cpp checkout at LLAMA_COMMIT")
     ap.add_argument("--cuda-arch", type=int, default=CUDA_ARCH,
                     help=f"__CUDA_ARCH__ level for the translation (default {CUDA_ARCH}, see CUDA_ARCH)")
+    ap.add_argument("--work", default=None,
+                    help="output directory (default bench/ggml/_work); e.g. bench/ollama/_work for Ollama's llama.cpp pin")
     a = ap.parse_args()
+    if a.work:
+        global WORK
+        WORK = Path(a.work).resolve()
     llama = Path(a.llama)
     if a.cmd == "prepare":
         prepare(llama)
