@@ -233,10 +233,147 @@ backend in oneMath the cuBLAS route stays fast; otherwise prefill would be
 several times slower than CUDA's tensor-core MMQ. These are expectations and
 were not measured in this study.
 
+## 5. Backend build and test pipeline
+
+Goal: build the translated `ggml-cuda` as a real ggml backend and run
+llama.cpp's own tests and tools on it, unchanged.
+
+**Design.** llama.cpp is configured with `GGML_BACKEND_DL=ON`. The host side
+(ggml-base, ggml, ggml-cpu, llama, `test-backend-ops`, `llama-bench`,
+`llama-completion`) is built normally with gcc. Every backend is then a
+`dlopen()`ed module: ggml's loader looks for `libggml-cuda.so` in the
+executable directory and the current directory and calls its
+`ggml_backend_init` (`GGML_BACKEND_DL_IMPL(ggml_backend_cuda_reg)` at the end
+of `ggml-cuda.cu`). So the CUDA slot can be filled by either
+
+* nvcc's `libggml-cuda.so` (the baseline, from the same llama.cpp build), or
+* `bench/ggml/backend/CMakeLists.txt`, a small CMake project that compiles
+  cu2sycl's output with DPC++ (`-fsycl -fsycl-targets=nvptx64-nvidia-cuda
+  --offload-arch=sm_89 -fno-sycl-rdc`) into a `libggml-cuda.so` MODULE
+  linked against the host build's `libggml-base.so`.
+
+Both modules register the same devices (`CUDA0`, …), so `test-backend-ops -b
+CUDA0` and the tools need no changes and the host binaries are byte-identical
+between the two runs. The overlay uses the same source globs as
+`ggml/src/ggml-cuda/CMakeLists.txt` (top-level files, fattn-tile / fattn-mma /
+mmq / mmf instances, fattn-vec instances from `GGML_CUDA_FA_QUANTS`) and the
+same compile definitions, which the pipeline reads from the nvcc build's
+`compile_commands.json` (including the `GGML_CUDA_FA_<K>_<V>` macros
+`fattn.cu` needs). Both backends are configured identically:
+`GGML_CUDA_NO_VMM=ON` (no driver API), `GGML_CUDA_GRAPHS=OFF`,
+`GGML_CUDA_NCCL=OFF`, `CMAKE_CUDA_ARCHITECTURES=89-real`.
+
+A 50-line probe module (`backend/probe.cpp`), built the same way, runs one
+SYCL kernel when ggml loads it through `GGML_BACKEND_PATH`. It checks the
+toolchain integration independently of the translation.
+
+**Commands** (Modal app `cu2sycl-ggml`; build outputs live on the Modal Volume
+`cu2sycl-ggml-build`: `host/bin`, `backends/{cuda,cu2sycl,probe}`, `models/`,
+`ccache/`, `logs/`; remove it with `modal volume delete cu2sycl-ggml-build`):
+
+```bash
+export LLAMA_CPP=../llamacpp-src/llama.cpp
+python bench/ggml/ggml.py coverage                                  # translate -> _work/ggml-sycl-out
+python -m modal run bench/ggml/ggml_modal.py::build_host            # host tools + nvcc backend + model (CPU, ~5 min)
+python -m modal run bench/ggml/ggml_modal.py::build_cu2sycl         # translated backend + probe (CPU, ~1-2 min)
+python -m modal run bench/ggml/ggml_modal.py::run_backends          # L4: probe, then per backend test-backend-ops,
+                                                                    #     llama-bench, llama-completion
+```
+
+Options: `build_cu2sycl --defines CUDART_VERSION=12000 --tag x` adds `-D`s to
+the translated TUs; `run_backends --variants cuda,cu2sycl --ops core` limits
+`test-backend-ops` to the LLM-path ops (`CORE_OPS`), `--ops ''` runs every op.
+`build_host` only needs re-running when the llama.cpp commit or the CUDA
+options change. Outputs: `_work/backend_{host,cu2sycl,run}.json`; a summary
+is in `bench/results/ggml_backend.json`.
+
+Model: `qwen2.5-0.5b-instruct-q4_0.gguf` from `Qwen/Qwen2.5-0.5B-Instruct-GGUF`
+at revision `9217f5db79`, sha256 `7671c0c3…edaf6ed` (checked after download).
+
+### Baseline (nvcc backend, NVIDIA L4, driver 610.57)
+
+| | |
+|---|---|
+| `test-backend-ops -b CUDA0` (all ops) | 20,539 / 20,539 passed, 7,072 cases not supported, 242 s with `-j 8` |
+| `llama-bench` pp512 | 31,573 t/s (sd 1,114) |
+| `llama-bench` tg128 | 367.5 t/s (sd 1.1) |
+| `llama-completion` (greedy, 48 tokens) | "The capital of France is Paris, and it is …" |
+| probe module next to the nvcc backend | OK: kernel ran on the L4 via the SYCL CUDA adapter, ggml-base symbols resolved |
+
+### Translated build today (translator at `e075d7f`)
+
+All 149 translated objects still fail to compile (657 distinct error
+locations: host runtime API 195, `__CUDA_ARCH__` 136, cuBLAS 135, int8
+intrinsics 96, mmq function pointers 53, other 42). The CMake project
+configures, the source list and definitions match the nvcc target, and the
+probe links and loads, so the module will link as soon as the TUs compile.
+
+Integration issues found (beyond the translator work already in progress):
+
+1. **Host-side arch reporting.** `cu2sycl::device_properties` hard-codes
+   compute capability 8.0, and `__CUDA_ARCH_LIST__` is undefined, so
+   `ggml_cuda_highest_compiled_arch(cc)` returns `cc`. Host dispatch then
+   selects the Turing/Ampere MMA kernels (mmq-mma, mmf, fattn-mma), whose
+   device bodies the arch policy compiles to `NO_DEVICE_CODE`. The host cc and
+   `__CUDA_ARCH_LIST__` must come from the same arch policy as the device
+   code (for example `-D__CUDA_ARCH_LIST__=610` with cc reported as 6.1 until
+   the MMA paths work).
+2. **`CUDART_VERSION` is undefined.** Every `#if CUDART_VERSION >= …` test
+   is false. This silently selects pre-CUDA-11.2 branches: `vendors/cuda.h`
+   maps cuBLAS compute types onto `cudaDataType`, FP8 is disabled although the
+   f8_e4m3 FA instance is compiled, and the CUB code in argsort / cumsum /
+   ssm-scan / top-k is compiled out. With `-DCUDART_VERSION=12000` the error
+   count rises (884 locations), and CUB, fp8 intrinsics and
+   `cudaLaunchKernelEx` uses appear. cu2sycl needs an explicit
+   `CUDART_VERSION` policy; 12000 keeps PDL (≥ 12030) and `cuda_fp4.h`
+   (≥ 12080) off.
+3. **Allocation failures are invisible.** `cudaMalloc` becomes
+   `(ptr = sycl::malloc_device(…), 0)`, so the status is always 0 and an
+   out-of-memory returns `nullptr` as success. ggml's pool flush-and-retry
+   (`cudaErrorMemoryAllocation`, which is also left untranslated) and
+   `llama --fit` never trigger. The status should be `ptr ? 0 : 2`.
+4. **Free memory = total memory.** `cu2sycl::mem_get_info` reports total as
+   free. llama.cpp's layer fitting and Ollama's scheduler size offload from
+   it. Query `ext_intel_free_memory` when the device reports that aspect
+   (not yet checked on the CUDA adapter).
+5. **Device identity.** `cudaDeviceGetPCIBusId` is untranslated (the backend
+   reports `device_id`, which Ollama uses to match GPUs), and so are
+   `cudaDeviceGetAttribute(cudaDevAttrCooperativeLaunch)` and
+   `sharedMemPerBlockOptin` (ggml sizes shared memory for mmq / fattn /
+   softmax from it; the L4 opt-in limit is 99 KiB vs 48 KiB). SYCL has
+   `ext_intel_pci_address` and the local-memory size query for these.
+6. **Multi-device queue selection.** Translated host functions bind
+   `sycl::queue &q = cu2sycl::default_queue()` at entry, before
+   `ggml_cuda_set_device(device)` runs (for example in
+   `ggml_cuda_device_malloc`). On more than one GPU, allocations would go to
+   the previous device. This is harmless on one L4.
+7. **Graph, peer and host APIs left over with graphs and peer copy disabled:**
+   `cudaStreamCaptureModeRelaxed`, `cudaStreamPerThread` /
+   `cudaMemcpyPeerAsync` (add `GGML_CUDA_NO_PEER_COPY` for single-GPU builds),
+   `cudaHostGetDevicePointer`, `cudaOccupancyMaxActiveBlocksPerMultiprocessor`,
+   `cudaGetErrorString` (168 sites, the largest single host gap) and `__trap`.
+   `cudaHostRegister` is translated to a no-op that reports success, which is
+   functionally fine.
+8. **Backend name.** The module registers as `CUDA`, the same as nvcc's, so
+   the two cannot be loaded in one process. That is fine for testing (pick one
+   per directory), but Ollama-style side-by-side use needs a distinct
+   `GGML_CUDA_NAME`.
+
+Translator bugs seen in the residue (minimal repros in the ggml sources):
+duplicate hoisted launch arguments `auto int64_t_arg = …` for kernels with
+unnamed `int64_t` parameters (`concat.cu`, `concat_non_cont`); a
+`__device__ const float a` global passed as an implicit argument that is not
+in scope, and the device lambda `load` given an extra `item` argument
+(`upscale.cu` bicubic); `[[maybe_unused]] __shared__` not translated
+(`mmvq.cu`); kernels assigned to `fattn_kernel_t` function pointers in
+`launch_fattn` (the same issue as the mmq tables); and host RAII objects
+(`ggml_cuda_pool_alloc<T>`) captured by kernel lambdas (not device-copyable).
+
 ## Files
 
 * `ggml.py`: verbatim extractor, harness generation (`prepare`), translation and feature scan (`coverage`)
-* `ggml_modal.py`: Modal app `cu2sycl-ggml`; front-end check (CPU) and kernel build (CPU) + run (L4)
+* `ggml_modal.py`: Modal app `cu2sycl-ggml`; front-end check (CPU), kernel build (CPU) + run (L4), backend pipeline (section 5)
+* `backend/`: overlay CMake project for the translated `libggml-cuda.so`, plus the toolchain probe module
 * `harness/`: preludes and host drivers (CUDA and SYCL) for the five kernels
 * `compare.py`: output comparison (f32 and q8_1 blocks)
 * `report.py`: writes `bench/results/ggml.json` and prints the tables above

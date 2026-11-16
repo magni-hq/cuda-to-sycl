@@ -1,0 +1,57 @@
+{
+  "llama_cpp_commit": "c7518dbec59281c430ca5278ab4e60eadbc88b13",
+  "gpu": "NVIDIA L4, 610.57.04",
+  "model": {
+    "name": "qwen2.5-0.5b-instruct-q4_0.gguf",
+    "url": "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/9217f5db79a29953eb74d5343926648285ec7e67/qwen2.5-0.5b-instruct-q4_0.gguf",
+    "sha256": "7671c0c304e6ce5a7fc577bcb12aba01e2c155cc2efd29b2213c95b18edaf6ed"
+  },
+  "config": "GGML_BACKEND_DL=ON GGML_CUDA_NO_VMM=ON GGML_CUDA_GRAPHS=OFF GGML_CUDA_NCCL=OFF CMAKE_CUDA_ARCHITECTURES=89-real",
+  "baseline_cuda": {
+    "test_backend_ops": {
+      "passed": 20539,
+      "total": 20539,
+      "unsupported": 7072,
+      "seconds": 242
+    },
+    "llama_bench": [
+      {
+        "n_prompt": 512,
+        "n_gen": 0,
+        "avg_ts": 31573.315445,
+        "stddev_ts": 1113.563296,
+        "flash_attn": -1,
+        "backends": "CUDA",
+        "gpu_info": "NVIDIA L4",
+        "model_type": "qwen2 1B Q4_0",
+        "build_commit": "unknown"
+      },
+      {
+        "n_prompt": 0,
+        "n_gen": 128,
+        "avg_ts": 367.496595,
+        "stddev_ts": 1.137303,
+        "flash_attn": -1,
+        "backends": "CUDA",
+        "gpu_info": "NVIDIA L4",
+        "model_type": "qwen2 1B Q4_0",
+        "build_commit": "unknown"
+      }
+    ]
+  },
+  "probe": "cu2sycl-probe: OK device='NVIDIA L4' backend=cuda sub_group=32 (expect 32) ggml_type_name(q4_0)=q4_0",
+  "translated_build": {
+    "translator_commit": "e075d7f",
+    "objects": 149,
+    "failed_objects": 149,
+    "distinct_error_locations": 657,
+    "distinct_locations_by_category": {
+      "host runtime API": 195,
+      "__CUDA_ARCH__ policy": 136,
+      "cuBLAS": 135,
+      "int8 SIMD intrinsics": 96,
+      "mmq function pointers": 53,
+      "other": 42
+    }
+  }
+}
