@@ -1175,3 +1175,9 @@ def test_existing_unroll_pragmas_are_kept():
     t = T("__global__ void k(float *o) {\n  float a[8];\n  #pragma unroll 2\n  for (int i = 0; i < 8; i++)\n"
           "    a[i] = o[i];\n  o[0] = a[3];\n}\n")
     assert t.text.count("#pragma unroll") == 1
+
+
+def test_pow_of_literals_is_folded_when_exact():
+    t = T("#define R23 pow(0.5, 23.0)\n__global__ void k(double *o) { o[0] = R23 * pow(2.0, 10.0) + pow(3.0, 0.5); }\n")
+    assert "#define R23 (0x1.0000000000000p-23)" in t.text
+    assert "(0x1.0000000000000p+10)" in t.text and "pow(3.0, 0.5)" in t.text or "sycl::pow(3.0, 0.5)" in t.text

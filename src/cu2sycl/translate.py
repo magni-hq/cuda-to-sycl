@@ -66,6 +66,41 @@ def is_statement_call(f: SourceFile, a: int, rp: int) -> bool:
     return False
 
 
+_POW_CALL = re.compile(r"\b(powf?)\s*\(\s*([0-9][0-9.]*(?:[eE][-+]?\d+)?[fF]?)\s*,\s*"
+                       r"([-+]?[0-9][0-9.]*(?:[eE][-+]?\d+)?[fF]?)\s*\)")
+
+
+def fold_pow(base: str, exp: str, single: bool) -> str | None:
+    """pow(literal, integral literal) whose exact value is representable:
+    nvcc folds these at compile time, but on SYCL targets pow is an opaque
+    library call.  Returns a hex floating literal, or None."""
+    from fractions import Fraction
+    try:
+        b = Fraction(base.rstrip("fF"))
+        e = Fraction(exp.rstrip("fF"))
+    except (ValueError, ZeroDivisionError):
+        return None
+    if e.denominator != 1 or abs(e.numerator) > 1100 or b <= 0:
+        return None
+    v = b ** e.numerator
+    fv = float(v)
+    if Fraction(fv) != v:
+        return None
+    if single:
+        import struct
+        if Fraction(struct.unpack("f", struct.pack("f", fv))[0]) != v:
+            return None
+    lit = fv.hex()
+    return f"({lit}f)" if single else f"({lit})"
+
+
+def fold_pow_text(text: str) -> str:
+    def rep(m):
+        r = fold_pow(m.group(2), m.group(3), m.group(1) == "powf")
+        return r if r is not None else m.group(0)
+    return _POW_CALL.sub(rep, text)
+
+
 def paren(s: str) -> str:
     s = s.strip()
     if re.fullmatch(r"[\w.:\->\[\]]+", s) or re.fullmatch(r"[\w:]+\([^()]*\)", s):
@@ -766,6 +801,11 @@ class FileTranslator:
         if s in ("min", "max") and f.t(p - 1) != "::" and len(args) == 2 and s not in proj.user_macros                 and s not in proj.funcs:
             rw.replace(p, p + 1, f"cu2sycl::{s}")
             return lp
+        if s in ("pow", "powf") and len(args) == 2 and all(b - a == 1 and f.kind(a) is K.NUMBER for a, b in args):
+            folded = fold_pow(f.t(args[0][0]), f.t(args[1][0]), s == "powf")
+            if folded is not None:
+                rw.replace(p, rp + 1, folded)
+                return rp + 1
         if (s in MATH_F or s in MATH_D) and f.t(p - 1) != "::" and ctx.env is not None \
                 and s not in proj.device_names and s not in proj.user_macros and args:
             self._math(ctx, p, s, lp, rp, args)
@@ -1555,7 +1595,7 @@ class FileTranslator:
                         full = re.sub(r"__CUDA_ARCH__\s*[<>=!]+\s*\d+", "defined(__SYCL_DEVICE_ONLY__)", full)
                         full = full.replace("__CUDA_ARCH__", "defined(__SYCL_DEVICE_ONLY__)")
                 elif re.match(r"#\s*define\b", st):
-                    full = self._macro(full)
+                    full = fold_pow_text(self._macro(full))
             out.extend(full.split("\n"))
             i = j + 1
         if not inserted and (is_cu or re.search(r"\b(sycl|cu2sycl)::", text)):
