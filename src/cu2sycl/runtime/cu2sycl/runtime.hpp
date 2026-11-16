@@ -159,6 +159,23 @@ inline void device_synchronize() {
 
 inline int device_count() { return (int)detail::state::get().devices.size(); }
 inline int get_device() { return detail::current_device(); }
+/// NaN/Inf classification on the bit pattern: unaffected by fast-math
+/// assumptions (no NaNs/Infs) that the SYCL compiler may apply to isnan().
+inline int bits_isnan(float x) { return (sycl::bit_cast<std::uint32_t>(x) & 0x7fffffffu) > 0x7f800000u; }
+inline int bits_isinf(float x) { return (sycl::bit_cast<std::uint32_t>(x) & 0x7fffffffu) == 0x7f800000u; }
+inline int bits_isfinite(float x) { return (sycl::bit_cast<std::uint32_t>(x) & 0x7fffffffu) < 0x7f800000u; }
+inline int bits_isnan(double x) {
+  return (sycl::bit_cast<std::uint64_t>(x) & 0x7fffffffffffffffull) > 0x7ff0000000000000ull;
+}
+inline int bits_isinf(double x) {
+  return (sycl::bit_cast<std::uint64_t>(x) & 0x7fffffffffffffffull) == 0x7ff0000000000000ull;
+}
+inline int bits_isfinite(double x) {
+  return (sycl::bit_cast<std::uint64_t>(x) & 0x7fffffffffffffffull) < 0x7ff0000000000000ull;
+}
+
+/// Status of a CUDA API cu2sycl does not support (graphs, cooperative launch).
+inline int unsupported_api(int code) { return code; }
 /// cudaSetDevice: selects the calling thread's device; later default-stream
 /// work, allocations and new streams go to it.  cudaErrorInvalidDevice (101)
 /// for an out-of-range ordinal.
@@ -1159,6 +1176,22 @@ struct warp_item {
 
 // --- cooperative groups (thread_block / thread_block_tile) ------------------
 namespace cg {
+/// cooperative_groups::grid_group has no SYCL 2020 equivalent.  Code using it
+/// compiles, but a grid-wide sync() traps: cu2sycl reports
+/// cudaDevAttrCooperativeLaunch = 0 and cudaLaunchCooperativeKernel fails with
+/// cudaErrorNotSupported, so well-behaved callers never reach it.
+struct grid_group {
+  void sync() const {
+#ifdef __SYCL_DEVICE_ONLY__
+    __builtin_trap();
+#else
+    std::abort();
+#endif
+  }
+  bool is_valid() const { return false; }
+};
+inline grid_group this_grid() { return {}; }
+
 template <int D, class Item = sycl::nd_item<D>>
 struct thread_block {
   Item it;

@@ -1631,3 +1631,29 @@ def test_kernel_pointer_typedef_is_not_extended():
           "__global__ void ka(float *o) { o[threadIdx.x] = 1; }\n"
           "void h(float *o) { kern_t k = ka; k<<<1, 32>>>(o); }\n")
     assert "typedef void (*kern_t)(float *);" in t.text
+
+
+def test_launch_grid_type_comes_from_the_launching_function():
+    # ggml convert.cu: 'dim3 num_blocks' in one launcher, 'int num_blocks' in another
+    t = T("__global__ void a(float *y) { y[blockIdx.y * 32 + threadIdx.x] = 1; }\n"
+          "__global__ void b(float *y) { y[blockIdx.x * 32 + threadIdx.x] = 2; }\n"
+          "void la(float *y, int n) { const dim3 num_blocks(n, 2, 1); a<<<num_blocks, 32>>>(y); }\n"
+          "void lb(float *y, int n) { const int num_blocks = (n + 31) / 32; b<<<num_blocks, 32>>>(y); }\n")
+    assert "num_blocks.z, num_blocks.y, num_blocks.x" in t.text
+    assert "sycl::range<1>(num_blocks)" in t.text
+
+
+def test_void_cast_of_status_api_and_isnanf_and_unsupported_apis():
+    t = T("#include <cooperative_groups.h>\n"
+          "namespace cg = cooperative_groups;\n"
+          "__global__ void k(float *y) { const cg::grid_group g = cg::this_grid();\n"
+          "  if (__isnanf(y[threadIdx.x])) y[threadIdx.x] = 0; g.sync(); }\n"
+          "int main() { int id = -1; (void)cudaGetDevice(&id); cudaStream_t s = 0;\n"
+          "  int a = cudaStreamBeginCapture(s, cudaStreamCaptureModeRelaxed);\n"
+          "  void *args[] = {nullptr}; int b = cudaLaunchCooperativeKernel((void *)k, 1, 32, args, 0, s);\n"
+          "  return a + b + id; }\n")
+    assert "(void)(id = cu2sycl::get_device());" in t.text
+    assert "cu2sycl::bits_isnan(" in t.text and "__isnanf" not in t.text
+    assert "cu2sycl::unsupported_api(900)" in t.text and "cu2sycl::unsupported_api(801)" in t.text
+    assert "cg::grid_group" in t.text
+    assert [d.level for d in t.diags.items if d.code == "COOP-GRID"] == ["warning", "warning"]

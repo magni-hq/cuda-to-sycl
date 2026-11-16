@@ -71,6 +71,9 @@ def resolved(p: Path) -> Path:
     return p.resolve()
 
 
+_NOT_TYPES = {"return", "case", "else", "goto", "throw", "new", "delete", "sizeof", "co_return", "do"}
+
+
 def global_scope(f: SourceFile, p: int) -> bool:
     """Is the identifier at p qualified with a bare '::' ('::helper(...)')?"""
     return f.t(p - 1) == "::" and not f.is_ident(p - 2) and f.t(p - 2) not in (">", ">>")
@@ -427,7 +430,7 @@ class Project:
             return 3
         if "dim3" in toks:
             return 3
-        d3 = self._dim3_names(f)
+        d3 = {n for n in self._dim3_names(f) if self.dim3_at(ln, n)}
         if len(toks) == 1 and toks[0] in d3:
             return self._dim3_var_dims(ln, toks[0])
         if len(toks) >= 3 and toks[-2] in (".", "->") and toks[-1] in self._dim3_members() and \
@@ -460,6 +463,30 @@ class Project:
                     s |= set(re.findall(r"\bdim3\s+([A-Za-z_]\w*)\s*[;=,{]", body))
             self._dim3_member_names = s
         return s
+
+    def dim3_at(self, ln: Launch, name: str) -> bool:
+        """Is `name` a dim3 at launch `ln`?  The per-file name set says some
+        declaration of it is a dim3; the nearest declaration in the launching
+        function decides ('const int num_blocks' in one function and
+        'const dim3 num_blocks(...)' in another of the same file)."""
+        f, fn = ln.file, ln.func
+        if name not in self._dim3_names(f):
+            return False
+        if fn is None:
+            return True
+        start = fn.lparen
+        found = None
+        for q in range(start, ln.stmt[0]):
+            if f.t(q) != name or f.t(q + 1) not in ("(", "{", "=", ";", ",", ")"):
+                continue
+            r = q - 1
+            while f.t(r) in ("*", "&", "const", "volatile"):
+                r -= 1
+            prev = f.t(r)
+            if prev in _NOT_TYPES or not (f.is_ident(r) or prev in (">", ">>")):
+                continue
+            found = prev == "dim3"
+        return True if found is None else found
 
     def _dim3_names(self, f: SourceFile) -> set[str]:
         s = self.dim3_names.get(f)

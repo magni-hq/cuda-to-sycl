@@ -18,6 +18,23 @@ from .tables import (ATOMIC_SCOPES, ATOMICS, COMPONENT, CUDA_INCLUDES, DEFAULT_S
                      INDEX_BUILTINS, INTRINSICS, LEGACY_SHUFFLES, NOOP_APIS, SHUFFLES, STATUS_APIS,
                      TYPE_MAP, shim_header)
 
+# APIs with no SYCL counterpart that are only reached on paths ggml-style code
+# guards at run time: they return CUDA's own "not supported" status
+UNSUPPORTED_STATUS = {
+    "cudaLaunchCooperativeKernel": 801,                     # cudaErrorNotSupported
+    "cudaLaunchCooperativeKernelMultiDevice": 801,
+    "cudaStreamBeginCapture": 900,                           # cudaErrorStreamCaptureUnsupported
+    "cudaStreamEndCapture": 900,
+    "cudaGraphInstantiate": 801,
+    "cudaGraphLaunch": 801,
+    "cudaGraphExecUpdate": 801,
+    "cudaGraphExecDestroy": 801,
+    "cudaGraphDestroy": 801,
+    "cudaGraphGetNodes": 801,
+    "cudaGraphNodeGetType": 801,
+    "cudaGraphKernelNodeGetAttribute": 801,
+}
+
 FULL_MASKS = {"0xffffffff", "0xFFFFFFFF", "0xffffffffu", "0xFFFFFFFFu", "0xffffffffU",
               "0xFFFFFFFFU", "~0", "~0u", "-1", "0xffffffffUL", "FULL_MASK", "__activemask()",
               "FULLMASK", "MASK", "WARP_MASK", "FULL_WARP_MASK", "full_mask", "mask"}
@@ -716,7 +733,8 @@ class FileTranslator:
             rw.insert_before(p + 2, ctx.item)
             return p + 3
         if s in ("this_grid", "grid_group") and f.t(p - 1) == "::":
-            self.diags.error(f, p, "COOP-GRID", f"cooperative_groups::{s} has no SYCL 2020 equivalent")
+            self.diags.warn(f, p, "COOP-GRID", f"cooperative_groups::{s} has no SYCL 2020 equivalent; "
+                            "grid-wide sync() traps at run time")
             return p + 1
         if f.t(p + 1) == "(" and s in proj.implicits and (
                 (f.t(p - 1) == "::" and qualifier(f, p) and
@@ -1100,6 +1118,10 @@ class FileTranslator:
             stmt = is_statement_call(f, p, rp)
             if status and not stmt:
                 rw.replace(p, rp + 1, lambda r: f"({text_fn(r)}, 0)")
+            elif stmt and f.t(p - 1) == ")" and (p - 1) in f.match and f.compact(f.match[p - 1], p) == "(void)":
+                # '(void)cudaGetDevice(&id);' -> '(void)(id = ...);' : a cast
+                # must not swallow the left-hand side of an assignment
+                rw.replace(p, rp + 1, lambda r: f"({text_fn(r)})")
             else:
                 rw.replace(p, rp + 1, text_fn)
             return lp
@@ -1157,6 +1179,10 @@ class FileTranslator:
             return (lambda r: "0"), False
         if name in STATUS_APIS:
             return (lambda r: STATUS_APIS[name]), False
+        if name in UNSUPPORTED_STATUS:                      # compiles, fails at run time like CUDA
+            code = UNSUPPORTED_STATUS[name]
+            self.diags.warn(f, p, "UNSUPPORTED-API", f"'{name}' is not supported; it returns error {code}")
+            return (lambda r: f"cu2sycl::unsupported_api({code})"), False
         if name == "cudaStreamIsCapturing" and n >= 2:   # graphs are not translated
             return (lambda r: f"{_deref(A(r, 1))} = 0"), True
         if name in ("cudaOccupancyMaxActiveBlocksPerMultiprocessor",
@@ -1416,7 +1442,7 @@ class FileTranslator:
                     parts += ["1"] * (3 - len(parts))
                     return parts[:3]
                 txt = r(a, b)
-                if cls == 1 and not ("dim3" in toks) and not (len(toks) == 1 and toks[0] in proj._dim3_names(f)):
+                if cls == 1 and not ("dim3" in toks) and not (len(toks) == 1 and proj.dim3_at(ln, toks[0])):
                     if has_call(i) and D > 1:
                         hoist.append(f"const size_t {var} = {txt};")
                         return [var, "1", "1"]
@@ -1442,7 +1468,7 @@ class FileTranslator:
                 bs = [b[c] for c in reversed(range(D))]
                 if len(ln.cfg) >= 2 and len(f.split_commas(*ln.cfg[0])) == 1 and D == 3 and \
                         all(len([f.t(x) for x in range(*ln.cfg[i])]) == 1 for i in (0, 1)) and \
-                        all(f.t(ln.cfg[i][0]) in proj._dim3_names(f) for i in (0, 1)):
+                        all(proj.dim3_at(ln, f.t(ln.cfg[i][0])) for i in (0, 1)):
                     G, B = r(*ln.cfg[0]), r(*ln.cfg[1])
                     rg, rb_ = f"sycl::range<3>({G})", f"sycl::range<3>({B})"
                 else:

@@ -152,6 +152,14 @@ INTRINSICS = {
     "__powf": "sycl::native::powr({0}, {1})",
     "__fdividef": "sycl::native::divide({0}, {1})",
     "fdividef": "(({0}) / ({1}))",
+    # glibc/CUDA classification spellings ggml uses in device code; bitwise so they
+    # stay correct when the SYCL compiler assumes no NaNs/Infs (fast fp model)
+    "__isnanf": "cu2sycl::bits_isnan((float)({0}))",
+    "__isnan": "cu2sycl::bits_isnan((double)({0}))",
+    "__isinff": "cu2sycl::bits_isinf((float)({0}))",
+    "__isinf": "cu2sycl::bits_isinf((double)({0}))",
+    "__finitef": "cu2sycl::bits_isfinite((float)({0}))",
+    "__finite": "cu2sycl::bits_isfinite((double)({0}))",
     "__frcp_rn": "(1.0f / ({0}))",
     "__fsqrt_rn": "sycl::sqrt({0})",
     "__fadd_rn": "(({0}) + ({1}))",
