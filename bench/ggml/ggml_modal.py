@@ -431,7 +431,7 @@ def _parse_build_log(text: str) -> dict:
 
 
 @app.function(image=build_image, cpu=16.0, memory=32768, timeout=3600, volumes={VOL: vol})
-def build_translated(tgz: bytes, targets: list[str], extra_defines: list[str]) -> dict:
+def build_translated(tgz: bytes, targets: list[str], extra_defines: list[str], variant: str = "cu2sycl") -> dict:
     """DPC++ build of the translated ggml-cuda (and the probe) against the
     host build's libggml-base.so; ninja -k 0 so every failing TU is reported."""
     import shutil
@@ -442,7 +442,7 @@ def build_translated(tgz: bytes, targets: list[str], extra_defines: list[str]) -
     info = json.loads((vroot / "host" / "info.json").read_text())
     work, bld = pathlib.Path("/tmp/w"), pathlib.Path("/tmp/w/build")
     _untar(tgz, work)
-    log = vroot / "logs" / "cu2sycl.log"
+    log = vroot / "logs" / f"{variant}.log"
     log.unlink(missing_ok=True)
     defines = [d for d in info["cuda_defines"] if not d.startswith(("GGML_USE_NCCL", "GGML_CUDA_USE_GRAPHS"))]
     defines += extra_defines
@@ -459,7 +459,7 @@ def build_translated(tgz: bytes, targets: list[str], extra_defines: list[str]) -
             r = {"rc": rc, **_parse_build_log(out), "log_tail": out[-3000:]}
             so = bld / f"lib{t}.so"
             if rc == 0 and so.exists():
-                dst = vroot / "backends" / ("cu2sycl" if t == "ggml-cuda" else "probe")
+                dst = vroot / "backends" / (variant if t == "ggml-cuda" else "probe")
                 shutil.rmtree(dst, ignore_errors=True)
                 dst.mkdir(parents=True)
                 shutil.copy2(so, dst / so.name)
@@ -585,13 +585,15 @@ def build_host():
 
 
 @app.local_entrypoint()
-def build_cu2sycl(targets: str = "ggml-cu2sycl-probe,ggml-cuda", defines: str = "", tag: str = ""):
-    """defines: extra -D's for the translated TUs, comma separated (e.g. CUDART_VERSION=12000)."""
+def build_cu2sycl(targets: str = "ggml-cu2sycl-probe,ggml-cuda", defines: str = "", tag: str = "",
+                  variant: str = "cu2sycl"):
+    """defines: extra -D's for the translated TUs, comma separated (e.g. CUDART_VERSION=12000).
+    variant: the Volume directory backends/<variant> the module is staged in."""
     llama = pathlib.Path(os.environ.get("LLAMA_CPP", "../llamacpp-src/llama.cpp"))
     items = [(WORK / "ggml-sycl-out", "out"), (WORK / "stubs", "stubs"), (HERE / "backend", "backend"),
              (llama / "ggml/include", "llama/ggml/include")]
     items += [(p, f"llama/ggml/src/{p.name}") for p in (llama / "ggml/src").glob("*.h")]
-    res = build_translated.remote(_tar(items), targets.split(","), [d for d in defines.split(",") if d])
+    res = build_translated.remote(_tar(items), targets.split(","), [d for d in defines.split(",") if d], variant)
     (WORK / f"backend_cu2sycl{'_' + tag if tag else ''}.json").write_text(json.dumps(res, indent=1),
                                                                         encoding="utf-8")
     print(f"cmake rc={res['cmake_rc']} objects={res.get('n_objects')} in {res['seconds']} s")
@@ -760,3 +762,110 @@ def diag_cmd(cmd: str, variant: str = "cu2sycl", env: str = ""):
     (WORK / f"diag_cmd_{variant}.json").write_text(json.dumps(res, indent=1), encoding="utf-8")
     print("rc", res["rc"])
     print(res["build_log"][:6000] or res["tail"][-4000:])
+
+
+# ---------------------------------------------------------------------------
+# prefill/decode performance: llama-bench per backend variant in one L4
+# container, optionally with an nsys per-kernel summary of pp512 and tg128
+
+
+def _json_obj(text: str):
+    try:
+        return json.loads(text)
+    except ValueError:
+        return None
+
+
+@app.function(image=profile_image, gpu=GPU, cpu=8.0, memory=32768, timeout=3600,
+              volumes={VOL: vol})
+def perf_run(variants: list[str], reps: int, nsys: bool, ppl_chunks: int, ops: str) -> dict:
+    import re
+    import shutil
+    import time
+
+    vol.reload()
+    vroot = pathlib.Path(VOL)
+    run = pathlib.Path("/tmp/run")
+    shutil.copytree(vroot / "host" / "bin", run / "bin", symlinks=True)
+    model = run / MODEL["name"]
+    shutil.copy2(vroot / "models" / MODEL["name"], model)
+    binp = run / "bin"
+    env = {**os.environ, "LD_LIBRARY_PATH": f"{binp}:{os.environ.get('LD_LIBRARY_PATH', '')}"}
+    nsysb = shutil.which("nsys")
+    out = {"gpu": _sh("nvidia-smi --query-gpu=name,driver_version --format=csv,noheader")[1].strip(),
+           "nsys": nsysb, "variants": {}}
+    if ppl_chunks:
+        import urllib.request
+        import zipfile
+        url = "https://huggingface.co/datasets/ggml-org/ci/resolve/main/wikitext-2-raw-v1.zip"
+        urllib.request.urlretrieve(url, run / "wt.zip")
+        with zipfile.ZipFile(run / "wt.zip") as z:
+            z.extractall(run / "wt")
+        wt = next((run / "wt").rglob("wiki.test.raw"))
+    bench = [str(binp / "llama-bench"), "-m", str(model), "-ngl", "99", "-o", "json"]
+    for v in variants:
+        so = vroot / "backends" / v / "libggml-cuda.so"
+        if not so.exists():
+            out["variants"][v] = {"missing": True}
+            continue
+        cwd = run / f"be-{v}"
+        cwd.mkdir()
+        shutil.copy2(so, cwd)
+        r = out["variants"][v] = {}
+        if ops:
+            rc, txt = _sh([str(binp / "test-backend-ops"), "-b", "CUDA0", "-o", ops], cwd=cwd, env=env, timeout=2400)
+            r["test_backend_ops"] = {"rc": rc, **{k: x for k, x in _parse_tbo(txt).items() if k != "per_op"},
+                                     "tail": txt[-800:]}
+        r["llama_bench"] = []
+        for pn in (["-p", "512", "-n", "0"], ["-p", "0", "-n", "128"]):
+            # one process per test; rows are parsed one JSON object at a time so a
+            # crash at process exit does not lose the results already printed
+            rc, txt = _sh(bench + pn + ["-r", str(reps)], cwd=cwd, env=env, timeout=1200)
+            rows = [_json_obj(m) for m in re.findall(r"\{[^{}]*\}", txt)]
+            rows = [x for x in rows if x and "avg_ts" in x]
+            r["llama_bench"] += [{k: row.get(k) for k in ("n_prompt", "n_gen", "avg_ts", "stddev_ts")} | {"rc": rc}
+                                 for row in rows] or [{"rc": rc, "log": txt[-2000:]}]
+        if nsys and nsysb:
+            for name, pn in (("pp512", ["-p", "512", "-n", "0"]), ("tg128", ["-p", "0", "-n", "128"])):
+                rep = cwd / f"{name}"
+                t0 = time.time()
+                rc, txt = _sh([nsysb, "profile", "-t", "cuda", "-o", str(rep), "--force-overwrite", "true",
+                               *bench, *pn, "-r", "3"], cwd=cwd, env=env, timeout=1200)
+                rc2, csv = _sh([nsysb, "stats", "-r", "cuda_gpu_kern_sum", "-f", "csv", "-o", str(rep),
+                                f"{rep}.nsys-rep"], cwd=cwd, env=env, timeout=600)
+                f = next(cwd.glob(f"{name}_cuda_gpu_kern_sum*.csv"), None)
+                r[f"nsys_{name}"] = {"rc": rc, "stats_rc": rc2, "seconds": round(time.time() - t0),
+                                     "csv": f.read_text() if f else csv[-5000:], "log": txt[-1500:]}
+        if ppl_chunks:
+            rc, txt = _sh([str(binp / "llama-perplexity"), "-m", str(model), "-ngl", "99", "-f", str(wt),
+                           "--chunks", str(ppl_chunks)], cwd=cwd, env=env, timeout=1800)
+            fin = [ln for ln in txt.splitlines() if "Final estimate" in ln]
+            r["perplexity"] = {"rc": rc, "final": fin[-1] if fin else txt[-1500:]}
+    return out
+
+
+@app.local_entrypoint()
+def perf(variants: str = "cuda,cu2sycl", reps: int = 5, nsys: bool = True, ppl_chunks: int = 0, ops: str = "",
+         tag: str = ""):
+    """llama-bench pp512/tg128 per variant (same container), nsys kernel summaries,
+    optional llama-perplexity on ppl_chunks WikiText-2 chunks and a test-backend-ops -o filter."""
+    res = perf_run.remote(variants.split(","), reps, nsys, ppl_chunks, ops)
+    WORK.mkdir(exist_ok=True)
+    (WORK / f"perf{'_' + tag if tag else ''}.json").write_text(json.dumps(res, indent=1), encoding="utf-8")
+    print(res["gpu"], res["nsys"])
+    for v, r in res["variants"].items():
+        print(f"== {v}")
+        if r.get("missing"):
+            print("   missing")
+            continue
+        if "test_backend_ops" in r:
+            t = r["test_backend_ops"]
+            print(f"   test-backend-ops rc={t['rc']} {t['passed']}/{t['total']} fail={t['fail']}")
+        lb = r.get("llama_bench")
+        for row in lb:
+            print("  ", {k: v for k, v in row.items() if k != "log"}, row.get("log", "")[-300:])
+        if "perplexity" in r:
+            print("  ", r["perplexity"])
+        for k in ("nsys_pp512", "nsys_tg128"):
+            if k in r:
+                print(f"   {k}: rc={r[k]['rc']} stats_rc={r[k]['stats_rc']} {r[k]['seconds']} s")
