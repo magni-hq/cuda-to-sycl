@@ -23,9 +23,10 @@ gets a stub body, so its (untranslatable) launch is never instantiated.
 
 Preprocessor conditionals in a copied body are kept, except blocks guarded by
 a macro that is only ever defined under a CUDA toolkit version test
-(``CUDART_VERSION >= ...``): those macros are never defined for a SYCL build,
-so the guarded code (e.g. the PDL path that uses ``cudaLaunchKernelEx``) is
-dropped from the copy.
+(``CUDART_VERSION >= ...``).  Such macros switch on features of newer CUDA
+toolkits (ggml's PDL path through ``cudaLaunchKernelEx``) that have no SYCL
+counterpart, so the copy takes the path without them, whatever
+``CUDART_VERSION`` the runtime header reports.
 """
 from __future__ import annotations
 
@@ -380,8 +381,8 @@ class _Index:
 
 
 def off_macros(sources: dict[str, str]) -> set[str]:
-    """Macros only ever #defined under a CUDA toolkit version test: never
-    defined once the code is translated (cu2sycl defines no CUDART_VERSION)."""
+    """Macros only ever #defined under a CUDA toolkit version test, i.e.
+    switches for CUDA-toolkit features; inlined copies take their 'off' path."""
     rec: dict[str, list[bool]] = {}
     for text in sources.values():
         if "#" not in text:
