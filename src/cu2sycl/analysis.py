@@ -84,6 +84,7 @@ class Project:
         self.device_allocs: set[str] = set()
         self.ref_params: dict[str, set[int]] = {}
         self.kernel_ptrs: dict[str, list[str]] = {}
+        self.device_copyable: set[str] = set()
         self.ptr_kernels: set[str] = set()
         self.uses_streams = True
         self.funcs: dict[str, list[Function]] = {}
@@ -149,6 +150,10 @@ class Project:
                     ff.uses_item = True
                 if s in ("tiled_partition", "thread_block_tile", "coalesced_threads"):
                     ff.uses_sg = True
+                continue
+            if prev == "::" and f.is_ident(p - 2) and f.t(p + 1) == "(" and s in self.device_names and \
+                    any(d.qualname.endswith(f"{f.t(p - 2)}::{s}") for d in self.funcs.get(s, [])):
+                ff.calls.add(s)                       # 'ns::helper(...)'
                 continue
             if prev in (".", "->", "::"):
                 continue

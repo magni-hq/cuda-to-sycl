@@ -253,7 +253,7 @@ def _scan_scope(f: SourceFile, u: Unit, a: int, b: int, in_class: bool, qual: st
                 decl_start = p
                 continue
             # 'struct S table[] = { ... }' is an aggregate initializer, not a class body
-            kind = None if "=" in _top_level(head) else _class_head(head)
+            kind = None if _has_init_eq(head) else _class_head(head)
             if kind:
                 cname = _class_name(f, decl_start, p)
                 _scan_scope(f, u, p + 1, close, True, qual + (cname + "::" if cname else ""))
@@ -261,7 +261,7 @@ def _scan_scope(f: SourceFile, u: Unit, a: int, b: int, in_class: bool, qual: st
                 p = close + 1
                 # declarators may follow: '} x;' — continue to ';'
                 continue
-            if "=" in _top_level(head):
+            if _has_init_eq(head):
                 p = close + 1
                 continue
             fd = _function_declarator(f, decl_start, p)
@@ -305,6 +305,12 @@ def _split_params(f: SourceFile, a: int, b: int) -> list[tuple[int, int]]:
         p += 1
     out.append((start, b))
     return out
+
+
+def _has_init_eq(head: list[str]) -> bool:
+    """A top-level '=' that starts an initializer (not 'operator=')."""
+    tl = _top_level(head)
+    return any(t == "=" and (i == 0 or tl[i - 1] != "operator") for i, t in enumerate(tl))
 
 
 def _top_level(head: list[str]) -> list[str]:

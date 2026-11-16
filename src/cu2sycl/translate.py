@@ -169,6 +169,8 @@ class FileTranslator:
                 p = glaunch[p].stmt[1]
                 continue
             p = self._host_token(ctx, p)
+        if self.proj.device_copyable:
+            self._device_copyable_specializations()
         if self.proj.ptr_kernels:
             # 'kernel == &copy' with 'copy' now overloaded (device kernel + host stub)
             for p in range(2, len(f.sig) - 1):
@@ -181,6 +183,27 @@ class FileTranslator:
         text = self.rw.render_file()
         text = self._pp_pass(text)
         return text
+
+    def _device_copyable_specializations(self) -> None:
+        f = self.f
+        depth = 0
+        for p in range(len(f.sig)):
+            t = f.t(p)
+            if t == "{":
+                depth += 1
+            elif t == "}":
+                depth -= 1
+            elif t in ("struct", "class") and depth == 0 and f.t(p + 1) in self.proj.device_copyable \
+                    and f.t(p - 1) != "template" and f.t(p - 1) != ">":
+                q = p + 2
+                while q < len(f.sig) and f.t(q) not in ("{", ";"):
+                    q += 1
+                if q < len(f.sig) and f.t(q) == "{":
+                    close = f.close_of(q)
+                    if f.t(close + 1) == ";":
+                        name = f.t(p + 1)
+                        self.rw.insert_after(close + 1, "\n// CUDA copies kernel arguments bytewise; so does SYCL for this type\n"
+                                                        f"template <> struct sycl::is_device_copyable<{name}> : std::true_type {{}};")
 
     def _sycl_external(self, p: int) -> None:
         self._decl_prefix(p, "SYCL_EXTERNAL")
@@ -545,6 +568,18 @@ class FileTranslator:
             return p + 3
         if s in ("this_grid", "grid_group") and f.t(p - 1) == "::":
             self.diags.error(f, p, "COOP-GRID", f"cooperative_groups::{s} has no SYCL 2020 equivalent")
+            return p + 1
+        if f.t(p - 1) == "::" and f.is_ident(p - 2) and f.t(p + 1) == "(" and s in proj.implicits and \
+                any(d.qualname.endswith(f"{f.t(p - 2)}::{s}") for d in proj.funcs.get(s, [])):
+            cp = call_parts(f, p)                       # 'ns::helper(...)' needing implicit args
+            if cp and ctx.fn is not None and proj.implicit_of(s):
+                lp, rp, args = cp
+                extra = ", ".join(self._imp_arg(ctx.fn, i) for i in proj.implicit_of(s))
+                k = self._first_default(s)
+                if k is not None and k < len(args):
+                    rw.insert_before(args[k][0], extra + ", ")
+                else:
+                    rw.insert_before(rp, (", " if args else "") + extra)
             return p + 1
         if f.t(p - 1) in (".", "->") or (f.t(p - 1) == "::" and f.t(p - 2) not in ("",)):
             return p + 1
@@ -1409,11 +1444,12 @@ class FileTranslator:
                     base = hdr.split("/")[-1]
                     local = m.group(1) == '"' and (self.f.path.parent / hdr).resolve() in \
                         {u.file.path.resolve() for u in self.proj.units}
-                    if base == "cuComplex.h" and not local:
+                    if base in ("cuComplex.h", "cuda_fp8.h") and not local:
                         if not inserted:
                             out.extend(self._include_lines())
                             inserted = True
-                        out.append('#include "cu2sycl/cucomplex.hpp"')
+                        out.append('#include "cu2sycl/cucomplex.hpp"' if base == "cuComplex.h"
+                                   else '#include "cu2sycl/fp8.hpp"')
                         i = j + 1
                         continue
                     if (base in CUDA_INCLUDES or hdr.startswith("cooperative_groups")) and not local:
@@ -1544,6 +1580,7 @@ def translate_sources(sources: dict[str, str], opts: Options | None = None,
     proj = Project(units, opts, diags)
     proj.user_macros = defined_names(sources) - expanded
     _device_allocs(proj)
+    _device_copyable(proj)
     _kernel_ptrs(proj)
     _ref_params(proj, sources)
     _macro_facts(proj)
@@ -1558,6 +1595,41 @@ def translate_sources(sources: dict[str, str], opts: Options | None = None,
             text = _inline_comments(text, u.file, diags)
         results.append(Result(u.file.path, out_name(u.file.path), text))
     return results, diags
+
+
+def _device_copyable(proj: Project) -> None:
+    """Classes passed to kernels by value that declare a destructor or copy
+    operations are not trivially copyable, so SYCL rejects them as kernel
+    arguments; CUDA copies kernel arguments bytewise regardless.  They get a
+    sycl::is_device_copyable specialization (emitted after the class)."""
+    need: set[str] = set()
+    for fns in proj.funcs.values():
+        for k in fns:
+            if not (k.is_kernel and k.body):
+                continue
+            f = k.file
+            for a, b in k.param_ranges():
+                toks = [f.t(x) for x in range(a, b)]
+                if any(t in ("*", "&", "<", "[") for t in toks):
+                    continue
+                name_p = _param_name_pos(f, a, b)
+                if name_p is None or name_p == a:
+                    continue
+                ty = [f.t(x) for x in range(a, name_p) if f.t(x) not in ("const", "struct", "class")]
+                if len(ty) == 1:
+                    need.add(ty[0])
+    # classes with __device__ member functions are meant to travel to the device
+    for fns in proj.funcs.values():
+        for fn in fns:
+            if fn.in_class and fn.is_device_code and "::" in fn.qualname:
+                need.add(fn.qualname.split("::")[-2])
+    found: set[str] = set()
+    for u in proj.units:
+        t = u.file.text
+        for n in need:
+            if re.search(rf"~\s*{n}\s*\(|\b{n}\s*&\s*operator\s*=|\b{n}\s*\(\s*const\s+{n}\s*&", t):
+                found.add(n)
+    proj.device_copyable = found
 
 
 def _kernel_ptrs(proj: Project) -> None:
