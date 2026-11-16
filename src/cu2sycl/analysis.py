@@ -69,6 +69,29 @@ def resolved(p: Path) -> Path:
     return p.resolve()
 
 
+def qualifier(f: SourceFile, p: int) -> str | None:
+    """Name of the scope qualifying the identifier at p ('ns' in 'ns::f',
+    'Cls' in 'Cls<A, B<C>>::f'), or None when p is not qualified."""
+    if f.t(p - 1) != "::":
+        return None
+    q = p - 2
+    if f.t(q) in (">", ">>"):
+        depth = 0
+        while q >= 0:
+            s = f.t(q)
+            if s in (">", ">>"):
+                depth += len(s)
+            elif s == "<":
+                depth -= 1
+                if depth == 0:
+                    break
+            elif s in (";", "{", "}"):
+                return None
+            q -= 1
+        q -= 1
+    return f.t(q) if q >= 0 and f.is_ident(q) else None
+
+
 def _ident(s: str) -> str:
     return re.sub(r"\W", "_", s)
 
@@ -162,8 +185,8 @@ class Project:
                 if s in ("tiled_partition", "thread_block_tile", "coalesced_threads"):
                     ff.uses_sg = True
                 continue
-            if prev == "::" and f.is_ident(p - 2) and f.t(p + 1) == "(" and s in self.device_names and \
-                    any(d.qualname.endswith(f"{f.t(p - 2)}::{s}") for d in self.funcs.get(s, [])):
+            if prev == "::" and f.t(p + 1) == "(" and s in self.device_names and qualifier(f, p) and \
+                    any(d.qualname.endswith(f"{qualifier(f, p)}::{s}") for d in self.funcs.get(s, [])):
                 ff.calls.add(s)                       # 'ns::helper(...)'
                 continue
             if prev in (".", "->", "::"):

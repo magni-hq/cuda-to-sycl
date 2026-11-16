@@ -1199,3 +1199,26 @@ def test_pow_of_literals_is_folded_when_exact():
     t = T("#define R23 pow(0.5, 23.0)\n__global__ void k(double *o) { o[0] = R23 * pow(2.0, 10.0) + pow(3.0, 0.5); }\n")
     assert "#define R23 (0x1.0000000000000p-23)" in t.text
     assert "(0x1.0000000000000p+10)" in t.text and "pow(3.0, 0.5)" in t.text or "sycl::pow(3.0, 0.5)" in t.text
+
+
+def test_implicit_item_through_class_template_static_member():
+    # 'Policy<A, B>::reduce(v)' must get the implicit item like 'ns::f(v)'
+    t = T("enum class M { SUM };\n"
+          "template <M m, typename T> struct pol;\n"
+          "template <typename T> struct pol<M::SUM, T> {\n"
+          "  static __device__ T reduce(T v) { return v + __shfl_xor_sync(0xffffffff, v, 1); }\n"
+          "};\n"
+          "template <M m, typename T> __device__ T red(T v) { return pol<m, T>::reduce(v); }\n"
+          "__global__ void k(float *y) { y[threadIdx.x] = red<M::SUM>(y[threadIdx.x]); }\n")
+    assert "pol<m, T>::reduce(v, item)" in t.text
+    assert re.search(r"static T reduce\(T v, const sycl::nd_item<1>& item\)", t.text)
+
+
+def test_qualifier_with_nested_template_args():
+    from cu2sycl.analysis import qualifier
+    from cu2sycl.source import SourceFile
+    f = SourceFile("q.cu", "x = A<B<int>, C>::f(1); y = ns::g(2); z = h(3);")
+    pos = {f.t(i): i for i in range(len(f.toks)) if f.t(i) in ("f", "g", "h")}
+    assert qualifier(f, pos["f"]) == "A"
+    assert qualifier(f, pos["g"]) == "ns"
+    assert qualifier(f, pos["h"]) is None
