@@ -217,6 +217,7 @@ def main(only: str = "", shards: int = 6, rounds: int = 2, build_only: bool = Fa
             ent = {"built": lg["rc"] == 0, "build_log": "" if lg["rc"] == 0 else lg["log"][-3000:]}
             if rr:
                 ent["passed"] = all(hec.passed(x["out"], x["rc"]) for x in rr)
+                ent["rc"] = [x["rc"] for x in rr]
                 ent["timed_out"] = any(x["timed_out"] for x in rr)
                 best = {}
                 for m in (hec.parse_metrics(x["out"]) for x in rr):
@@ -232,7 +233,7 @@ def main(only: str = "", shards: int = 6, rounds: int = 2, build_only: bool = Fa
     names = {b["name"] for b in suite_doc["benchmarks"]}
     res = {"gpu": gpu, "hecbench_commit": suite_doc["hecbench_commit"], "rounds": rounds,
            "benchmarks": [rows[n] for n in sorted(rows) if n in names]}
-    hec.RESULTS.write_text(json.dumps(res, indent=1) + "\n", encoding="utf-8")
+    hec.RESULTS.write_text(json.dumps(res, indent=1) + "\n", encoding="utf-8", newline="\n")
     print(f"wrote {hec.RESULTS}")
     sys.argv = ["hec.py", "report"]
     hec.main()

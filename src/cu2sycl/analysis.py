@@ -80,6 +80,8 @@ class Project:
         self.opts = opts
         self.diags = diags
         self.user_macros: set[str] = set()
+        self.device_allocs: set[str] = set()
+        self.uses_streams = True
         self.funcs: dict[str, list[Function]] = {}
         self.globals: dict[str, GlobalVar] = {}
         self.launches: list[Launch] = []

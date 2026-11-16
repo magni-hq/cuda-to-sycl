@@ -1087,3 +1087,24 @@ def test_match_any_and_mul24():
     t = T("__global__ void k(int *o) { o[0] = __match_any_sync(0xffffffff, o[1]) + __mul24(o[2], 3); }\n")
     assert "cu2sycl::match_any(item.get_sub_group(), o[1])" in t.text
     assert "cu2sycl::mul24(o[2], 3)" in t.text
+
+
+def test_launch_args_reading_host_memory_are_hoisted():
+    t = T("__global__ void k(float f, float *o) { o[threadIdx.x] = f; }\n"
+          "void h(float *factor, float *o, int n) { k<<<1, 32>>>(factor[n], o + n); }\n")
+    assert "auto f_arg = factor[n];" in t.text and "k(f_arg, o + n, item);" in t.text
+
+
+def test_device_memset_and_d2d_copy_do_not_block_without_streams():
+    t = T("int main() { float *a, *b, h[4];\n  cudaMalloc(&a, 16); cudaMalloc(&b, 16);\n"
+          "  cudaMemset(a, 0, 16);\n  cudaMemcpy(b, a, 16, cudaMemcpyDeviceToDevice);\n"
+          "  cudaMemcpy(h, b, 16, cudaMemcpyDeviceToHost); }\n")
+    assert "q.memset(a, 0, 16);" in t.text
+    assert "q.memcpy(b, a, 16);" in t.text
+    assert "q.memcpy(h, b, 16).wait();" in t.text
+
+
+def test_memset_keeps_wait_when_streams_are_used():
+    t = T("int main() { float *a; cudaStream_t s; cudaStreamCreate(&s);\n  cudaMalloc(&a, 16);\n"
+          "  cudaMemset(a, 0, 16); }\n")
+    assert "q.memset(a, 0, 16).wait();" in t.text

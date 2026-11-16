@@ -641,8 +641,13 @@ inline unsigned int brev(unsigned int x) {
 }
 template <class T>
 inline void sincos(T x, T *s, T *c) {
-  *s = sycl::sin(x);
-  *c = sycl::cos(x);
+  T cv;
+  *s = sycl::sincos(x, &cv);   // one fused call, like CUDA's sincosf
+  *c = cv;
+}
+inline void fast_sincos(float x, float *s, float *c) {   // __sincosf
+  *s = sycl::native::sin(x);
+  *c = sycl::native::cos(x);
 }
 inline int float2int_rn(float x) { return (int)sycl::rint(x); }
 inline unsigned int byte_perm(unsigned int x, unsigned int y, unsigned int s) {

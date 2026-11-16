@@ -142,7 +142,7 @@ def cmd_prepare(a) -> None:
             if not (STAGE / d).exists():
                 _copy_dir(hec / d, STAGE / d)
     rev = subprocess.run(["git", "-C", str(hec), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
-    SUITE.write_text(json.dumps({"hecbench_commit": rev, "benchmarks": suite}, indent=1) + "\n", encoding="utf-8")
+    SUITE.write_text(json.dumps({"hecbench_commit": rev, "benchmarks": suite}, indent=1) + "\n", encoding="utf-8", newline="\n")
     print(f"selected {len(suite)} benchmarks (HeCBench {rev[:10]}); staged in {STAGE}")
     cmd_translate(a)
 
@@ -162,10 +162,12 @@ def cmd_translate(a) -> None:
                            env=env, capture_output=True, text=True, timeout=120)
         # keep non-source files (inputs, headers we did not touch) next to the translation
         out.mkdir(parents=True, exist_ok=True)
-        for p in src.iterdir():
-            if p.is_file() and not (out / p.name).exists() and p.suffix not in (".cu", ".cuh") \
+        for p in src.rglob("*"):
+            rel = p.relative_to(src)
+            if p.is_file() and not (out / rel).exists() and p.suffix not in (".cu", ".cuh") \
                     and p.name not in ("Makefile", "CMakeLists.txt"):
-                shutil.copy2(p, out / p.name)
+                (out / rel).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(p, out / rel)
         if r.returncode:
             bad += 1
             print(f"[translate-error] {b['name']}: {r.stderr.strip()[:300]}")
@@ -265,9 +267,34 @@ def higher_is_better(label: str) -> bool:
     return bool(re.search(r"(?i)throughput|bandwidth|gflop|gb/s|gbytes|/s\b|ops", label))
 
 
+FAIL_RE = re.compile(r"(?i)(fail|failed|failure|mismatch|incorrect|wrong)|error opening|cannot be opened|"
+                     r"illegal|aborted|terminate called|segmentation")
+PASS_RE = re.compile(r"(?i)(pass|passed|success|successful|correct|ok)")
+
+
 def passed(out: str, rc: int) -> bool:
-    u = out.upper()
-    return rc == 0 and "PASS" in u and "FAIL" not in u
+    """Stand-alone verdict (used before the CUDA reference is known)."""
+    return rc == 0 and not FAIL_RE.search(out)
+
+
+def verdict(row: dict, v: str) -> bool:
+    """A variant passes when it finishes, reports no failure, exits like the
+    CUDA program, and prints a success line if the CUDA program did."""
+    x, c = row.get(v, {}), row.get("cuda", {})
+    if not x.get("built") or "output" not in x or x.get("timed_out"):
+        return False
+    out = x.get("output", "")
+    if FAIL_RE.search(out):
+        return False
+    rcs = x.get("rc")
+    rc_ref = (c.get("rc") or [0])[0]
+    if rcs is not None and any(r != rc_ref for r in rcs):
+        return False
+    if rcs is None and not x.get("passed") and not PASS_RE.search(out):
+        return False
+    if v != "cuda" and PASS_RE.search(c.get("output", "")) and not PASS_RE.search(out):
+        return False
+    return True
 
 
 # --------------------------------------------------------------------------- report
@@ -290,7 +317,7 @@ def compare(row: dict, base: str, other: str) -> tuple[float | None, str]:
     """(speed ratio other/base, how): from the programs' own timing lines when
     both print matching ones, else from whole-program wall time."""
     b, o = row.get(base, {}), row.get(other, {})
-    if not (b.get("passed") and o.get("passed")):
+    if not (verdict(row, base) and verdict(row, other)):
         return None, ""
     r = ratio(b.get("metrics", {}), o.get("metrics", {}))
     if r is not None:
@@ -315,8 +342,9 @@ def cmd_report(a) -> None:
             st[v] = "no-build"
             if x.get("built"):
                 cnt[v]["build"] += 1
-                st[v] = "PASS" if x.get("passed") else ("TIMEOUT" if x.get("timed_out") else "FAIL")
-                cnt[v]["pass"] += bool(x.get("passed"))
+                ok = verdict(row, v)
+                st[v] = "PASS" if ok else ("TIMEOUT" if x.get("timed_out") else "FAIL")
+                cnt[v]["pass"] += ok
         (a1, h1), (a2, h2), (a3, h3) = compare(row, "cuda", "sycl"), compare(row, "cuda", "cu2sycl"),             compare(row, "sycl", "cu2sycl")
         if a1 and a2 and a3:
             trip.append((row["name"], a1, a2, a3, h3))
@@ -348,7 +376,7 @@ def cmd_report(a) -> None:
     lines += [f"| {t[0]} | {t[3]:.2f} | {t[2]:.2f} |" for t in worst]
     lines += ["", "### All benchmarks", ""] + table
     out = Path(a.output or RESULTS.with_suffix(".md"))
-    out.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    out.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
     print("\n".join(lines[:22]))
 
 

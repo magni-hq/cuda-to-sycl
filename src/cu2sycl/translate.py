@@ -178,11 +178,14 @@ class FileTranslator:
         return text
 
     def _sycl_external(self, p: int) -> None:
+        self._decl_prefix(p, "SYCL_EXTERNAL")
+
+    def _decl_prefix(self, p: int, text: str) -> None:
         f = self.f
         if f.t(p) == "extern" and f.kind(p + 1) is K.STRING:      # extern "C" <here> T f(...)
-            self.rw.insert_after(p + 1, " SYCL_EXTERNAL")
+            self.rw.insert_after(p + 1, " " + text)
         else:
-            self.rw.insert_before(p, "SYCL_EXTERNAL ")
+            self.rw.insert_before(p, text + " ")
 
     def _stray_qualifiers(self) -> None:
         """CUDA execution-space qualifiers the structural passes did not see
@@ -909,13 +912,20 @@ class FileTranslator:
         if name in ("cudaMemcpy", "cudaMemcpyAsync") and n >= 3:
             if name == "cudaMemcpy":
                 q = self._q(ctx)
-                return (lambda r: f"{q}.memcpy({A(r, 0)}, {A(r, 1)}, {A(r, 2)}).wait()"), True
+                kind = f.compact(*args[3]) if n > 3 else ""
+                d2d = kind == "cudaMemcpyDeviceToDevice" or (
+                    kind == "cudaMemcpyDefault" and self._is_device_ptr(args[0]) and self._is_device_ptr(args[1]))
+                # CUDA: device-to-device copies do not block the host
+                wait = "" if d2d and self._no_streams() else ".wait()"
+                return (lambda r: f"{q}.memcpy({A(r, 0)}, {A(r, 1)}, {A(r, 2)}){wait}"), True
             q, _ = self._stream(ctx, f, stream_arg(4))
             return (lambda r: f"{q}.memcpy({A(r, 0)}, {A(r, 1)}, {A(r, 2)})"), True
         if name in ("cudaMemset", "cudaMemsetAsync") and n >= 3:
             if name == "cudaMemset":
                 q = self._q(ctx)
-                return (lambda r: f"{q}.memset({A(r, 0)}, {A(r, 1)}, {A(r, 2)}).wait()"), True
+                # CUDA: memset of device memory does not block the host
+                wait = "" if self._is_device_ptr(args[0]) and self._no_streams() else ".wait()"
+                return (lambda r: f"{q}.memset({A(r, 0)}, {A(r, 1)}, {A(r, 2)}){wait}"), True
             q, _ = self._stream(ctx, f, stream_arg(3))
             return (lambda r: f"{q}.memset({A(r, 0)}, {A(r, 1)}, {A(r, 2)})"), True
         if name in ("cudaMemcpy2D", "cudaMemcpy2DAsync") and n >= 6:
@@ -1005,6 +1015,21 @@ class FileTranslator:
             return None
         self.diags.warn(f, p, "UNSUPPORTED-API", f"CUDA runtime API '{name}' is not translated")
         return None
+
+    def _is_device_ptr(self, rng) -> bool:
+        """Is the pointer argument rooted at a variable allocated with cudaMalloc?"""
+        f = self.f
+        a, b = rng
+        while a < b and f.t(a) in ("(", "&"):
+            a += 1
+        while a < b and f.t(a) == "(" or (a < b and f.t(a) in ("void", "char", "*", ")")):
+            a += 1
+        return a < b and f.is_ident(a) and f.t(a) in self.proj.device_allocs
+
+    def _no_streams(self) -> bool:
+        """Without explicit streams every operation is on the one in-order
+        queue, so dropping a host wait cannot reorder anything."""
+        return not self.proj.uses_streams
 
     def _pointee_type(self, ctx: Ctx, target: str) -> str | None:
         """Best-effort: the declared pointee type of pointer variable `target`."""
@@ -1262,6 +1287,12 @@ class FileTranslator:
             t = f.t(x)
             if t == "(" and f.is_ident(x - 1) and f.t(x - 1) not in ("sizeof",):
                 return True
+            # memory reads (host arrays, pointers, references) happen on the host
+            # at launch time in CUDA: evaluate them before the kernel
+            if t in ("[", "->"):
+                return True
+            if t in ("*", "&") and (x == a or f.t(x - 1) in ("(", ",", "+", "-", "*", "/", "=", "?", ":")):
+                return True
             if t in ("this", "->", "new", "++", "--", "=", "+=", "-="):
                 return True
             if f.is_ident(x) and f.t(x - 1) not in (".", "->", "::") and f.t(x + 1) not in ("::", "(") \
@@ -1429,6 +1460,7 @@ def translate_sources(sources: dict[str, str], opts: Options | None = None,
     units = [parse(f) for f in files]
     proj = Project(units, opts, diags)
     proj.user_macros = defined_names(sources) - expanded
+    _device_allocs(proj)
     _macro_facts(proj)
     proj.run()
     _item_names(proj)
@@ -1441,6 +1473,27 @@ def translate_sources(sources: dict[str, str], opts: Options | None = None,
             text = _inline_comments(text, u.file, diags)
         results.append(Result(u.file.path, out_name(u.file.path), text))
     return results, diags
+
+
+def _device_allocs(proj: Project) -> None:
+    """Names of pointers allocated with cudaMalloc/cudaMallocAsync anywhere in
+    the project, and whether the program uses explicit streams."""
+    names: set[str] = set()
+    streams = False
+    for u in proj.units:
+        f = u.file
+        for p in range(len(f.sig)):
+            t = f.t(p)
+            if t in ("cudaStreamCreate", "cudaStreamCreateWithFlags", "cudaStreamCreateWithPriority"):
+                streams = True
+            if t in ("cudaMalloc", "cudaMallocAsync") and f.t(p + 1) == "(":
+                q = p + 2
+                while f.t(q) in ("(", "void", "*", ")", "&", "reinterpret_cast", "static_cast", "<", ">", "char"):
+                    q += 1
+                if f.is_ident(q) and f.t(q + 1) in (",", ")"):
+                    names.add(f.t(q))
+    proj.device_allocs = names
+    proj.uses_streams = streams
 
 
 def _externals(proj: Project) -> None:

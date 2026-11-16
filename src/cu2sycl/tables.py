@@ -136,7 +136,7 @@ INTRINSICS = {
     "__ldca": "*({0})",
     "__ldcs": "*({0})",
     "sincosf": "cu2sycl::sincos({0}, {1}, {2})",
-    "__sincosf": "cu2sycl::sincos({0}, {1}, {2})",
+    "__sincosf": "cu2sycl::fast_sincos({0}, {1}, {2})",
     "sincos": "cu2sycl::sincos({0}, {1}, {2})",
 }
 
