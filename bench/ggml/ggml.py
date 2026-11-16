@@ -403,7 +403,8 @@ def coverage(llama: Path, cuda_arch: int = CUDA_ARCH) -> None:
     tr = json.loads(rep.read_text())
     # CUDA library headers the translated tree still includes get empty stand-ins
     # so the front-end check reports the uses instead of stopping at the #include
-    for h in ("cublas_v2.h", "cublasLt.h", "cub/cub.cuh", "cuda/iterator", "cuda_fp4.h", "nccl.h"):
+    # (cuBLAS / cuBLASLt / CUB / <cuda/iterator> map to cu2sycl shims)
+    for h in ("cuda_fp4.h", "nccl.h"):
         (WORK / "stubs" / h).parent.mkdir(parents=True, exist_ok=True)
         (WORK / "stubs" / h).write_text("// empty stand-in (cu2sycl ggml study)\n", encoding="utf-8")
     s = scan(llama)

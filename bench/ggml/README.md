@@ -377,4 +377,6 @@ in scope, and the device lambda `load` given an extra `item` argument
 * `harness/`: preludes and host drivers (CUDA and SYCL) for the five kernels
 * `compare.py`: output comparison (f32 and q8_1 blocks)
 * `report.py`: writes `bench/results/ggml.json` and prints the tables above
+* `harness/gemm_check.cu` + `ggml_modal.py::gemm`: ggml's GEMM shapes through cuBLAS vs. the translated `cu2sycl/cublas.hpp` on the GPU
+* cuBLAS / CUB (roadmap 5 and 6): `cublas_v2.h` / `cublasLt.h` map to `cu2sycl/cublas.hpp` (portable tiled GEMM, no Lt matmul) and `<cub/...>` / `<cuda/iterator>` to `cu2sycl/cub.hpp`; the front-end check no longer uses stand-ins for them. cuBLAS errors went from 3,394 to 0 (29,849 → 27,119 total). On an L4 the portable GEMM matches cuBLAS (max abs diff 0.009 for |C| ≤ 176 with f16 inputs) but is 3x slower for f32 and 5–20x slower for f16 than cuBLAS' tensor cores; a oneMath backend is the intended fast path.
 * Translator changes made for this study: `da4951c` (path-resolution cache), `328717f` (`cuda_fp16.h` / `cuda_bf16.h` shim), `90785cc` (implicit item through `Cls<Args>::member()` calls)

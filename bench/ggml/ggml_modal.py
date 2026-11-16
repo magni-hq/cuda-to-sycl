@@ -627,3 +627,53 @@ def run_backends(variants: str = "cuda,cu2sycl", ops: str = "", jobs: int = 8, b
                   f"(sd {row['stddev_ts']:.1f})")
         if "completion" in r:
             print("   completion:", r["completion"]["text"][-400:].replace("\n", " | "))
+# cuBLAS shim check: harness/gemm_check.cu with cuBLAS vs. translated
+# (cu2sycl/cublas.hpp portable GEMM), built and run on the GPU
+
+
+@app.function(gpu=GPU, cpu=8.0, memory=16384, timeout=1800)
+def gemm_run(src_tgz: bytes, iters: int) -> dict:
+    import subprocess
+    import tempfile
+
+    work = pathlib.Path(tempfile.mkdtemp())
+    _untar(src_tgz, work)
+    builds = {"cuda": f"nvcc -O3 -std=c++17 -arch=sm_{SM} -o cuda.bin cuda.cu -lcublas",
+              "cu2sycl": f"clang++ {SYCL_CUDA} -O3 -std=c++17 -Icu2sycl/include -o cu2sycl.bin cu2sycl/gemm_check.cpp"}
+    res = {"gpu": subprocess.run(["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"],
+                                 capture_output=True, text=True).stdout.strip()}
+    for v, cmd in builds.items():
+        r = subprocess.run(["bash", "-c", cmd], cwd=work, capture_output=True, timeout=1200)
+        ent = res[v] = {"build_rc": r.returncode, "build_log": (r.stdout + r.stderr).decode(errors="replace")[-3000:]}
+        if r.returncode:
+            continue
+        d = work / f"run_{v}"
+        d.mkdir()
+        r = subprocess.run([str(work / f"{v}.bin"), str(iters)], cwd=d, capture_output=True, timeout=600)
+        ent["rc"], ent["out"] = r.returncode, (r.stdout + r.stderr).decode(errors="replace")[-3000:]
+        if (d / "out.bin").exists():
+            ent["bin"] = (d / "out.bin").read_bytes()
+    return res
+
+
+@app.local_entrypoint()
+def gemm(iters: int = 20):
+    import array
+    import subprocess
+
+    src = HERE / "harness" / "gemm_check.cu"
+    out = WORK / "gemm" / "cu2sycl"
+    subprocess.run([sys.executable, "-m", "cu2sycl", str(src), "-o", str(out), "-q"], check=True,
+                   cwd=HERE.parents[1], env={**os.environ, "PYTHONPATH": str(HERE.parents[1] / "src")})
+    res = gemm_run.remote(_tar([(src, "cuda.cu"), (out, "cu2sycl")]), iters)
+    print(res["gpu"])
+    for v in ("cuda", "cu2sycl"):
+        e = res[v]
+        print(f"== {v}: build rc={e['build_rc']} run rc={e.get('rc')}\n{e.get('out', e['build_log'])}")
+    summary = {"gpu": res["gpu"], "iters": iters, "cuda": res["cuda"].get("out"), "cu2sycl": res["cu2sycl"].get("out")}
+    if "bin" in res["cuda"] and "bin" in res["cu2sycl"]:
+        a, b = array.array("f", res["cuda"]["bin"]), array.array("f", res["cu2sycl"]["bin"])
+        summary["max_abs_ref"] = max(abs(x) for x in a)
+        summary["max_abs_diff"] = max(abs(x - y) for x, y in zip(a, b)) if len(a) == len(b) else None
+        print(f"max |cuBLAS - cu2sycl| = {summary['max_abs_diff']} (max |C| = {summary['max_abs_ref']})")
+    (WORK / "gemm.json").write_text(json.dumps(summary, indent=1), encoding="utf-8")

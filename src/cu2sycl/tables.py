@@ -51,13 +51,41 @@ TYPE_MAP = {
 DEFAULT_STREAMS = {"0", "0u", "NULL", "nullptr", "cudaStreamDefault", "cudaStreamLegacy",
                    "cudaStreamPerThread", "(cudaStream_t)0", "cudaStream_t(0)", "{}"}
 
-# CUDA headers replaced by a cu2sycl shim header of the same purpose
+# CUDA headers replaced by a cu2sycl shim header of the same purpose.  Keys
+# are matched against the full include path first, then (for keys without a
+# '/') against its last component.
 SHIM_HEADERS = {
     "cuComplex.h": "cucomplex.hpp",
     "cuda_fp8.h": "fp8.hpp",
     "cuda_fp16.h": "fp16.hpp",
     "cuda_bf16.h": "fp16.hpp",
+    "cublas_v2.h": "cublas.hpp",
+    "cublas_api.h": "cublas.hpp",
+    "cublasLt.h": "cublas.hpp",
+    "cub/cub.cuh": "cub.hpp",
+    "cuda/iterator": "cub.hpp",
 }
+# CUB block-level collectives (cu2sycl/cub.hpp).  They need the work-group, so
+# the translator passes the item as an extra trailing constructor argument.
+CUB_BLOCK_CLASSES = {"BlockScan", "BlockReduce", "BlockLoad", "BlockStore"}
+
+# Include-path prefixes whose headers all map to one shim ('<cub/block/block_scan.cuh>').
+SHIM_PREFIXES = {
+    "cub/": "cub.hpp",
+}
+
+
+def shim_header(path: str) -> str | None:
+    """The cu2sycl shim replacing CUDA header *path* (as written in the #include), if any."""
+    if path in SHIM_HEADERS:
+        return SHIM_HEADERS[path]
+    base = path.split("/")[-1]
+    if base in SHIM_HEADERS:          # keys containing '/' never equal a last component
+        return SHIM_HEADERS[base]
+    for pre, shim in SHIM_PREFIXES.items():
+        if path.startswith(pre):
+            return shim
+    return None
 
 CUDA_INCLUDES = {
     "cuda_runtime.h", "cuda.h", "cuda_runtime_api.h", "device_launch_parameters.h",
