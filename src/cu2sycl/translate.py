@@ -10,6 +10,7 @@ from .diagnostics import Diagnostics
 from .lexer import K
 from .parse import Function, GlobalVar, Launch, SharedDecl, TYPE_KEYWORDS, Unit, parse
 from .source import Rewriter, SourceFile
+from .typeinfer import MATH_D, MATH_F, Ty, TypeEnv, _norm_base, float_literal
 from .tables import (ATOMIC_SCOPES, ATOMICS, COMPONENT, CUDA_INCLUDES, DEFAULT_STREAMS, FENCES,
                      INDEX_BUILTINS, INTRINSICS, LEGACY_SHUFFLES, NOOP_APIS, SHUFFLES, STATUS_APIS,
                      TYPE_MAP)
@@ -121,6 +122,7 @@ class Ctx:
     shared_names: set[str] = field(default_factory=set)
     queue: str = "cu2sycl::default_queue()"
     uses_queue: bool = False
+    env: TypeEnv | None = None
 
 
 class FileTranslator:
@@ -278,6 +280,7 @@ class FileTranslator:
         proj = self.proj
         lb, rb = fn.body
         ctx = Ctx(fn, device=True, dims=proj.dims.get(fn.name, 3), item=self.item_name(fn.name))
+        ctx.env = TypeEnv(f, fn.lparen, rb, self._ret_types())
         # shared declarations owned by this function
         own = [sd for sd in self.unit.shared if sd.owner is fn]
         ctx.shared_names = {sd.name for sd in own}
@@ -391,6 +394,15 @@ class FileTranslator:
             end = p + ntok
             prev = f.t(p - 1)
             nxt = f.t(end)
+            wide = False
+            if prev == ")" and (p - 1) in f.match:
+                inner = f.compact(f.match[p - 1] + 1, p - 1)
+                if inner in ("size_t", "long", "long long", "unsigned long", "unsigned long long",
+                             "int64_t", "uint64_t", "ptrdiff_t", "std::size_t", "long int"):
+                    # '(size_t)blockIdx.x * blockDim.x + ...' is computed in 64 bits,
+                    # which is exactly the native size_t global id.
+                    wide = True
+                    prev = f.t(f.match[p - 1] - 1)
             if prev in ("*", "/", "%", "-", ".", "->", "~", "!", ")", "&", "<<", ">>") or \
                nxt in ("*", "/", "%", "[", "(", ".", "->", "++", "--"):
                 continue
@@ -402,7 +414,7 @@ class FileTranslator:
             dim = ctx.dims - 1 - c
             meth = "get_global_range" if kind == "grange" else "get_global_id"
             e = f"{ctx.item}.{meth}({dim})"
-            return end, (f"unsigned({e})" if self.opts.index_type == "faithful" else e)
+            return end, (f"unsigned({e})" if self.opts.index_type == "faithful" and not wide else e)
         return None
 
     def _device_token(self, ctx: Ctx, p: int) -> int:
@@ -485,6 +497,10 @@ class FileTranslator:
         if s in ("min", "max") and f.t(p - 1) != "::" and len(args) == 2:
             rw.replace(p, p + 1, f"cu2sycl::{s}")
             return lp
+        if (s in MATH_F or s in MATH_D) and f.t(p - 1) != "::" and ctx.env is not None \
+                and s not in proj.device_names and args:
+            self._math(ctx, p, s, lp, rp, args)
+            return lp
         if s == "printf" and f.t(p - 1) != "::":
             rw.replace(p, p + 1, "sycl::ext::oneapi::experimental::printf")
             return lp
@@ -497,6 +513,53 @@ class FileTranslator:
         if s.startswith("cuda") and s not in TYPE_MAP:
             self.diags.warn(f, p, "DEVICE-API", f"CUDA runtime call '{s}' in device code is not supported")
         return lp
+
+    def _ret_types(self) -> dict[str, Ty]:
+        if not hasattr(self.proj, "ret_types"):
+            rt: dict[str, Ty] = {}
+            for name, fns in self.proj.funcs.items():
+                for fn in fns:
+                    ff = fn.file
+                    toks = [ff.t(x) for x in range(fn.spec_start, fn.name_p)
+                            if ff.t(x) not in ("inline", "static", "__forceinline__", "__device__",
+                                               "__host__", "__global__", "__inline__", "constexpr")]
+                    ptr = toks.count("*")
+                    base = _norm_base([t for t in toks if t != "*"])
+                    if base:
+                        rt[name] = Ty(base, ptr)
+            self.proj.ret_types = rt
+        return self.proj.ret_types
+
+    def _math(self, ctx: Ctx, p: int, s: str, lp: int, rp: int, args) -> None:
+        """expf(x) -> sycl::exp(x) when all argument types are provably right."""
+        f = self.f
+        if s in ("ldexp", "ldexpf"):
+            return
+        want = "float" if s in MATH_F else None
+        base = MATH_F.get(s) or MATH_D[s]
+        kinds = []
+        lits = {}
+        for i, (a, b) in enumerate(args):
+            if b - a == 1 and f.kind(a) is K.NUMBER and re.fullmatch(r"\d+", f.t(a)):
+                lits[i] = f.t(a)
+                continue
+            t = ctx.env.infer(a, b)
+            if t is None or t.scalar_kind not in ("float", "double"):
+                return
+            kinds.append(t.scalar_kind)
+        if want is None:
+            if len(set(kinds)) != 1:
+                return
+            want = kinds[0]
+        elif any(k != "float" for k in kinds):
+            return
+
+        def gen(r):
+            parts = []
+            for i, (a, b) in enumerate(args):
+                parts.append(float_literal(lits[i], want) if i in lits else r(a, b))
+            return f"sycl::{base}({', '.join(parts)})"
+        self.rw.replace(p, rp + 1, gen)
 
     def _inside_brackets(self, x: int, a: int, b: int) -> bool:
         f = self.f
