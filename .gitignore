@@ -8,3 +8,4 @@ bench/results/raw/
 *.o
 *.out
 a.exe
+tests/_build/

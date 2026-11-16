@@ -1,0 +1,4325 @@
+{
+ "meta": {
+  "backend": "modal",
+  "repeats": 3,
+  "scale_desc": "1 (manifest default)",
+  "warmup_iters": 2,
+  "timed_iters": 10,
+  "timestamp": "2026-11-15T20:52:59",
+  "host_python": "3.10.9",
+  "gpu": "NVIDIA L4",
+  "gpu_query": "NVIDIA L4, 8.9, 610.57.04, 23034 MiB, 2040 MHz",
+  "modal_call_wall_s": 224.4,
+  "remote_job_wall_s": 215.975,
+  "toolchain": "NVIDIA L4, 8.9, 610.57.04\nBuild cuda_12.9.r12.9/compiler.36037853_0\nDPC++ compiler 7.2.0 build based on:\ndpct version 21.0.0. Codebase:(1bf0129453c284110ac35fe59e3f9a38c1e3d110). clang version 21.0.0\n[cuda:gpu] NVIDIA CUDA BACKEND, NVIDIA L4 8.9 [CUDA 13.3]",
+  "total_wall_s": 255.6
+ },
+ "variants": [
+  "cuda",
+  "cu2sycl",
+  "cu2sycl-fast",
+  "syclomatic",
+  "handwritten"
+ ],
+ "kernels": [
+  "vector_add",
+  "saxpy_streams",
+  "reduction",
+  "matmul_tiled",
+  "transpose",
+  "histogram",
+  "stencil2d",
+  "softmax_rows",
+  "nbody",
+  "scan",
+  "spmv_csr",
+  "atomics_misc"
+ ],
+ "summary": {
+  "cuda": {
+   "kernels": 12,
+   "translated": 12,
+   "compiled": 12,
+   "passed": 12,
+   "geomean_speedup_vs_handwritten": 1.111214901782228,
+   "n_vs_handwritten": 12,
+   "geomean_speedup_vs_cuda": 1.0,
+   "n_vs_cuda": 12,
+   "mean_translate_s": null,
+   "total_diagnostics": null,
+   "total_loc": 1576,
+   "total_helper_refs": 0,
+   "total_helper_includes": 0
+  },
+  "cu2sycl": {
+   "kernels": 12,
+   "translated": 12,
+   "compiled": 12,
+   "passed": 12,
+   "geomean_speedup_vs_handwritten": 1.0591092128354958,
+   "n_vs_handwritten": 12,
+   "geomean_speedup_vs_cuda": 0.9531092600871691,
+   "n_vs_cuda": 12,
+   "mean_translate_s": 0.8530583333333334,
+   "total_diagnostics": 1,
+   "total_loc": 1739,
+   "total_helper_refs": 186,
+   "total_helper_includes": 12
+  },
+  "cu2sycl-fast": {
+   "kernels": 12,
+   "translated": 12,
+   "compiled": 12,
+   "passed": 12,
+   "geomean_speedup_vs_handwritten": 1.0626792748893397,
+   "n_vs_handwritten": 12,
+   "geomean_speedup_vs_cuda": 0.9563220158269619,
+   "n_vs_cuda": 12,
+   "mean_translate_s": 0.9795916666666666,
+   "total_diagnostics": 1,
+   "total_loc": 1739,
+   "total_helper_refs": 183,
+   "total_helper_includes": 12
+  },
+  "syclomatic": {
+   "kernels": 12,
+   "translated": 12,
+   "compiled": 12,
+   "passed": 12,
+   "geomean_speedup_vs_handwritten": 1.0379992195952545,
+   "n_vs_handwritten": 12,
+   "geomean_speedup_vs_cuda": 0.9341120407316837,
+   "n_vs_cuda": 12,
+   "mean_translate_s": 2.5905,
+   "total_diagnostics": 101,
+   "total_loc": 2054,
+   "total_helper_refs": 184,
+   "total_helper_includes": 12
+  },
+  "handwritten": {
+   "kernels": 12,
+   "translated": 12,
+   "compiled": 12,
+   "passed": 12,
+   "geomean_speedup_vs_handwritten": 1.0,
+   "n_vs_handwritten": 12,
+   "geomean_speedup_vs_cuda": 0.8999159374088168,
+   "n_vs_cuda": 12,
+   "mean_translate_s": null,
+   "total_diagnostics": null,
+   "total_loc": 1318,
+   "total_helper_refs": 0,
+   "total_helper_includes": 0
+  }
+ },
+ "records": [
+  {
+   "kernel": "atomics_misc",
+   "variant": "syclomatic",
+   "job": "syclomatic/atomics_misc",
+   "translate": {
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 2.737,
+    "diagnostics": 7,
+    "error": null,
+    "log_tail": " You may need to rewrite the program logic consuming the error code.\n  209 |     CUDA_CHECK(cudaEventRecord(start));\n      |                ^\n/tmp/cu2sycl_job_aujr3s7k/jobs/syclomatic/atomics_misc/atomics_misc.cu:211:16: warning: DPCT1024:5: The original code returned the error code that was further consumed by the program logic. This original code was replaced with 0. You may need to rewrite the program logic consuming the error code.\n  211 |     CUDA_CHECK(cudaEventRecord(stop));\n      |                ^\n/tmp/cu2sycl_job_aujr3s7k/jobs/syclomatic/atomics_misc/atomics_misc.cu:217:14: warning: DPCT1010:6: SYCL uses exceptions to report errors and does not use the error codes. The cudaGetLastError function call was replaced with 0. You need to rewrite this code.\n  217 |   CUDA_CHECK(cudaGetLastError());\n      |              ^\n\nNOTE: Could not auto-detect compilation database for file 'atomics_misc.cu' in '/tmp/cu2sycl_job_aujr3s7k/jobs/syclomatic/atomics_misc' or any parent directory.\nParsing: /tmp/cu2sycl_job_aujr3s7k/jobs/syclomatic/atomics_misc/atomics_misc.cu\nAnalyzing: /tmp/cu2sycl_job_aujr3s7k/jobs/syclomatic/atomics_misc/atomics_misc.cu\nMigrating: /tmp/cu2sycl_job_aujr3s7k/jobs/syclomatic/atomics_misc/atomics_misc.cu\nProcessed 1 file(s) in -in-root folder \"/tmp/cu2sycl_job_aujr3s7k/jobs/syclomatic/atomics_misc\"\n\nSee Diagnostics Reference to resolve warnings and complete the migration:\nhttps://oneapi-src.github.io/SYCLomatic/dev_guide/reference/diagnostics-reference.html\n"
+   },
+   "generated_file": "syclomatic/atomics_misc/c2s_out/atomics_misc.dp.cpp",
+   "code": {
+    "loc": 314,
+    "helper_refs": 32,
+    "helper_includes": 1
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 13.88,
+    "cmd": "/opt/dpcpp/bin/clang++ -fsycl -fsycl-targets=nvptx64-nvidia-cuda --cuda-path=/usr/local/cuda -Xsycl-target-backend --offload-arch=sm_89 -O3 -std=c++17 -I/opt/syclomatic/include -Wno-deprecated-declarations c2s_out/atomics_misc.dp.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     1.8698,
+     1.8795,
+     1.8739
+    ],
+    "time_ms": 1.8739,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.412,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 1.8698,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.412,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 1.8795,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.439,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 1.8739,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 1.7187683440952026,
+   "speedup_vs_cuda": 0.9584823096216447
+  },
+  {
+   "kernel": "histogram",
+   "variant": "syclomatic",
+   "job": "syclomatic/histogram",
+   "translate": {
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 2.731,
+    "diagnostics": 8,
+    "error": null,
+    "log_tail": "that was further consumed by the program logic. This original code was replaced with 0. You may need to rewrite the program logic consuming the error code.\n  107 |     CUDA_CHECK(cudaEventRecord(stop));\n      |                ^\n/tmp/cu2sycl_job_aujr3s7k/jobs/syclomatic/histogram/histogram.cu:113:14: warning: DPCT1010:6: SYCL uses exceptions to report errors and does not use the error codes. The cudaGetLastError function call was replaced with 0. You need to rewrite this code.\n  113 |   CUDA_CHECK(cudaGetLastError());\n      |              ^\n/tmp/cu2sycl_job_aujr3s7k/jobs/syclomatic/histogram/histogram.cu:37:27: warning: DPCT1101:7: 'NUM_BINS' expression was replaced with a value. Modify the code to use the original expression, provided in comments, if it is correct.\n   37 |   __shared__ unsigned int sHist[NUM_BINS];\n      |                           ^\n\nNOTE: Could not auto-detect compilation database for file 'histogram.cu' in '/tmp/cu2sycl_job_aujr3s7k/jobs/syclomatic/histogram' or any parent directory.\nParsing: /tmp/cu2sycl_job_aujr3s7k/jobs/syclomatic/histogram/histogram.cu\nAnalyzing: /tmp/cu2sycl_job_aujr3s7k/jobs/syclomatic/histogram/histogram.cu\nMigrating: /tmp/cu2sycl_job_aujr3s7k/jobs/syclomatic/histogram/histogram.cu\nProcessed 1 file(s) in -in-root folder \"/tmp/cu2sycl_job_aujr3s7k/jobs/syclomatic/histogram\"\n\nSee Diagnostics Reference to resolve warnings and complete the migration:\nhttps://oneapi-src.github.io/SYCLomatic/dev_guide/reference/diagnostics-reference.html\n"
+   },
+   "generated_file": "syclomatic/histogram/c2s_out/histogram.dp.cpp",
+   "code": {
+    "loc": 149,
+    "helper_refs": 19,
+    "helper_includes": 1
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 12.665,
+    "cmd": "/opt/dpcpp/bin/clang++ -fsycl -fsycl-targets=nvptx64-nvidia-cuda --cuda-path=/usr/local/cuda -Xsycl-target-backend --offload-arch=sm_89 -O3 -std=c++17 -I/opt/syclomatic/include -Wno-deprecated-declarations c2s_out/histogram.dp.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     1.1674,
+     1.1684,
+     1.1699
+    ],
+    "time_ms": 1.1684,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.919,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 1.1674,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.853,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 1.1684,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.866,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 1.1699,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 0.9409448818897637,
+   "speedup_vs_cuda": 0.934269085929476
+  },
+  {
+   "kernel": "matmul_tiled",
+   "variant": "syclomatic",
+   "job": "syclomatic/matmul_tiled",
+   "translate": {
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 2.698,
+    "diagnostics": 17,
+    "error": null,
+    "log_tail": "8: SYCL uses exceptions to report errors and does not use the error codes. The cudaGetLastError function call was replaced with 0. You need to rewrite this code.\n  102 |   CUDA_CHECK(cudaGetLastError());\n      |              ^\n/tmp/cu2sycl_job_aujr3s7k/jobs/syclomatic/matmul_tiled/matmul_tiled.cu:38:20: warning: DPCT1101:9: 'TILE' expression was replaced with a value. Modify the code to use the original expression, provided in comments, if it is correct.\n   38 |   __shared__ float As[TILE][TILE];\n      |                    ^\n/tmp/cu2sycl_job_aujr3s7k/jobs/syclomatic/matmul_tiled/matmul_tiled.cu:39:20: warning: DPCT1101:11: 'TILE' expression was replaced with a value. Modify the code to use the original expression, provided in comments, if it is correct.\n   39 |   __shared__ float Bs[TILE][TILE];\n      |                    ^\n\nNOTE: Could not auto-detect compilation database for file 'matmul_tiled.cu' in '/tmp/cu2sycl_job_aujr3s7k/jobs/syclomatic/matmul_tiled' or any parent directory.\nParsing: /tmp/cu2sycl_job_aujr3s7k/jobs/syclomatic/matmul_tiled/matmul_tiled.cu\nAnalyzing: /tmp/cu2sycl_job_aujr3s7k/jobs/syclomatic/matmul_tiled/matmul_tiled.cu\nMigrating: /tmp/cu2sycl_job_aujr3s7k/jobs/syclomatic/matmul_tiled/matmul_tiled.cu\nProcessed 1 file(s) in -in-root folder \"/tmp/cu2sycl_job_aujr3s7k/jobs/syclomatic/matmul_tiled\"\n\nSee Diagnostics Reference to resolve warnings and complete the migration:\nhttps://oneapi-src.github.io/SYCLomatic/dev_guide/reference/diagnostics-reference.html\n"
+   },
+   "generated_file": "syclomatic/matmul_tiled/c2s_out/matmul_tiled.dp.cpp",
+   "code": {
+    "loc": 139,
+    "helper_refs": 13,
+    "helper_includes": 1
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 12.746,
+    "cmd": "/opt/dpcpp/bin/clang++ -fsycl -fsycl-targets=nvptx64-nvidia-cuda --cuda-path=/usr/local/cuda -Xsycl-target-backend --offload-arch=sm_89 -O3 -std=c++17 -I/opt/syclomatic/include -Wno-deprecated-declarations c2s_out/matmul_tiled.dp.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     10.8365,
+     10.9041,
+     10.7807
+    ],
+    "time_ms": 10.8365,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.405,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 10.8365,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.47,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 10.9041,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.467,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 10.7807,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 1.0097817561020626,
+   "speedup_vs_cuda": 0.7158492133068796
+  },
+  {
+   "kernel": "nbody",
+   "variant": "syclomatic",
+   "job": "syclomatic/nbody",
+   "translate": {
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 2.736,
+    "diagnostics": 10,
+    "error": null,
+    "log_tail": "ode that was further consumed by the program logic. This original code was replaced with 0. You may need to rewrite the program logic consuming the error code.\n  127 |     CUDA_CHECK(cudaEventRecord(start));\n      |                ^\n/tmp/cu2sycl_job_aujr3s7k/jobs/syclomatic/nbody/nbody.cu:129:16: warning: DPCT1024:8: The original code returned the error code that was further consumed by the program logic. This original code was replaced with 0. You may need to rewrite the program logic consuming the error code.\n  129 |     CUDA_CHECK(cudaEventRecord(stop));\n      |                ^\n/tmp/cu2sycl_job_aujr3s7k/jobs/syclomatic/nbody/nbody.cu:135:14: warning: DPCT1010:9: SYCL uses exceptions to report errors and does not use the error codes. The cudaGetLastError function call was replaced with 0. You need to rewrite this code.\n  135 |   CUDA_CHECK(cudaGetLastError());\n      |              ^\n\nNOTE: Could not auto-detect compilation database for file 'nbody.cu' in '/tmp/cu2sycl_job_aujr3s7k/jobs/syclomatic/nbody' or any parent directory.\nParsing: /tmp/cu2sycl_job_aujr3s7k/jobs/syclomatic/nbody/nbody.cu\nAnalyzing: /tmp/cu2sycl_job_aujr3s7k/jobs/syclomatic/nbody/nbody.cu\nMigrating: /tmp/cu2sycl_job_aujr3s7k/jobs/syclomatic/nbody/nbody.cu\nProcessed 1 file(s) in -in-root folder \"/tmp/cu2sycl_job_aujr3s7k/jobs/syclomatic/nbody\"\n\nSee Diagnostics Reference to resolve warnings and complete the migration:\nhttps://oneapi-src.github.io/SYCLomatic/dev_guide/reference/diagnostics-reference.html\n"
+   },
+   "generated_file": "syclomatic/nbody/c2s_out/nbody.dp.cpp",
+   "code": {
+    "loc": 208,
+    "helper_refs": 12,
+    "helper_includes": 1
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 12.776,
+    "cmd": "/opt/dpcpp/bin/clang++ -fsycl -fsycl-targets=nvptx64-nvidia-cuda --cuda-path=/usr/local/cuda -Xsycl-target-backend --offload-arch=sm_89 -O3 -std=c++17 -I/opt/syclomatic/include -Wno-deprecated-declarations c2s_out/nbody.dp.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     0.8151,
+     0.8212,
+     0.8218
+    ],
+    "time_ms": 0.8212,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.302,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 0.8151,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.292,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 0.8212,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.297,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 0.8218,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 1.3110082805650267,
+   "speedup_vs_cuda": 0.8996590355577204
+  },
+  {
+   "kernel": "reduction",
+   "variant": "syclomatic",
+   "job": "syclomatic/reduction",
+   "translate": {
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 2.727,
+    "diagnostics": 6,
+    "error": null,
+    "log_tail": "This original code was replaced with 0. You may need to rewrite the program logic consuming the error code.\n  108 |     CUDA_CHECK(cudaEventRecord(start));\n      |                ^\n/tmp/cu2sycl_job_aujr3s7k/jobs/syclomatic/reduction/reduction.cu:110:16: warning: DPCT1024:4: The original code returned the error code that was further consumed by the program logic. This original code was replaced with 0. You may need to rewrite the program logic consuming the error code.\n  110 |     CUDA_CHECK(cudaEventRecord(stop));\n      |                ^\n/tmp/cu2sycl_job_aujr3s7k/jobs/syclomatic/reduction/reduction.cu:116:14: warning: DPCT1010:5: SYCL uses exceptions to report errors and does not use the error codes. The cudaGetLastError function call was replaced with 0. You need to rewrite this code.\n  116 |   CUDA_CHECK(cudaGetLastError());\n      |              ^\n\nNOTE: Could not auto-detect compilation database for file 'reduction.cu' in '/tmp/cu2sycl_job_aujr3s7k/jobs/syclomatic/reduction' or any parent directory.\nParsing: /tmp/cu2sycl_job_aujr3s7k/jobs/syclomatic/reduction/reduction.cu\nAnalyzing: /tmp/cu2sycl_job_aujr3s7k/jobs/syclomatic/reduction/reduction.cu\nMigrating: /tmp/cu2sycl_job_aujr3s7k/jobs/syclomatic/reduction/reduction.cu\nProcessed 1 file(s) in -in-root folder \"/tmp/cu2sycl_job_aujr3s7k/jobs/syclomatic/reduction\"\n\nSee Diagnostics Reference to resolve warnings and complete the migration:\nhttps://oneapi-src.github.io/SYCLomatic/dev_guide/reference/diagnostics-reference.html\n"
+   },
+   "generated_file": "syclomatic/reduction/c2s_out/reduction.dp.cpp",
+   "code": {
+    "loc": 144,
+    "helper_refs": 14,
+    "helper_includes": 1
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 12.99,
+    "cmd": "/opt/dpcpp/bin/clang++ -fsycl -fsycl-targets=nvptx64-nvidia-cuda --cuda-path=/usr/local/cuda -Xsycl-target-backend --offload-arch=sm_89 -O3 -std=c++17 -I/opt/syclomatic/include -Wno-deprecated-declarations c2s_out/reduction.dp.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     1.1018,
+     1.1008,
+     1.1028
+    ],
+    "time_ms": 1.1018,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.46,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 1.1018,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.448,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 1.1008,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.467,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 1.1028,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 0.9539843891813397,
+   "speedup_vs_cuda": 0.9484479941913233
+  },
+  {
+   "kernel": "saxpy_streams",
+   "variant": "syclomatic",
+   "job": "syclomatic/saxpy_streams",
+   "translate": {
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 2.686,
+    "diagnostics": 7,
+    "error": null,
+    "log_tail": "h_out + off, d_out + off, cb, cudaMemcpyDeviceToHost, st));\n      |       ^\n/tmp/cu2sycl_job_aujr3s7k/jobs/syclomatic/saxpy_streams/saxpy_streams.cu:104:16: warning: DPCT1024:5: The original code returned the error code that was further consumed by the program logic. This original code was replaced with 0. You may need to rewrite the program logic consuming the error code.\n  104 |     CUDA_CHECK(cudaEventRecord(start, 0));\n      |                ^\n/tmp/cu2sycl_job_aujr3s7k/jobs/syclomatic/saxpy_streams/saxpy_streams.cu:106:16: warning: DPCT1024:6: The original code returned the error code that was further consumed by the program logic. This original code was replaced with 0. You may need to rewrite the program logic consuming the error code.\n  106 |     CUDA_CHECK(cudaEventRecord(stop, 0));\n      |                ^\n\nNOTE: Could not auto-detect compilation database for file 'saxpy_streams.cu' in '/tmp/cu2sycl_job_aujr3s7k/jobs/syclomatic/saxpy_streams' or any parent directory.\nParsing: /tmp/cu2sycl_job_aujr3s7k/jobs/syclomatic/saxpy_streams/saxpy_streams.cu\nAnalyzing: /tmp/cu2sycl_job_aujr3s7k/jobs/syclomatic/saxpy_streams/saxpy_streams.cu\nMigrating: /tmp/cu2sycl_job_aujr3s7k/jobs/syclomatic/saxpy_streams/saxpy_streams.cu\nProcessed 1 file(s) in -in-root folder \"/tmp/cu2sycl_job_aujr3s7k/jobs/syclomatic/saxpy_streams\"\n\nSee Diagnostics Reference to resolve warnings and complete the migration:\nhttps://oneapi-src.github.io/SYCLomatic/dev_guide/reference/diagnostics-reference.html\n"
+   },
+   "generated_file": "syclomatic/saxpy_streams/c2s_out/saxpy_streams.dp.cpp",
+   "code": {
+    "loc": 141,
+    "helper_refs": 13,
+    "helper_includes": 1
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 12.663,
+    "cmd": "/opt/dpcpp/bin/clang++ -fsycl -fsycl-targets=nvptx64-nvidia-cuda --cuda-path=/usr/local/cuda -Xsycl-target-backend --offload-arch=sm_89 -O3 -std=c++17 -I/opt/syclomatic/include -Wno-deprecated-declarations c2s_out/saxpy_streams.dp.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     12.907,
+     12.8978,
+     12.8691
+    ],
+    "time_ms": 12.8978,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.544,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 12.907,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.557,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 12.8978,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.545,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 12.8691,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 0.9803377320163128,
+   "speedup_vs_cuda": 0.9852300392314969
+  },
+  {
+   "kernel": "scan",
+   "variant": "syclomatic",
+   "job": "syclomatic/scan",
+   "translate": {
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 2.54,
+    "diagnostics": 11,
+    "error": null,
+    "log_tail": "79:16: warning: DPCT1024:7: The original code returned the error code that was further consumed by the program logic. This original code was replaced with 0. You may need to rewrite the program logic consuming the error code.\n  179 |     CUDA_CHECK(cudaEventRecord(stop));\n      |                ^\n/tmp/cu2sycl_job_aujr3s7k/jobs/syclomatic/scan/scan.cu:185:14: warning: DPCT1010:8: SYCL uses exceptions to report errors and does not use the error codes. The cudaGetLastError function call was replaced with 0. You need to rewrite this code.\n  185 |   CUDA_CHECK(cudaGetLastError());\n      |              ^\n/tmp/cu2sycl_job_aujr3s7k/jobs/syclomatic/scan/scan.cu:76:23: warning: DPCT1101:9: 'TILE_ELEMS' expression was replaced with a value. Modify the code to use the original expression, provided in comments, if it is correct.\n   76 |   __shared__ unsigned tile[TILE_ELEMS];\n      |                       ^\n\nNOTE: Could not auto-detect compilation database for file 'scan.cu' in '/tmp/cu2sycl_job_aujr3s7k/jobs/syclomatic/scan' or any parent directory.\nParsing: /tmp/cu2sycl_job_aujr3s7k/jobs/syclomatic/scan/scan.cu\nAnalyzing: /tmp/cu2sycl_job_aujr3s7k/jobs/syclomatic/scan/scan.cu\nMigrating: /tmp/cu2sycl_job_aujr3s7k/jobs/syclomatic/scan/scan.cu\nProcessed 1 file(s) in -in-root folder \"/tmp/cu2sycl_job_aujr3s7k/jobs/syclomatic/scan\"\n\nSee Diagnostics Reference to resolve warnings and complete the migration:\nhttps://oneapi-src.github.io/SYCLomatic/dev_guide/reference/diagnostics-reference.html\n"
+   },
+   "generated_file": "syclomatic/scan/c2s_out/scan.dp.cpp",
+   "code": {
+    "loc": 233,
+    "helper_refs": 14,
+    "helper_includes": 1
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 12.847,
+    "cmd": "/opt/dpcpp/bin/clang++ -fsycl -fsycl-targets=nvptx64-nvidia-cuda --cuda-path=/usr/local/cuda -Xsycl-target-backend --offload-arch=sm_89 -O3 -std=c++17 -I/opt/syclomatic/include -Wno-deprecated-declarations c2s_out/scan.dp.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     4.6438,
+     4.6479,
+     4.6495
+    ],
+    "time_ms": 4.6479,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.69,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 4.6438,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.722,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 4.6479,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.946,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 4.6495,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 0.9886400309817338,
+   "speedup_vs_cuda": 0.9852406463133888
+  },
+  {
+   "kernel": "softmax_rows",
+   "variant": "syclomatic",
+   "job": "syclomatic/softmax_rows",
+   "translate": {
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 2.429,
+    "diagnostics": 5,
+    "error": null,
+    "log_tail": " You may need to rewrite the program logic consuming the error code.\n  105 |     CUDA_CHECK(cudaEventRecord(start));\n      |                ^\n/tmp/cu2sycl_job_aujr3s7k/jobs/syclomatic/softmax_rows/softmax_rows.cu:107:16: warning: DPCT1024:3: The original code returned the error code that was further consumed by the program logic. This original code was replaced with 0. You may need to rewrite the program logic consuming the error code.\n  107 |     CUDA_CHECK(cudaEventRecord(stop));\n      |                ^\n/tmp/cu2sycl_job_aujr3s7k/jobs/syclomatic/softmax_rows/softmax_rows.cu:113:14: warning: DPCT1010:4: SYCL uses exceptions to report errors and does not use the error codes. The cudaGetLastError function call was replaced with 0. You need to rewrite this code.\n  113 |   CUDA_CHECK(cudaGetLastError());\n      |              ^\n\nNOTE: Could not auto-detect compilation database for file 'softmax_rows.cu' in '/tmp/cu2sycl_job_aujr3s7k/jobs/syclomatic/softmax_rows' or any parent directory.\nParsing: /tmp/cu2sycl_job_aujr3s7k/jobs/syclomatic/softmax_rows/softmax_rows.cu\nAnalyzing: /tmp/cu2sycl_job_aujr3s7k/jobs/syclomatic/softmax_rows/softmax_rows.cu\nMigrating: /tmp/cu2sycl_job_aujr3s7k/jobs/syclomatic/softmax_rows/softmax_rows.cu\nProcessed 1 file(s) in -in-root folder \"/tmp/cu2sycl_job_aujr3s7k/jobs/syclomatic/softmax_rows\"\n\nSee Diagnostics Reference to resolve warnings and complete the migration:\nhttps://oneapi-src.github.io/SYCLomatic/dev_guide/reference/diagnostics-reference.html\n"
+   },
+   "generated_file": "syclomatic/softmax_rows/c2s_out/softmax_rows.dp.cpp",
+   "code": {
+    "loc": 169,
+    "helper_refs": 12,
+    "helper_includes": 1
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 12.504,
+    "cmd": "/opt/dpcpp/bin/clang++ -fsycl -fsycl-targets=nvptx64-nvidia-cuda --cuda-path=/usr/local/cuda -Xsycl-target-backend --offload-arch=sm_89 -O3 -std=c++17 -I/opt/syclomatic/include -Wno-deprecated-declarations c2s_out/softmax_rows.dp.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     0.6717,
+     0.6717,
+     0.6743
+    ],
+    "time_ms": 0.6717,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.695,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 0.6717,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.684,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 0.6717,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.685,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 0.6743,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 0.8585678130117612,
+   "speedup_vs_cuda": 0.8545481613815691
+  },
+  {
+   "kernel": "spmv_csr",
+   "variant": "syclomatic",
+   "job": "syclomatic/spmv_csr",
+   "translate": {
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 2.503,
+    "diagnostics": 8,
+    "error": null,
+    "log_tail": "ogram logic. This original code was replaced with 0. You may need to rewrite the program logic consuming the error code.\n  106 |     CUDA_CHECK(cudaEventRecord(start));\n      |                ^\n/tmp/cu2sycl_job_aujr3s7k/jobs/syclomatic/spmv_csr/spmv_csr.cu:108:16: warning: DPCT1024:6: The original code returned the error code that was further consumed by the program logic. This original code was replaced with 0. You may need to rewrite the program logic consuming the error code.\n  108 |     CUDA_CHECK(cudaEventRecord(stop));\n      |                ^\n/tmp/cu2sycl_job_aujr3s7k/jobs/syclomatic/spmv_csr/spmv_csr.cu:114:14: warning: DPCT1010:7: SYCL uses exceptions to report errors and does not use the error codes. The cudaGetLastError function call was replaced with 0. You need to rewrite this code.\n  114 |   CUDA_CHECK(cudaGetLastError());\n      |              ^\n\nNOTE: Could not auto-detect compilation database for file 'spmv_csr.cu' in '/tmp/cu2sycl_job_aujr3s7k/jobs/syclomatic/spmv_csr' or any parent directory.\nParsing: /tmp/cu2sycl_job_aujr3s7k/jobs/syclomatic/spmv_csr/spmv_csr.cu\nAnalyzing: /tmp/cu2sycl_job_aujr3s7k/jobs/syclomatic/spmv_csr/spmv_csr.cu\nMigrating: /tmp/cu2sycl_job_aujr3s7k/jobs/syclomatic/spmv_csr/spmv_csr.cu\nProcessed 1 file(s) in -in-root folder \"/tmp/cu2sycl_job_aujr3s7k/jobs/syclomatic/spmv_csr\"\n\nSee Diagnostics Reference to resolve warnings and complete the migration:\nhttps://oneapi-src.github.io/SYCLomatic/dev_guide/reference/diagnostics-reference.html\n"
+   },
+   "generated_file": "syclomatic/spmv_csr/c2s_out/spmv_csr.dp.cpp",
+   "code": {
+    "loc": 154,
+    "helper_refs": 14,
+    "helper_includes": 1
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 12.452,
+    "cmd": "/opt/dpcpp/bin/clang++ -fsycl -fsycl-targets=nvptx64-nvidia-cuda --cuda-path=/usr/local/cuda -Xsycl-target-backend --offload-arch=sm_89 -O3 -std=c++17 -I/opt/syclomatic/include -Wno-deprecated-declarations c2s_out/spmv_csr.dp.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     1.1151,
+     1.1141,
+     1.1172
+    ],
+    "time_ms": 1.1151,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.681,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 1.1151,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.662,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 1.1141,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.656,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 1.1172,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 1.0184736794906286,
+   "speedup_vs_cuda": 1.0069052102950409
+  },
+  {
+   "kernel": "stencil2d",
+   "variant": "syclomatic",
+   "job": "syclomatic/stencil2d",
+   "translate": {
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 2.431,
+    "diagnostics": 6,
+    "error": null,
+    "log_tail": "This original code was replaced with 0. You may need to rewrite the program logic consuming the error code.\n  109 |     CUDA_CHECK(cudaEventRecord(start));\n      |                ^\n/tmp/cu2sycl_job_aujr3s7k/jobs/syclomatic/stencil2d/stencil2d.cu:111:16: warning: DPCT1024:4: The original code returned the error code that was further consumed by the program logic. This original code was replaced with 0. You may need to rewrite the program logic consuming the error code.\n  111 |     CUDA_CHECK(cudaEventRecord(stop));\n      |                ^\n/tmp/cu2sycl_job_aujr3s7k/jobs/syclomatic/stencil2d/stencil2d.cu:117:14: warning: DPCT1010:5: SYCL uses exceptions to report errors and does not use the error codes. The cudaGetLastError function call was replaced with 0. You need to rewrite this code.\n  117 |   CUDA_CHECK(cudaGetLastError());\n      |              ^\n\nNOTE: Could not auto-detect compilation database for file 'stencil2d.cu' in '/tmp/cu2sycl_job_aujr3s7k/jobs/syclomatic/stencil2d' or any parent directory.\nParsing: /tmp/cu2sycl_job_aujr3s7k/jobs/syclomatic/stencil2d/stencil2d.cu\nAnalyzing: /tmp/cu2sycl_job_aujr3s7k/jobs/syclomatic/stencil2d/stencil2d.cu\nMigrating: /tmp/cu2sycl_job_aujr3s7k/jobs/syclomatic/stencil2d/stencil2d.cu\nProcessed 1 file(s) in -in-root folder \"/tmp/cu2sycl_job_aujr3s7k/jobs/syclomatic/stencil2d\"\n\nSee Diagnostics Reference to resolve warnings and complete the migration:\nhttps://oneapi-src.github.io/SYCLomatic/dev_guide/reference/diagnostics-reference.html\n"
+   },
+   "generated_file": "syclomatic/stencil2d/c2s_out/stencil2d.dp.cpp",
+   "code": {
+    "loc": 151,
+    "helper_refs": 16,
+    "helper_includes": 1
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 12.199,
+    "cmd": "/opt/dpcpp/bin/clang++ -fsycl -fsycl-targets=nvptx64-nvidia-cuda --cuda-path=/usr/local/cuda -Xsycl-target-backend --offload-arch=sm_89 -O3 -std=c++17 -I/opt/syclomatic/include -Wno-deprecated-declarations c2s_out/stencil2d.dp.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     11.5021,
+     11.0346,
+     11.031
+    ],
+    "time_ms": 11.0346,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.89,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 11.5021,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.838,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 11.0346,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.85,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 11.031,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 0.991272905225382,
+   "speedup_vs_cuda": 1.0309027966577855
+  },
+  {
+   "kernel": "transpose",
+   "variant": "syclomatic",
+   "job": "syclomatic/transpose",
+   "translate": {
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 2.434,
+    "diagnostics": 11,
+    "error": null,
+    "log_tail": "          ^\n/tmp/cu2sycl_job_aujr3s7k/jobs/syclomatic/transpose/transpose.cu:99:14: warning: DPCT1010:6: SYCL uses exceptions to report errors and does not use the error codes. The cudaGetLastError function call was replaced with 0. You need to rewrite this code.\n   99 |   CUDA_CHECK(cudaGetLastError());\n      |              ^\n/tmp/cu2sycl_job_aujr3s7k/jobs/syclomatic/transpose/transpose.cu:40:20: warning: DPCT1101:7: 'TILE' expression was replaced with a value. Modify the code to use the original expression, provided in comments, if it is correct.\n   40 |   __shared__ float tile[TILE][TILE + 1];\n      |                    ^\n/tmp/cu2sycl_job_aujr3s7k/jobs/syclomatic/transpose/transpose.cu:40:20: warning: DPCT1101:8: 'TILE + 1' expression was replaced with a value. Modify the code to use the original expression, provided in comments, if it is correct.\n\nNOTE: Could not auto-detect compilation database for file 'transpose.cu' in '/tmp/cu2sycl_job_aujr3s7k/jobs/syclomatic/transpose' or any parent directory.\nParsing: /tmp/cu2sycl_job_aujr3s7k/jobs/syclomatic/transpose/transpose.cu\nAnalyzing: /tmp/cu2sycl_job_aujr3s7k/jobs/syclomatic/transpose/transpose.cu\nMigrating: /tmp/cu2sycl_job_aujr3s7k/jobs/syclomatic/transpose/transpose.cu\nProcessed 1 file(s) in -in-root folder \"/tmp/cu2sycl_job_aujr3s7k/jobs/syclomatic/transpose\"\n\nSee Diagnostics Reference to resolve warnings and complete the migration:\nhttps://oneapi-src.github.io/SYCLomatic/dev_guide/reference/diagnostics-reference.html\n"
+   },
+   "generated_file": "syclomatic/transpose/c2s_out/transpose.dp.cpp",
+   "code": {
+    "loc": 124,
+    "helper_refs": 12,
+    "helper_includes": 1
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 12.2,
+    "cmd": "/opt/dpcpp/bin/clang++ -fsycl -fsycl-targets=nvptx64-nvidia-cuda --cuda-path=/usr/local/cuda -Xsycl-target-backend --offload-arch=sm_89 -O3 -std=c++17 -I/opt/syclomatic/include -Wno-deprecated-declarations c2s_out/transpose.dp.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     2.453,
+     2.4863,
+     2.4289
+    ],
+    "time_ms": 2.453,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 1.331,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 2.453,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 1.327,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 2.4863,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 1.3,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 2.4289,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 0.9698736241337139,
+   "speedup_vs_cuda": 0.9655523848348961
+  },
+  {
+   "kernel": "vector_add",
+   "variant": "syclomatic",
+   "job": "syclomatic/vector_add",
+   "translate": {
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 2.434,
+    "diagnostics": 5,
+    "error": null,
+    "log_tail": "ode was replaced with 0. You may need to rewrite the program logic consuming the error code.\n   86 |     CUDA_CHECK(cudaEventRecord(start));\n      |                ^\n/tmp/cu2sycl_job_aujr3s7k/jobs/syclomatic/vector_add/vector_add.cu:88:16: warning: DPCT1024:3: The original code returned the error code that was further consumed by the program logic. This original code was replaced with 0. You may need to rewrite the program logic consuming the error code.\n   88 |     CUDA_CHECK(cudaEventRecord(stop));\n      |                ^\n/tmp/cu2sycl_job_aujr3s7k/jobs/syclomatic/vector_add/vector_add.cu:90:16: warning: DPCT1010:4: SYCL uses exceptions to report errors and does not use the error codes. The cudaGetLastError function call was replaced with 0. You need to rewrite this code.\n   90 |     CUDA_CHECK(cudaGetLastError());\n      |                ^\n\nNOTE: Could not auto-detect compilation database for file 'vector_add.cu' in '/tmp/cu2sycl_job_aujr3s7k/jobs/syclomatic/vector_add' or any parent directory.\nParsing: /tmp/cu2sycl_job_aujr3s7k/jobs/syclomatic/vector_add/vector_add.cu\nAnalyzing: /tmp/cu2sycl_job_aujr3s7k/jobs/syclomatic/vector_add/vector_add.cu\nMigrating: /tmp/cu2sycl_job_aujr3s7k/jobs/syclomatic/vector_add/vector_add.cu\nProcessed 1 file(s) in -in-root folder \"/tmp/cu2sycl_job_aujr3s7k/jobs/syclomatic/vector_add\"\n\nSee Diagnostics Reference to resolve warnings and complete the migration:\nhttps://oneapi-src.github.io/SYCLomatic/dev_guide/reference/diagnostics-reference.html\n"
+   },
+   "generated_file": "syclomatic/vector_add/c2s_out/vector_add.dp.cpp",
+   "code": {
+    "loc": 128,
+    "helper_refs": 13,
+    "helper_includes": 1
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 12.245,
+    "cmd": "/opt/dpcpp/bin/clang++ -fsycl -fsycl-targets=nvptx64-nvidia-cuda --cuda-path=/usr/local/cuda -Xsycl-target-backend --offload-arch=sm_89 -O3 -std=c++17 -I/opt/syclomatic/include -Wno-deprecated-declarations c2s_out/vector_add.dp.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     1.7388,
+     1.7321,
+     1.7418
+    ],
+    "time_ms": 1.7388,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.597,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 1.7388,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.844,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 1.7321,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.626,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 1.7418,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 0.9400736139866576,
+   "speedup_vs_cuda": 0.9705544053370141
+  },
+  {
+   "kernel": "atomics_misc",
+   "variant": "cu2sycl",
+   "job": "cu2sycl/atomics_misc",
+   "translate": {
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 0.9964,
+    "flags": [],
+    "cmd": "python -m cu2sycl C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\kernels\\atomics_misc\\atomics_misc.cu -o C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\modal\\cu2sycl\\atomics_misc -q --no-runtime --report C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\modal\\cu2sycl\\atomics_misc\\cu2sycl_report.json",
+    "internal_s": 0.12525280000045313,
+    "diagnostics": 1,
+    "diagnostics_by_level": {
+     "warning": 1
+    },
+    "diagnostic_codes": [
+     "CUDA-ARCH"
+    ]
+   },
+   "generated_file": "cu2sycl/atomics_misc/atomics_misc.cpp",
+   "code": {
+    "loc": 256,
+    "helper_refs": 29,
+    "helper_includes": 1
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 10.004,
+    "cmd": "/opt/dpcpp/bin/clang++ -fsycl -fsycl-targets=nvptx64-nvidia-cuda --cuda-path=/usr/local/cuda -Xsycl-target-backend --offload-arch=sm_89 -O3 -std=c++17 -I/tmp/cu2sycl_job_aujr3s7k/jobs/_runtime atomics_misc.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     1.8394,
+     1.8379,
+     1.8427
+    ],
+    "time_ms": 1.8394,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.459,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 1.8394,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.436,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 1.8379,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.428,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 1.8427,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 1.7510057627487225,
+   "speedup_vs_cuda": 0.9764597151244971
+  },
+  {
+   "kernel": "histogram",
+   "variant": "cu2sycl",
+   "job": "cu2sycl/histogram",
+   "translate": {
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 0.6799,
+    "flags": [],
+    "cmd": "python -m cu2sycl C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\kernels\\histogram\\histogram.cu -o C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\modal\\cu2sycl\\histogram -q --no-runtime --report C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\modal\\cu2sycl\\histogram\\cu2sycl_report.json",
+    "internal_s": 0.04329409999991185,
+    "diagnostics": 0,
+    "diagnostics_by_level": {},
+    "diagnostic_codes": []
+   },
+   "generated_file": "cu2sycl/histogram/histogram.cpp",
+   "code": {
+    "loc": 123,
+    "helper_refs": 19,
+    "helper_includes": 1
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 8.572,
+    "cmd": "/opt/dpcpp/bin/clang++ -fsycl -fsycl-targets=nvptx64-nvidia-cuda --cuda-path=/usr/local/cuda -Xsycl-target-backend --offload-arch=sm_89 -O3 -std=c++17 -I/tmp/cu2sycl_job_aujr3s7k/jobs/_runtime histogram.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     1.1529,
+     1.144,
+     1.1512
+    ],
+    "time_ms": 1.1512,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 1.087,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 1.1529,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.862,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 1.144,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.853,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 1.1512,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 0.9550034746351632,
+   "speedup_vs_cuda": 0.948227936066713
+  },
+  {
+   "kernel": "matmul_tiled",
+   "variant": "cu2sycl",
+   "job": "cu2sycl/matmul_tiled",
+   "translate": {
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 0.6459,
+    "flags": [],
+    "cmd": "python -m cu2sycl C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\kernels\\matmul_tiled\\matmul_tiled.cu -o C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\modal\\cu2sycl\\matmul_tiled -q --no-runtime --report C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\modal\\cu2sycl\\matmul_tiled\\cu2sycl_report.json",
+    "internal_s": 0.06517420000091079,
+    "diagnostics": 0,
+    "diagnostics_by_level": {},
+    "diagnostic_codes": []
+   },
+   "generated_file": "cu2sycl/matmul_tiled/matmul_tiled.cpp",
+   "code": {
+    "loc": 124,
+    "helper_refs": 12,
+    "helper_includes": 1
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 8.849,
+    "cmd": "/opt/dpcpp/bin/clang++ -fsycl -fsycl-targets=nvptx64-nvidia-cuda --cuda-path=/usr/local/cuda -Xsycl-target-backend --offload-arch=sm_89 -O3 -std=c++17 -I/tmp/cu2sycl_job_aujr3s7k/jobs/_runtime matmul_tiled.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     10.8168,
+     10.7143,
+     10.7872
+    ],
+    "time_ms": 10.7872,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.429,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 10.8168,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.419,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 10.7143,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.409,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 10.7872,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 1.0143966923761496,
+   "speedup_vs_cuda": 0.7191208098487095
+  },
+  {
+   "kernel": "nbody",
+   "variant": "cu2sycl",
+   "job": "cu2sycl/nbody",
+   "translate": {
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 1.4737,
+    "flags": [],
+    "cmd": "python -m cu2sycl C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\kernels\\nbody\\nbody.cu -o C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\modal\\cu2sycl\\nbody -q --no-runtime --report C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\modal\\cu2sycl\\nbody\\cu2sycl_report.json",
+    "internal_s": 0.09796869999991031,
+    "diagnostics": 0,
+    "diagnostics_by_level": {},
+    "diagnostic_codes": []
+   },
+   "generated_file": "cu2sycl/nbody/nbody.cpp",
+   "code": {
+    "loc": 171,
+    "helper_refs": 15,
+    "helper_includes": 1
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 9.017,
+    "cmd": "/opt/dpcpp/bin/clang++ -fsycl -fsycl-targets=nvptx64-nvidia-cuda --cuda-path=/usr/local/cuda -Xsycl-target-backend --offload-arch=sm_89 -O3 -std=c++17 -I/tmp/cu2sycl_job_aujr3s7k/jobs/_runtime nbody.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     0.7911,
+     0.7931,
+     0.7848
+    ],
+    "time_ms": 0.7911,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.328,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 0.7911,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.3,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 0.7931,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.305,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 0.7848,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 1.3608899001390469,
+   "speedup_vs_cuda": 0.9338895209202376
+  },
+  {
+   "kernel": "reduction",
+   "variant": "cu2sycl",
+   "job": "cu2sycl/reduction",
+   "translate": {
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 0.6309,
+    "flags": [],
+    "cmd": "python -m cu2sycl C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\kernels\\reduction\\reduction.cu -o C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\modal\\cu2sycl\\reduction -q --no-runtime --report C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\modal\\cu2sycl\\reduction\\cu2sycl_report.json",
+    "internal_s": 0.03159840000080294,
+    "diagnostics": 0,
+    "diagnostics_by_level": {},
+    "diagnostic_codes": []
+   },
+   "generated_file": "cu2sycl/reduction/reduction.cpp",
+   "code": {
+    "loc": 125,
+    "helper_refs": 13,
+    "helper_includes": 1
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 8.83,
+    "cmd": "/opt/dpcpp/bin/clang++ -fsycl -fsycl-targets=nvptx64-nvidia-cuda --cuda-path=/usr/local/cuda -Xsycl-target-backend --offload-arch=sm_89 -O3 -std=c++17 -I/tmp/cu2sycl_job_aujr3s7k/jobs/_runtime reduction.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     1.0958,
+     1.0706,
+     1.0769
+    ],
+    "time_ms": 1.0769,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.506,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 1.0958,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.597,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 1.0706,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.49,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 1.0769,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 0.9760423437645092,
+   "speedup_vs_cuda": 0.9703779366700714
+  },
+  {
+   "kernel": "saxpy_streams",
+   "variant": "cu2sycl",
+   "job": "cu2sycl/saxpy_streams",
+   "translate": {
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 0.9672,
+    "flags": [],
+    "cmd": "python -m cu2sycl C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\kernels\\saxpy_streams\\saxpy_streams.cu -o C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\modal\\cu2sycl\\saxpy_streams -q --no-runtime --report C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\modal\\cu2sycl\\saxpy_streams\\cu2sycl_report.json",
+    "internal_s": 0.058293900001444854,
+    "diagnostics": 0,
+    "diagnostics_by_level": {},
+    "diagnostic_codes": []
+   },
+   "generated_file": "cu2sycl/saxpy_streams/saxpy_streams.cpp",
+   "code": {
+    "loc": 121,
+    "helper_refs": 18,
+    "helper_includes": 1
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 8.678,
+    "cmd": "/opt/dpcpp/bin/clang++ -fsycl -fsycl-targets=nvptx64-nvidia-cuda --cuda-path=/usr/local/cuda -Xsycl-target-backend --offload-arch=sm_89 -O3 -std=c++17 -I/tmp/cu2sycl_job_aujr3s7k/jobs/_runtime saxpy_streams.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     12.7808,
+     12.6315,
+     12.71
+    ],
+    "time_ms": 12.71,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.535,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 12.7808,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.555,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 12.6315,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.59,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 12.71,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 0.9948229740361919,
+   "speedup_vs_cuda": 0.9997875688434303
+  },
+  {
+   "kernel": "scan",
+   "variant": "cu2sycl",
+   "job": "cu2sycl/scan",
+   "translate": {
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 0.7338,
+    "flags": [],
+    "cmd": "python -m cu2sycl C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\kernels\\scan\\scan.cu -o C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\modal\\cu2sycl\\scan -q --no-runtime --report C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\modal\\cu2sycl\\scan\\cu2sycl_report.json",
+    "internal_s": 0.05721030000131577,
+    "diagnostics": 0,
+    "diagnostics_by_level": {},
+    "diagnostic_codes": []
+   },
+   "generated_file": "cu2sycl/scan/scan.cpp",
+   "code": {
+    "loc": 207,
+    "helper_refs": 14,
+    "helper_includes": 1
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 8.988,
+    "cmd": "/opt/dpcpp/bin/clang++ -fsycl -fsycl-targets=nvptx64-nvidia-cuda --cuda-path=/usr/local/cuda -Xsycl-target-backend --offload-arch=sm_89 -O3 -std=c++17 -I/tmp/cu2sycl_job_aujr3s7k/jobs/_runtime scan.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     4.6135,
+     4.6163,
+     4.6125
+    ],
+    "time_ms": 4.6135,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.675,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 4.6135,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.68,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 4.6163,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.67,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 4.6125,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 0.9960117047794517,
+   "speedup_vs_cuda": 0.9925869730139807
+  },
+  {
+   "kernel": "softmax_rows",
+   "variant": "cu2sycl",
+   "job": "cu2sycl/softmax_rows",
+   "translate": {
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 0.8531,
+    "flags": [],
+    "cmd": "python -m cu2sycl C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\kernels\\softmax_rows\\softmax_rows.cu -o C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\modal\\cu2sycl\\softmax_rows -q --no-runtime --report C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\modal\\cu2sycl\\softmax_rows\\cu2sycl_report.json",
+    "internal_s": 0.07048759999815957,
+    "diagnostics": 0,
+    "diagnostics_by_level": {},
+    "diagnostic_codes": []
+   },
+   "generated_file": "cu2sycl/softmax_rows/softmax_rows.cpp",
+   "code": {
+    "loc": 127,
+    "helper_refs": 12,
+    "helper_includes": 1
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 8.821,
+    "cmd": "/opt/dpcpp/bin/clang++ -fsycl -fsycl-targets=nvptx64-nvidia-cuda --cuda-path=/usr/local/cuda -Xsycl-target-backend --offload-arch=sm_89 -O3 -std=c++17 -I/tmp/cu2sycl_job_aujr3s7k/jobs/_runtime softmax_rows.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     0.5982,
+     0.6113,
+     0.606
+    ],
+    "time_ms": 0.606,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.667,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 0.5982,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.741,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 0.6113,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.731,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 0.606,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 0.9516501650165017,
+   "speedup_vs_cuda": 0.9471947194719471
+  },
+  {
+   "kernel": "spmv_csr",
+   "variant": "cu2sycl",
+   "job": "cu2sycl/spmv_csr",
+   "translate": {
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 1.087,
+    "flags": [],
+    "cmd": "python -m cu2sycl C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\kernels\\spmv_csr\\spmv_csr.cu -o C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\modal\\cu2sycl\\spmv_csr -q --no-runtime --report C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\modal\\cu2sycl\\spmv_csr\\cu2sycl_report.json",
+    "internal_s": 0.06449269999939133,
+    "diagnostics": 0,
+    "diagnostics_by_level": {},
+    "diagnostic_codes": []
+   },
+   "generated_file": "cu2sycl/spmv_csr/spmv_csr.cpp",
+   "code": {
+    "loc": 131,
+    "helper_refs": 14,
+    "helper_includes": 1
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 8.693,
+    "cmd": "/opt/dpcpp/bin/clang++ -fsycl -fsycl-targets=nvptx64-nvidia-cuda --cuda-path=/usr/local/cuda -Xsycl-target-backend --offload-arch=sm_89 -O3 -std=c++17 -I/tmp/cu2sycl_job_aujr3s7k/jobs/_runtime spmv_csr.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     1.1342,
+     1.1412,
+     1.1322
+    ],
+    "time_ms": 1.1342,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.654,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 1.1342,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.668,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 1.1412,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.662,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 1.1322,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 1.0013225180744136,
+   "speedup_vs_cuda": 0.9899488626344559
+  },
+  {
+   "kernel": "stencil2d",
+   "variant": "cu2sycl",
+   "job": "cu2sycl/stencil2d",
+   "translate": {
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 0.9278,
+    "flags": [],
+    "cmd": "python -m cu2sycl C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\kernels\\stencil2d\\stencil2d.cu -o C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\modal\\cu2sycl\\stencil2d -q --no-runtime --report C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\modal\\cu2sycl\\stencil2d\\cu2sycl_report.json",
+    "internal_s": 0.06363939999937429,
+    "diagnostics": 0,
+    "diagnostics_by_level": {},
+    "diagnostic_codes": []
+   },
+   "generated_file": "cu2sycl/stencil2d/stencil2d.cpp",
+   "code": {
+    "loc": 134,
+    "helper_refs": 14,
+    "helper_includes": 1
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 8.695,
+    "cmd": "/opt/dpcpp/bin/clang++ -fsycl -fsycl-targets=nvptx64-nvidia-cuda --cuda-path=/usr/local/cuda -Xsycl-target-backend --offload-arch=sm_89 -O3 -std=c++17 -I/tmp/cu2sycl_job_aujr3s7k/jobs/_runtime stencil2d.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     10.9797,
+     10.9671,
+     10.975
+    ],
+    "time_ms": 10.975,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.858,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 10.9797,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.864,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 10.9671,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.914,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 10.975,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 0.9966560364464693,
+   "speedup_vs_cuda": 1.0365011389521641
+  },
+  {
+   "kernel": "transpose",
+   "variant": "cu2sycl",
+   "job": "cu2sycl/transpose",
+   "translate": {
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 0.632,
+    "flags": [],
+    "cmd": "python -m cu2sycl C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\kernels\\transpose\\transpose.cu -o C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\modal\\cu2sycl\\transpose -q --no-runtime --report C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\modal\\cu2sycl\\transpose\\cu2sycl_report.json",
+    "internal_s": 0.04261429999678512,
+    "diagnostics": 0,
+    "diagnostics_by_level": {},
+    "diagnostic_codes": []
+   },
+   "generated_file": "cu2sycl/transpose/transpose.cpp",
+   "code": {
+    "loc": 109,
+    "helper_refs": 12,
+    "helper_includes": 1
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 8.455,
+    "cmd": "/opt/dpcpp/bin/clang++ -fsycl -fsycl-targets=nvptx64-nvidia-cuda --cuda-path=/usr/local/cuda -Xsycl-target-backend --offload-arch=sm_89 -O3 -std=c++17 -I/tmp/cu2sycl_job_aujr3s7k/jobs/_runtime transpose.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     2.3963,
+     2.4008,
+     2.3878
+    ],
+    "time_ms": 2.3963,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 1.328,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 2.3963,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 1.287,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 2.4008,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 1.321,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 2.3878,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 0.9928222676626466,
+   "speedup_vs_cuda": 0.9883987814547427
+  },
+  {
+   "kernel": "vector_add",
+   "variant": "cu2sycl",
+   "job": "cu2sycl/vector_add",
+   "translate": {
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 0.609,
+    "flags": [],
+    "cmd": "python -m cu2sycl C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\kernels\\vector_add\\vector_add.cu -o C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\modal\\cu2sycl\\vector_add -q --no-runtime --report C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\modal\\cu2sycl\\vector_add\\cu2sycl_report.json",
+    "internal_s": 0.03953480000200216,
+    "diagnostics": 0,
+    "diagnostics_by_level": {},
+    "diagnostic_codes": []
+   },
+   "generated_file": "cu2sycl/vector_add/vector_add.cpp",
+   "code": {
+    "loc": 111,
+    "helper_refs": 14,
+    "helper_includes": 1
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 8.332,
+    "cmd": "/opt/dpcpp/bin/clang++ -fsycl -fsycl-targets=nvptx64-nvidia-cuda --cuda-path=/usr/local/cuda -Xsycl-target-backend --offload-arch=sm_89 -O3 -std=c++17 -I/tmp/cu2sycl_job_aujr3s7k/jobs/_runtime vector_add.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     1.7272,
+     1.7341,
+     1.7274
+    ],
+    "time_ms": 1.7274,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.63,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 1.7272,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.907,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 1.7341,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.886,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 1.7274,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 0.9462776427000116,
+   "speedup_vs_cuda": 0.9769595924510825
+  },
+  {
+   "kernel": "atomics_misc",
+   "variant": "cu2sycl-fast",
+   "job": "cu2sycl-fast/atomics_misc",
+   "translate": {
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 1.0262,
+    "flags": [
+     "--warp",
+     "fast",
+     "--index-type",
+     "native"
+    ],
+    "cmd": "python -m cu2sycl C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\kernels\\atomics_misc\\atomics_misc.cu -o C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\modal\\cu2sycl-fast\\atomics_misc -q --no-runtime --report C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\modal\\cu2sycl-fast\\atomics_misc\\cu2sycl_report.json --warp fast --index-type native",
+    "internal_s": 0.1521007000010286,
+    "diagnostics": 1,
+    "diagnostics_by_level": {
+     "warning": 1
+    },
+    "diagnostic_codes": [
+     "CUDA-ARCH"
+    ]
+   },
+   "generated_file": "cu2sycl-fast/atomics_misc/atomics_misc.cpp",
+   "code": {
+    "loc": 256,
+    "helper_refs": 29,
+    "helper_includes": 1
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 9.836,
+    "cmd": "/opt/dpcpp/bin/clang++ -fsycl -fsycl-targets=nvptx64-nvidia-cuda --cuda-path=/usr/local/cuda -Xsycl-target-backend --offload-arch=sm_89 -O3 -std=c++17 -I/tmp/cu2sycl_job_aujr3s7k/jobs/_runtime atomics_misc.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     1.8459,
+     1.8362,
+     1.8409
+    ],
+    "time_ms": 1.8409,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.439,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 1.8459,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.429,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 1.8362,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.456,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 1.8409,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 1.7495790102667175,
+   "speedup_vs_cuda": 0.9756640773534684
+  },
+  {
+   "kernel": "histogram",
+   "variant": "cu2sycl-fast",
+   "job": "cu2sycl-fast/histogram",
+   "translate": {
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 0.9419,
+    "flags": [
+     "--warp",
+     "fast",
+     "--index-type",
+     "native"
+    ],
+    "cmd": "python -m cu2sycl C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\kernels\\histogram\\histogram.cu -o C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\modal\\cu2sycl-fast\\histogram -q --no-runtime --report C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\modal\\cu2sycl-fast\\histogram\\cu2sycl_report.json --warp fast --index-type native",
+    "internal_s": 0.06964549999975134,
+    "diagnostics": 0,
+    "diagnostics_by_level": {},
+    "diagnostic_codes": []
+   },
+   "generated_file": "cu2sycl-fast/histogram/histogram.cpp",
+   "code": {
+    "loc": 123,
+    "helper_refs": 19,
+    "helper_includes": 1
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 8.359,
+    "cmd": "/opt/dpcpp/bin/clang++ -fsycl -fsycl-targets=nvptx64-nvidia-cuda --cuda-path=/usr/local/cuda -Xsycl-target-backend --offload-arch=sm_89 -O3 -std=c++17 -I/tmp/cu2sycl_job_aujr3s7k/jobs/_runtime histogram.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     1.1402,
+     1.1427,
+     1.1496
+    ],
+    "time_ms": 1.1427,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.859,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 1.1402,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.868,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 1.1427,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.855,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 1.1496,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 0.9621072897523408,
+   "speedup_vs_cuda": 0.9552813511857879
+  },
+  {
+   "kernel": "matmul_tiled",
+   "variant": "cu2sycl-fast",
+   "job": "cu2sycl-fast/matmul_tiled",
+   "translate": {
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 0.7391,
+    "flags": [
+     "--warp",
+     "fast",
+     "--index-type",
+     "native"
+    ],
+    "cmd": "python -m cu2sycl C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\kernels\\matmul_tiled\\matmul_tiled.cu -o C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\modal\\cu2sycl-fast\\matmul_tiled -q --no-runtime --report C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\modal\\cu2sycl-fast\\matmul_tiled\\cu2sycl_report.json --warp fast --index-type native",
+    "internal_s": 0.06320749999940745,
+    "diagnostics": 0,
+    "diagnostics_by_level": {},
+    "diagnostic_codes": []
+   },
+   "generated_file": "cu2sycl-fast/matmul_tiled/matmul_tiled.cpp",
+   "code": {
+    "loc": 124,
+    "helper_refs": 12,
+    "helper_includes": 1
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 8.783,
+    "cmd": "/opt/dpcpp/bin/clang++ -fsycl -fsycl-targets=nvptx64-nvidia-cuda --cuda-path=/usr/local/cuda -Xsycl-target-backend --offload-arch=sm_89 -O3 -std=c++17 -I/tmp/cu2sycl_job_aujr3s7k/jobs/_runtime matmul_tiled.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     10.7739,
+     10.7796,
+     10.7574
+    ],
+    "time_ms": 10.7739,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.425,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 10.7739,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.433,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 10.7796,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.41,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 10.7574,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 1.0156489293570574,
+   "speedup_vs_cuda": 0.7200085391548093
+  },
+  {
+   "kernel": "nbody",
+   "variant": "cu2sycl-fast",
+   "job": "cu2sycl-fast/nbody",
+   "translate": {
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 1.0802,
+    "flags": [
+     "--warp",
+     "fast",
+     "--index-type",
+     "native"
+    ],
+    "cmd": "python -m cu2sycl C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\kernels\\nbody\\nbody.cu -o C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\modal\\cu2sycl-fast\\nbody -q --no-runtime --report C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\modal\\cu2sycl-fast\\nbody\\cu2sycl_report.json --warp fast --index-type native",
+    "internal_s": 0.11408370000208379,
+    "diagnostics": 0,
+    "diagnostics_by_level": {},
+    "diagnostic_codes": []
+   },
+   "generated_file": "cu2sycl-fast/nbody/nbody.cpp",
+   "code": {
+    "loc": 171,
+    "helper_refs": 15,
+    "helper_includes": 1
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 8.907,
+    "cmd": "/opt/dpcpp/bin/clang++ -fsycl -fsycl-targets=nvptx64-nvidia-cuda --cuda-path=/usr/local/cuda -Xsycl-target-backend --offload-arch=sm_89 -O3 -std=c++17 -I/tmp/cu2sycl_job_aujr3s7k/jobs/_runtime nbody.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     0.7847,
+     0.7898,
+     0.79
+    ],
+    "time_ms": 0.7898,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.301,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 0.7847,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.346,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 0.7898,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.334,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 0.79,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 1.3631299063053939,
+   "speedup_vs_cuda": 0.9354266903013422
+  },
+  {
+   "kernel": "reduction",
+   "variant": "cu2sycl-fast",
+   "job": "cu2sycl-fast/reduction",
+   "translate": {
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 0.5467,
+    "flags": [
+     "--warp",
+     "fast",
+     "--index-type",
+     "native"
+    ],
+    "cmd": "python -m cu2sycl C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\kernels\\reduction\\reduction.cu -o C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\modal\\cu2sycl-fast\\reduction -q --no-runtime --report C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\modal\\cu2sycl-fast\\reduction\\cu2sycl_report.json --warp fast --index-type native",
+    "internal_s": 0.038465900001028785,
+    "diagnostics": 0,
+    "diagnostics_by_level": {},
+    "diagnostic_codes": []
+   },
+   "generated_file": "cu2sycl-fast/reduction/reduction.cpp",
+   "code": {
+    "loc": 125,
+    "helper_refs": 12,
+    "helper_includes": 1
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 8.666,
+    "cmd": "/opt/dpcpp/bin/clang++ -fsycl -fsycl-targets=nvptx64-nvidia-cuda --cuda-path=/usr/local/cuda -Xsycl-target-backend --offload-arch=sm_89 -O3 -std=c++17 -I/tmp/cu2sycl_job_aujr3s7k/jobs/_runtime reduction.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     1.0707,
+     1.0771,
+     1.0753
+    ],
+    "time_ms": 1.0753,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.492,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 1.0707,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.476,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 1.0771,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.475,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 1.0753,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 0.977494652655073,
+   "speedup_vs_cuda": 0.9718218171673022
+  },
+  {
+   "kernel": "saxpy_streams",
+   "variant": "cu2sycl-fast",
+   "job": "cu2sycl-fast/saxpy_streams",
+   "translate": {
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 1.3119,
+    "flags": [
+     "--warp",
+     "fast",
+     "--index-type",
+     "native"
+    ],
+    "cmd": "python -m cu2sycl C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\kernels\\saxpy_streams\\saxpy_streams.cu -o C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\modal\\cu2sycl-fast\\saxpy_streams -q --no-runtime --report C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\modal\\cu2sycl-fast\\saxpy_streams\\cu2sycl_report.json --warp fast --index-type native",
+    "internal_s": 0.06869879999794648,
+    "diagnostics": 0,
+    "diagnostics_by_level": {},
+    "diagnostic_codes": []
+   },
+   "generated_file": "cu2sycl-fast/saxpy_streams/saxpy_streams.cpp",
+   "code": {
+    "loc": 121,
+    "helper_refs": 18,
+    "helper_includes": 1
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 8.631,
+    "cmd": "/opt/dpcpp/bin/clang++ -fsycl -fsycl-targets=nvptx64-nvidia-cuda --cuda-path=/usr/local/cuda -Xsycl-target-backend --offload-arch=sm_89 -O3 -std=c++17 -I/tmp/cu2sycl_job_aujr3s7k/jobs/_runtime saxpy_streams.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     12.7756,
+     12.7859,
+     12.6616
+    ],
+    "time_ms": 12.7756,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.744,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 12.7756,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.563,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 12.7859,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.537,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 12.6616,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 0.9897147687779829,
+   "speedup_vs_cuda": 0.9946538714424371
+  },
+  {
+   "kernel": "scan",
+   "variant": "cu2sycl-fast",
+   "job": "cu2sycl-fast/scan",
+   "translate": {
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 0.9038,
+    "flags": [
+     "--warp",
+     "fast",
+     "--index-type",
+     "native"
+    ],
+    "cmd": "python -m cu2sycl C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\kernels\\scan\\scan.cu -o C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\modal\\cu2sycl-fast\\scan -q --no-runtime --report C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\modal\\cu2sycl-fast\\scan\\cu2sycl_report.json --warp fast --index-type native",
+    "internal_s": 0.06917949999842676,
+    "diagnostics": 0,
+    "diagnostics_by_level": {},
+    "diagnostic_codes": []
+   },
+   "generated_file": "cu2sycl-fast/scan/scan.cpp",
+   "code": {
+    "loc": 207,
+    "helper_refs": 13,
+    "helper_includes": 1
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 9.035,
+    "cmd": "/opt/dpcpp/bin/clang++ -fsycl -fsycl-targets=nvptx64-nvidia-cuda --cuda-path=/usr/local/cuda -Xsycl-target-backend --offload-arch=sm_89 -O3 -std=c++17 -I/tmp/cu2sycl_job_aujr3s7k/jobs/_runtime scan.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     4.6133,
+     4.6201,
+     4.627
+    ],
+    "time_ms": 4.6201,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.704,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 4.6133,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.734,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 4.6201,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.651,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 4.627,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 0.99458886171295,
+   "speedup_vs_cuda": 0.9911690223155343
+  },
+  {
+   "kernel": "softmax_rows",
+   "variant": "cu2sycl-fast",
+   "job": "cu2sycl-fast/softmax_rows",
+   "translate": {
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 0.9657,
+    "flags": [
+     "--warp",
+     "fast",
+     "--index-type",
+     "native"
+    ],
+    "cmd": "python -m cu2sycl C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\kernels\\softmax_rows\\softmax_rows.cu -o C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\modal\\cu2sycl-fast\\softmax_rows -q --no-runtime --report C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\modal\\cu2sycl-fast\\softmax_rows\\cu2sycl_report.json --warp fast --index-type native",
+    "internal_s": 0.05632049999985611,
+    "diagnostics": 0,
+    "diagnostics_by_level": {},
+    "diagnostic_codes": []
+   },
+   "generated_file": "cu2sycl-fast/softmax_rows/softmax_rows.cpp",
+   "code": {
+    "loc": 127,
+    "helper_refs": 12,
+    "helper_includes": 1
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 8.735,
+    "cmd": "/opt/dpcpp/bin/clang++ -fsycl -fsycl-targets=nvptx64-nvidia-cuda --cuda-path=/usr/local/cuda -Xsycl-target-backend --offload-arch=sm_89 -O3 -std=c++17 -I/tmp/cu2sycl_job_aujr3s7k/jobs/_runtime softmax_rows.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     0.6093,
+     0.595,
+     0.6039
+    ],
+    "time_ms": 0.6039,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.672,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 0.6093,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.742,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 0.595,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.697,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 0.6039,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 0.9549594303692664,
+   "speedup_vs_cuda": 0.950488491472098
+  },
+  {
+   "kernel": "spmv_csr",
+   "variant": "cu2sycl-fast",
+   "job": "cu2sycl-fast/spmv_csr",
+   "translate": {
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 1.838,
+    "flags": [
+     "--warp",
+     "fast",
+     "--index-type",
+     "native"
+    ],
+    "cmd": "python -m cu2sycl C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\kernels\\spmv_csr\\spmv_csr.cu -o C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\modal\\cu2sycl-fast\\spmv_csr -q --no-runtime --report C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\modal\\cu2sycl-fast\\spmv_csr\\cu2sycl_report.json --warp fast --index-type native",
+    "internal_s": 0.07205299999986892,
+    "diagnostics": 0,
+    "diagnostics_by_level": {},
+    "diagnostic_codes": []
+   },
+   "generated_file": "cu2sycl-fast/spmv_csr/spmv_csr.cpp",
+   "code": {
+    "loc": 131,
+    "helper_refs": 13,
+    "helper_includes": 1
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 8.681,
+    "cmd": "/opt/dpcpp/bin/clang++ -fsycl -fsycl-targets=nvptx64-nvidia-cuda --cuda-path=/usr/local/cuda -Xsycl-target-backend --offload-arch=sm_89 -O3 -std=c++17 -I/tmp/cu2sycl_job_aujr3s7k/jobs/_runtime spmv_csr.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     1.0971,
+     1.0941,
+     1.1024
+    ],
+    "time_ms": 1.0971,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.677,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 1.0971,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.661,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 1.0941,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.691,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 1.1024,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 1.0351836660286209,
+   "speedup_vs_cuda": 1.0234253942211284
+  },
+  {
+   "kernel": "stencil2d",
+   "variant": "cu2sycl-fast",
+   "job": "cu2sycl-fast/stencil2d",
+   "translate": {
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 0.8489,
+    "flags": [
+     "--warp",
+     "fast",
+     "--index-type",
+     "native"
+    ],
+    "cmd": "python -m cu2sycl C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\kernels\\stencil2d\\stencil2d.cu -o C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\modal\\cu2sycl-fast\\stencil2d -q --no-runtime --report C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\modal\\cu2sycl-fast\\stencil2d\\cu2sycl_report.json --warp fast --index-type native",
+    "internal_s": 0.08615219999774126,
+    "diagnostics": 0,
+    "diagnostics_by_level": {},
+    "diagnostic_codes": []
+   },
+   "generated_file": "cu2sycl-fast/stencil2d/stencil2d.cpp",
+   "code": {
+    "loc": 134,
+    "helper_refs": 14,
+    "helper_includes": 1
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 8.591,
+    "cmd": "/opt/dpcpp/bin/clang++ -fsycl -fsycl-targets=nvptx64-nvidia-cuda --cuda-path=/usr/local/cuda -Xsycl-target-backend --offload-arch=sm_89 -O3 -std=c++17 -I/tmp/cu2sycl_job_aujr3s7k/jobs/_runtime stencil2d.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     11.4198,
+     11.0093,
+     10.99
+    ],
+    "time_ms": 11.0093,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.871,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 11.4198,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.859,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 11.0093,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.87,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 10.99,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 0.9935509069604789,
+   "speedup_vs_cuda": 1.0332718701461492
+  },
+  {
+   "kernel": "transpose",
+   "variant": "cu2sycl-fast",
+   "job": "cu2sycl-fast/transpose",
+   "translate": {
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 0.7154,
+    "flags": [
+     "--warp",
+     "fast",
+     "--index-type",
+     "native"
+    ],
+    "cmd": "python -m cu2sycl C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\kernels\\transpose\\transpose.cu -o C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\modal\\cu2sycl-fast\\transpose -q --no-runtime --report C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\modal\\cu2sycl-fast\\transpose\\cu2sycl_report.json --warp fast --index-type native",
+    "internal_s": 0.044774099998903694,
+    "diagnostics": 0,
+    "diagnostics_by_level": {},
+    "diagnostic_codes": []
+   },
+   "generated_file": "cu2sycl-fast/transpose/transpose.cpp",
+   "code": {
+    "loc": 109,
+    "helper_refs": 12,
+    "helper_includes": 1
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 8.407,
+    "cmd": "/opt/dpcpp/bin/clang++ -fsycl -fsycl-targets=nvptx64-nvidia-cuda --cuda-path=/usr/local/cuda -Xsycl-target-backend --offload-arch=sm_89 -O3 -std=c++17 -I/tmp/cu2sycl_job_aujr3s7k/jobs/_runtime transpose.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     2.4013,
+     2.4059,
+     2.4176
+    ],
+    "time_ms": 2.4059,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 1.303,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 2.4013,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 1.312,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 2.4059,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 1.298,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 2.4176,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 0.9888607174030509,
+   "speedup_vs_cuda": 0.9844548817490337
+  },
+  {
+   "kernel": "vector_add",
+   "variant": "cu2sycl-fast",
+   "job": "cu2sycl-fast/vector_add",
+   "translate": {
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 0.8373,
+    "flags": [
+     "--warp",
+     "fast",
+     "--index-type",
+     "native"
+    ],
+    "cmd": "python -m cu2sycl C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\kernels\\vector_add\\vector_add.cu -o C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\modal\\cu2sycl-fast\\vector_add -q --no-runtime --report C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\modal\\cu2sycl-fast\\vector_add\\cu2sycl_report.json --warp fast --index-type native",
+    "internal_s": 0.048422100000607315,
+    "diagnostics": 0,
+    "diagnostics_by_level": {},
+    "diagnostic_codes": []
+   },
+   "generated_file": "cu2sycl-fast/vector_add/vector_add.cpp",
+   "code": {
+    "loc": 111,
+    "helper_refs": 14,
+    "helper_includes": 1
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 8.256,
+    "cmd": "/opt/dpcpp/bin/clang++ -fsycl -fsycl-targets=nvptx64-nvidia-cuda --cuda-path=/usr/local/cuda -Xsycl-target-backend --offload-arch=sm_89 -O3 -std=c++17 -I/tmp/cu2sycl_job_aujr3s7k/jobs/_runtime vector_add.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     1.7164,
+     1.716,
+     1.7203
+    ],
+    "time_ms": 1.7164,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.626,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 1.7164,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.616,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 1.716,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.628,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 1.7203,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 0.952342111395945,
+   "speedup_vs_cuda": 0.9832206944768119
+  },
+  {
+   "kernel": "atomics_misc",
+   "variant": "handwritten",
+   "job": "handwritten/atomics_misc",
+   "generated_file": "handwritten/atomics_misc/atomics_misc.sycl.cpp",
+   "code": {
+    "loc": 187,
+    "helper_refs": 0,
+    "helper_includes": 0
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 9.603,
+    "cmd": "/opt/dpcpp/bin/clang++ -fsycl -fsycl-targets=nvptx64-nvidia-cuda --cuda-path=/usr/local/cuda -Xsycl-target-backend --offload-arch=sm_89 -O3 -std=c++17 -I/tmp/cu2sycl_job_aujr3s7k/jobs/_runtime atomics_misc.sycl.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     3.2244,
+     3.2201,
+     3.2208
+    ],
+    "time_ms": 3.2208,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.477,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 3.2244,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.47,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 3.2201,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.448,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 3.2208,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 1.0,
+   "speedup_vs_cuda": 0.5576564828614009
+  },
+  {
+   "kernel": "histogram",
+   "variant": "handwritten",
+   "job": "handwritten/histogram",
+   "generated_file": "handwritten/histogram/histogram.sycl.cpp",
+   "code": {
+    "loc": 99,
+    "helper_refs": 0,
+    "helper_includes": 0
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 8.195,
+    "cmd": "/opt/dpcpp/bin/clang++ -fsycl -fsycl-targets=nvptx64-nvidia-cuda --cuda-path=/usr/local/cuda -Xsycl-target-backend --offload-arch=sm_89 -O3 -std=c++17 -I/tmp/cu2sycl_job_aujr3s7k/jobs/_runtime histogram.sycl.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     1.0997,
+     1.0978,
+     1.0994
+    ],
+    "time_ms": 1.0994,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.831,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 1.0997,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.852,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 1.0978,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.858,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 1.0994,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 1.0,
+   "speedup_vs_cuda": 0.9929052210296525
+  },
+  {
+   "kernel": "matmul_tiled",
+   "variant": "handwritten",
+   "job": "handwritten/matmul_tiled",
+   "generated_file": "handwritten/matmul_tiled/matmul_tiled.sycl.cpp",
+   "code": {
+    "loc": 96,
+    "helper_refs": 0,
+    "helper_includes": 0
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 8.442,
+    "cmd": "/opt/dpcpp/bin/clang++ -fsycl -fsycl-targets=nvptx64-nvidia-cuda --cuda-path=/usr/local/cuda -Xsycl-target-backend --offload-arch=sm_89 -O3 -std=c++17 -I/tmp/cu2sycl_job_aujr3s7k/jobs/_runtime matmul_tiled.sycl.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     10.9425,
+     10.9803,
+     10.9195
+    ],
+    "time_ms": 10.9425,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.411,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 10.9425,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.415,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 10.9803,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.417,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 10.9195,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 1.0,
+   "speedup_vs_cuda": 0.7089147818140278
+  },
+  {
+   "kernel": "nbody",
+   "variant": "handwritten",
+   "job": "handwritten/nbody",
+   "generated_file": "handwritten/nbody/nbody.sycl.cpp",
+   "code": {
+    "loc": 145,
+    "helper_refs": 0,
+    "helper_includes": 0
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 8.531,
+    "cmd": "/opt/dpcpp/bin/clang++ -fsycl -fsycl-targets=nvptx64-nvidia-cuda --cuda-path=/usr/local/cuda -Xsycl-target-backend --offload-arch=sm_89 -O3 -std=c++17 -I/tmp/cu2sycl_job_aujr3s7k/jobs/_runtime nbody.sycl.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     1.075,
+     1.0766,
+     1.0779
+    ],
+    "time_ms": 1.0766,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.336,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 1.075,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.362,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 1.0766,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.318,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 1.0779,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 1.0,
+   "speedup_vs_cuda": 0.6862344417610998
+  },
+  {
+   "kernel": "reduction",
+   "variant": "handwritten",
+   "job": "handwritten/reduction",
+   "generated_file": "handwritten/reduction/reduction.sycl.cpp",
+   "code": {
+    "loc": 80,
+    "helper_refs": 0,
+    "helper_includes": 0
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 8.305,
+    "cmd": "/opt/dpcpp/bin/clang++ -fsycl -fsycl-targets=nvptx64-nvidia-cuda --cuda-path=/usr/local/cuda -Xsycl-target-backend --offload-arch=sm_89 -O3 -std=c++17 -I/tmp/cu2sycl_job_aujr3s7k/jobs/_runtime reduction.sycl.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     1.0514,
+     1.0511,
+     1.0485
+    ],
+    "time_ms": 1.0511,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.514,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 1.0514,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.474,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 1.0511,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.472,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 1.0485,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 1.0,
+   "speedup_vs_cuda": 0.994196555988964
+  },
+  {
+   "kernel": "saxpy_streams",
+   "variant": "handwritten",
+   "job": "handwritten/saxpy_streams",
+   "generated_file": "handwritten/saxpy_streams/saxpy_streams.sycl.cpp",
+   "code": {
+    "loc": 100,
+    "helper_refs": 0,
+    "helper_includes": 0
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 8.282,
+    "cmd": "/opt/dpcpp/bin/clang++ -fsycl -fsycl-targets=nvptx64-nvidia-cuda --cuda-path=/usr/local/cuda -Xsycl-target-backend --offload-arch=sm_89 -O3 -std=c++17 -I/tmp/cu2sycl_job_aujr3s7k/jobs/_runtime saxpy_streams.sycl.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     12.6303,
+     12.7007,
+     12.6442
+    ],
+    "time_ms": 12.6442,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.553,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 12.6303,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.568,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 12.7007,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.535,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 12.6442,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 1.0,
+   "speedup_vs_cuda": 1.0049904303949637
+  },
+  {
+   "kernel": "scan",
+   "variant": "handwritten",
+   "job": "handwritten/scan",
+   "generated_file": "handwritten/scan/scan.sycl.cpp",
+   "code": {
+    "loc": 136,
+    "helper_refs": 0,
+    "helper_includes": 0
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 8.15,
+    "cmd": "/opt/dpcpp/bin/clang++ -fsycl -fsycl-targets=nvptx64-nvidia-cuda --cuda-path=/usr/local/cuda -Xsycl-target-backend --offload-arch=sm_89 -O3 -std=c++17 -I/tmp/cu2sycl_job_aujr3s7k/jobs/_runtime scan.sycl.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     4.6009,
+     4.5944,
+     4.5951
+    ],
+    "time_ms": 4.5951,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.679,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 4.6009,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.713,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 4.5944,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.988,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 4.5951,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 1.0,
+   "speedup_vs_cuda": 0.9965615546995712
+  },
+  {
+   "kernel": "softmax_rows",
+   "variant": "handwritten",
+   "job": "handwritten/softmax_rows",
+   "generated_file": "handwritten/softmax_rows/softmax_rows.sycl.cpp",
+   "code": {
+    "loc": 94,
+    "helper_refs": 0,
+    "helper_includes": 0
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 8.229,
+    "cmd": "/opt/dpcpp/bin/clang++ -fsycl -fsycl-targets=nvptx64-nvidia-cuda --cuda-path=/usr/local/cuda -Xsycl-target-backend --offload-arch=sm_89 -O3 -std=c++17 -I/tmp/cu2sycl_job_aujr3s7k/jobs/_runtime softmax_rows.sycl.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     0.5767,
+     0.5767,
+     0.5777
+    ],
+    "time_ms": 0.5767,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.711,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 0.5767,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.699,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 0.5767,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.692,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 0.5777,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 1.0,
+   "speedup_vs_cuda": 0.9953181897000173
+  },
+  {
+   "kernel": "spmv_csr",
+   "variant": "handwritten",
+   "job": "handwritten/spmv_csr",
+   "generated_file": "handwritten/spmv_csr/spmv_csr.sycl.cpp",
+   "code": {
+    "loc": 108,
+    "helper_refs": 0,
+    "helper_includes": 0
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 8.249,
+    "cmd": "/opt/dpcpp/bin/clang++ -fsycl -fsycl-targets=nvptx64-nvidia-cuda --cuda-path=/usr/local/cuda -Xsycl-target-backend --offload-arch=sm_89 -O3 -std=c++17 -I/tmp/cu2sycl_job_aujr3s7k/jobs/_runtime spmv_csr.sycl.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     1.1347,
+     1.1426,
+     1.1357
+    ],
+    "time_ms": 1.1357,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.638,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 1.1347,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.633,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 1.1426,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.649,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 1.1357,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 1.0,
+   "speedup_vs_cuda": 0.98864136655807
+  },
+  {
+   "kernel": "stencil2d",
+   "variant": "handwritten",
+   "job": "handwritten/stencil2d",
+   "generated_file": "handwritten/stencil2d/stencil2d.sycl.cpp",
+   "code": {
+    "loc": 109,
+    "helper_refs": 0,
+    "helper_includes": 0
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 8.199,
+    "cmd": "/opt/dpcpp/bin/clang++ -fsycl -fsycl-targets=nvptx64-nvidia-cuda --cuda-path=/usr/local/cuda -Xsycl-target-backend --offload-arch=sm_89 -O3 -std=c++17 -I/tmp/cu2sycl_job_aujr3s7k/jobs/_runtime stencil2d.sycl.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     11.4511,
+     10.9383,
+     10.9367
+    ],
+    "time_ms": 10.9383,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.851,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 11.4511,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.843,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 10.9383,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.928,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 10.9367,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 1.0,
+   "speedup_vs_cuda": 1.0399787901227797
+  },
+  {
+   "kernel": "transpose",
+   "variant": "handwritten",
+   "job": "handwritten/transpose",
+   "generated_file": "handwritten/transpose/transpose.sycl.cpp",
+   "code": {
+    "loc": 88,
+    "helper_refs": 0,
+    "helper_includes": 0
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 8.05,
+    "cmd": "/opt/dpcpp/bin/clang++ -fsycl -fsycl-targets=nvptx64-nvidia-cuda --cuda-path=/usr/local/cuda -Xsycl-target-backend --offload-arch=sm_89 -O3 -std=c++17 -I/tmp/cu2sycl_job_aujr3s7k/jobs/_runtime transpose.sycl.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     2.463,
+     2.3765,
+     2.3791
+    ],
+    "time_ms": 2.3791,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 1.315,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 2.463,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 1.317,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 2.3765,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 1.321,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 2.3791,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 1.0,
+   "speedup_vs_cuda": 0.9955445336471774
+  },
+  {
+   "kernel": "vector_add",
+   "variant": "handwritten",
+   "job": "handwritten/vector_add",
+   "generated_file": "handwritten/vector_add/vector_add.sycl.cpp",
+   "code": {
+    "loc": 76,
+    "helper_refs": 0,
+    "helper_includes": 0
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 8.05,
+    "cmd": "/opt/dpcpp/bin/clang++ -fsycl -fsycl-targets=nvptx64-nvidia-cuda --cuda-path=/usr/local/cuda -Xsycl-target-backend --offload-arch=sm_89 -O3 -std=c++17 -I/tmp/cu2sycl_job_aujr3s7k/jobs/_runtime vector_add.sycl.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     1.6346,
+     1.6326,
+     1.6365
+    ],
+    "time_ms": 1.6346,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.616,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 1.6346,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.596,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 1.6326,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.596,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 1.6365,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 1.0,
+   "speedup_vs_cuda": 1.0324238345772665
+  },
+  {
+   "kernel": "atomics_misc",
+   "variant": "cuda",
+   "job": "cuda/atomics_misc",
+   "generated_file": "cuda/atomics_misc/atomics_misc.cu",
+   "code": {
+    "loc": 243,
+    "helper_refs": 0,
+    "helper_includes": 0
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 2.641,
+    "cmd": "nvcc -O3 -std=c++17 -arch=sm_89 atomics_misc.cu -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     1.7961,
+     1.8002,
+     1.793
+    ],
+    "time_ms": 1.7961,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.441,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 1.7961,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.433,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 1.8002,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.449,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 1.793,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 1.7932186403875063,
+   "speedup_vs_cuda": 1.0
+  },
+  {
+   "kernel": "histogram",
+   "variant": "cuda",
+   "job": "cuda/histogram",
+   "generated_file": "cuda/histogram/histogram.cu",
+   "code": {
+    "loc": 113,
+    "helper_refs": 0,
+    "helper_includes": 0
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 2.354,
+    "cmd": "nvcc -O3 -std=c++17 -arch=sm_89 histogram.cu -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     1.0911,
+     1.0936,
+     1.0916
+    ],
+    "time_ms": 1.0916,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 1.149,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 1.0911,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 1.119,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 1.0936,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 1.385,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 1.0916,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 1.007145474532796,
+   "speedup_vs_cuda": 1.0
+  },
+  {
+   "kernel": "matmul_tiled",
+   "variant": "cuda",
+   "job": "cuda/matmul_tiled",
+   "generated_file": "cuda/matmul_tiled/matmul_tiled.cu",
+   "code": {
+    "loc": 108,
+    "helper_refs": 0,
+    "helper_includes": 0
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 2.43,
+    "cmd": "nvcc -O3 -std=c++17 -arch=sm_89 matmul_tiled.cu -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     7.4941,
+     7.7573,
+     7.7757
+    ],
+    "time_ms": 7.7573,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.371,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 7.4941,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.446,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 7.7573,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.425,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 7.7757,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 1.4106067832879998,
+   "speedup_vs_cuda": 1.0
+  },
+  {
+   "kernel": "nbody",
+   "variant": "cuda",
+   "job": "cuda/nbody",
+   "generated_file": "cuda/nbody/nbody.cu",
+   "code": {
+    "loc": 155,
+    "helper_refs": 0,
+    "helper_includes": 0
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 2.515,
+    "cmd": "nvcc -O3 -std=c++17 -arch=sm_89 nbody.cu -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     0.7383,
+     0.7388,
+     0.7393
+    ],
+    "time_ms": 0.7388,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.312,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 0.7383,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.332,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 0.7388,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.289,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 0.7393,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 1.457227937195452,
+   "speedup_vs_cuda": 1.0
+  },
+  {
+   "kernel": "reduction",
+   "variant": "cuda",
+   "job": "cuda/reduction",
+   "generated_file": "cuda/reduction/reduction.cu",
+   "code": {
+    "loc": 110,
+    "helper_refs": 0,
+    "helper_includes": 0
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 2.243,
+    "cmd": "nvcc -O3 -std=c++17 -arch=sm_89 reduction.cu -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     1.044,
+     1.045,
+     1.0455
+    ],
+    "time_ms": 1.045,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.586,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 1.044,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.573,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 1.045,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.601,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 1.0455,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 1.0058373205741626,
+   "speedup_vs_cuda": 1.0
+  },
+  {
+   "kernel": "saxpy_streams",
+   "variant": "cuda",
+   "job": "cuda/saxpy_streams",
+   "generated_file": "cuda/saxpy_streams/saxpy_streams.cu",
+   "code": {
+    "loc": 116,
+    "helper_refs": 0,
+    "helper_includes": 0
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 2.28,
+    "cmd": "nvcc -O3 -std=c++17 -arch=sm_89 saxpy_streams.cu -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     15.81,
+     12.672,
+     12.7073
+    ],
+    "time_ms": 12.7073,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.664,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 15.81,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.58,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 12.672,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.59,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 12.7073,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 0.99503435033406,
+   "speedup_vs_cuda": 1.0
+  },
+  {
+   "kernel": "scan",
+   "variant": "cuda",
+   "job": "cuda/scan",
+   "generated_file": "cuda/scan/scan.cu",
+   "code": {
+    "loc": 173,
+    "helper_refs": 0,
+    "helper_includes": 0
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 2.54,
+    "cmd": "nvcc -O3 -std=c++17 -arch=sm_89 scan.cu -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     4.588,
+     4.5793,
+     4.5773
+    ],
+    "time_ms": 4.5793,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.717,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 4.588,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.772,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 4.5793,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.738,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 4.5773,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 1.0034503089991922,
+   "speedup_vs_cuda": 1.0
+  },
+  {
+   "kernel": "softmax_rows",
+   "variant": "cuda",
+   "job": "cuda/softmax_rows",
+   "generated_file": "cuda/softmax_rows/softmax_rows.cu",
+   "code": {
+    "loc": 117,
+    "helper_refs": 0,
+    "helper_includes": 0
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 2.536,
+    "cmd": "nvcc -O3 -std=c++17 -arch=sm_89 softmax_rows.cu -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     0.577,
+     0.5704,
+     0.574
+    ],
+    "time_ms": 0.574,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.726,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 0.577,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.713,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 0.5704,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.697,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 0.574,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 1.0047038327526132,
+   "speedup_vs_cuda": 1.0
+  },
+  {
+   "kernel": "spmv_csr",
+   "variant": "cuda",
+   "job": "cuda/spmv_csr",
+   "generated_file": "cuda/spmv_csr/spmv_csr.cu",
+   "code": {
+    "loc": 121,
+    "helper_refs": 0,
+    "helper_includes": 0
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 2.332,
+    "cmd": "nvcc -O3 -std=c++17 -arch=sm_89 spmv_csr.cu -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     1.1228,
+     1.1203,
+     1.1238
+    ],
+    "time_ms": 1.1228,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.654,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 1.1228,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.649,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 1.1203,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.679,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 1.1238,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 1.0114891343070893,
+   "speedup_vs_cuda": 1.0
+  },
+  {
+   "kernel": "stencil2d",
+   "variant": "cuda",
+   "job": "cuda/stencil2d",
+   "generated_file": "cuda/stencil2d/stencil2d.cu",
+   "code": {
+    "loc": 125,
+    "helper_refs": 0,
+    "helper_includes": 0
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 2.377,
+    "cmd": "nvcc -O3 -std=c++17 -arch=sm_89 stencil2d.cu -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     10.9332,
+     11.3756,
+     11.4447
+    ],
+    "time_ms": 11.3756,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.926,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 10.9332,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.921,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 11.3756,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.986,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 11.4447,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 0.961558071662154,
+   "speedup_vs_cuda": 1.0
+  },
+  {
+   "kernel": "transpose",
+   "variant": "cuda",
+   "job": "cuda/transpose",
+   "generated_file": "cuda/transpose/transpose.cu",
+   "code": {
+    "loc": 94,
+    "helper_refs": 0,
+    "helper_includes": 0
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 2.256,
+    "cmd": "nvcc -O3 -std=c++17 -arch=sm_89 transpose.cu -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     2.366,
+     2.3685,
+     2.369
+    ],
+    "time_ms": 2.3685,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 1.392,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 2.366,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 2.045,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 2.3685,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 1.43,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 2.369,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 1.0044754063753432,
+   "speedup_vs_cuda": 1.0
+  },
+  {
+   "kernel": "vector_add",
+   "variant": "cuda",
+   "job": "cuda/vector_add",
+   "generated_file": "cuda/vector_add/vector_add.cu",
+   "code": {
+    "loc": 101,
+    "helper_refs": 0,
+    "helper_includes": 0
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 2.077,
+    "cmd": "nvcc -O3 -std=c++17 -arch=sm_89 vector_add.cu -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     1.6906,
+     1.6876,
+     1.684
+    ],
+    "time_ms": 1.6876,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.659,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 1.6906,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.604,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 1.6876,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.629,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 1.684,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 0.9685944536620053,
+   "speedup_vs_cuda": 1.0
+  }
+ ]
+}

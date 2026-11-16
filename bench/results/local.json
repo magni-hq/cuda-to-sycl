@@ -1,0 +1,3529 @@
+{
+ "meta": {
+  "backend": "local",
+  "repeats": 3,
+  "scale_desc": "manifest local_scale (default 1)",
+  "warmup_iters": 2,
+  "timed_iters": 10,
+  "timestamp": "2026-11-15T20:52:26",
+  "host_python": "3.10.9",
+  "device": "WSL (Ubuntu-24.04), DPC++ 7.2 JIT spir64 on Intel OpenCL CPU runtime (opencl:cpu)",
+  "total_wall_s": 862.9
+ },
+ "variants": [
+  "cu2sycl",
+  "cu2sycl-fast",
+  "syclomatic",
+  "handwritten"
+ ],
+ "kernels": [
+  "vector_add",
+  "saxpy_streams",
+  "reduction",
+  "matmul_tiled",
+  "transpose",
+  "histogram",
+  "stencil2d",
+  "softmax_rows",
+  "nbody",
+  "scan",
+  "spmv_csr",
+  "atomics_misc"
+ ],
+ "summary": {
+  "cu2sycl": {
+   "kernels": 12,
+   "translated": 12,
+   "compiled": 12,
+   "passed": 12,
+   "geomean_speedup_vs_handwritten": 0.588491777352863,
+   "n_vs_handwritten": 12,
+   "geomean_speedup_vs_cuda": null,
+   "n_vs_cuda": 0,
+   "mean_translate_s": 0.84865,
+   "total_diagnostics": 1,
+   "total_loc": 1739,
+   "total_helper_refs": 186,
+   "total_helper_includes": 12
+  },
+  "cu2sycl-fast": {
+   "kernels": 12,
+   "translated": 12,
+   "compiled": 12,
+   "passed": 12,
+   "geomean_speedup_vs_handwritten": 0.5355288683271422,
+   "n_vs_handwritten": 12,
+   "geomean_speedup_vs_cuda": null,
+   "n_vs_cuda": 0,
+   "mean_translate_s": 0.8024333333333333,
+   "total_diagnostics": 1,
+   "total_loc": 1739,
+   "total_helper_refs": 183,
+   "total_helper_includes": 12
+  },
+  "syclomatic": {
+   "kernels": 12,
+   "translated": 12,
+   "compiled": 12,
+   "passed": 11,
+   "geomean_speedup_vs_handwritten": 0.5521310955617909,
+   "n_vs_handwritten": 11,
+   "geomean_speedup_vs_cuda": null,
+   "n_vs_cuda": 0,
+   "mean_translate_s": 7.67525,
+   "total_diagnostics": 101,
+   "total_loc": 2054,
+   "total_helper_refs": 184,
+   "total_helper_includes": 12
+  },
+  "handwritten": {
+   "kernels": 12,
+   "translated": 12,
+   "compiled": 12,
+   "passed": 12,
+   "geomean_speedup_vs_handwritten": 1.0,
+   "n_vs_handwritten": 12,
+   "geomean_speedup_vs_cuda": null,
+   "n_vs_cuda": 0,
+   "mean_translate_s": null,
+   "total_diagnostics": null,
+   "total_loc": 1318,
+   "total_helper_refs": 0,
+   "total_helper_includes": 0
+  }
+ },
+ "records": [
+  {
+   "kernel": "atomics_misc",
+   "variant": "syclomatic",
+   "job": "syclomatic/atomics_misc",
+   "translate": {
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 11.696,
+    "diagnostics": 7,
+    "error": null,
+    "log_tail": "c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/atomics_misc/atomics_misc.cu:209:16: warning: DPCT1024:4: The original code returned the error code that was further consumed by the program logic. This original code was replaced with 0. You may need to rewrite the program logic consuming the error code.\n  209 |     CUDA_CHECK(cudaEventRecord(start));\n      |                ^\n/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/atomics_misc/atomics_misc.cu:211:16: warning: DPCT1024:5: The original code returned the error code that was further consumed by the program logic. This original code was replaced with 0. You may need to rewrite the program logic consuming the error code.\n  211 |     CUDA_CHECK(cudaEventRecord(stop));\n      |                ^\n/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/atomics_misc/atomics_misc.cu:217:14: warning: DPCT1010:6: SYCL uses exceptions to report errors and does not use the error codes. The cudaGetLastError function call was replaced with 0. You need to rewrite this code.\n  217 |   CUDA_CHECK(cudaGetLastError());\n      |              ^\n\nlomatic/atomics_misc/atomics_misc.cu\nProcessed 1 file(s) in -in-root folder \"/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/atomics_misc\"\n\nSee Diagnostics Reference to resolve warnings and complete the migration:\nhttps://oneapi-src.github.io/SYCLomatic/dev_guide/reference/diagnostics-reference.html\n"
+   },
+   "generated_file": "syclomatic/atomics_misc/c2s_out/atomics_misc.dp.cpp",
+   "code": {
+    "loc": 314,
+    "helper_refs": 32,
+    "helper_includes": 1
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 48.533,
+    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/home/ahame/toolchains/syclomatic/include -Wno-deprecated-declarations c2s_out/atomics_misc.dp.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     159.3231,
+     167.2766,
+     176.6376
+    ],
+    "time_ms": 167.2766,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 5.119,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 159.3231,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 5.136,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 167.2766,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 5.443,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 176.6376,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 0.9431845219235684,
+   "speedup_vs_cuda": null
+  },
+  {
+   "kernel": "histogram",
+   "variant": "syclomatic",
+   "job": "syclomatic/histogram",
+   "translate": {
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 11.647,
+    "diagnostics": 8,
+    "error": null,
+    "log_tail": "he error code.\n  105 |     CUDA_CHECK(cudaEventRecord(start));\n      |                ^\n/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/histogram/histogram.cu:107:16: warning: DPCT1024:5: The original code returned the error code that was further consumed by the program logic. This original code was replaced with 0. You may need to rewrite the program logic consuming the error code.\n  107 |     CUDA_CHECK(cudaEventRecord(stop));\n      |                ^\n/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/histogram/histogram.cu:113:14: warning: DPCT1010:6: SYCL uses exceptions to report errors and does not use the error codes. The cudaGetLastError function call was replaced with 0. You need to rewrite this code.\n  113 |   CUDA_CHECK(cudaGetLastError());\n      |              ^\n/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/histogram/histogram.cu:37:27: warning: DPCT1101:7: 'NUM_BINS' expression was replaced with a value. Modify the code to use the original expression, provided in comments, if it is correct.\n   37 |   __shared__ unsigned int sHist[NUM_BINS];\n      |                           ^\n\nhistogram.cu\nProcessed 1 file(s) in -in-root folder \"/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/histogram\"\n\nSee Diagnostics Reference to resolve warnings and complete the migration:\nhttps://oneapi-src.github.io/SYCLomatic/dev_guide/reference/diagnostics-reference.html\n"
+   },
+   "generated_file": "syclomatic/histogram/c2s_out/histogram.dp.cpp",
+   "code": {
+    "loc": 149,
+    "helper_refs": 19,
+    "helper_includes": 1
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 46.954,
+    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/home/ahame/toolchains/syclomatic/include -Wno-deprecated-declarations c2s_out/histogram.dp.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     220.2355,
+     226.071,
+     188.3497
+    ],
+    "time_ms": 220.2355,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 3.548,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 220.2355,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 3.616,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 226.071,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 3.245,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 188.3497,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 1.0030026948425663,
+   "speedup_vs_cuda": null
+  },
+  {
+   "kernel": "matmul_tiled",
+   "variant": "syclomatic",
+   "job": "syclomatic/matmul_tiled",
+   "translate": {
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 11.452,
+    "diagnostics": 17,
+    "error": null,
+    "log_tail": "to rewrite the program logic consuming the error code.\n   96 |     CUDA_CHECK(cudaEventRecord(stop));\n      |                ^\n/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/matmul_tiled/matmul_tiled.cu:102:14: warning: DPCT1010:8: SYCL uses exceptions to report errors and does not use the error codes. The cudaGetLastError function call was replaced with 0. You need to rewrite this code.\n  102 |   CUDA_CHECK(cudaGetLastError());\n      |              ^\n/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/matmul_tiled/matmul_tiled.cu:38:20: warning: DPCT1101:9: 'TILE' expression was replaced with a value. Modify the code to use the original expression, provided in comments, if it is correct.\n   38 |   __shared__ float As[TILE][TILE];\n      |                    ^\n/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/matmul_tiled/matmul_tiled.cu:39:20: warning: DPCT1101:11: 'TILE' expression was replaced with a value. Modify the code to use the original expression, provided in comments, if it is correct.\n   39 |   __shared__ float Bs[TILE][TILE];\n      |                    ^\n\nlomatic/matmul_tiled/matmul_tiled.cu\nProcessed 1 file(s) in -in-root folder \"/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/matmul_tiled\"\n\nSee Diagnostics Reference to resolve warnings and complete the migration:\nhttps://oneapi-src.github.io/SYCLomatic/dev_guide/reference/diagnostics-reference.html\n"
+   },
+   "generated_file": "syclomatic/matmul_tiled/c2s_out/matmul_tiled.dp.cpp",
+   "code": {
+    "loc": 139,
+    "helper_refs": 13,
+    "helper_includes": 1
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 46.18,
+    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/home/ahame/toolchains/syclomatic/include -Wno-deprecated-declarations c2s_out/matmul_tiled.dp.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     1443.7183,
+     1304.8158,
+     1245.5315
+    ],
+    "time_ms": 1304.8158,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 19.06,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 1443.7183,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 17.808,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 1304.8158,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 16.752,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 1245.5315,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 0.6966653837269597,
+   "speedup_vs_cuda": null
+  },
+  {
+   "kernel": "nbody",
+   "variant": "syclomatic",
+   "job": "syclomatic/nbody",
+   "translate": {
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 10.526,
+    "diagnostics": 10,
+    "error": null,
+    "log_tail": "Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/nbody/nbody.cu:129:16: warning: DPCT1024:8: The original code returned the error code that was further consumed by the program logic. This original code was replaced with 0. You may need to rewrite the program logic consuming the error code.\n  129 |     CUDA_CHECK(cudaEventRecord(stop));\n      |                ^\n/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/nbody/nbody.cu:135:14: warning: DPCT1010:9: SYCL uses exceptions to report errors and does not use the error codes. The cudaGetLastError function call was replaced with 0. You need to rewrite this code.\n  135 |   CUDA_CHECK(cudaGetLastError());\n      |              ^\nNOTE: Could not auto-detect compilation database for file 'nbody.cu' in '/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/nbody' or any parent directory.\nParsing: /mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/nbody/nbody.cu\nAnalyzing: /mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/nbody/nbody.cu\nMigrating: /mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/nbody/nbody.cu\nProcessed 1 file(s)\n in -in-root folder \"/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/nbody\"\n\nSee Diagnostics Reference to resolve warnings and complete the migration:\nhttps://oneapi-src.github.io/SYCLomatic/dev_guide/reference/diagnostics-reference.html\n"
+   },
+   "generated_file": "syclomatic/nbody/c2s_out/nbody.dp.cpp",
+   "code": {
+    "loc": 208,
+    "helper_refs": 12,
+    "helper_includes": 1
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 49.284,
+    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/home/ahame/toolchains/syclomatic/include -Wno-deprecated-declarations c2s_out/nbody.dp.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     69.5389,
+     71.3845,
+     73.4809
+    ],
+    "time_ms": 71.3845,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 1.388,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 69.5389,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 1.395,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 71.3845,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 1.532,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 73.4809,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 1.2088870833304148,
+   "speedup_vs_cuda": null
+  },
+  {
+   "kernel": "reduction",
+   "variant": "syclomatic",
+   "job": "syclomatic/reduction",
+   "translate": {
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 7.195,
+    "diagnostics": 6,
+    "error": null,
+    "log_tail": "GetLastError());\n      |              ^\n/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/reduction/reduction.cu:108:16: warning: DPCT1024:3: The original code returned the error code that was further consumed by the program logic. This original code was replaced with 0. You may need to rewrite the program logic consuming the error code.\n  108 |     CUDA_CHECK(cudaEventRecord(start));\n      |                ^\n/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/reduction/reduction.cu:110:16: warning: DPCT1024:4: The original code returned the error code that was further consumed by the program logic. This original code was replaced with 0. You may need to rewrite the program logic consuming the error code.\n  110 |     CUDA_CHECK(cudaEventRecord(stop));\n      |                ^\n/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/reduction/reduction.cu:116:14: warning: DPCT1010:5: SYCL uses exceptions to report errors and does not use the error codes. The cudaGetLastError function call was replaced with 0. You need to rewrite this code.\n  116 |   CUDA_CHECK(cudaGetLastError());\n      |              ^\n\nreduction.cu\nProcessed 1 file(s) in -in-root folder \"/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/reduction\"\n\nSee Diagnostics Reference to resolve warnings and complete the migration:\nhttps://oneapi-src.github.io/SYCLomatic/dev_guide/reference/diagnostics-reference.html\n"
+   },
+   "generated_file": "syclomatic/reduction/c2s_out/reduction.dp.cpp",
+   "code": {
+    "loc": 144,
+    "helper_refs": 14,
+    "helper_includes": 1
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 21.137,
+    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/home/ahame/toolchains/syclomatic/include -Wno-deprecated-declarations c2s_out/reduction.dp.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     36.8994,
+     38.7926,
+     30.6547
+    ],
+    "time_ms": 36.8994,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 1.342,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 36.8994,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 1.264,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 38.7926,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 1.147,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 30.6547,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 0.9912573104169715,
+   "speedup_vs_cuda": null
+  },
+  {
+   "kernel": "saxpy_streams",
+   "variant": "syclomatic",
+   "job": "syclomatic/saxpy_streams",
+   "translate": {
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 6.835,
+    "diagnostics": 7,
+    "error": null,
+    "log_tail": "migrated to asynchronous memcpy API. While the origin API might be synchronous, it depends on the type of operand memory, so you may need to call wait() on event return by memcpy API to ensure synchronization behavior.\n   92 |       CUDA_CHECK(cudaMemcpyAsync(h_out + off, d_out + off, cb, cudaMemcpyDeviceToHost, st));\n      |       ^\n/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/saxpy_streams/saxpy_streams.cu:104:16: warning: DPCT1024:5: The original code returned the error code that was further consumed by the program logic. This original code was replaced with 0. You may need to rewrite the program logic consuming the error code.\n  104 |     CUDA_CHECK(cudaEventRecord(start, 0));\n      |                ^\n/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/saxpy_streams/saxpy_streams.cu:106:16: warning: DPCT1024:6: The original code returned the error code that was further consumed by the program logic. This original code was replaced with 0. You may need to rewrite the program logic consuming the error code.\n  106 |     CUDA_CHECK(cudaEventRecord(stop, 0));\n      |                ^\n\nal/syclomatic/saxpy_streams/saxpy_streams.cu\nProcessed 1 file(s) in -in-root folder \"/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/saxpy_streams\"\n\nSee Diagnostics Reference to resolve warnings and complete the migration:\nhttps://oneapi-src.github.io/SYCLomatic/dev_guide/reference/diagnostics-reference.html\n"
+   },
+   "generated_file": "syclomatic/saxpy_streams/c2s_out/saxpy_streams.dp.cpp",
+   "code": {
+    "loc": 141,
+    "helper_refs": 13,
+    "helper_includes": 1
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 21.168,
+    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/home/ahame/toolchains/syclomatic/include -Wno-deprecated-declarations c2s_out/saxpy_streams.dp.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     37.3934,
+     37.6923,
+     33.3664
+    ],
+    "time_ms": 37.3934,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.957,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 37.3934,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 1.009,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 37.6923,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.938,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 33.3664,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 0.9376948873330588,
+   "speedup_vs_cuda": null
+  },
+  {
+   "kernel": "scan",
+   "variant": "syclomatic",
+   "job": "syclomatic/scan",
+   "translate": {
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 6.424,
+    "diagnostics": 11,
+    "error": null,
+    "log_tail": "aEventRecord(stop));\n      |                ^\n/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/scan/scan.cu:185:14: warning: DPCT1010:8: SYCL uses exceptions to report errors and does not use the error codes. The cudaGetLastError function call was replaced with 0. You need to rewrite this code.\n  185 |   CUDA_CHECK(cudaGetLastError());\n      |              ^\n/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/scan/scan.cu:76:23: warning: DPCT1101:9: 'TILE_ELEMS' expression was replaced with a value. Modify the code to use the original expression, provided in comments, if it is correct.\n   76 |   __shared__ unsigned tile[TILE_ELEMS];\n      |                       ^\nNOTE: Could not auto-detect compilation database for file 'scan.cu' in '/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/scan' or any parent directory.\nParsing: /mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/scan/scan.cu\nAnalyzing: /mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/scan/scan.cu\nMigrating: /mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/scan/scan.cu\nProcessed 1 file(s) in -in-\nroot folder \"/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/scan\"\n\nSee Diagnostics Reference to resolve warnings and complete the migration:\nhttps://oneapi-src.github.io/SYCLomatic/dev_guide/reference/diagnostics-reference.html\n"
+   },
+   "generated_file": "syclomatic/scan/c2s_out/scan.dp.cpp",
+   "code": {
+    "loc": 233,
+    "helper_refs": 14,
+    "helper_includes": 1
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 21.586,
+    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/home/ahame/toolchains/syclomatic/include -Wno-deprecated-declarations c2s_out/scan.dp.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     379.7491,
+     387.289,
+     435.0181
+    ],
+    "time_ms": 387.289,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 6.006,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 379.7491,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 6.243,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 387.289,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 6.579,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 435.0181,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 0.18492882576060773,
+   "speedup_vs_cuda": null
+  },
+  {
+   "kernel": "softmax_rows",
+   "variant": "syclomatic",
+   "job": "syclomatic/softmax_rows",
+   "translate": {
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 5.517,
+    "diagnostics": 5,
+    "error": null,
+    "log_tail": "c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/softmax_rows/softmax_rows.cu:105:16: warning: DPCT1024:2: The original code returned the error code that was further consumed by the program logic. This original code was replaced with 0. You may need to rewrite the program logic consuming the error code.\n  105 |     CUDA_CHECK(cudaEventRecord(start));\n      |                ^\n/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/softmax_rows/softmax_rows.cu:107:16: warning: DPCT1024:3: The original code returned the error code that was further consumed by the program logic. This original code was replaced with 0. You may need to rewrite the program logic consuming the error code.\n  107 |     CUDA_CHECK(cudaEventRecord(stop));\n      |                ^\n/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/softmax_rows/softmax_rows.cu:113:14: warning: DPCT1010:4: SYCL uses exceptions to report errors and does not use the error codes. The cudaGetLastError function call was replaced with 0. You need to rewrite this code.\n  113 |   CUDA_CHECK(cudaGetLastError());\n      |              ^\n\nlomatic/softmax_rows/softmax_rows.cu\nProcessed 1 file(s) in -in-root folder \"/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/softmax_rows\"\n\nSee Diagnostics Reference to resolve warnings and complete the migration:\nhttps://oneapi-src.github.io/SYCLomatic/dev_guide/reference/diagnostics-reference.html\n"
+   },
+   "generated_file": "syclomatic/softmax_rows/c2s_out/softmax_rows.dp.cpp",
+   "code": {
+    "loc": 169,
+    "helper_refs": 12,
+    "helper_includes": 1
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 21.276,
+    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/home/ahame/toolchains/syclomatic/include -Wno-deprecated-declarations c2s_out/softmax_rows.dp.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": false,
+    "repeats": 1,
+    "time_ms_all": [
+     35.3974
+    ],
+    "time_ms": null,
+    "error": "RESULT FAIL 32_mismatches_maxerr_2.50597e-06",
+    "runs": [
+     {
+      "returncode": 1,
+      "timed_out": false,
+      "wall_s": 1.281,
+      "result": "FAIL",
+      "detail": "32_mismatches_maxerr_2.50597e-06",
+      "time_ms": 35.3974,
+      "output_tail": "TIME_MS softmax_rows 35.3974\nRESULT softmax_rows FAIL 32_mismatches_maxerr_2.50597e-06\n"
+     }
+    ]
+   },
+   "speedup_vs_handwritten": null,
+   "speedup_vs_cuda": null
+  },
+  {
+   "kernel": "spmv_csr",
+   "variant": "syclomatic",
+   "job": "syclomatic/spmv_csr",
+   "translate": {
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 5.428,
+    "diagnostics": 8,
+    "error": null,
+    "log_tail": "CUDA_CHECK(cudaGetLastError());\n      |              ^\n/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/spmv_csr/spmv_csr.cu:106:16: warning: DPCT1024:5: The original code returned the error code that was further consumed by the program logic. This original code was replaced with 0. You may need to rewrite the program logic consuming the error code.\n  106 |     CUDA_CHECK(cudaEventRecord(start));\n      |                ^\n/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/spmv_csr/spmv_csr.cu:108:16: warning: DPCT1024:6: The original code returned the error code that was further consumed by the program logic. This original code was replaced with 0. You may need to rewrite the program logic consuming the error code.\n  108 |     CUDA_CHECK(cudaEventRecord(stop));\n      |                ^\n/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/spmv_csr/spmv_csr.cu:114:14: warning: DPCT1010:7: SYCL uses exceptions to report errors and does not use the error codes. The cudaGetLastError function call was replaced with 0. You need to rewrite this code.\n  114 |   CUDA_CHECK(cudaGetLastError());\n      |              ^\n\nr.cu\nProcessed 1 file(s) in -in-root folder \"/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/spmv_csr\"\n\nSee Diagnostics Reference to resolve warnings and complete the migration:\nhttps://oneapi-src.github.io/SYCLomatic/dev_guide/reference/diagnostics-reference.html\n"
+   },
+   "generated_file": "syclomatic/spmv_csr/c2s_out/spmv_csr.dp.cpp",
+   "code": {
+    "loc": 154,
+    "helper_refs": 14,
+    "helper_includes": 1
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 17.906,
+    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/home/ahame/toolchains/syclomatic/include -Wno-deprecated-declarations c2s_out/spmv_csr.dp.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     599.256,
+     591.632,
+     623.296
+    ],
+    "time_ms": 599.256,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 9.165,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 599.256,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 9.181,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 591.632,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 9.185,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 623.296,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 0.07889666519817908,
+   "speedup_vs_cuda": null
+  },
+  {
+   "kernel": "stencil2d",
+   "variant": "syclomatic",
+   "job": "syclomatic/stencil2d",
+   "translate": {
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 5.236,
+    "diagnostics": 6,
+    "error": null,
+    "log_tail": "GetLastError());\n      |              ^\n/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/stencil2d/stencil2d.cu:109:16: warning: DPCT1024:3: The original code returned the error code that was further consumed by the program logic. This original code was replaced with 0. You may need to rewrite the program logic consuming the error code.\n  109 |     CUDA_CHECK(cudaEventRecord(start));\n      |                ^\n/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/stencil2d/stencil2d.cu:111:16: warning: DPCT1024:4: The original code returned the error code that was further consumed by the program logic. This original code was replaced with 0. You may need to rewrite the program logic consuming the error code.\n  111 |     CUDA_CHECK(cudaEventRecord(stop));\n      |                ^\n/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/stencil2d/stencil2d.cu:117:14: warning: DPCT1010:5: SYCL uses exceptions to report errors and does not use the error codes. The cudaGetLastError function call was replaced with 0. You need to rewrite this code.\n  117 |   CUDA_CHECK(cudaGetLastError());\n      |              ^\n\nstencil2d.cu\nProcessed 1 file(s) in -in-root folder \"/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/stencil2d\"\n\nSee Diagnostics Reference to resolve warnings and complete the migration:\nhttps://oneapi-src.github.io/SYCLomatic/dev_guide/reference/diagnostics-reference.html\n"
+   },
+   "generated_file": "syclomatic/stencil2d/c2s_out/stencil2d.dp.cpp",
+   "code": {
+    "loc": 151,
+    "helper_refs": 16,
+    "helper_includes": 1
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 18.003,
+    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/home/ahame/toolchains/syclomatic/include -Wno-deprecated-declarations c2s_out/stencil2d.dp.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     523.5236,
+     561.6532,
+     565.1878
+    ],
+    "time_ms": 561.6532,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 7.796,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 523.5236,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 7.811,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 561.6532,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 7.97,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 565.1878,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 0.5025850471429701,
+   "speedup_vs_cuda": null
+  },
+  {
+   "kernel": "transpose",
+   "variant": "syclomatic",
+   "job": "syclomatic/transpose",
+   "translate": {
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 5.367,
+    "diagnostics": 11,
+    "error": null,
+    "log_tail": "or code that was further consumed by the program logic. This original code was replaced with 0. You may need to rewrite the program logic consuming the error code.\n   93 |     CUDA_CHECK(cudaEventRecord(stop));\n      |                ^\n/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/transpose/transpose.cu:99:14: warning: DPCT1010:6: SYCL uses exceptions to report errors and does not use the error codes. The cudaGetLastError function call was replaced with 0. You need to rewrite this code.\n   99 |   CUDA_CHECK(cudaGetLastError());\n      |              ^\n/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/transpose/transpose.cu:40:20: warning: DPCT1101:7: 'TILE' expression was replaced with a value. Modify the code to use the original expression, provided in comments, if it is correct.\n   40 |   __shared__ float tile[TILE][TILE + 1];\n      |                    ^\n/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/transpose/transpose.cu:40:20: warning: DPCT1101:8: 'TILE + 1' expression was replaced with a value. Modify the code to use the original expression, provided in comments, if it is correct.\n\ntranspose.cu\nProcessed 1 file(s) in -in-root folder \"/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/transpose\"\n\nSee Diagnostics Reference to resolve warnings and complete the migration:\nhttps://oneapi-src.github.io/SYCLomatic/dev_guide/reference/diagnostics-reference.html\n"
+   },
+   "generated_file": "syclomatic/transpose/c2s_out/transpose.dp.cpp",
+   "code": {
+    "loc": 124,
+    "helper_refs": 12,
+    "helper_includes": 1
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 17.615,
+    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/home/ahame/toolchains/syclomatic/include -Wno-deprecated-declarations c2s_out/transpose.dp.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     72.8406,
+     68.1425,
+     61.5935
+    ],
+    "time_ms": 68.1425,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 3.276,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 72.8406,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 3.141,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 68.1425,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 2.892,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 61.5935,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 0.9722640055765491,
+   "speedup_vs_cuda": null
+  },
+  {
+   "kernel": "vector_add",
+   "variant": "syclomatic",
+   "job": "syclomatic/vector_add",
+   "translate": {
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 4.78,
+    "diagnostics": 5,
+    "error": null,
+    "log_tail": "     |                ^\n/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/vector_add/vector_add.cu:86:16: warning: DPCT1024:2: The original code returned the error code that was further consumed by the program logic. This original code was replaced with 0. You may need to rewrite the program logic consuming the error code.\n   86 |     CUDA_CHECK(cudaEventRecord(start));\n      |                ^\n/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/vector_add/vector_add.cu:88:16: warning: DPCT1024:3: The original code returned the error code that was further consumed by the program logic. This original code was replaced with 0. You may need to rewrite the program logic consuming the error code.\n   88 |     CUDA_CHECK(cudaEventRecord(stop));\n      |                ^\n/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/vector_add/vector_add.cu:90:16: warning: DPCT1010:4: SYCL uses exceptions to report errors and does not use the error codes. The cudaGetLastError function call was replaced with 0. You need to rewrite this code.\n   90 |     CUDA_CHECK(cudaGetLastError());\n      |                ^\n\nor_add/vector_add.cu\nProcessed 1 file(s) in -in-root folder \"/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/vector_add\"\n\nSee Diagnostics Reference to resolve warnings and complete the migration:\nhttps://oneapi-src.github.io/SYCLomatic/dev_guide/reference/diagnostics-reference.html\n"
+   },
+   "generated_file": "syclomatic/vector_add/c2s_out/vector_add.dp.cpp",
+   "code": {
+    "loc": 128,
+    "helper_refs": 13,
+    "helper_includes": 1
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 17.719,
+    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/home/ahame/toolchains/syclomatic/include -Wno-deprecated-declarations c2s_out/vector_add.dp.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     81.8722,
+     70.7062,
+     71.1413
+    ],
+    "time_ms": 71.1413,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 1.702,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 81.8722,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 1.627,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 70.7062,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 1.596,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 71.1413,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 0.2753281146113439,
+   "speedup_vs_cuda": null
+  },
+  {
+   "kernel": "atomics_misc",
+   "variant": "cu2sycl",
+   "job": "cu2sycl/atomics_misc",
+   "translate": {
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 0.6706,
+    "flags": [],
+    "cmd": "python -m cu2sycl C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\kernels\\atomics_misc\\atomics_misc.cu -o C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl\\atomics_misc -q --no-runtime --report C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl\\atomics_misc\\cu2sycl_report.json",
+    "internal_s": 0.11957279999842285,
+    "diagnostics": 1,
+    "diagnostics_by_level": {
+     "warning": 1
+    },
+    "diagnostic_codes": [
+     "CUDA-ARCH"
+    ]
+   },
+   "generated_file": "cu2sycl/atomics_misc/atomics_misc.cpp",
+   "code": {
+    "loc": 256,
+    "helper_refs": 29,
+    "helper_includes": 1
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 14.596,
+    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/_runtime atomics_misc.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     174.3092,
+     142.8497,
+     154.7963
+    ],
+    "time_ms": 154.7963,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 4.725,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 174.3092,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 4.522,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 142.8497,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 5.331,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 154.7963,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 1.0192278497612668,
+   "speedup_vs_cuda": null
+  },
+  {
+   "kernel": "histogram",
+   "variant": "cu2sycl",
+   "job": "cu2sycl/histogram",
+   "translate": {
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 0.6114,
+    "flags": [],
+    "cmd": "python -m cu2sycl C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\kernels\\histogram\\histogram.cu -o C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl\\histogram -q --no-runtime --report C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl\\histogram\\cu2sycl_report.json",
+    "internal_s": 0.08428210000056424,
+    "diagnostics": 0,
+    "diagnostics_by_level": {},
+    "diagnostic_codes": []
+   },
+   "generated_file": "cu2sycl/histogram/histogram.cpp",
+   "code": {
+    "loc": 123,
+    "helper_refs": 19,
+    "helper_includes": 1
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 13.297,
+    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/_runtime histogram.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     285.8739,
+     297.2578,
+     264.1933
+    ],
+    "time_ms": 285.8739,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 4.396,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 285.8739,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 4.429,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 297.2578,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 4.15,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 264.1933,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 0.7727071271634103,
+   "speedup_vs_cuda": null
+  },
+  {
+   "kernel": "matmul_tiled",
+   "variant": "cu2sycl",
+   "job": "cu2sycl/matmul_tiled",
+   "translate": {
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 0.5505,
+    "flags": [],
+    "cmd": "python -m cu2sycl C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\kernels\\matmul_tiled\\matmul_tiled.cu -o C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl\\matmul_tiled -q --no-runtime --report C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl\\matmul_tiled\\cu2sycl_report.json",
+    "internal_s": 0.06101649999982328,
+    "diagnostics": 0,
+    "diagnostics_by_level": {},
+    "diagnostic_codes": []
+   },
+   "generated_file": "cu2sycl/matmul_tiled/matmul_tiled.cpp",
+   "code": {
+    "loc": 124,
+    "helper_refs": 12,
+    "helper_includes": 1
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 14.097,
+    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/_runtime matmul_tiled.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     586.7245,
+     624.465,
+     941.8003
+    ],
+    "time_ms": 624.465,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 7.529,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 586.7245,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 8.146,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 624.465,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 11.934,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 941.8003,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 1.4556780604197193,
+   "speedup_vs_cuda": null
+  },
+  {
+   "kernel": "nbody",
+   "variant": "cu2sycl",
+   "job": "cu2sycl/nbody",
+   "translate": {
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 1.381,
+    "flags": [],
+    "cmd": "python -m cu2sycl C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\kernels\\nbody\\nbody.cu -o C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl\\nbody -q --no-runtime --report C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl\\nbody\\cu2sycl_report.json",
+    "internal_s": 0.11125879999963217,
+    "diagnostics": 0,
+    "diagnostics_by_level": {},
+    "diagnostic_codes": []
+   },
+   "generated_file": "cu2sycl/nbody/nbody.cpp",
+   "code": {
+    "loc": 171,
+    "helper_refs": 15,
+    "helper_includes": 1
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 14.293,
+    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/_runtime nbody.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     95.836,
+     90.229,
+     89.1216
+    ],
+    "time_ms": 90.229,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 1.694,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 95.836,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 1.506,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 90.229,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 1.67,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 89.1216,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 0.9564086934355917,
+   "speedup_vs_cuda": null
+  },
+  {
+   "kernel": "reduction",
+   "variant": "cu2sycl",
+   "job": "cu2sycl/reduction",
+   "translate": {
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 0.4061,
+    "flags": [],
+    "cmd": "python -m cu2sycl C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\kernels\\reduction\\reduction.cu -o C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl\\reduction -q --no-runtime --report C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl\\reduction\\cu2sycl_report.json",
+    "internal_s": 0.021809899997606408,
+    "diagnostics": 0,
+    "diagnostics_by_level": {},
+    "diagnostic_codes": []
+   },
+   "generated_file": "cu2sycl/reduction/reduction.cpp",
+   "code": {
+    "loc": 125,
+    "helper_refs": 13,
+    "helper_includes": 1
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 14.851,
+    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/_runtime reduction.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     33.1234,
+     26.0349,
+     42.1269
+    ],
+    "time_ms": 33.1234,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 1.141,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 33.1234,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 1.049,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 26.0349,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 1.246,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 42.1269,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 1.1042586207937592,
+   "speedup_vs_cuda": null
+  },
+  {
+   "kernel": "saxpy_streams",
+   "variant": "cu2sycl",
+   "job": "cu2sycl/saxpy_streams",
+   "translate": {
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 0.4043,
+    "flags": [],
+    "cmd": "python -m cu2sycl C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\kernels\\saxpy_streams\\saxpy_streams.cu -o C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl\\saxpy_streams -q --no-runtime --report C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl\\saxpy_streams\\cu2sycl_report.json",
+    "internal_s": 0.021677599997929065,
+    "diagnostics": 0,
+    "diagnostics_by_level": {},
+    "diagnostic_codes": []
+   },
+   "generated_file": "cu2sycl/saxpy_streams/saxpy_streams.cpp",
+   "code": {
+    "loc": 121,
+    "helper_refs": 18,
+    "helper_includes": 1
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 14.105,
+    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/_runtime saxpy_streams.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     32.6302,
+     34.8478,
+     39.475
+    ],
+    "time_ms": 34.8478,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.756,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 32.6302,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.838,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 34.8478,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.935,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 39.475,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 1.0061926434380364,
+   "speedup_vs_cuda": null
+  },
+  {
+   "kernel": "scan",
+   "variant": "cu2sycl",
+   "job": "cu2sycl/scan",
+   "translate": {
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 1.1501,
+    "flags": [],
+    "cmd": "python -m cu2sycl C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\kernels\\scan\\scan.cu -o C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl\\scan -q --no-runtime --report C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl\\scan\\cu2sycl_report.json",
+    "internal_s": 0.1276350000007369,
+    "diagnostics": 0,
+    "diagnostics_by_level": {},
+    "diagnostic_codes": []
+   },
+   "generated_file": "cu2sycl/scan/scan.cpp",
+   "code": {
+    "loc": 207,
+    "helper_refs": 14,
+    "helper_includes": 1
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 14.461,
+    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/_runtime scan.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     403.5758,
+     401.6454,
+     381.0856
+    ],
+    "time_ms": 401.6454,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 6.81,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 403.5758,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 6.399,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 401.6454,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 6.137,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 381.0856,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 0.1783187358799578,
+   "speedup_vs_cuda": null
+  },
+  {
+   "kernel": "softmax_rows",
+   "variant": "cu2sycl",
+   "job": "cu2sycl/softmax_rows",
+   "translate": {
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 1.0486,
+    "flags": [],
+    "cmd": "python -m cu2sycl C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\kernels\\softmax_rows\\softmax_rows.cu -o C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl\\softmax_rows -q --no-runtime --report C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl\\softmax_rows\\cu2sycl_report.json",
+    "internal_s": 0.0374615000000631,
+    "diagnostics": 0,
+    "diagnostics_by_level": {},
+    "diagnostic_codes": []
+   },
+   "generated_file": "cu2sycl/softmax_rows/softmax_rows.cpp",
+   "code": {
+    "loc": 127,
+    "helper_refs": 12,
+    "helper_includes": 1
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 14.332,
+    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/_runtime softmax_rows.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     38.3437,
+     42.5037,
+     42.0131
+    ],
+    "time_ms": 42.0131,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 1.458,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 38.3437,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 1.463,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 42.5037,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 1.368,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 42.0131,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 0.4525350426414618,
+   "speedup_vs_cuda": null
+  },
+  {
+   "kernel": "spmv_csr",
+   "variant": "cu2sycl",
+   "job": "cu2sycl/spmv_csr",
+   "translate": {
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 1.8952,
+    "flags": [],
+    "cmd": "python -m cu2sycl C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\kernels\\spmv_csr\\spmv_csr.cu -o C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl\\spmv_csr -q --no-runtime --report C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl\\spmv_csr\\cu2sycl_report.json",
+    "internal_s": 0.08734320000075968,
+    "diagnostics": 0,
+    "diagnostics_by_level": {},
+    "diagnostic_codes": []
+   },
+   "generated_file": "cu2sycl/spmv_csr/spmv_csr.cpp",
+   "code": {
+    "loc": 131,
+    "helper_refs": 14,
+    "helper_includes": 1
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 12.435,
+    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/_runtime spmv_csr.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     349.9493,
+     341.1223,
+     402.7201
+    ],
+    "time_ms": 349.9493,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 4.939,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 349.9493,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 4.816,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 341.1223,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 5.595,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 402.7201,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 0.13510328496156443,
+   "speedup_vs_cuda": null
+  },
+  {
+   "kernel": "stencil2d",
+   "variant": "cu2sycl",
+   "job": "cu2sycl/stencil2d",
+   "translate": {
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 1.0142,
+    "flags": [],
+    "cmd": "python -m cu2sycl C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\kernels\\stencil2d\\stencil2d.cu -o C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl\\stencil2d -q --no-runtime --report C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl\\stencil2d\\cu2sycl_report.json",
+    "internal_s": 0.05371680000098422,
+    "diagnostics": 0,
+    "diagnostics_by_level": {},
+    "diagnostic_codes": []
+   },
+   "generated_file": "cu2sycl/stencil2d/stencil2d.cpp",
+   "code": {
+    "loc": 134,
+    "helper_refs": 14,
+    "helper_includes": 1
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 12.109,
+    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/_runtime stencil2d.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     735.3271,
+     614.2,
+     561.5035
+    ],
+    "time_ms": 614.2,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 10.076,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 735.3271,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 8.494,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 614.2,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 8.182,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 561.5035,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 0.45958726799088245,
+   "speedup_vs_cuda": null
+  },
+  {
+   "kernel": "transpose",
+   "variant": "cu2sycl",
+   "job": "cu2sycl/transpose",
+   "translate": {
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 0.3698,
+    "flags": [],
+    "cmd": "python -m cu2sycl C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\kernels\\transpose\\transpose.cu -o C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl\\transpose -q --no-runtime --report C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl\\transpose\\cu2sycl_report.json",
+    "internal_s": 0.02022709999801009,
+    "diagnostics": 0,
+    "diagnostics_by_level": {},
+    "diagnostic_codes": []
+   },
+   "generated_file": "cu2sycl/transpose/transpose.cpp",
+   "code": {
+    "loc": 109,
+    "helper_refs": 12,
+    "helper_includes": 1
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 12.525,
+    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/_runtime transpose.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     54.9837,
+     59.2006,
+     52.5386
+    ],
+    "time_ms": 54.9837,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 5.348,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 54.9837,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 3.348,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 59.2006,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 2.804,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 52.5386,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 1.2049480118653346,
+   "speedup_vs_cuda": null
+  },
+  {
+   "kernel": "vector_add",
+   "variant": "cu2sycl",
+   "job": "cu2sycl/vector_add",
+   "translate": {
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 0.682,
+    "flags": [],
+    "cmd": "python -m cu2sycl C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\kernels\\vector_add\\vector_add.cu -o C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl\\vector_add -q --no-runtime --report C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl\\vector_add\\cu2sycl_report.json",
+    "internal_s": 0.030264999997598352,
+    "diagnostics": 0,
+    "diagnostics_by_level": {},
+    "diagnostic_codes": []
+   },
+   "generated_file": "cu2sycl/vector_add/vector_add.cpp",
+   "code": {
+    "loc": 111,
+    "helper_refs": 14,
+    "helper_includes": 1
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 12.371,
+    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/_runtime vector_add.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     68.1864,
+     84.9575,
+     83.4999
+    ],
+    "time_ms": 83.4999,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 1.467,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 68.1864,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 1.645,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 84.9575,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 1.97,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 83.4999,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 0.23457752644015142,
+   "speedup_vs_cuda": null
+  },
+  {
+   "kernel": "atomics_misc",
+   "variant": "cu2sycl-fast",
+   "job": "cu2sycl-fast/atomics_misc",
+   "translate": {
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 1.0317,
+    "flags": [
+     "--warp",
+     "fast",
+     "--index-type",
+     "native"
+    ],
+    "cmd": "python -m cu2sycl C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\kernels\\atomics_misc\\atomics_misc.cu -o C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl-fast\\atomics_misc -q --no-runtime --report C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl-fast\\atomics_misc\\cu2sycl_report.json --warp fast --index-type native",
+    "internal_s": 0.10255150000011781,
+    "diagnostics": 1,
+    "diagnostics_by_level": {
+     "warning": 1
+    },
+    "diagnostic_codes": [
+     "CUDA-ARCH"
+    ]
+   },
+   "generated_file": "cu2sycl-fast/atomics_misc/atomics_misc.cpp",
+   "code": {
+    "loc": 256,
+    "helper_refs": 29,
+    "helper_includes": 1
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 13.541,
+    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/_runtime atomics_misc.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     170.8502,
+     182.3436,
+     183.0909
+    ],
+    "time_ms": 182.3436,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 5.006,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 170.8502,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 5.118,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 182.3436,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 5.459,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 183.0909,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 0.8652494521332252,
+   "speedup_vs_cuda": null
+  },
+  {
+   "kernel": "histogram",
+   "variant": "cu2sycl-fast",
+   "job": "cu2sycl-fast/histogram",
+   "translate": {
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 1.0872,
+    "flags": [
+     "--warp",
+     "fast",
+     "--index-type",
+     "native"
+    ],
+    "cmd": "python -m cu2sycl C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\kernels\\histogram\\histogram.cu -o C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl-fast\\histogram -q --no-runtime --report C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl-fast\\histogram\\cu2sycl_report.json --warp fast --index-type native",
+    "internal_s": 0.053028700000140816,
+    "diagnostics": 0,
+    "diagnostics_by_level": {},
+    "diagnostic_codes": []
+   },
+   "generated_file": "cu2sycl-fast/histogram/histogram.cpp",
+   "code": {
+    "loc": 123,
+    "helper_refs": 19,
+    "helper_includes": 1
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 12.247,
+    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/_runtime histogram.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     267.5545,
+     240.1527,
+     248.3416
+    ],
+    "time_ms": 248.3416,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 4.032,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 267.5545,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 3.86,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 240.1527,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 3.906,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 248.3416,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 0.8894877056441611,
+   "speedup_vs_cuda": null
+  },
+  {
+   "kernel": "matmul_tiled",
+   "variant": "cu2sycl-fast",
+   "job": "cu2sycl-fast/matmul_tiled",
+   "translate": {
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 0.7643,
+    "flags": [
+     "--warp",
+     "fast",
+     "--index-type",
+     "native"
+    ],
+    "cmd": "python -m cu2sycl C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\kernels\\matmul_tiled\\matmul_tiled.cu -o C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl-fast\\matmul_tiled -q --no-runtime --report C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl-fast\\matmul_tiled\\cu2sycl_report.json --warp fast --index-type native",
+    "internal_s": 0.06841499999791267,
+    "diagnostics": 0,
+    "diagnostics_by_level": {},
+    "diagnostic_codes": []
+   },
+   "generated_file": "cu2sycl-fast/matmul_tiled/matmul_tiled.cpp",
+   "code": {
+    "loc": 124,
+    "helper_refs": 12,
+    "helper_includes": 1
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 13.247,
+    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/_runtime matmul_tiled.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     1255.3848,
+     1277.7651,
+     1353.7551
+    ],
+    "time_ms": 1277.7651,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 16.999,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 1255.3848,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 17.309,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 1277.7651,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 17.537,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 1353.7551,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 0.7114140149860095,
+   "speedup_vs_cuda": null
+  },
+  {
+   "kernel": "nbody",
+   "variant": "cu2sycl-fast",
+   "job": "cu2sycl-fast/nbody",
+   "translate": {
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 1.1254,
+    "flags": [
+     "--warp",
+     "fast",
+     "--index-type",
+     "native"
+    ],
+    "cmd": "python -m cu2sycl C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\kernels\\nbody\\nbody.cu -o C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl-fast\\nbody -q --no-runtime --report C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl-fast\\nbody\\cu2sycl_report.json --warp fast --index-type native",
+    "internal_s": 0.07265199999892502,
+    "diagnostics": 0,
+    "diagnostics_by_level": {},
+    "diagnostic_codes": []
+   },
+   "generated_file": "cu2sycl-fast/nbody/nbody.cpp",
+   "code": {
+    "loc": 171,
+    "helper_refs": 15,
+    "helper_includes": 1
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 13.475,
+    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/_runtime nbody.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     93.515,
+     105.9064,
+     106.1279
+    ],
+    "time_ms": 105.9064,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 1.667,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 93.515,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 1.762,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 105.9064,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 1.738,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 106.1279,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 0.8148308317533217,
+   "speedup_vs_cuda": null
+  },
+  {
+   "kernel": "reduction",
+   "variant": "cu2sycl-fast",
+   "job": "cu2sycl-fast/reduction",
+   "translate": {
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 0.3654,
+    "flags": [
+     "--warp",
+     "fast",
+     "--index-type",
+     "native"
+    ],
+    "cmd": "python -m cu2sycl C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\kernels\\reduction\\reduction.cu -o C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl-fast\\reduction -q --no-runtime --report C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl-fast\\reduction\\cu2sycl_report.json --warp fast --index-type native",
+    "internal_s": 0.019067599998379592,
+    "diagnostics": 0,
+    "diagnostics_by_level": {},
+    "diagnostic_codes": []
+   },
+   "generated_file": "cu2sycl-fast/reduction/reduction.cpp",
+   "code": {
+    "loc": 125,
+    "helper_refs": 12,
+    "helper_includes": 1
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 11.802,
+    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/_runtime reduction.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     25.3207,
+     32.2563,
+     29.6947
+    ],
+    "time_ms": 29.6947,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 1.142,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 25.3207,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 1.03,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 32.2563,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 1.026,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 29.6947,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 1.2317618969041613,
+   "speedup_vs_cuda": null
+  },
+  {
+   "kernel": "saxpy_streams",
+   "variant": "cu2sycl-fast",
+   "job": "cu2sycl-fast/saxpy_streams",
+   "translate": {
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 0.334,
+    "flags": [
+     "--warp",
+     "fast",
+     "--index-type",
+     "native"
+    ],
+    "cmd": "python -m cu2sycl C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\kernels\\saxpy_streams\\saxpy_streams.cu -o C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl-fast\\saxpy_streams -q --no-runtime --report C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl-fast\\saxpy_streams\\cu2sycl_report.json --warp fast --index-type native",
+    "internal_s": 0.027442999999038875,
+    "diagnostics": 0,
+    "diagnostics_by_level": {},
+    "diagnostic_codes": []
+   },
+   "generated_file": "cu2sycl-fast/saxpy_streams/saxpy_streams.cpp",
+   "code": {
+    "loc": 121,
+    "helper_refs": 18,
+    "helper_includes": 1
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 11.641,
+    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/_runtime saxpy_streams.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     32.1629,
+     33.5701,
+     32.8033
+    ],
+    "time_ms": 32.8033,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.759,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 32.1629,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.804,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 33.5701,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.772,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 32.8033,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 1.0689046528855328,
+   "speedup_vs_cuda": null
+  },
+  {
+   "kernel": "scan",
+   "variant": "cu2sycl-fast",
+   "job": "cu2sycl-fast/scan",
+   "translate": {
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 1.4311,
+    "flags": [
+     "--warp",
+     "fast",
+     "--index-type",
+     "native"
+    ],
+    "cmd": "python -m cu2sycl C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\kernels\\scan\\scan.cu -o C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl-fast\\scan -q --no-runtime --report C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl-fast\\scan\\cu2sycl_report.json --warp fast --index-type native",
+    "internal_s": 0.07312860000092769,
+    "diagnostics": 0,
+    "diagnostics_by_level": {},
+    "diagnostic_codes": []
+   },
+   "generated_file": "cu2sycl-fast/scan/scan.cpp",
+   "code": {
+    "loc": 207,
+    "helper_refs": 13,
+    "helper_includes": 1
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 11.705,
+    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/_runtime scan.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     392.9314,
+     381.7736,
+     383.668
+    ],
+    "time_ms": 383.668,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 6.361,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 392.9314,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 6.043,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 381.7736,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 6.337,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 383.668,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 0.18667415578051857,
+   "speedup_vs_cuda": null
+  },
+  {
+   "kernel": "softmax_rows",
+   "variant": "cu2sycl-fast",
+   "job": "cu2sycl-fast/softmax_rows",
+   "translate": {
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 0.8478,
+    "flags": [
+     "--warp",
+     "fast",
+     "--index-type",
+     "native"
+    ],
+    "cmd": "python -m cu2sycl C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\kernels\\softmax_rows\\softmax_rows.cu -o C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl-fast\\softmax_rows -q --no-runtime --report C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl-fast\\softmax_rows\\cu2sycl_report.json --warp fast --index-type native",
+    "internal_s": 0.08204740000292077,
+    "diagnostics": 0,
+    "diagnostics_by_level": {},
+    "diagnostic_codes": []
+   },
+   "generated_file": "cu2sycl-fast/softmax_rows/softmax_rows.cpp",
+   "code": {
+    "loc": 127,
+    "helper_refs": 12,
+    "helper_includes": 1
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 11.664,
+    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/_runtime softmax_rows.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     39.898,
+     45.8318,
+     40.1435
+    ],
+    "time_ms": 40.1435,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 1.352,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 39.898,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 1.506,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 45.8318,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 1.488,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 40.1435,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 0.47361092082155265,
+   "speedup_vs_cuda": null
+  },
+  {
+   "kernel": "spmv_csr",
+   "variant": "cu2sycl-fast",
+   "job": "cu2sycl-fast/spmv_csr",
+   "translate": {
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 0.7756,
+    "flags": [
+     "--warp",
+     "fast",
+     "--index-type",
+     "native"
+    ],
+    "cmd": "python -m cu2sycl C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\kernels\\spmv_csr\\spmv_csr.cu -o C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl-fast\\spmv_csr -q --no-runtime --report C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl-fast\\spmv_csr\\cu2sycl_report.json --warp fast --index-type native",
+    "internal_s": 0.050028599998768186,
+    "diagnostics": 0,
+    "diagnostics_by_level": {},
+    "diagnostic_codes": []
+   },
+   "generated_file": "cu2sycl-fast/spmv_csr/spmv_csr.cpp",
+   "code": {
+    "loc": 131,
+    "helper_refs": 13,
+    "helper_includes": 1
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 12.874,
+    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/_runtime spmv_csr.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     396.7778,
+     414.0938,
+     630.119
+    ],
+    "time_ms": 414.0938,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 5.603,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 396.7778,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 5.872,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 414.0938,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 8.933,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 630.119,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 0.11417533901739171,
+   "speedup_vs_cuda": null
+  },
+  {
+   "kernel": "stencil2d",
+   "variant": "cu2sycl-fast",
+   "job": "cu2sycl-fast/stencil2d",
+   "translate": {
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 1.007,
+    "flags": [
+     "--warp",
+     "fast",
+     "--index-type",
+     "native"
+    ],
+    "cmd": "python -m cu2sycl C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\kernels\\stencil2d\\stencil2d.cu -o C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl-fast\\stencil2d -q --no-runtime --report C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl-fast\\stencil2d\\cu2sycl_report.json --warp fast --index-type native",
+    "internal_s": 0.059026700000686105,
+    "diagnostics": 0,
+    "diagnostics_by_level": {},
+    "diagnostic_codes": []
+   },
+   "generated_file": "cu2sycl-fast/stencil2d/stencil2d.cpp",
+   "code": {
+    "loc": 134,
+    "helper_refs": 14,
+    "helper_includes": 1
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 13.134,
+    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/_runtime stencil2d.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     527.0463,
+     640.8461,
+     655.8989
+    ],
+    "time_ms": 640.8461,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 7.59,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 527.0463,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 8.845,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 640.8461,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 9.144,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 655.8989,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 0.44047783079275976,
+   "speedup_vs_cuda": null
+  },
+  {
+   "kernel": "transpose",
+   "variant": "cu2sycl-fast",
+   "job": "cu2sycl-fast/transpose",
+   "translate": {
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 0.3772,
+    "flags": [
+     "--warp",
+     "fast",
+     "--index-type",
+     "native"
+    ],
+    "cmd": "python -m cu2sycl C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\kernels\\transpose\\transpose.cu -o C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl-fast\\transpose -q --no-runtime --report C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl-fast\\transpose\\cu2sycl_report.json --warp fast --index-type native",
+    "internal_s": 0.027029499997297535,
+    "diagnostics": 0,
+    "diagnostics_by_level": {},
+    "diagnostic_codes": []
+   },
+   "generated_file": "cu2sycl-fast/transpose/transpose.cpp",
+   "code": {
+    "loc": 109,
+    "helper_refs": 12,
+    "helper_includes": 1
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 13.336,
+    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/_runtime transpose.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     86.7054,
+     77.7301,
+     82.8333
+    ],
+    "time_ms": 82.8333,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 3.392,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 86.7054,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 3.428,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 77.7301,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 3.053,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 82.8333,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 0.7998292957059541,
+   "speedup_vs_cuda": null
+  },
+  {
+   "kernel": "vector_add",
+   "variant": "cu2sycl-fast",
+   "job": "cu2sycl-fast/vector_add",
+   "translate": {
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 0.4825,
+    "flags": [
+     "--warp",
+     "fast",
+     "--index-type",
+     "native"
+    ],
+    "cmd": "python -m cu2sycl C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\kernels\\vector_add\\vector_add.cu -o C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl-fast\\vector_add -q --no-runtime --report C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl-fast\\vector_add\\cu2sycl_report.json --warp fast --index-type native",
+    "internal_s": 0.020024800000101095,
+    "diagnostics": 0,
+    "diagnostics_by_level": {},
+    "diagnostic_codes": []
+   },
+   "generated_file": "cu2sycl-fast/vector_add/vector_add.cpp",
+   "code": {
+    "loc": 111,
+    "helper_refs": 14,
+    "helper_includes": 1
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 12.838,
+    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/_runtime vector_add.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     65.5784,
+     73.5384,
+     74.9833
+    ],
+    "time_ms": 73.5384,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 1.456,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 65.5784,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 1.553,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 73.5384,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 1.662,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 74.9833,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 0.2663533609651556,
+   "speedup_vs_cuda": null
+  },
+  {
+   "kernel": "atomics_misc",
+   "variant": "handwritten",
+   "job": "handwritten/atomics_misc",
+   "generated_file": "handwritten/atomics_misc/atomics_misc.sycl.cpp",
+   "code": {
+    "loc": 187,
+    "helper_refs": 0,
+    "helper_includes": 0
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 12.916,
+    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/_runtime atomics_misc.sycl.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     147.1607,
+     157.7727,
+     163.2734
+    ],
+    "time_ms": 157.7727,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 3.13,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 147.1607,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 3.274,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 157.7727,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 3.237,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 163.2734,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 1.0,
+   "speedup_vs_cuda": null
+  },
+  {
+   "kernel": "histogram",
+   "variant": "handwritten",
+   "job": "handwritten/histogram",
+   "generated_file": "handwritten/histogram/histogram.sycl.cpp",
+   "code": {
+    "loc": 99,
+    "helper_refs": 0,
+    "helper_includes": 0
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 12.539,
+    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/_runtime histogram.sycl.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     228.1464,
+     220.8968,
+     184.7484
+    ],
+    "time_ms": 220.8968,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 3.481,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 228.1464,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 3.481,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 220.8968,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 3.227,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 184.7484,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 1.0,
+   "speedup_vs_cuda": null
+  },
+  {
+   "kernel": "matmul_tiled",
+   "variant": "handwritten",
+   "job": "handwritten/matmul_tiled",
+   "generated_file": "handwritten/matmul_tiled/matmul_tiled.sycl.cpp",
+   "code": {
+    "loc": 96,
+    "helper_refs": 0,
+    "helper_includes": 0
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 12.433,
+    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/_runtime matmul_tiled.sycl.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     1025.1099,
+     909.02,
+     790.4808
+    ],
+    "time_ms": 909.02,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 12.944,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 1025.1099,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 11.72,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 909.02,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 10.233,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 790.4808,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 1.0,
+   "speedup_vs_cuda": null
+  },
+  {
+   "kernel": "nbody",
+   "variant": "handwritten",
+   "job": "handwritten/nbody",
+   "generated_file": "handwritten/nbody/nbody.sycl.cpp",
+   "code": {
+    "loc": 145,
+    "helper_refs": 0,
+    "helper_includes": 0
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 12.62,
+    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/_runtime nbody.sycl.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     77.8252,
+     86.2958,
+     92.8066
+    ],
+    "time_ms": 86.2958,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 1.321,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 77.8252,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 1.393,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 86.2958,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 1.512,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 92.8066,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 1.0,
+   "speedup_vs_cuda": null
+  },
+  {
+   "kernel": "reduction",
+   "variant": "handwritten",
+   "job": "handwritten/reduction",
+   "generated_file": "handwritten/reduction/reduction.sycl.cpp",
+   "code": {
+    "loc": 80,
+    "helper_refs": 0,
+    "helper_includes": 0
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 11.19,
+    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/_runtime reduction.sycl.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     36.5768,
+     39.3437,
+     35.9952
+    ],
+    "time_ms": 36.5768,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.993,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 36.5768,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 1.019,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 39.3437,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.99,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 35.9952,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 1.0,
+   "speedup_vs_cuda": null
+  },
+  {
+   "kernel": "saxpy_streams",
+   "variant": "handwritten",
+   "job": "handwritten/saxpy_streams",
+   "generated_file": "handwritten/saxpy_streams/saxpy_streams.sycl.cpp",
+   "code": {
+    "loc": 100,
+    "helper_refs": 0,
+    "helper_includes": 0
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 11.432,
+    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/_runtime saxpy_streams.sycl.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     34.064,
+     35.0636,
+     40.0673
+    ],
+    "time_ms": 35.0636,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.819,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 34.064,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.821,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 35.0636,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.898,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 40.0673,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 1.0,
+   "speedup_vs_cuda": null
+  },
+  {
+   "kernel": "scan",
+   "variant": "handwritten",
+   "job": "handwritten/scan",
+   "generated_file": "handwritten/scan/scan.sycl.cpp",
+   "code": {
+    "loc": 136,
+    "helper_refs": 0,
+    "helper_includes": 0
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 11.931,
+    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/_runtime scan.sycl.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     70.445,
+     71.6209,
+     81.7148
+    ],
+    "time_ms": 71.6209,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 1.559,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 70.445,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 1.649,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 71.6209,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 1.716,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 81.7148,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 1.0,
+   "speedup_vs_cuda": null
+  },
+  {
+   "kernel": "softmax_rows",
+   "variant": "handwritten",
+   "job": "handwritten/softmax_rows",
+   "generated_file": "handwritten/softmax_rows/softmax_rows.sycl.cpp",
+   "code": {
+    "loc": 94,
+    "helper_refs": 0,
+    "helper_includes": 0
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 12.303,
+    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/_runtime softmax_rows.sycl.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     20.2274,
+     19.0124,
+     17.1536
+    ],
+    "time_ms": 19.0124,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.897,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 20.2274,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.929,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 19.0124,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.883,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 17.1536,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 1.0,
+   "speedup_vs_cuda": null
+  },
+  {
+   "kernel": "spmv_csr",
+   "variant": "handwritten",
+   "job": "handwritten/spmv_csr",
+   "generated_file": "handwritten/spmv_csr/spmv_csr.sycl.cpp",
+   "code": {
+    "loc": 108,
+    "helper_refs": 0,
+    "helper_includes": 0
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 12.984,
+    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/_runtime spmv_csr.sycl.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     49.2065,
+     47.2793,
+     45.1324
+    ],
+    "time_ms": 47.2793,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 2.127,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 49.2065,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 1.808,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 47.2793,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 1.773,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 45.1324,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 1.0,
+   "speedup_vs_cuda": null
+  },
+  {
+   "kernel": "stencil2d",
+   "variant": "handwritten",
+   "job": "handwritten/stencil2d",
+   "generated_file": "handwritten/stencil2d/stencil2d.sycl.cpp",
+   "code": {
+    "loc": 109,
+    "helper_refs": 0,
+    "helper_includes": 0
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 13.029,
+    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/_runtime stencil2d.sycl.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     284.828,
+     282.2785,
+     230.8192
+    ],
+    "time_ms": 282.2785,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 4.482,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 284.828,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 4.331,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 282.2785,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 3.858,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 230.8192,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 1.0,
+   "speedup_vs_cuda": null
+  },
+  {
+   "kernel": "transpose",
+   "variant": "handwritten",
+   "job": "handwritten/transpose",
+   "generated_file": "handwritten/transpose/transpose.sycl.cpp",
+   "code": {
+    "loc": 88,
+    "helper_refs": 0,
+    "helper_includes": 0
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 12.755,
+    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/_runtime transpose.sycl.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     66.2525,
+     62.9864,
+     78.2427
+    ],
+    "time_ms": 66.2525,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 2.667,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 66.2525,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 2.762,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 62.9864,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 3.174,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 78.2427,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 1.0,
+   "speedup_vs_cuda": null
+  },
+  {
+   "kernel": "vector_add",
+   "variant": "handwritten",
+   "job": "handwritten/vector_add",
+   "generated_file": "handwritten/vector_add/vector_add.sycl.cpp",
+   "code": {
+    "loc": 76,
+    "helper_refs": 0,
+    "helper_includes": 0
+   },
+   "build": {
+    "attempted": true,
+    "ok": true,
+    "returncode": 0,
+    "wall_s": 12.467,
+    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/_runtime vector_add.sycl.cpp -o prog",
+    "error": null,
+    "log_tail": null
+   },
+   "run": {
+    "attempted": true,
+    "pass": true,
+    "repeats": 3,
+    "time_ms_all": [
+     18.8428,
+     20.0008,
+     19.5872
+    ],
+    "time_ms": 19.5872,
+    "error": null,
+    "runs": [
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.873,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 18.8428,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.832,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 20.0008,
+      "output_tail": null
+     },
+     {
+      "returncode": 0,
+      "timed_out": false,
+      "wall_s": 0.887,
+      "result": "PASS",
+      "detail": "",
+      "time_ms": 19.5872,
+      "output_tail": null
+     }
+    ]
+   },
+   "speedup_vs_handwritten": 1.0,
+   "speedup_vs_cuda": null
+  }
+ ]
+}
