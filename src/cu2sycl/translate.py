@@ -795,7 +795,7 @@ class FileTranslator:
             nargs = len(set(re.findall(r"\{(\d)\}", tmpl)))
             if len(args) < nargs:
                 return lp
-            if s.startswith("__ld"):
+            if s.startswith("__ld") and s != "__ldg":
                 arg = f.text_of(*args[0]).strip()
                 a0, b0 = args[0]
                 if f.t(a0) == "&" and all(f.t(x) not in ("+", "-", "*", "/", "?", "<<", ">>")

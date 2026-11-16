@@ -512,7 +512,7 @@ def test_scoped_atomics():
 def test_ldg_address_of_element():
     t = T("__global__ void k(const float *a, float *o, int i) { o[0] = __ldg(&a[i]) + __ldg(a + i) + __ldg(&a[i + 1]); }\n"
           "void h(const float *a, float *o) { k<<<1,1>>>(a, o, 0); }\n")
-    assert "o[0] = a[i] + *(a + i) + a[i + 1];" in t.text
+    assert "o[0] = cu2sycl::ldg(&a[i]) + cu2sycl::ldg(a + i) + cu2sycl::ldg(&a[i + 1]);" in t.text
 
 
 def test_min_max_device_and_host():

@@ -10,6 +10,9 @@
 #pragma once
 
 #include <sycl/sycl.hpp>
+#if __has_include(<sycl/ext/oneapi/experimental/cuda/builtins.hpp>)
+#include <sycl/ext/oneapi/experimental/cuda/builtins.hpp>
+#endif
 #if __has_include(<sycl/ext/oneapi/experimental/profiling_tag.hpp>)
 #include <sycl/ext/oneapi/experimental/profiling_tag.hpp>
 #endif
@@ -326,6 +329,18 @@ inline void memcpy_auto(sycl::queue &q, void *dst, const void *src, std::size_t 
     q.memcpy(dst, src, n).wait();
 }
 inline void memset(sycl::queue *q, void *p, int v, std::size_t n) { memset(stream(q), p, v, n); }
+
+// __ldg: read through the read-only data cache where the backend has it
+// (sycl_ext_oneapi_cuda_tex_cache_read emits ld.global.nc on NVPTX).
+template <class T>
+inline T ldg(const T *p) {
+#if defined(SYCL_EXT_ONEAPI_CUDA_TEX_CACHE_READ)
+  if constexpr (std::is_arithmetic_v<T>)
+    return sycl::ext::oneapi::experimental::cuda::ldg(p);
+  else
+#endif
+    return *p;
+}
 
 // ---------------------------------------------------------------------------
 // Staged kernel arguments.  DPC++ launch cost grows with the byte size of the

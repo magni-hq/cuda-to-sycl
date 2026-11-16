@@ -131,7 +131,7 @@ INTRINSICS = {
     "__umul64hi": "sycl::mul_hi({0}, {1})",
     "__mul64hi": "sycl::mul_hi({0}, {1})",
     "__usad": "sycl::abs_diff({0}, {1}) + ({2})",
-    "__ldg": "*({0})",
+    "__ldg": "cu2sycl::ldg({0})",
     "__ldcg": "*({0})",
     "__ldca": "*({0})",
     "__ldcs": "*({0})",
