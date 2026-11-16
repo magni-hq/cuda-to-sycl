@@ -35,6 +35,7 @@ class Options:
     nd1: bool = True                 # infer 1-D/2-D nd_ranges when possible
     sg_size: int = 32
     comments: bool = True            # emit cu2sycl review comments inline
+    eventless: bool = True           # launches/async copies via cu2sycl::launch etc. (no sycl::event)
 
 
 @dataclass
@@ -82,6 +83,8 @@ class Project:
         self.user_macros: set[str] = set()
         self.device_allocs: set[str] = set()
         self.ref_params: dict[str, set[int]] = {}
+        self.kernel_ptrs: dict[str, list[str]] = {}
+        self.ptr_kernels: set[str] = set()
         self.uses_streams = True
         self.funcs: dict[str, list[Function]] = {}
         self.globals: dict[str, GlobalVar] = {}
@@ -97,6 +100,14 @@ class Project:
             self.shared += u.shared
         self.device_names = {n for n, fs in self.funcs.items() if any(f.is_device_code for f in fs)}
         # device constructors: 'S::S' member functions named after their class
+        # 'typedef Cls<...> Alias;' / 'using Alias = Cls<...>;'
+        self.type_alias: dict[str, str] = {}
+        for u in units:
+            t = u.file.text
+            for m in re.finditer(r"\btypedef\s+(?:typename\s+)?([A-Za-z_]\w*)\s*<[^;{}]*>\s+([A-Za-z_]\w*)\s*;", t):
+                self.type_alias[m.group(2)] = m.group(1)
+            for m in re.finditer(r"\busing\s+([A-Za-z_]\w*)\s*=\s*(?:typename\s+)?([A-Za-z_]\w*)\s*[<;]", t):
+                self.type_alias[m.group(1)] = m.group(2)
         self.ctor_names = {n for n in self.device_names
                            if any(f.in_class and f.qualname.endswith(f"{n}::{n}") for f in self.funcs[n])}
         self.kernel_names = {n for n, fs in self.funcs.items() if any(f.is_kernel for f in fs)}
@@ -158,6 +169,9 @@ class Project:
                 ff.calls.add(s)
             elif s in self.ctor_names and s != fn.name and f.is_ident(p + 1) and f.t(p + 2) in ("(", "{", ";"):
                 ff.calls.add(s)                       # 'Local l(p);' constructs a device class
+            elif s in self.type_alias and self.type_alias[s] in self.ctor_names and (
+                    f.t(p + 1) == "(" or f.is_ident(p + 1) and f.t(p + 2) in ("(", "{", ";")):
+                ff.calls.add(self.type_alias[s])      # 'Alias(storage)' / 'Alias a(storage);' 
             elif s in params and f.t(p + 1) == "(" and "operator()" in self.device_names:
                 ff.calls.add("operator()")            # functor parameter 'op(x)' 
             elif s in self.globals and s not in locals_ and f.t(p + 1) != "(":

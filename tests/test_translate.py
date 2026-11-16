@@ -282,7 +282,7 @@ def test_shared_hoisted_to_local_accessor():
     assert "sycl::local_accessor<float, 1> t_acc(sycl::range<1>(64), cgh);" in t.text
     assert "sycl::local_accessor<int, 1> s_acc(sycl::range<1>(1), cgh);" in t.text
     assert "*reinterpret_cast<float(*)[64]>(&t_acc[0])" in t.text and "s_acc[0]" in t.text
-    assert ".submit([&](sycl::handler& cgh)" in t.text
+    assert "cu2sycl::submit(q, [&](sycl::handler& cgh)" in t.text
 
 
 def test_shared_multi_declarator_and_2d():
@@ -356,7 +356,7 @@ def test_dynamic_shared_memory():
     assert "float* dyn = reinterpret_cast<float*>(dyn_smem);" in t.text
     assert "int* dyn2 = reinterpret_cast<int*>(dyn_smem);" in t.text
     assert "sycl::local_accessor<cu2sycl::smem_chunk, 1> dyn_smem_acc(sycl::range<1>(((n * sizeof(float)) + 15) / 16), cgh);" in t.text
-    assert "cu2sycl::stream(s).submit(" in t.text
+    assert "cu2sycl::submit(cu2sycl::stream(s), " in t.text
     assert "k(o, n, item, &dyn_smem_acc[0]);" in t.text
 
 
@@ -691,10 +691,10 @@ def test_memcpy_memset():
           " cudaMemcpyAsync(d, hp, 16, cudaMemcpyHostToDevice, s);\n cudaMemcpyAsync(d, hp, 16, cudaMemcpyHostToDevice);\n"
           " cudaMemset(d, 0, 16);\n cudaMemsetAsync(d, 0, 16, s);\n}\n")
     assert "q.memcpy(d, hp, 16).wait();" in t.text
-    assert "cu2sycl::stream(s).memcpy(d, hp, 16);" in t.text
-    assert "q.memcpy(d, hp, 16);" in t.text
+    assert "cu2sycl::memcpy(cu2sycl::stream(s), d, hp, 16);" in t.text
+    assert "cu2sycl::memcpy(q, d, hp, 16);" in t.text
     assert "q.memset(d, 0, 16).wait();" in t.text
-    assert "cu2sycl::stream(s).memset(d, 0, 16);" in t.text
+    assert "cu2sycl::memset(cu2sycl::stream(s), d, 0, 16);" in t.text
 
 
 def test_api_in_expression_returns_status():
@@ -743,16 +743,16 @@ def test_no_comments_option():
 def test_launch_with_stream_and_dynamic_smem():
     t = T("__global__ void k(float *o) { extern __shared__ float d[]; o[0] = d[0]; }\n"
           "void h(float *o, cudaStream_t st) { k<<<4, 128, 256, st>>>(o); k<<<4, 128, 0, 0>>>(o); }\n")
-    assert "cu2sycl::stream(st).submit([&](sycl::handler& cgh) {" in t.text
+    assert "cu2sycl::submit(cu2sycl::stream(st), [&](sycl::handler& cgh) {" in t.text
     assert "dyn_smem_acc(sycl::range<1>((256 + 15) / 16), cgh)" in t.text
-    assert "q.submit(" in t.text
+    assert "cu2sycl::submit(q, " in t.text
     assert "dyn_smem_acc(sycl::range<1>((0 + 15) / 16), cgh)" in t.text
 
 
 def test_default_stream_spellings():
     for s in ("0", "NULL", "nullptr", "cudaStreamDefault", "cudaStreamLegacy"):
         t = T(f"__global__ void k(int *o) {{ o[0] = 1; }}\nvoid h(int *o) {{ k<<<1, 1, 0, {s}>>>(o); }}\n")
-        assert "q.parallel_for(" in t.text, s
+        assert "cu2sycl::launch(q," in t.text, s
         assert "cu2sycl::stream(" not in t.text, s
 
 
@@ -762,15 +762,15 @@ def test_launch_in_if_without_braces_and_else():
     assert "auto n_arg = f();" in t.text
     n = t.norm()
     # the hoisting block must stay a single statement in the if-branch
-    assert re.search(r"if \(c\) \{ .*?\} else q\.parallel_for\(", n), t.text
+    assert re.search(r"if \(c\) \{ .*?\} else cu2sycl::launch\(q,", n), t.text
 
 
 def test_launch_in_for_and_lambda():
     t = T("__global__ void k(int *o) { o[threadIdx.x] = 1; }\n"
           "void h(int *o) { for (int i = 0; i < 3; ++i) k<<<1, 32>>>(o); auto f = [&]() { k<<<1, 32>>>(o); }; f(); }\n")
-    assert t.text.count("q.parallel_for(") == 2
-    assert "for (int i = 0; i < 3; ++i) q.parallel_for(" in t.text
-    assert "auto f = [&]() { q.parallel_for(" in t.text
+    assert t.text.count("cu2sycl::launch(q,") == 2
+    assert "for (int i = 0; i < 3; ++i) cu2sycl::launch(q," in t.text
+    assert "auto f = [&]() { cu2sycl::launch(q," in t.text
     assert "<<<" not in t.text
 
 
@@ -945,7 +945,7 @@ def test_member_function_launch_hoists_members():
           "class R { float *d; int n; public: void run(cudaStream_t s) { k<<<n / 32, 32, 0, s>>>(d, n); } };\n")
     assert "auto o_arg = d;" in t.text and "auto n_arg = n;" in t.text
     assert "k(o_arg, n_arg" in t.text
-    assert "cu2sycl::stream(s).parallel_for(" in t.text
+    assert "cu2sycl::launch(cu2sycl::stream(s)," in t.text
 
 
 def test_namespaced_symbol_copy():
@@ -1099,8 +1099,8 @@ def test_device_memset_and_d2d_copy_do_not_block_without_streams():
     t = T("int main() { float *a, *b, h[4];\n  cudaMalloc(&a, 16); cudaMalloc(&b, 16);\n"
           "  cudaMemset(a, 0, 16);\n  cudaMemcpy(b, a, 16, cudaMemcpyDeviceToDevice);\n"
           "  cudaMemcpy(h, b, 16, cudaMemcpyDeviceToHost); }\n")
-    assert "q.memset(a, 0, 16);" in t.text
-    assert "q.memcpy(b, a, 16);" in t.text
+    assert "cu2sycl::memset(q, a, 0, 16);" in t.text
+    assert "cu2sycl::memcpy(q, b, a, 16);" in t.text
     assert "q.memcpy(h, b, 16).wait();" in t.text
 
 
@@ -1135,3 +1135,28 @@ def test_macro_with_component_parameter_is_expanded():
           "__global__ void k(int *o) { o[CUID(y) * 64 + CUID(x)] = 1; }\n"
           "void h(int *o) { k<<<dim3(2, 2), dim3(8, 8)>>>(o); }\n")
     assert "get_global_id(0)" in t.text and "get_global_id(1)" in t.text
+
+
+def test_kernel_pointer_launch_dispatches_on_host():
+    t = T("__global__ void a(float *o) { o[threadIdx.x] = 1; }\n"
+          "__global__ void b(float *o) { o[threadIdx.x] = 2; }\n"
+          "void h(float *o, int w) { void (*kernel)(float *); if (w) kernel = &a; else kernel = &b;\n"
+          "  if (kernel == &a) w = 3;\n  kernel<<<1, 32>>>(o); }\n")
+    assert "inline void a(float *o) {}" in t.text and "inline void b(float *o) {}" in t.text
+    assert "if (kernel == static_cast<decltype(kernel)>(&a)) cu2sycl::launch(q," in t.text
+    assert "else if (kernel == static_cast<decltype(kernel)>(&b))" in t.text
+
+
+def test_coalesced_threads_maps_to_runtime():
+    t = T("#include <cooperative_groups.h>\n"
+          "__device__ int agg(int *c) { auto g = cooperative_groups::coalesced_threads();\n"
+          "  int r = 0; if (g.thread_rank() == 0) r = atomicAdd(c, g.size()); return g.shfl(r, 0) + g.thread_rank(); }\n"
+          "__global__ void k(int *c, int *o) { o[threadIdx.x] = agg(c); }\n")
+    assert "auto g = cu2sycl::cg::coalesced_threads();" in t.text
+    assert not [d for d in t.diags.items if d.level == "error"]
+
+
+def test_typedef_alias_constructor_gets_implicit_args():
+    t = T("template <int N> struct Load { int t; __device__ Load(int s) { t = threadIdx.x + s; } };\n"
+          "__global__ void k(int *o) { typedef Load<4> L4; o[0] = L4(2).t; }\n")
+    assert "L4(2, item).t" in t.text

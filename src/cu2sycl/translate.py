@@ -169,6 +169,11 @@ class FileTranslator:
                 p = glaunch[p].stmt[1]
                 continue
             p = self._host_token(ctx, p)
+        if self.proj.ptr_kernels:
+            # 'kernel == &copy' with 'copy' now overloaded (device kernel + host stub)
+            for p in range(2, len(f.sig) - 1):
+                if f.t(p) == "&" and f.t(p + 1) in self.proj.ptr_kernels and f.t(p - 1) in ("==", "!=")                         and f.is_ident(p - 2) and not self.rw.covered(p):
+                    self.rw.replace(p, p + 2, f"static_cast<decltype({f.t(p - 2)})>(&{f.t(p + 1)})")
         for name, sp in self.unit.plain_protos:
             if name in getattr(self.proj, "externals", ()):
                 self._sycl_external(sp)
@@ -246,6 +251,10 @@ class FileTranslator:
                 else:
                     # by value when small, by reference to the staged copy when large
                     rw.replace(a, name_p, lambda r, a=a, name_p=name_p: f"cu2sycl::arg_t<{r(a, name_p).strip()}>")
+        if fn.is_kernel and fn.body and not fn.tparams and fn.name in self.proj.ptr_kernels:
+            orig = f.text_of(fn.lparen + 1, fn.rparen)
+            rw.insert_after(fn.body[1], f"\n// address-only host stub: '{fn.name}' is launched through a kernel pointer\n"
+                                        f"inline void {fn.name}({orig}) {{}}")
         if not fn.is_device_code:
             return
         imps = self.proj.implicit_of(fn.name)
@@ -534,7 +543,7 @@ class FileTranslator:
         if s == "this_thread_block" and f.t(p + 1) == "(" and f.t(p + 2) == ")":
             rw.insert_before(p + 2, ctx.item)
             return p + 3
-        if s in ("this_grid", "grid_group", "coalesced_threads", "coalesced_group") and f.t(p - 1) == "::":
+        if s in ("this_grid", "grid_group") and f.t(p - 1) == "::":
             self.diags.error(f, p, "COOP-GRID", f"cooperative_groups::{s} has no SYCL 2020 equivalent")
             return p + 1
         if f.t(p - 1) in (".", "->") or (f.t(p - 1) == "::" and f.t(p - 2) not in ("",)):
@@ -548,7 +557,23 @@ class FileTranslator:
         if s in TYPE_MAP:
             rw.replace(p, p + 1, self._type_text(p, s))
             return p + 1
-        if s in proj.ctor_names and f.is_ident(p + 1) and f.t(p + 2) == ";" and ctx.fn is not None                 and proj.implicit_of(s) and f.t(p - 1) not in (".", "->", "::"):
+        alias_cls = proj.type_alias.get(s)
+        if alias_cls in proj.ctor_names and proj.implicit_of(alias_cls) and ctx.fn is not None and \
+                f.t(p - 1) not in (".", "->", "::"):
+            extra = ", ".join(self._imp_arg(ctx.fn, i) for i in proj.implicit_of(alias_cls))
+            if f.t(p + 1) == "(":                                       # 'Alias(args)'
+                close = f.close_of(p + 1)
+                rw.insert_before(close, (", " if close > p + 2 else "") + extra)
+                return p + 1
+            if f.is_ident(p + 1) and f.t(p + 2) in ("(", "{"):
+                close = f.close_of(p + 2)
+                rw.insert_before(close, (", " if close > p + 3 else "") + extra)
+                return p + 1
+            if f.is_ident(p + 1) and f.t(p + 2) == ";":
+                rw.insert_after(p + 1, f"({extra})")
+                return p + 1
+        if s in proj.ctor_names and f.is_ident(p + 1) and f.t(p + 2) == ";" and ctx.fn is not None \
+                and proj.implicit_of(s) and f.t(p - 1) not in (".", "->", "::"):
             extra = ", ".join(self._imp_arg(ctx.fn, i) for i in proj.implicit_of(s))
             rw.insert_after(p + 1, f"({extra})")                       # 'B b;' -> 'B b(item);'
             return p + 1
@@ -935,17 +960,21 @@ class FileTranslator:
                     kind == "cudaMemcpyDefault" and self._is_device_ptr(args[0]) and self._is_device_ptr(args[1]))
                 # CUDA: device-to-device copies do not block the host
                 wait = "" if d2d and self._no_streams() else ".wait()"
+                if not wait:
+                    return (lambda r: self._async_op("memcpy", q, A(r, 0), A(r, 1), A(r, 2))), True
                 return (lambda r: f"{q}.memcpy({A(r, 0)}, {A(r, 1)}, {A(r, 2)}){wait}"), True
             q, _ = self._stream(ctx, f, stream_arg(4))
-            return (lambda r: f"{q}.memcpy({A(r, 0)}, {A(r, 1)}, {A(r, 2)})"), True
+            return (lambda r: self._async_op("memcpy", q, A(r, 0), A(r, 1), A(r, 2))), True
         if name in ("cudaMemset", "cudaMemsetAsync") and n >= 3:
             if name == "cudaMemset":
                 q = self._q(ctx)
                 # CUDA: memset of device memory does not block the host
                 wait = "" if self._is_device_ptr(args[0]) and self._no_streams() else ".wait()"
+                if not wait:
+                    return (lambda r: self._async_op("memset", q, A(r, 0), A(r, 1), A(r, 2))), True
                 return (lambda r: f"{q}.memset({A(r, 0)}, {A(r, 1)}, {A(r, 2)}){wait}"), True
             q, _ = self._stream(ctx, f, stream_arg(3))
-            return (lambda r: f"{q}.memset({A(r, 0)}, {A(r, 1)}, {A(r, 2)})"), True
+            return (lambda r: self._async_op("memset", q, A(r, 0), A(r, 1), A(r, 2))), True
         if name in ("cudaMemcpy2D", "cudaMemcpy2DAsync") and n >= 6:
             if name == "cudaMemcpy2D":
                 q = self._q(ctx)
@@ -1034,6 +1063,12 @@ class FileTranslator:
         self.diags.warn(f, p, "UNSUPPORTED-API", f"CUDA runtime API '{name}' is not translated")
         return None
 
+    def _async_op(self, op: str, q: str, a: str, b: str, n: str) -> str:
+        """Asynchronous memcpy/memset; event-free when the backend allows it."""
+        if self.opts.eventless:
+            return f"cu2sycl::{op}({q}, {a}, {b}, {n})"
+        return f"{q}.{op}({a}, {b}, {n})"
+
     def _is_device_ptr(self, rng) -> bool:
         """Is the pointer argument rooted at a variable allocated with cudaMalloc?"""
         f = self.f
@@ -1112,7 +1147,28 @@ class FileTranslator:
     # ------------------------------------------------------------------
     def _launch(self, ctx: Ctx, ln: Launch) -> None:
         f, rw, proj = self.f, self.rw, self.proj
-        kname = ln.callee
+        targets = proj.kernel_ptrs.get(ln.callee) if ln.callee not in proj.funcs else None
+        if targets:
+            # launch through a kernel pointer: dispatch on the host to each kernel
+            # the pointer is ever assigned (SYCL kernels can't be called indirectly)
+            ptr = ln.callee
+            gens = [(k, self._launch_gen(ctx, ln, k)) for k in targets]
+            indent = f.line_indent(ln.stmt[0])
+
+            def gen(r):
+                parts = [f"if ({ptr} == static_cast<decltype({ptr})>(&{k})) {g(r)}" for k, g in gens]
+                return f"\n{indent}else ".join(parts)
+            has_semi = f.t(ln.stmt[1]) == ";"
+            rw.replace(ln.stmt[0], ln.stmt[1] + 1 if has_semi else ln.stmt[1], gen)
+            return
+        gen = self._launch_gen(ctx, ln, ln.callee)
+        end = ln.stmt[1] + 1 if f.t(ln.stmt[1]) == ";" else ln.stmt[1]
+        rw.replace(ln.stmt[0], end, gen)
+        if not ln.cfg or len(ln.cfg) < 2:
+            self.diags.error(f, ln.stmt[0], "LAUNCH-CONFIG", "kernel launch without grid/block configuration")
+
+    def _launch_gen(self, ctx: Ctx, ln: Launch, kname: str):
+        f, rw, proj = self.f, self.rw, self.proj
         D = proj.dims.get(kname, 3)
         imps = proj.implicit_of(kname)
         kdef = next((d for d in proj.funcs.get(kname, []) if d.body), None)
@@ -1258,7 +1314,7 @@ class FileTranslator:
             kfd = self._first_default(kname)
             if kfd is not None and kfd < n_user:
                 kargs = kargs[:kfd] + kargs[n_user:] + kargs[kfd:n_user]
-            callee = r(*ln.callee_range)
+            callee = r(*ln.callee_range) if kname == ln.callee else kname
             if ln.targs is not None:
                 callee += "<" + ", ".join(t.strip() for t in ln.targs) + ">"
             attr = f" [[sycl::reqd_sub_group_size({sg})]]" if sg else ""
@@ -1266,9 +1322,14 @@ class FileTranslator:
             ind2 = indent + "    "
             if cg:
                 inner = ind2 + "    "
-                lines = [f"{q}.submit([&](sycl::handler& cgh) {{"]
-                lines += [f"{ind2}{c}" for c in cg]
-                lines.append(f"{ind2}cgh.parallel_for(")
+                if self.opts.eventless:
+                    lines = [f"cu2sycl::submit({q}, [&](sycl::handler& cgh) {{"]
+                    lines += [f"{ind2}{c}" for c in cg]
+                    lines.append(f"{ind2}cu2sycl::launch(cgh,")
+                else:
+                    lines = [f"{q}.submit([&](sycl::handler& cgh) {{"]
+                    lines += [f"{ind2}{c}" for c in cg]
+                    lines.append(f"{ind2}cgh.parallel_for(")
                 lines.append(f"{inner}{nd},")
                 if linear:
                     lines.append(f"{inner}[=](sycl::nd_item<1> it_){attr} {{")
@@ -1279,7 +1340,7 @@ class FileTranslator:
                 lines.append(f"{inner}}});")
                 lines.append(f"{indent}}})")
             else:
-                lines = [f"{q}.parallel_for("]
+                lines = [f"cu2sycl::launch({q}," if self.opts.eventless else f"{q}.parallel_for("]
                 lines.append(f"{ind2}{nd},")
                 if linear:
                     lines.append(f"{ind2}[=](sycl::nd_item<1> it_){attr} {{")
@@ -1295,10 +1356,7 @@ class FileTranslator:
                 return "{" + hs + f"\n{ind2}" + body2 + (";" if has_semi else "") + f"\n{indent}}}"
             return body + (";" if has_semi else "")
 
-        end = stmt_end + 1 if has_semi else stmt_end
-        rw.replace(ln.stmt[0], end, gen)
-        if not ln.cfg or len(ln.cfg) < 2:
-            self.diags.error(f, ln.stmt[0], "LAUNCH-CONFIG", "kernel launch without grid/block configuration")
+        return gen
 
     def _needs_hoist(self, a: int, b: int, locals_: set[str]) -> bool:
         f = self.f
@@ -1486,6 +1544,7 @@ def translate_sources(sources: dict[str, str], opts: Options | None = None,
     proj = Project(units, opts, diags)
     proj.user_macros = defined_names(sources) - expanded
     _device_allocs(proj)
+    _kernel_ptrs(proj)
     _ref_params(proj, sources)
     _macro_facts(proj)
     proj.run()
@@ -1499,6 +1558,28 @@ def translate_sources(sources: dict[str, str], opts: Options | None = None,
             text = _inline_comments(text, u.file, diags)
         results.append(Result(u.file.path, out_name(u.file.path), text))
     return results, diags
+
+
+def _kernel_ptrs(proj: Project) -> None:
+    """Launches through a pointer variable ('kernel<<<g, b>>>(...)' after
+    'kernel = &copy;'): map pointer name -> kernels assigned to it."""
+    kernels = {n for n, fs in proj.funcs.items() if any(fn.is_kernel for fn in fs)}
+    ptrs: dict[str, list[str]] = {}
+    for u in proj.units:
+        f = u.file
+        for ln in u.launches:
+            if ln.callee in proj.funcs or ln.callee in ptrs:
+                continue
+            cands: list[str] = []
+            for p in range(len(f.sig) - 2):
+                if f.t(p) == ln.callee and f.t(p + 1) == "=" and f.t(p - 1) not in (".", "->"):
+                    q = p + 2 + (f.t(p + 2) == "&")
+                    if f.t(q) in kernels and f.t(q + 1) == ";" and f.t(q) not in cands:
+                        cands.append(f.t(q))
+            if cands:
+                ptrs[ln.callee] = cands
+    proj.kernel_ptrs = ptrs
+    proj.ptr_kernels = {k for ks in ptrs.values() for k in ks}
 
 
 def _device_allocs(proj: Project) -> None:

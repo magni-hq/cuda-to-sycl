@@ -14,10 +14,10 @@ On the **153** benchmarks where all three pass (geomean speed, higher = faster):
 
 | | vs CUDA | vs native SYCL |
 |---|---|---|
-| native SYCL | 0.893× | 1 |
-| cu2sycl | 0.978× | 1.094× |
+| native SYCL | 0.888× | 1 |
+| cu2sycl | 0.979× | 1.101× |
 
-cu2sycl vs native SYCL: faster on 25, within ±3% on 110, slower on 18.
+cu2sycl vs native SYCL: faster on 28, within ±3% on 107, slower on 18.
 
 Ratios come from the timing lines each program prints (kernel / region timers); † marks programs without comparable timer output, where whole-process wall time is used.
 
@@ -28,17 +28,17 @@ Ratios come from the timing lines each program prints (kernel / region timers); 
 | atomicCAS | 0.63 | 1.31 |
 | ecdh | 0.64 | 1.03 |
 | rfs | 0.64 | 1.00 |
-| nbnxm | 0.87 | 0.62 |
+| nbnxm | 0.85 | 0.62 |
 | threadfence | 0.87 | 0.86 |
 | score | 0.89 | 0.95 |
 | crs | 0.91 | 0.94 |
-| page-rank | 0.91 | 0.86 |
 | fluidSim | 0.91 | 0.97 |
 | quicksort | 0.91 | 0.90 |
-| ga | 0.93 | 0.83 |
+| page-rank | 0.93 | 0.92 |
+| ga | 0.93 | 0.84 |
 | rainflow | 0.93 | 1.02 |
 | expdist | 0.94 | 0.97 |
-| svt | 0.94 | 0.84 |
+| svt | 0.94 | 0.85 |
 | dpid | 0.95 | 0.96 |
 
 ### All benchmarks
@@ -61,14 +61,14 @@ Ratios come from the timing lines each program prints (kernel / region timers); 
 | babelstream | PASS | PASS | PASS | 1.07† | 1.08† | 1.01† |
 | backprop | PASS | PASS | PASS | 1.04 | 23.17 | 22.25 |
 | base64e | PASS | PASS | PASS | 0.94 | 0.94 | 1.00 |
-| bezier-surface | PASS | PASS | PASS | 0.78 | 0.81 | 1.03 |
+| bezier-surface | PASS | PASS | PASS | 0.79 | 0.80 | 1.01 |
 | bh | PASS | TIMEOUT | PASS | – | 0.47 | – |
 | bilateral | PASS | PASS | PASS | 1.00 | 1.00 | 1.00 |
 | bincount | PASS | PASS | PASS | 1.00 | 1.00 | 1.01 |
 | binomial | PASS | PASS | PASS | 1.09 | 1.08 | 0.99 |
 | bitonic-sort | PASS | PASS | PASS | 1.00 | 1.00 | 1.00 |
 | bitpacking | PASS | PASS | PASS | 0.92 | 0.98 | 1.06 |
-| bitpermute | PASS | PASS | PASS | 0.73 | 0.73 | 0.99 |
+| bitpermute | PASS | PASS | PASS | 0.63 | 0.65 | 1.03 |
 | blockAccess | PASS | PASS | no-build | 1.00 | – | – |
 | bn | TIMEOUT | TIMEOUT | TIMEOUT | – | – | – |
 | bspline-vgh | PASS | PASS | PASS | 0.83 | 0.88 | 1.06 |
@@ -111,24 +111,24 @@ Ratios come from the timing lines each program prints (kernel / region timers); 
 | fresnel | no-build | PASS | PASS | – | – | 1.00 |
 | fsm | PASS | PASS | PASS | 1.00† | 1.00† | 1.00† |
 | fwt | PASS | PASS | PASS | 0.99 | 0.99 | 1.01 |
-| ga | PASS | PASS | PASS | 0.89 | 0.83 | 0.93 |
+| ga | PASS | PASS | PASS | 0.90 | 0.84 | 0.93 |
 | gabor | PASS | PASS | PASS | 0.98 | 0.98 | 1.00 |
 | gamma-correction | PASS | PASS | PASS | 1.00 | 1.00 | 0.99 |
 | gaussian | PASS | PASS | PASS | 0.99 | 0.99 | 1.01 |
-| geglu | PASS | PASS | PASS | 0.82 | 0.82 | 1.00 |
+| geglu | PASS | PASS | PASS | 0.81 | 0.81 | 1.00 |
 | glu | PASS | PASS | PASS | 1.00 | 1.00 | 1.00 |
 | gmm | PASS | PASS | PASS | 0.73† | 0.83† | 1.14† |
 | goulash | PASS | PASS | PASS | 1.00 | 1.00 | 1.00 |
 | gpp | PASS | PASS | PASS | 0.97 | 0.97 | 1.00 |
-| gru2 | PASS | PASS | PASS | 0.83 | 0.85 | 1.02 |
+| gru2 | PASS | PASS | PASS | 0.85 | 0.84 | 0.98 |
 | gsplat4d | PASS | PASS | PASS | 0.96 | 0.96 | 1.00 |
 | haccmk | PASS | PASS | PASS | 1.09 | 1.09 | 1.00 |
 | heat2d | PASS | PASS | PASS | 1.00 | 1.00 | 1.00 |
 | hellinger | PASS | PASS | PASS | 1.69 | 1.69 | 1.00 |
 | histogram | PASS | PASS | PASS | 1.01 | 1.01 | 1.00 |
-| hmm | PASS | PASS | PASS | 0.75 | 0.74 | 1.00 |
+| hmm | PASS | PASS | PASS | 0.72 | 0.72 | 1.00 |
 | hwt1d | PASS | PASS | PASS | 1.01 | 1.01 | 1.00 |
-| is | PASS | PASS | PASS | 0.44 | 0.47 | 1.07 |
+| is | PASS | PASS | PASS | 0.53 | 0.56 | 1.04 |
 | iso2dfd | PASS | PASS | PASS | 1.00 | 1.02 | 1.02 |
 | jaccard | PASS | PASS | PASS | 1.02 | 1.03 | 1.01 |
 | jacobi | PASS | PASS | PASS | 0.07 | 0.95 | 14.36 |
@@ -138,11 +138,11 @@ Ratios come from the timing lines each program prints (kernel / region timers); 
 | keogh | PASS | PASS | PASS | 0.95 | 0.95 | 1.01 |
 | knn | PASS | PASS | PASS | 1.00† | 0.99† | 1.00† |
 | layout | PASS | PASS | PASS | 1.01 | 1.01 | 1.00 |
-| lfib4 | PASS | PASS | PASS | 0.56 | 0.58 | 1.04 |
+| lfib4 | PASS | PASS | PASS | 0.45 | 0.47 | 1.06 |
 | lif | PASS | PASS | PASS | 1.02 | 1.11 | 1.09 |
 | linearprobing | PASS | PASS | PASS | 1.14 | 1.19 | 1.04 |
 | lombscargle | PASS | PASS | PASS | 1.02 | 1.02 | 1.00 |
-| mandelbrot | PASS | PASS | PASS | 0.84 | 0.80 | 0.96 |
+| mandelbrot | PASS | PASS | PASS | 0.89 | 0.86 | 0.96 |
 | marchingCubes | PASS | TIMEOUT | PASS | – | 0.46 | – |
 | mask | PASS | PASS | PASS | 1.00 | 1.00 | 1.00 |
 | matern | PASS | PASS | PASS | 1.57 | 1.60 | 1.02 |
@@ -151,26 +151,26 @@ Ratios come from the timing lines each program prints (kernel / region timers); 
 | maxpool3d | PASS | PASS | PASS | 1.00 | 1.00 | 1.00 |
 | md5hash | PASS | PASS | PASS | 0.87 | 0.96 | 1.09 |
 | mdh | TIMEOUT | TIMEOUT | TIMEOUT | – | – | – |
-| merge | PASS | PASS | PASS | 0.79 | 0.79 | 1.00 |
+| merge | PASS | PASS | PASS | 0.52 | 0.67 | 1.28 |
 | mergeVS | PASS | PASS | PASS | 0.99 | 1.00 | 1.00 |
 | minkowski | PASS | PASS | PASS | 0.23 | 1.03 | 4.51 |
 | mixbench | PASS | PASS | PASS | 1.09 | 1.09 | 1.00 |
 | mr | PASS | PASS | PASS | 1.00 | 1.00 | 1.00 |
 | mrc | PASS | PASS | PASS | 1.00 | 1.00 | 1.00 |
 | mt | FAIL | FAIL | FAIL | – | – | – |
-| nbnxm | PASS | PASS | PASS | 0.71 | 0.62 | 0.87 |
-| nbody | PASS | PASS | PASS | 0.78 | 0.77 | 1.00 |
+| nbnxm | PASS | PASS | PASS | 0.73 | 0.62 | 0.85 |
+| nbody | PASS | PASS | PASS | 0.78 | 0.78 | 1.00 |
 | nqueen | PASS | PASS | PASS | 0.90 | 0.90 | 1.00 |
 | ntt | PASS | no-build | PASS | – | 0.95 | – |
 | nw | PASS | PASS | PASS | 0.98 | 0.99 | 1.00 |
 | overlap | PASS | PASS | PASS | 1.00 | 1.00 | 1.00 |
-| overlay | PASS | PASS | PASS | 0.69 | 0.70 | 1.02 |
+| overlay | PASS | PASS | PASS | 0.55 | 0.94 | 1.70 |
 | p4 | PASS | PASS | PASS | 1.11 | 1.11 | 1.00 |
-| page-rank | PASS | PASS | PASS | 0.95 | 0.86 | 0.91 |
+| page-rank | PASS | PASS | PASS | 0.99 | 0.92 | 0.93 |
 | particle-diffusion | PASS | PASS | PASS | 1.00 | 1.00 | 1.00 |
 | pathfinder | PASS | PASS | PASS | 0.95 | 1.49 | 1.57 |
 | perlin | PASS | PASS | PASS | 0.91 | 0.96 | 1.05 |
-| perplexity | PASS | PASS | PASS | 0.89 | 0.89 | 1.00 |
+| perplexity | PASS | PASS | PASS | 0.90 | 0.90 | 1.00 |
 | pnpoly | PASS | PASS | PASS | 0.97 | 0.96 | 1.00 |
 | pointwise | PASS | PASS | PASS | 0.79 | 0.88 | 1.12 |
 | pool | PASS | PASS | PASS | 0.98 | 0.96 | 0.98 |
@@ -183,9 +183,9 @@ Ratios come from the timing lines each program prints (kernel / region timers); 
 | radixsort | PASS | PASS | PASS | 0.95 | 0.95 | 1.00 |
 | rainflow | PASS | PASS | PASS | 1.09 | 1.02 | 0.93 |
 | randomAccess | PASS | PASS | PASS | 1.00 | 1.00 | 1.00 |
-| reverse | PASS | PASS | PASS | 0.55 | 0.55 | 0.99 |
+| reverse | PASS | PASS | PASS | 0.54 | 0.74 | 1.36 |
 | rfs | PASS | PASS | PASS | 1.56 | 1.00 | 0.64 |
-| ring | PASS | PASS | PASS | 0.18 | 0.18 | 0.99 |
+| ring | PASS | PASS | PASS | 0.15 | 0.15 | 1.00 |
 | rng-wallace | PASS | PASS | PASS | 0.99 | 0.99 | 1.00 |
 | romberg | PASS | PASS | PASS | 1.00 | 1.00 | 1.00 |
 | rtm8 | PASS | PASS | PASS | 0.94 | 0.97 | 1.03 |
@@ -198,7 +198,7 @@ Ratios come from the timing lines each program prints (kernel / region timers); 
 | sdma | PASS | PASS | PASS | 1.04† | 1.03† | 0.99† |
 | secp256k1 | PASS | PASS | PASS | 1.04 | 1.04 | 1.00 |
 | segsort | PASS | PASS | PASS | 0.88 | 0.94 | 1.07 |
-| shmembench | PASS | PASS | PASS | 0.32 | 0.68 | 2.12 |
+| shmembench | PASS | PASS | PASS | 0.34 | 0.68 | 2.01 |
 | shuffle | PASS | PASS | PASS | 0.81† | 1.00 | 1.01† |
 | sobol | PASS | PASS | PASS | 1.00 | 1.00 | 1.00 |
 | sosfil | PASS | PASS | PASS | 1.02 | 1.02 | 1.00 |
@@ -209,7 +209,7 @@ Ratios come from the timing lines each program prints (kernel / region timers); 
 | stencil3d | PASS | PASS | PASS | 1.00 | 1.00 | 1.00 |
 | storeKVCache | TIMEOUT | FAIL | TIMEOUT | – | – | – |
 | streamPriority | TIMEOUT | TIMEOUT | TIMEOUT | – | – | – |
-| svt | PASS | PASS | PASS | 0.90 | 0.84 | 0.94 |
+| svt | PASS | PASS | PASS | 0.90 | 0.85 | 0.94 |
 | tensorAccessor | PASS | PASS | PASS | 1.00 | 1.00 | 1.00 |
 | tensorT | PASS | PASS | PASS | 1.01 | 1.00 | 1.00 |
 | threadcpy | PASS | PASS | PASS | 0.99 | 0.99 | 1.00 |

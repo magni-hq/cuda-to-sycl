@@ -289,6 +289,35 @@ inline void stream_wait_event(sycl::queue *s, event_t e) {
 }
 
 // ---------------------------------------------------------------------------
+// Event-free submission.  A CUDA launch / async copy returns nothing, so the
+// translation does not need the sycl::event that q.parallel_for() creates;
+// sycl_ext_oneapi_enqueue_functions skips it (about 1.3 us per launch on the
+// CUDA backend).  Plain SYCL is used where the extension is unavailable.
+// ---------------------------------------------------------------------------
+#if defined(SYCL_EXT_ONEAPI_ENQUEUE_FUNCTIONS)
+namespace syclex_ = sycl::ext::oneapi::experimental;
+template <int D, class K>
+inline void launch(sycl::queue &q, const sycl::nd_range<D> &r, const K &k) { syclex_::nd_launch(q, r, k); }
+template <int D, class K>
+inline void launch(sycl::handler &h, const sycl::nd_range<D> &r, const K &k) { syclex_::nd_launch(h, r, k); }
+template <class F>
+inline void submit(sycl::queue &q, F &&cgf) { syclex_::submit(q, std::forward<F>(cgf)); }
+inline void memcpy(sycl::queue &q, void *dst, const void *src, std::size_t n) { syclex_::memcpy(q, dst, src, n); }
+inline void memset(sycl::queue &q, void *p, int v, std::size_t n) { syclex_::memset(q, p, v, n); }
+#else
+template <int D, class K>
+inline void launch(sycl::queue &q, const sycl::nd_range<D> &r, const K &k) { q.parallel_for(r, k); }
+template <int D, class K>
+inline void launch(sycl::handler &h, const sycl::nd_range<D> &r, const K &k) { h.parallel_for(r, k); }
+template <class F>
+inline void submit(sycl::queue &q, F &&cgf) { q.submit(std::forward<F>(cgf)); }
+inline void memcpy(sycl::queue &q, void *dst, const void *src, std::size_t n) { q.memcpy(dst, src, n); }
+inline void memset(sycl::queue &q, void *p, int v, std::size_t n) { q.memset(p, v, n); }
+#endif
+inline void memcpy(sycl::queue *q, void *dst, const void *src, std::size_t n) { memcpy(stream(q), dst, src, n); }
+inline void memset(sycl::queue *q, void *p, int v, std::size_t n) { memset(stream(q), p, v, n); }
+
+// ---------------------------------------------------------------------------
 // Staged kernel arguments.  DPC++ launch cost grows with the byte size of the
 // kernel's captured arguments (~10 ns/byte on CUDA, vs. flat in CUDA), so large
 // by-value structs are copied into a per-queue device arena and the kernel
@@ -724,6 +753,26 @@ inline T reduce(const thread_block_tile<N> &t, T v, Op op) {
   for (unsigned m = N / 2; m > 0; m >>= 1) v = op(v, t.shfl_xor(v, m));
   return v;
 }
+#if defined(SYCL_EXT_ONEAPI_NON_UNIFORM_GROUPS)
+// coalesced_threads(): the currently active work-items of the sub-group
+// (sycl_ext_oneapi_non_uniform_groups' opportunistic group).
+struct coalesced_group {
+  decltype(sycl::ext::oneapi::experimental::this_work_item::get_opportunistic_group()) g;
+  unsigned thread_rank() const { return (unsigned)g.get_local_linear_id(); }
+  unsigned size() const { return (unsigned)g.get_local_linear_range(); }
+  unsigned num_threads() const { return size(); }
+  template <class T>
+  T shfl(T v, unsigned src) const { return sycl::select_from_group(g, v, src); }
+  template <class T>
+  bool any(T p) const { return sycl::any_of_group(g, (bool)p); }
+  template <class T>
+  bool all(T p) const { return sycl::all_of_group(g, (bool)p); }
+  void sync() const { sycl::group_barrier(g); }
+};
+inline coalesced_group coalesced_threads() {
+  return {sycl::ext::oneapi::experimental::this_work_item::get_opportunistic_group()};
+}
+#endif
 }  // namespace cg
 
 // --- bit / conversion intrinsics -------------------------------------------

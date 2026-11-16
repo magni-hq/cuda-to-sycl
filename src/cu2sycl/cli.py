@@ -49,6 +49,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--no-peephole", action="store_true", help="disable global-id idiom recognition")
     ap.add_argument("--no-nd-inference", action="store_true", help="always use 3-D nd_items")
     ap.add_argument("--no-comments", action="store_true", help="do not emit diagnostic comments")
+    ap.add_argument("--plain-launch", action="store_true",
+                    help="emit q.parallel_for/q.submit/q.memcpy instead of the event-free cu2sycl::launch wrappers")
     ap.add_argument("--report", help="write a JSON migration report to this file")
     ap.add_argument("--no-runtime", action="store_true", help="do not copy cu2sycl/runtime.hpp to the output")
     ap.add_argument("-q", "--quiet", action="store_true")
@@ -56,7 +58,8 @@ def main(argv: list[str] | None = None) -> int:
     a = ap.parse_args(argv)
 
     opts = Options(index_type=a.index_type, warp=a.warp, shared=a.shared,
-                   peephole=not a.no_peephole, nd1=not a.no_nd_inference, comments=not a.no_comments)
+                   peephole=not a.no_peephole, nd1=not a.no_nd_inference, comments=not a.no_comments,
+                   eventless=not a.plain_launch)
     root, files = _collect(a.inputs)
     t0 = time.perf_counter()
     sources = {str(p): p.read_text(encoding="utf-8-sig", errors="surrogateescape") for p in files}

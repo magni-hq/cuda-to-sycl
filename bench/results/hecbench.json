@@ -940,47 +940,50 @@
     "build_log": "",
     "passed": true,
     "rc": [
+     0,
      0
     ],
     "timed_out": false,
     "metrics": {
-     "host execution time: # ms": 30223.0,
+     "host execution time: # ms": 17762.0,
      "execution time: # ms": 75.0
     },
-    "wall_s": 31.236223269999996,
-    "output": "Read data from file input/control.txt\nhost execution time: 30223 ms\nkernel execution time: 75 ms\nPASS\n"
+    "wall_s": 18.404273329,
+    "output": "Read data from file input/control.txt\nhost execution time: 20163 ms\nkernel execution time: 75 ms\nPASS\n"
    },
    "sycl": {
     "built": true,
     "build_log": "",
     "passed": true,
     "rc": [
+     0,
      0
     ],
     "timed_out": false,
     "metrics": {
-     "host execution time: # ms": 35077.0,
-     "execution time: # ms": 105.0
+     "host execution time: # ms": 20378.0,
+     "execution time: # ms": 104.0
     },
-    "wall_s": 36.151957016999994,
-    "output": "Read data from file input/control.txt\nhost execution time: 35077 ms\nkernel execution time: 105 ms\nPASS\n"
+    "wall_s": 20.98187597200001,
+    "output": "Read data from file input/control.txt\nhost execution time: 20378 ms\nkernel execution time: 104 ms\nPASS\n"
    },
    "cu2sycl": {
     "built": true,
     "build_log": "",
     "passed": true,
     "rc": [
+     0,
      0
     ],
     "timed_out": false,
     "metrics": {
-     "host execution time: # ms": 32901.0,
-     "execution time: # ms": 105.0
+     "host execution time: # ms": 19782.0,
+     "execution time: # ms": 104.0
     },
-    "wall_s": 34.02952511100001,
-    "output": "Read data from file input/control.txt\nhost execution time: 32901 ms\nkernel execution time: 105 ms\nPASS\n"
+    "wall_s": 20.39190709600001,
+    "output": "Read data from file input/control.txt\nhost execution time: 19782 ms\nkernel execution time: 104 ms\nPASS\n"
    },
-   "gpu": "NVIDIA L4, 610.57.04"
+   "gpu": "NVIDIA L4, 620.70.06"
   },
   {
    "name": "bh",
@@ -1363,14 +1366,14 @@
     ],
     "timed_out": false,
     "metrics": {
-     "average execution time of the : # (us)": 3.97019,
-     "average execution time of the : # (us)#2": 4.10777,
-     "average execution time of the : # (us)#3": 4.3561,
-     "average execution time of the : # (us)#4": 9207.819336,
-     "average execution time of the : # (us)#5": 18428.316406
+     "average execution time of the : # (us)": 2.90906,
+     "average execution time of the : # (us)#2": 3.06899,
+     "average execution time of the : # (us)#3": 3.35736,
+     "average execution time of the : # (us)#4": 9199.950195,
+     "average execution time of the : # (us)#5": 18427.402344
     },
-    "wall_s": 45.66594428399999,
-    "output": "Domain size is 1024\nPASS\nAverage execution time of the kernel: 3.970190 (us)\n\nDomain size is 2048\nPASS\nAverage execution time of the kernel: 4.107770 (us)\n\nDomain size is 32768\nPASS\nAverage execution time of the kernel: 4.356100 (us)\n\nDomain size is 134217728\nPASS\nAverage execution time of the kernel: 9207.819336 (us)\n\nDomain size is 268435456\nPASS\nAverage execution time of the kernel: 18428.316406 (us)\n\n"
+    "wall_s": 45.732572344,
+    "output": "Domain size is 1024\nPASS\nAverage execution time of the kernel: 2.909060 (us)\n\nDomain size is 2048\nPASS\nAverage execution time of the kernel: 3.068990 (us)\n\nDomain size is 32768\nPASS\nAverage execution time of the kernel: 3.357360 (us)\n\nDomain size is 134217728\nPASS\nAverage execution time of the kernel: 9199.950195 (us)\n\nDomain size is 268435456\nPASS\nAverage execution time of the kernel: 18427.402344 (us)\n\n"
    },
    "sycl": {
     "built": true,
@@ -1381,14 +1384,14 @@
     ],
     "timed_out": false,
     "metrics": {
-     "average execution time of the : # (us)": 4.76789,
-     "average execution time of the : # (us)#2": 7.53364,
-     "average execution time of the : # (us)#3": 9.51564,
-     "average execution time of the : # (us)#4": 9125.263672,
-     "average execution time of the : # (us)#5": 18194.390625
+     "average execution time of the : # (us)": 4.35112,
+     "average execution time of the : # (us)#2": 7.53954,
+     "average execution time of the : # (us)#3": 9.50477,
+     "average execution time of the : # (us)#4": 9126.688477,
+     "average execution time of the : # (us)#5": 18165.863281
     },
-    "wall_s": 30.86392049199999,
-    "output": "Domain size is 1024\nPASS\nAverage execution time of the kernel: 4.767890 (us)\n\nDomain size is 2048\nPASS\nAverage execution time of the kernel: 7.533640 (us)\n\nDomain size is 32768\nPASS\nAverage execution time of the kernel: 9.515640 (us)\n\nDomain size is 134217728\nPASS\nAverage execution time of the kernel: 9125.263672 (us)\n\nDomain size is 268435456\nPASS\nAverage execution time of the kernel: 18194.390625 (us)\n\n"
+    "wall_s": 28.683228514999996,
+    "output": "Domain size is 1024\nPASS\nAverage execution time of the kernel: 4.351120 (us)\n\nDomain size is 2048\nPASS\nAverage execution time of the kernel: 7.539540 (us)\n\nDomain size is 32768\nPASS\nAverage execution time of the kernel: 9.504770 (us)\n\nDomain size is 134217728\nPASS\nAverage execution time of the kernel: 9126.688477 (us)\n\nDomain size is 268435456\nPASS\nAverage execution time of the kernel: 18165.863281 (us)\n\n"
    },
    "cu2sycl": {
     "built": true,
@@ -1399,14 +1402,14 @@
     ],
     "timed_out": false,
     "metrics": {
-     "average execution time of the : # (us)": 5.03563,
-     "average execution time of the : # (us)#2": 7.54609,
-     "average execution time of the : # (us)#3": 9.50222,
-     "average execution time of the : # (us)#4": 9120.952148,
-     "average execution time of the : # (us)#5": 18195.457031
+     "average execution time of the : # (us)": 3.70057,
+     "average execution time of the : # (us)#2": 7.55913,
+     "average execution time of the : # (us)#3": 9.5127,
+     "average execution time of the : # (us)#4": 9128.880859,
+     "average execution time of the : # (us)#5": 18172.59375
     },
-    "wall_s": 28.953565620000006,
-    "output": "Domain size is 1024\nPASS\nAverage execution time of the kernel: 5.035630 (us)\n\nDomain size is 2048\nPASS\nAverage execution time of the kernel: 7.546090 (us)\n\nDomain size is 32768\nPASS\nAverage execution time of the kernel: 9.502220 (us)\n\nDomain size is 134217728\nPASS\nAverage execution time of the kernel: 9120.952148 (us)\n\nDomain size is 268435456\nPASS\nAverage execution time of the kernel: 18195.457031 (us)\n\n"
+    "wall_s": 29.887286748999998,
+    "output": "Domain size is 1024\nPASS\nAverage execution time of the kernel: 3.700570 (us)\n\nDomain size is 2048\nPASS\nAverage execution time of the kernel: 7.559130 (us)\n\nDomain size is 32768\nPASS\nAverage execution time of the kernel: 9.512700 (us)\n\nDomain size is 134217728\nPASS\nAverage execution time of the kernel: 9128.880859 (us)\n\nDomain size is 268435456\nPASS\nAverage execution time of the kernel: 18172.593750 (us)\n\n"
    },
    "gpu": "NVIDIA L4, 610.57.04"
   },
@@ -2039,11 +2042,11 @@
     ],
     "timed_out": false,
     "metrics": {
-     "time = # ms (averaged over # times)": 2.330275,
-     "throughput = #": 39292.555353
+     "time = # ms (averaged over # times)": 2.288317,
+     "throughput = #": 40013.01797
     },
-    "wall_s": 3.685006954000002,
-    "output": "Total number of documents: 262144\nKernel execution count: 1000\nRAND_MAX: 2147483647\nAllocating and setting up data\nCreating Documents total_terms=108236928 (no_pad=91562463)\nCreating Profile\n======================================================\nKernel Time = 2.340771 ms (averaged over 1000 times)\nThroughput = 39116.372291\nDone\ntotal_access = 412852 , falsies = 323606, percentage = 0.003814 hit= 0.000824543\nVerification: PASS\n"
+    "wall_s": 3.200392132000001,
+    "output": "Total number of documents: 262144\nKernel execution count: 1000\nRAND_MAX: 2147483647\nAllocating and setting up data\nCreating Documents total_terms=108236928 (no_pad=91562463)\nCreating Profile\n======================================================\nKernel Time = 2.296756 ms (averaged over 1000 times)\nThroughput = 39865.992547\nDone\ntotal_access = 412852 , falsies = 323606, percentage = 0.003814 hit= 0.000824543\nVerification: PASS\n"
    },
    "sycl": {
     "built": true,
@@ -2055,11 +2058,11 @@
     ],
     "timed_out": false,
     "metrics": {
-     "time = # ms (averaged over # times)": 2.877334,
-     "throughput = #": 31821.975942
+     "time = # ms (averaged over # times)": 2.815654,
+     "throughput = #": 32519.078945
     },
-    "wall_s": 4.287766664000003,
-    "output": "Total number of documents: 262144\nKernel execution count: 1000\nRAND_MAX: 2147483647\nAllocating and setting up data\nCreating Documents total_terms=108236928 (no_pad=91562463)\nCreating Profile\n======================================================\nKernel Time = 2.894190 ms (averaged over 1000 times)\nThroughput = 31636.644295\nDone\ntotal_access = 412852 , falsies = 323606, percentage = 0.003814 hit= 0.000824543\nVerification: PASS\n"
+    "wall_s": 3.7445225429999995,
+    "output": "Total number of documents: 262144\nKernel execution count: 1000\nRAND_MAX: 2147483647\nAllocating and setting up data\nCreating Documents total_terms=108236928 (no_pad=91562463)\nCreating Profile\n======================================================\nKernel Time = 2.825591 ms (averaged over 1000 times)\nThroughput = 32404.710484\nDone\ntotal_access = 412852 , falsies = 323606, percentage = 0.003814 hit= 0.000824543\nVerification: PASS\n"
    },
    "cu2sycl": {
     "built": true,
@@ -2071,13 +2074,13 @@
     ],
     "timed_out": false,
     "metrics": {
-     "time = # ms (averaged over # times)": 2.876865,
-     "throughput = #": 31827.170347
+     "time = # ms (averaged over # times)": 2.815718,
+     "throughput = #": 32518.335943
     },
-    "wall_s": 4.262409446000007,
-    "output": "Total number of documents: 262144\nKernel execution count: 1000\nRAND_MAX: 2147483647\nAllocating and setting up data\nCreating Documents total_terms=108236928 (no_pad=91562463)\nCreating Profile\n======================================================\nKernel Time = 2.885312 ms (averaged over 1000 times)\nThroughput = 31733.992031\nDone\ntotal_access = 412852 , falsies = 323606, percentage = 0.003814 hit= 0.000824543\nVerification: PASS\n"
+    "wall_s": 3.7041012480000006,
+    "output": "Total number of documents: 262144\nKernel execution count: 1000\nRAND_MAX: 2147483647\nAllocating and setting up data\nCreating Documents total_terms=108236928 (no_pad=91562463)\nCreating Profile\n======================================================\nKernel Time = 2.823928 ms (averaged over 1000 times)\nThroughput = 32423.799620\nDone\ntotal_access = 412852 , falsies = 323606, percentage = 0.003814 hit= 0.000824543\nVerification: PASS\n"
    },
-   "gpu": "NVIDIA L4, 610.57.04"
+   "gpu": "NVIDIA L4, 620.70.06"
   },
   {
    "name": "concat",
@@ -2295,10 +2298,10 @@
     ],
     "timed_out": false,
     "metrics": {
-     "average  execution time # (ms)": 15.617146
+     "average  execution time # (ms)": 15.616034
     },
-    "wall_s": 32.512968934000014,
-    "output": "Average kernel execution time 15.617146 (ms)\nPASS\n"
+    "wall_s": 32.528449789999996,
+    "output": "Average kernel execution time 15.616034 (ms)\nPASS\n"
    },
    "sycl": {
     "built": true,
@@ -2309,10 +2312,10 @@
     ],
     "timed_out": false,
     "metrics": {
-     "average  execution time # (ms)": 18.576698
+     "average  execution time # (ms)": 18.572847
     },
-    "wall_s": 38.56619228299999,
-    "output": "Average kernel execution time 18.576698 (ms)\nPASS\n"
+    "wall_s": 38.544529699,
+    "output": "Average kernel execution time 18.572847 (ms)\nPASS\n"
    },
    "cu2sycl": {
     "built": true,
@@ -2323,10 +2326,10 @@
     ],
     "timed_out": false,
     "metrics": {
-     "average  execution time # (ms)": 18.593279
+     "average  execution time # (ms)": 18.58992
     },
-    "wall_s": 38.48383565399999,
-    "output": "Average kernel execution time 18.593279 (ms)\nPASS\n"
+    "wall_s": 38.40222822199999,
+    "output": "Average kernel execution time 18.589920 (ms)\nPASS\n"
    },
    "gpu": "NVIDIA L4, 610.57.04"
   },
@@ -3483,10 +3486,10 @@
     ],
     "timed_out": false,
     "metrics": {
-     "total  execution time # (s)": 0.245688
+     "total  execution time # (s)": 0.247992
     },
-    "wall_s": 41.25853564100001,
-    "output": "Total kernel execution time 0.245688 (s)\nPASS\n"
+    "wall_s": 41.583573592,
+    "output": "Total kernel execution time 0.247992 (s)\nPASS\n"
    },
    "sycl": {
     "built": true,
@@ -3497,10 +3500,10 @@
     ],
     "timed_out": false,
     "metrics": {
-     "total  execution time # (s)": 0.275935
+     "total  execution time # (s)": 0.277018
     },
-    "wall_s": 7.432803977999981,
-    "output": "Total kernel execution time 0.275935 (s)\nPASS\n"
+    "wall_s": 7.499099899000001,
+    "output": "Total kernel execution time 0.277018 (s)\nPASS\n"
    },
    "cu2sycl": {
     "built": true,
@@ -3511,10 +3514,10 @@
     ],
     "timed_out": false,
     "metrics": {
-     "total  execution time # (s)": 0.296177
+     "total  execution time # (s)": 0.296875
     },
-    "wall_s": 7.1026118369999836,
-    "output": "Total kernel execution time 0.296177 (s)\nPASS\n"
+    "wall_s": 7.220568355000005,
+    "output": "Total kernel execution time 0.296875 (s)\nPASS\n"
    },
    "gpu": "NVIDIA L4, 610.57.04"
   },
@@ -3677,27 +3680,27 @@
     ],
     "timed_out": false,
     "metrics": {
-     "average execution time of geglu : # (us)": 241.699493,
-     "average execution time of geglu : # (us)#2": 501.778992,
-     "average execution time of geglu : # (us)#3": 1016.872498,
-     "average execution time of geglu : # (us)#4": 505.181671,
-     "average execution time of geglu : # (us)#5": 999.886108,
-     "average execution time of geglu : # (us)#6": 2030.44812,
-     "average execution time of geglu : # (us)#7": 1011.848022,
-     "average execution time of geglu : # (us)#8": 2024.422485,
-     "average execution time of geglu : # (us)#9": 4061.265869,
-     "average execution time of geglu : # (us)#10": 2023.679199,
-     "average execution time of geglu : # (us)#11": 4046.775391,
-     "average execution time of geglu : # (us)#12": 8122.031738,
-     "average execution time of geglu : # (us)#13": 4051.779785,
-     "average execution time of geglu : # (us)#14": 8095.552734,
-     "average execution time of geglu : # (us)#15": 16242.402344,
-     "average execution time of geglu : # (us)#16": 8106.937012,
-     "average execution time of geglu : # (us)#17": 16185.433594,
-     "average execution time of geglu : # (us)#18": 32489.777344
+     "average execution time of geglu : # (us)": 240.910904,
+     "average execution time of geglu : # (us)#2": 501.905029,
+     "average execution time of geglu : # (us)#3": 1014.007874,
+     "average execution time of geglu : # (us)#4": 503.987152,
+     "average execution time of geglu : # (us)#5": 1006.602783,
+     "average execution time of geglu : # (us)#6": 2029.696045,
+     "average execution time of geglu : # (us)#7": 1010.432373,
+     "average execution time of geglu : # (us)#8": 2023.647461,
+     "average execution time of geglu : # (us)#9": 4058.452148,
+     "average execution time of geglu : # (us)#10": 2025.55957,
+     "average execution time of geglu : # (us)#11": 4047.188232,
+     "average execution time of geglu : # (us)#12": 8115.032715,
+     "average execution time of geglu : # (us)#13": 4050.900879,
+     "average execution time of geglu : # (us)#14": 8090.937012,
+     "average execution time of geglu : # (us)#15": 16230.695312,
+     "average execution time of geglu : # (us)#16": 8104.11377,
+     "average execution time of geglu : # (us)#17": 16177.621094,
+     "average execution time of geglu : # (us)#18": 32458.898438
     },
-    "wall_s": 45.06064837099996,
-    "output": "PASS\nPASS\nPASS\nPASS\nPASS\nPASS\nBatch size: 1, sequence length: 4096, hidden dimension: 1280\nAverage execution time of GeGLU kernel: 241.699493 (us)\nBatch size: 1, sequence length: 4096, hidden dimension: 2560\nAverage execution time of GeGLU kernel: 501.778992 (us)\nBatch size: 1, sequence length: 4096, hidden dimension: 5120\nAverage execution time of GeGLU kernel: 1016.872498 (us)\nBatch size: 1, sequence length: 8192, hidden dimension: 1280\nAverage execution time of GeGLU kernel: 505.181671 (us)\nBatch size: 1, sequence length: 8192, hidden dimension: 2560\nAverage execution time of GeGLU kernel: 999.886108 (us)\nBatch size: 1, sequence length: 8192, hidden dimension: 5120\nAverage execution time of GeGLU kernel: 2030.448120 (us)\nBatch size: 4, sequence length: 4096, hidden dimension: 1280\nAverage execution time of GeGLU kernel: 1011.848022 (us)\nBatch size: 4, sequence length: 4096, hidden dimension: 2560\nAverage execution time of GeGLU kernel: 2024.422485 (us)\nBatch size: 4, sequence length: 4096, hidden dimension: 5120\nAverage execution time of GeGLU kernel: 4061.265869 (us)\nBatch size: 4, sequence length: 8192, hidden dimension: 1280\nAverage execution time of GeGLU kernel: 2023.679199 (us)\nBatch size: 4, sequence length: 8192, hidden dimension: 2560\nAverage execution time of GeGLU kernel: 4046.775391 (us)\nBatch size: 4, sequence length: 8192, hidden dimension: 5120\nAverage execution time of GeGLU kernel: 8122.031738 (us)\nBatch size: 16, sequence length: 4096, hidden dimension: 1280\nAverage execution time of GeGLU kernel: 4051.779785 (us)\nBatch size: 16, sequence length: 4096, hidden dimension: 2560\nAverage execution time of GeGLU kernel: 8095.552734 (us)\nBatch size: 16, sequence length: 4096, hidden dimension: 5120\nAverage execution time of GeGLU kernel: 16242.402344 (us)\nBatch size: 16, sequence length: 8192, hidden dimension: 1280\nAverage execution time of GeGLU kernel: 8106.937012 (us)\nBatch size: 16, sequence length: 8192, hidden dimension: 2560\nAverage execution time of GeGLU kernel: 16185.433594 (us)\nBatch size: 16, sequence length: 8192, hidden dimension: 5120\nAverage execution time of GeGLU kernel: 32489.777344 (us)\n"
+    "wall_s": 44.683030572,
+    "output": "PASS\nPASS\nPASS\nPASS\nPASS\nPASS\nBatch size: 1, sequence length: 4096, hidden dimension: 1280\nAverage execution time of GeGLU kernel: 240.910904 (us)\nBatch size: 1, sequence length: 4096, hidden dimension: 2560\nAverage execution time of GeGLU kernel: 501.905029 (us)\nBatch size: 1, sequence length: 4096, hidden dimension: 5120\nAverage execution time of GeGLU kernel: 1014.007874 (us)\nBatch size: 1, sequence length: 8192, hidden dimension: 1280\nAverage execution time of GeGLU kernel: 503.987152 (us)\nBatch size: 1, sequence length: 8192, hidden dimension: 2560\nAverage execution time of GeGLU kernel: 1006.602783 (us)\nBatch size: 1, sequence length: 8192, hidden dimension: 5120\nAverage execution time of GeGLU kernel: 2029.696045 (us)\nBatch size: 4, sequence length: 4096, hidden dimension: 1280\nAverage execution time of GeGLU kernel: 1010.432373 (us)\nBatch size: 4, sequence length: 4096, hidden dimension: 2560\nAverage execution time of GeGLU kernel: 2023.647461 (us)\nBatch size: 4, sequence length: 4096, hidden dimension: 5120\nAverage execution time of GeGLU kernel: 4058.452148 (us)\nBatch size: 4, sequence length: 8192, hidden dimension: 1280\nAverage execution time of GeGLU kernel: 2025.559570 (us)\nBatch size: 4, sequence length: 8192, hidden dimension: 2560\nAverage execution time of GeGLU kernel: 4047.188232 (us)\nBatch size: 4, sequence length: 8192, hidden dimension: 5120\nAverage execution time of GeGLU kernel: 8115.032715 (us)\nBatch size: 16, sequence length: 4096, hidden dimension: 1280\nAverage execution time of GeGLU kernel: 4050.900879 (us)\nBatch size: 16, sequence length: 4096, hidden dimension: 2560\nAverage execution time of GeGLU kernel: 8090.937012 (us)\nBatch size: 16, sequence length: 4096, hidden dimension: 5120\nAverage execution time of GeGLU kernel: 16230.695312 (us)\nBatch size: 16, sequence length: 8192, hidden dimension: 1280\nAverage execution time of GeGLU kernel: 8104.113770 (us)\nBatch size: 16, sequence length: 8192, hidden dimension: 2560\nAverage execution time of GeGLU kernel: 16177.621094 (us)\nBatch size: 16, sequence length: 8192, hidden dimension: 5120\nAverage execution time of GeGLU kernel: 32458.898438 (us)\n"
    },
    "sycl": {
     "built": true,
@@ -3708,27 +3711,27 @@
     ],
     "timed_out": false,
     "metrics": {
-     "average execution time of geglu : # (us)": 305.187622,
-     "average execution time of geglu : # (us)#2": 613.874023,
-     "average execution time of geglu : # (us)#3": 1226.623779,
-     "average execution time of geglu : # (us)#4": 611.794861,
-     "average execution time of geglu : # (us)#5": 1223.632202,
-     "average execution time of geglu : # (us)#6": 2452.362549,
-     "average execution time of geglu : # (us)#7": 1224.085571,
-     "average execution time of geglu : # (us)#8": 2447.146484,
-     "average execution time of geglu : # (us)#9": 4902.944824,
-     "average execution time of geglu : # (us)#10": 2446.957275,
-     "average execution time of geglu : # (us)#11": 4895.440918,
-     "average execution time of geglu : # (us)#12": 9817.603516,
-     "average execution time of geglu : # (us)#13": 4894.568359,
-     "average execution time of geglu : # (us)#14": 9795.757812,
-     "average execution time of geglu : # (us)#15": 19638.826172,
-     "average execution time of geglu : # (us)#16": 9794.994141,
-     "average execution time of geglu : # (us)#17": 19593.478516,
-     "average execution time of geglu : # (us)#18": 39281.398438
+     "average execution time of geglu : # (us)": 311.121338,
+     "average execution time of geglu : # (us)#2": 622.221313,
+     "average execution time of geglu : # (us)#3": 1246.317505,
+     "average execution time of geglu : # (us)#4": 621.622375,
+     "average execution time of geglu : # (us)#5": 1244.05481,
+     "average execution time of geglu : # (us)#6": 2491.848389,
+     "average execution time of geglu : # (us)#7": 1243.574097,
+     "average execution time of geglu : # (us)#8": 2487.666504,
+     "average execution time of geglu : # (us)#9": 4984.041016,
+     "average execution time of geglu : # (us)#10": 2488.218506,
+     "average execution time of geglu : # (us)#11": 4976.688477,
+     "average execution time of geglu : # (us)#12": 9971.367188,
+     "average execution time of geglu : # (us)#13": 4977.124023,
+     "average execution time of geglu : # (us)#14": 9954.373047,
+     "average execution time of geglu : # (us)#15": 19943.693359,
+     "average execution time of geglu : # (us)#16": 9954.829102,
+     "average execution time of geglu : # (us)#17": 19907.962891,
+     "average execution time of geglu : # (us)#18": 39892.640625
     },
-    "wall_s": 48.07376830100003,
-    "output": "PASS\nPASS\nPASS\nPASS\nPASS\nPASS\nBatch size: 1, sequence length: 4096, hidden dimension: 1280\nAverage execution time of GeGLU kernel: 305.187622 (us)\nBatch size: 1, sequence length: 4096, hidden dimension: 2560\nAverage execution time of GeGLU kernel: 613.874023 (us)\nBatch size: 1, sequence length: 4096, hidden dimension: 5120\nAverage execution time of GeGLU kernel: 1226.623779 (us)\nBatch size: 1, sequence length: 8192, hidden dimension: 1280\nAverage execution time of GeGLU kernel: 611.794861 (us)\nBatch size: 1, sequence length: 8192, hidden dimension: 2560\nAverage execution time of GeGLU kernel: 1223.632202 (us)\nBatch size: 1, sequence length: 8192, hidden dimension: 5120\nAverage execution time of GeGLU kernel: 2452.362549 (us)\nBatch size: 4, sequence length: 4096, hidden dimension: 1280\nAverage execution time of GeGLU kernel: 1224.085571 (us)\nBatch size: 4, sequence length: 4096, hidden dimension: 2560\nAverage execution time of GeGLU kernel: 2447.146484 (us)\nBatch size: 4, sequence length: 4096, hidden dimension: 5120\nAverage execution time of GeGLU kernel: 4902.944824 (us)\nBatch size: 4, sequence length: 8192, hidden dimension: 1280\nAverage execution time of GeGLU kernel: 2446.957275 (us)\nBatch size: 4, sequence length: 8192, hidden dimension: 2560\nAverage execution time of GeGLU kernel: 4895.440918 (us)\nBatch size: 4, sequence length: 8192, hidden dimension: 5120\nAverage execution time of GeGLU kernel: 9817.603516 (us)\nBatch size: 16, sequence length: 4096, hidden dimension: 1280\nAverage execution time of GeGLU kernel: 4894.568359 (us)\nBatch size: 16, sequence length: 4096, hidden dimension: 2560\nAverage execution time of GeGLU kernel: 9795.757812 (us)\nBatch size: 16, sequence length: 4096, hidden dimension: 5120\nAverage execution time of GeGLU kernel: 19638.826172 (us)\nBatch size: 16, sequence length: 8192, hidden dimension: 1280\nAverage execution time of GeGLU kernel: 9794.994141 (us)\nBatch size: 16, sequence length: 8192, hidden dimension: 2560\nAverage execution time of GeGLU kernel: 19593.478516 (us)\nBatch size: 16, sequence length: 8192, hidden dimension: 5120\nAverage execution time of GeGLU kernel: 39281.398438 (us)\n"
+    "wall_s": 48.125943093,
+    "output": "PASS\nPASS\nPASS\nPASS\nPASS\nPASS\nBatch size: 1, sequence length: 4096, hidden dimension: 1280\nAverage execution time of GeGLU kernel: 311.121338 (us)\nBatch size: 1, sequence length: 4096, hidden dimension: 2560\nAverage execution time of GeGLU kernel: 622.221313 (us)\nBatch size: 1, sequence length: 4096, hidden dimension: 5120\nAverage execution time of GeGLU kernel: 1246.317505 (us)\nBatch size: 1, sequence length: 8192, hidden dimension: 1280\nAverage execution time of GeGLU kernel: 621.622375 (us)\nBatch size: 1, sequence length: 8192, hidden dimension: 2560\nAverage execution time of GeGLU kernel: 1244.054810 (us)\nBatch size: 1, sequence length: 8192, hidden dimension: 5120\nAverage execution time of GeGLU kernel: 2491.848389 (us)\nBatch size: 4, sequence length: 4096, hidden dimension: 1280\nAverage execution time of GeGLU kernel: 1243.574097 (us)\nBatch size: 4, sequence length: 4096, hidden dimension: 2560\nAverage execution time of GeGLU kernel: 2487.666504 (us)\nBatch size: 4, sequence length: 4096, hidden dimension: 5120\nAverage execution time of GeGLU kernel: 4984.041016 (us)\nBatch size: 4, sequence length: 8192, hidden dimension: 1280\nAverage execution time of GeGLU kernel: 2488.218506 (us)\nBatch size: 4, sequence length: 8192, hidden dimension: 2560\nAverage execution time of GeGLU kernel: 4976.688477 (us)\nBatch size: 4, sequence length: 8192, hidden dimension: 5120\nAverage execution time of GeGLU kernel: 9971.367188 (us)\nBatch size: 16, sequence length: 4096, hidden dimension: 1280\nAverage execution time of GeGLU kernel: 4977.124023 (us)\nBatch size: 16, sequence length: 4096, hidden dimension: 2560\nAverage execution time of GeGLU kernel: 9954.373047 (us)\nBatch size: 16, sequence length: 4096, hidden dimension: 5120\nAverage execution time of GeGLU kernel: 19943.693359 (us)\nBatch size: 16, sequence length: 8192, hidden dimension: 1280\nAverage execution time of GeGLU kernel: 9954.829102 (us)\nBatch size: 16, sequence length: 8192, hidden dimension: 2560\nAverage execution time of GeGLU kernel: 19907.962891 (us)\nBatch size: 16, sequence length: 8192, hidden dimension: 5120\nAverage execution time of GeGLU kernel: 39892.640625 (us)\n"
    },
    "cu2sycl": {
     "built": true,
@@ -3739,27 +3742,27 @@
     ],
     "timed_out": false,
     "metrics": {
-     "average execution time of geglu : # (us)": 305.596191,
-     "average execution time of geglu : # (us)#2": 612.741455,
-     "average execution time of geglu : # (us)#3": 1224.778931,
-     "average execution time of geglu : # (us)#4": 611.594177,
-     "average execution time of geglu : # (us)#5": 1223.652954,
-     "average execution time of geglu : # (us)#6": 2447.854004,
-     "average execution time of geglu : # (us)#7": 1223.252197,
-     "average execution time of geglu : # (us)#8": 2448.997559,
-     "average execution time of geglu : # (us)#9": 4895.454102,
-     "average execution time of geglu : # (us)#10": 2447.655518,
-     "average execution time of geglu : # (us)#11": 4895.540527,
-     "average execution time of geglu : # (us)#12": 9795.282227,
-     "average execution time of geglu : # (us)#13": 4893.84082,
-     "average execution time of geglu : # (us)#14": 9798.231445,
-     "average execution time of geglu : # (us)#15": 19594.640625,
-     "average execution time of geglu : # (us)#16": 9796.729492,
-     "average execution time of geglu : # (us)#17": 19592.917969,
-     "average execution time of geglu : # (us)#18": 39191.449219
+     "average execution time of geglu : # (us)": 310.756317,
+     "average execution time of geglu : # (us)#2": 622.767639,
+     "average execution time of geglu : # (us)#3": 1244.77124,
+     "average execution time of geglu : # (us)#4": 621.949768,
+     "average execution time of geglu : # (us)#5": 1244.071167,
+     "average execution time of geglu : # (us)#6": 2489.65332,
+     "average execution time of geglu : # (us)#7": 1244.199585,
+     "average execution time of geglu : # (us)#8": 2489.829102,
+     "average execution time of geglu : # (us)#9": 4977.629883,
+     "average execution time of geglu : # (us)#10": 2488.8396,
+     "average execution time of geglu : # (us)#11": 4978.077637,
+     "average execution time of geglu : # (us)#12": 9954.085938,
+     "average execution time of geglu : # (us)#13": 4977.331055,
+     "average execution time of geglu : # (us)#14": 9956.117188,
+     "average execution time of geglu : # (us)#15": 19910.623047,
+     "average execution time of geglu : # (us)#16": 9955.735352,
+     "average execution time of geglu : # (us)#17": 19911.333984,
+     "average execution time of geglu : # (us)#18": 39828.140625
     },
-    "wall_s": 47.28445032899998,
-    "output": "PASS\nPASS\nPASS\nPASS\nPASS\nPASS\nBatch size: 1, sequence length: 4096, hidden dimension: 1280\nAverage execution time of GeGLU kernel: 305.596191 (us)\nBatch size: 1, sequence length: 4096, hidden dimension: 2560\nAverage execution time of GeGLU kernel: 612.741455 (us)\nBatch size: 1, sequence length: 4096, hidden dimension: 5120\nAverage execution time of GeGLU kernel: 1224.778931 (us)\nBatch size: 1, sequence length: 8192, hidden dimension: 1280\nAverage execution time of GeGLU kernel: 611.594177 (us)\nBatch size: 1, sequence length: 8192, hidden dimension: 2560\nAverage execution time of GeGLU kernel: 1223.652954 (us)\nBatch size: 1, sequence length: 8192, hidden dimension: 5120\nAverage execution time of GeGLU kernel: 2447.854004 (us)\nBatch size: 4, sequence length: 4096, hidden dimension: 1280\nAverage execution time of GeGLU kernel: 1223.252197 (us)\nBatch size: 4, sequence length: 4096, hidden dimension: 2560\nAverage execution time of GeGLU kernel: 2448.997559 (us)\nBatch size: 4, sequence length: 4096, hidden dimension: 5120\nAverage execution time of GeGLU kernel: 4895.454102 (us)\nBatch size: 4, sequence length: 8192, hidden dimension: 1280\nAverage execution time of GeGLU kernel: 2447.655518 (us)\nBatch size: 4, sequence length: 8192, hidden dimension: 2560\nAverage execution time of GeGLU kernel: 4895.540527 (us)\nBatch size: 4, sequence length: 8192, hidden dimension: 5120\nAverage execution time of GeGLU kernel: 9795.282227 (us)\nBatch size: 16, sequence length: 4096, hidden dimension: 1280\nAverage execution time of GeGLU kernel: 4893.840820 (us)\nBatch size: 16, sequence length: 4096, hidden dimension: 2560\nAverage execution time of GeGLU kernel: 9798.231445 (us)\nBatch size: 16, sequence length: 4096, hidden dimension: 5120\nAverage execution time of GeGLU kernel: 19594.640625 (us)\nBatch size: 16, sequence length: 8192, hidden dimension: 1280\nAverage execution time of GeGLU kernel: 9796.729492 (us)\nBatch size: 16, sequence length: 8192, hidden dimension: 2560\nAverage execution time of GeGLU kernel: 19592.917969 (us)\nBatch size: 16, sequence length: 8192, hidden dimension: 5120\nAverage execution time of GeGLU kernel: 39191.449219 (us)\n"
+    "wall_s": 47.722160423000005,
+    "output": "PASS\nPASS\nPASS\nPASS\nPASS\nPASS\nBatch size: 1, sequence length: 4096, hidden dimension: 1280\nAverage execution time of GeGLU kernel: 310.756317 (us)\nBatch size: 1, sequence length: 4096, hidden dimension: 2560\nAverage execution time of GeGLU kernel: 622.767639 (us)\nBatch size: 1, sequence length: 4096, hidden dimension: 5120\nAverage execution time of GeGLU kernel: 1244.771240 (us)\nBatch size: 1, sequence length: 8192, hidden dimension: 1280\nAverage execution time of GeGLU kernel: 621.949768 (us)\nBatch size: 1, sequence length: 8192, hidden dimension: 2560\nAverage execution time of GeGLU kernel: 1244.071167 (us)\nBatch size: 1, sequence length: 8192, hidden dimension: 5120\nAverage execution time of GeGLU kernel: 2489.653320 (us)\nBatch size: 4, sequence length: 4096, hidden dimension: 1280\nAverage execution time of GeGLU kernel: 1244.199585 (us)\nBatch size: 4, sequence length: 4096, hidden dimension: 2560\nAverage execution time of GeGLU kernel: 2489.829102 (us)\nBatch size: 4, sequence length: 4096, hidden dimension: 5120\nAverage execution time of GeGLU kernel: 4977.629883 (us)\nBatch size: 4, sequence length: 8192, hidden dimension: 1280\nAverage execution time of GeGLU kernel: 2488.839600 (us)\nBatch size: 4, sequence length: 8192, hidden dimension: 2560\nAverage execution time of GeGLU kernel: 4978.077637 (us)\nBatch size: 4, sequence length: 8192, hidden dimension: 5120\nAverage execution time of GeGLU kernel: 9954.085938 (us)\nBatch size: 16, sequence length: 4096, hidden dimension: 1280\nAverage execution time of GeGLU kernel: 4977.331055 (us)\nBatch size: 16, sequence length: 4096, hidden dimension: 2560\nAverage execution time of GeGLU kernel: 9956.117188 (us)\nBatch size: 16, sequence length: 4096, hidden dimension: 5120\nAverage execution time of GeGLU kernel: 19910.623047 (us)\nBatch size: 16, sequence length: 8192, hidden dimension: 1280\nAverage execution time of GeGLU kernel: 9955.735352 (us)\nBatch size: 16, sequence length: 8192, hidden dimension: 2560\nAverage execution time of GeGLU kernel: 19911.333984 (us)\nBatch size: 16, sequence length: 8192, hidden dimension: 5120\nAverage execution time of GeGLU kernel: 39828.140625 (us)\n"
    },
    "gpu": "NVIDIA L4, 610.57.04"
   },
@@ -3976,10 +3979,10 @@
     ],
     "timed_out": false,
     "metrics": {
-     "average execution time of multi_layer_gru: # (us)": 73030.3125
+     "average execution time of multi_layer_gru: # (us)": 39377.988281
     },
-    "wall_s": 17.668199060999996,
-    "output": "Average execution time of multi_layer_gru: 73030.312500 (us)\nmax_output_error: 7.82310963e-07\nmax_hidden_error: 4.17232513e-07\nPASS\n"
+    "wall_s": 14.316842033999997,
+    "output": "Average execution time of multi_layer_gru: 39939.765625 (us)\nmax_output_error: 7.82310963e-07\nmax_hidden_error: 4.17232513e-07\nPASS\n"
    },
    "sycl": {
     "built": true,
@@ -3991,10 +3994,10 @@
     ],
     "timed_out": false,
     "metrics": {
-     "average execution time of multi_layer_gru: # (us)": 87573.828125
+     "average execution time of multi_layer_gru: # (us)": 46162.394531
     },
-    "wall_s": 19.851325464999945,
-    "output": "Average execution time of multi_layer_gru: 87573.828125 (us)\nmax_output_error: 7.82310963e-07\nmax_hidden_error: 4.17232513e-07\nPASS\n"
+    "wall_s": 15.712496318000003,
+    "output": "Average execution time of multi_layer_gru: 46566.359375 (us)\nmax_output_error: 7.82310963e-07\nmax_hidden_error: 4.17232513e-07\nPASS\n"
    },
    "cu2sycl": {
     "built": true,
@@ -4006,10 +4009,10 @@
     ],
     "timed_out": false,
     "metrics": {
-     "average execution time of multi_layer_gru: # (us)": 85871.351562
+     "average execution time of multi_layer_gru: # (us)": 46901.140625
     },
-    "wall_s": 19.956620402999988,
-    "output": "Average execution time of multi_layer_gru: 87077.570312 (us)\nmax_output_error: 7.82310963e-07\nmax_hidden_error: 4.17232513e-07\nPASS\n"
+    "wall_s": 16.024957148000013,
+    "output": "Average execution time of multi_layer_gru: 47591.968750 (us)\nmax_output_error: 7.82310963e-07\nmax_hidden_error: 4.17232513e-07\nPASS\n"
    },
    "gpu": "NVIDIA L4, 610.57.04"
   },
@@ -4312,10 +4315,10 @@
     ],
     "timed_out": false,
     "metrics": {
-     "execution time of viterbi iterations # (s)": 0.147586
+     "execution time of viterbi iterations # (s)": 0.140354
     },
-    "wall_s": 7.620061630999999,
-    "output": "# of states = 4096\n# of possible observations = 4096 \nSize of observational sequence = 250\n\n\nCompute Viterbi path on GPU\nDevice execution time of Viterbi iterations 0.147719 (s)\n\nCompute Viterbi path on CPU\nSuccess\n"
+    "wall_s": 7.562612746000003,
+    "output": "# of states = 4096\n# of possible observations = 4096 \nSize of observational sequence = 250\n\n\nCompute Viterbi path on GPU\nDevice execution time of Viterbi iterations 0.140354 (s)\n\nCompute Viterbi path on CPU\nSuccess\n"
    },
    "sycl": {
     "built": true,
@@ -4327,10 +4330,10 @@
     ],
     "timed_out": false,
     "metrics": {
-     "execution time of viterbi iterations # (s)": 0.197753
+     "execution time of viterbi iterations # (s)": 0.195736
     },
-    "wall_s": 7.649088798000008,
-    "output": "# of states = 4096\n# of possible observations = 4096 \nSize of observational sequence = 250\n\n\nCompute Viterbi path on GPU\nDevice execution time of Viterbi iterations 0.197753 (s)\n\nCompute Viterbi path on CPU\nSuccess\n"
+    "wall_s": 7.666300913000001,
+    "output": "# of states = 4096\n# of possible observations = 4096 \nSize of observational sequence = 250\n\n\nCompute Viterbi path on GPU\nDevice execution time of Viterbi iterations 0.195736 (s)\n\nCompute Viterbi path on CPU\nSuccess\n"
    },
    "cu2sycl": {
     "built": true,
@@ -4342,10 +4345,10 @@
     ],
     "timed_out": false,
     "metrics": {
-     "execution time of viterbi iterations # (s)": 0.19824
+     "execution time of viterbi iterations # (s)": 0.195516
     },
-    "wall_s": 7.647410152000006,
-    "output": "# of states = 4096\n# of possible observations = 4096 \nSize of observational sequence = 250\n\n\nCompute Viterbi path on GPU\nDevice execution time of Viterbi iterations 0.198240 (s)\n\nCompute Viterbi path on CPU\nSuccess\n"
+    "wall_s": 7.602206128000002,
+    "output": "# of states = 4096\n# of possible observations = 4096 \nSize of observational sequence = 250\n\n\nCompute Viterbi path on GPU\nDevice execution time of Viterbi iterations 0.195571 (s)\n\nCompute Viterbi path on CPU\nSuccess\n"
    },
    "gpu": "NVIDIA L4, 610.57.04"
   },
@@ -4412,10 +4415,10 @@
     ],
     "timed_out": false,
     "metrics": {
-     "average execution time of the rank  # (s)": 2.7e-05
+     "average execution time of the rank  # (s)": 2.5e-05
     },
-    "wall_s": 0.2785009670000136,
-    "output": "\n\n NAS Parallel Benchmarks 4.1 IS Benchmark\n\n Size:  65536  (class S)\n Iterations:   24\nAverage execution time of the rank kernels 0.000031 (s)\nPASS\n"
+    "wall_s": 0.18919614100000004,
+    "output": "\n\n NAS Parallel Benchmarks 4.1 IS Benchmark\n\n Size:  65536  (class S)\n Iterations:   24\nAverage execution time of the rank kernels 0.000025 (s)\nPASS\n"
    },
    "sycl": {
     "built": true,
@@ -4427,10 +4430,10 @@
     ],
     "timed_out": false,
     "metrics": {
-     "average execution time of the rank  # (s)": 6.2e-05
+     "average execution time of the rank  # (s)": 4.7e-05
     },
-    "wall_s": 0.22875700800000232,
-    "output": "\n\n NAS Parallel Benchmarks 4.1 IS Benchmark\n\n Size:  65536  (class S)\n Iterations:   24\nAverage execution time of the rank kernels 0.000066 (s)\nPASS\n"
+    "wall_s": 0.19447358300000062,
+    "output": "\n\n NAS Parallel Benchmarks 4.1 IS Benchmark\n\n Size:  65536  (class S)\n Iterations:   24\nAverage execution time of the rank kernels 0.000047 (s)\nPASS\n"
    },
    "cu2sycl": {
     "built": true,
@@ -4442,12 +4445,12 @@
     ],
     "timed_out": false,
     "metrics": {
-     "average execution time of the rank  # (s)": 5.8e-05
+     "average execution time of the rank  # (s)": 4.5e-05
     },
-    "wall_s": 0.23700538400004234,
-    "output": "\n\n NAS Parallel Benchmarks 4.1 IS Benchmark\n\n Size:  65536  (class S)\n Iterations:   24\nAverage execution time of the rank kernels 0.000058 (s)\nPASS\n"
+    "wall_s": 0.1932828430000022,
+    "output": "\n\n NAS Parallel Benchmarks 4.1 IS Benchmark\n\n Size:  65536  (class S)\n Iterations:   24\nAverage execution time of the rank kernels 0.000046 (s)\nPASS\n"
    },
-   "gpu": "NVIDIA L4, 610.57.04"
+   "gpu": "NVIDIA L4, 620.70.06"
   },
   {
    "name": "iso2dfd",
@@ -4938,17 +4941,17 @@
     ],
     "timed_out": false,
     "metrics": {
-     "r = # | host time = # |  time = # | speedup = # check = pass": 3.137791,
-     "r = # | host time = # |  time = # | speedup = # check = pass#2": 1.081961,
-     "r = # | host time = # |  time = # | speedup = # check = pass#3": 1.005946,
-     "r = # | host time = # |  time = # | speedup = # check = pass#4": 1.001908,
-     "r = # | host time = # |  time = # | speedup = # check = pass#5": 1.006591,
-     "r = # | host time = # |  time = # | speedup = # check = pass#6": 1.009559,
-     "r = # | host time = # |  time = # | speedup = # check = pass#7": 0.99937,
-     "r = # | host time = # |  time = # | speedup = # check = pass#8": 1.004806
+     "r = # | host time = # |  time = # | speedup = # check = pass": 1.218125,
+     "r = # | host time = # |  time = # | speedup = # check = pass#2": 0.488031,
+     "r = # | host time = # |  time = # | speedup = # check = pass#3": 0.488611,
+     "r = # | host time = # |  time = # | speedup = # check = pass#4": 0.50247,
+     "r = # | host time = # |  time = # | speedup = # check = pass#5": 0.492229,
+     "r = # | host time = # |  time = # | speedup = # check = pass#6": 0.491659,
+     "r = # | host time = # |  time = # | speedup = # check = pass#7": 0.491042,
+     "r = # | host time = # |  time = # | speedup = # check = pass#8": 0.486766
     },
-    "wall_s": 69.67345643099998,
-    "output": "n=2000000000 r=17 s=124999936\nr = 17 | host time = 3.137791 | device time = 0.879341 | speedup = 3.6 check = PASS\nn=2000000000 r=35 s=58823424\nr = 35 | host time = 1.081961 | device time = 0.293388 | speedup = 3.7 check = PASS\nn=2000000000 r=71 s=28571392\nr = 71 | host time = 1.005946 | device time = 0.142822 | speedup = 7.0 check = PASS\nn=2000000000 r=143 s=14084352\nr = 143 | host time = 1.001908 | device time = 0.071137 | speedup = 14.1 check = PASS\nn=2000000000 r=287 s=6992896\nr = 287 | host time = 1.006591 | device time = 0.053283 | speedup = 18.9 check = PASS\nn=2000000000 r=575 s=3484160\nr = 575 | host time = 1.009559 | device time = 0.046799 | speedup = 21.6 check = PASS\nn=2000000000 r=1151 s=1739008\nr = 1151 | host time = 0.999370 | device time = 0.042186 | speedup = 23.7 check = PASS\nn=2000000000 r=2303 s=868608\nr = 2303 | host time = 1.004806 | device time = 0.045536 | speedup = 22.1 check = PASS\n"
+    "wall_s": 22.276600811999998,
+    "output": "n=2000000000 r=17 s=124999936\nr = 17 | host time = 1.218125 | device time = 0.874404 | speedup = 1.4 check = PASS\nn=2000000000 r=35 s=58823424\nr = 35 | host time = 0.488031 | device time = 0.292188 | speedup = 1.7 check = PASS\nn=2000000000 r=71 s=28571392\nr = 71 | host time = 0.488611 | device time = 0.142382 | speedup = 3.4 check = PASS\nn=2000000000 r=143 s=14084352\nr = 143 | host time = 0.502470 | device time = 0.070892 | speedup = 7.1 check = PASS\nn=2000000000 r=287 s=6992896\nr = 287 | host time = 0.492229 | device time = 0.052537 | speedup = 9.4 check = PASS\nn=2000000000 r=575 s=3484160\nr = 575 | host time = 0.491659 | device time = 0.045789 | speedup = 10.7 check = PASS\nn=2000000000 r=1151 s=1739008\nr = 1151 | host time = 0.491042 | device time = 0.041798 | speedup = 11.7 check = PASS\nn=2000000000 r=2303 s=868608\nr = 2303 | host time = 0.486766 | device time = 0.044558 | speedup = 10.9 check = PASS\n"
    },
    "sycl": {
     "built": true,
@@ -4959,17 +4962,17 @@
     ],
     "timed_out": false,
     "metrics": {
-     "r = # | host time = # |  time = # | speedup = # check = pass": 3.733504,
-     "r = # | host time = # |  time = # | speedup = # check = pass#2": 1.834373,
-     "r = # | host time = # |  time = # | speedup = # check = pass#3": 1.831082,
-     "r = # | host time = # |  time = # | speedup = # check = pass#4": 2.537037,
-     "r = # | host time = # |  time = # | speedup = # check = pass#5": 1.836253,
-     "r = # | host time = # |  time = # | speedup = # check = pass#6": 1.835412,
-     "r = # | host time = # |  time = # | speedup = # check = pass#7": 1.830926,
-     "r = # | host time = # |  time = # | speedup = # check = pass#8": 1.834684
+     "r = # | host time = # |  time = # | speedup = # check = pass": 1.983863,
+     "r = # | host time = # |  time = # | speedup = # check = pass#2": 1.152259,
+     "r = # | host time = # |  time = # | speedup = # check = pass#3": 1.153397,
+     "r = # | host time = # |  time = # | speedup = # check = pass#4": 1.152592,
+     "r = # | host time = # |  time = # | speedup = # check = pass#5": 1.15298,
+     "r = # | host time = # |  time = # | speedup = # check = pass#6": 1.15257,
+     "r = # | host time = # |  time = # | speedup = # check = pass#7": 1.151694,
+     "r = # | host time = # |  time = # | speedup = # check = pass#8": 1.153309
     },
-    "wall_s": 62.48183138799999,
-    "output": "n=2000000000 r=17 s=124999936\nr = 17 | host time = 3.733504 | device time = 0.879309 | speedup = 4.2 check = PASS\nn=2000000000 r=35 s=58823424\nr = 35 | host time = 1.834373 | device time = 0.413131 | speedup = 4.4 check = PASS\nn=2000000000 r=71 s=28571392\nr = 71 | host time = 1.831082 | device time = 0.205098 | speedup = 8.9 check = PASS\nn=2000000000 r=143 s=14084352\nr = 143 | host time = 2.537037 | device time = 0.100689 | speedup = 25.2 check = PASS\nn=2000000000 r=287 s=6992896\nr = 287 | host time = 1.836253 | device time = 0.067399 | speedup = 27.2 check = PASS\nn=2000000000 r=575 s=3484160\nr = 575 | host time = 1.835412 | device time = 0.052389 | speedup = 35.0 check = PASS\nn=2000000000 r=1151 s=1739008\nr = 1151 | host time = 1.830926 | device time = 0.045713 | speedup = 40.1 check = PASS\nn=2000000000 r=2303 s=868608\nr = 2303 | host time = 1.834684 | device time = 0.046967 | speedup = 39.1 check = PASS\n"
+    "wall_s": 32.244141185000004,
+    "output": "n=2000000000 r=17 s=124999936\nr = 17 | host time = 1.983863 | device time = 0.876816 | speedup = 2.3 check = PASS\nn=2000000000 r=35 s=58823424\nr = 35 | host time = 1.152259 | device time = 0.413477 | speedup = 2.8 check = PASS\nn=2000000000 r=71 s=28571392\nr = 71 | host time = 1.153397 | device time = 0.200881 | speedup = 5.7 check = PASS\nn=2000000000 r=143 s=14084352\nr = 143 | host time = 1.152592 | device time = 0.099677 | speedup = 11.6 check = PASS\nn=2000000000 r=287 s=6992896\nr = 287 | host time = 1.152980 | device time = 0.066613 | speedup = 17.3 check = PASS\nn=2000000000 r=575 s=3484160\nr = 575 | host time = 1.152570 | device time = 0.052558 | speedup = 21.9 check = PASS\nn=2000000000 r=1151 s=1739008\nr = 1151 | host time = 1.151694 | device time = 0.046009 | speedup = 25.0 check = PASS\nn=2000000000 r=2303 s=868608\nr = 2303 | host time = 1.153309 | device time = 0.046479 | speedup = 24.8 check = PASS\n"
    },
    "cu2sycl": {
     "built": true,
@@ -4980,19 +4983,19 @@
     ],
     "timed_out": false,
     "metrics": {
-     "r = # | host time = # |  time = # | speedup = # check = pass": 3.765624,
-     "r = # | host time = # |  time = # | speedup = # check = pass#2": 1.826228,
-     "r = # | host time = # |  time = # | speedup = # check = pass#3": 1.84102,
-     "r = # | host time = # |  time = # | speedup = # check = pass#4": 1.836893,
-     "r = # | host time = # |  time = # | speedup = # check = pass#5": 1.833645,
-     "r = # | host time = # |  time = # | speedup = # check = pass#6": 1.833511,
-     "r = # | host time = # |  time = # | speedup = # check = pass#7": 1.847136,
-     "r = # | host time = # |  time = # | speedup = # check = pass#8": 1.831189
+     "r = # | host time = # |  time = # | speedup = # check = pass": 1.925975,
+     "r = # | host time = # |  time = # | speedup = # check = pass#2": 1.079015,
+     "r = # | host time = # |  time = # | speedup = # check = pass#3": 1.089595,
+     "r = # | host time = # |  time = # | speedup = # check = pass#4": 1.079877,
+     "r = # | host time = # |  time = # | speedup = # check = pass#5": 1.079185,
+     "r = # | host time = # |  time = # | speedup = # check = pass#6": 1.079826,
+     "r = # | host time = # |  time = # | speedup = # check = pass#7": 1.080809,
+     "r = # | host time = # |  time = # | speedup = # check = pass#8": 1.080933
     },
-    "wall_s": 58.683539060000044,
-    "output": "n=2000000000 r=17 s=124999936\nr = 17 | host time = 3.765624 | device time = 0.870604 | speedup = 4.3 check = PASS\nn=2000000000 r=35 s=58823424\nr = 35 | host time = 1.826228 | device time = 0.289216 | speedup = 6.3 check = PASS\nn=2000000000 r=71 s=28571392\nr = 71 | host time = 1.841020 | device time = 0.142858 | speedup = 12.9 check = PASS\nn=2000000000 r=143 s=14084352\nr = 143 | host time = 1.836893 | device time = 0.071182 | speedup = 25.8 check = PASS\nn=2000000000 r=287 s=6992896\nr = 287 | host time = 1.833645 | device time = 0.053923 | speedup = 34.0 check = PASS\nn=2000000000 r=575 s=3484160\nr = 575 | host time = 1.833511 | device time = 0.045519 | speedup = 40.3 check = PASS\nn=2000000000 r=1151 s=1739008\nr = 1151 | host time = 1.847136 | device time = 0.041985 | speedup = 44.0 check = PASS\nn=2000000000 r=2303 s=868608\nr = 2303 | host time = 1.831189 | device time = 0.045606 | speedup = 40.2 check = PASS\n"
+    "wall_s": 27.396264054000014,
+    "output": "n=2000000000 r=17 s=124999936\nr = 17 | host time = 1.925975 | device time = 0.908470 | speedup = 2.1 check = PASS\nn=2000000000 r=35 s=58823424\nr = 35 | host time = 1.079015 | device time = 0.289021 | speedup = 3.7 check = PASS\nn=2000000000 r=71 s=28571392\nr = 71 | host time = 1.089595 | device time = 0.142317 | speedup = 7.7 check = PASS\nn=2000000000 r=143 s=14084352\nr = 143 | host time = 1.079877 | device time = 0.071663 | speedup = 15.1 check = PASS\nn=2000000000 r=287 s=6992896\nr = 287 | host time = 1.079185 | device time = 0.052324 | speedup = 20.6 check = PASS\nn=2000000000 r=575 s=3484160\nr = 575 | host time = 1.079826 | device time = 0.045582 | speedup = 23.7 check = PASS\nn=2000000000 r=1151 s=1739008\nr = 1151 | host time = 1.080809 | device time = 0.041914 | speedup = 25.8 check = PASS\nn=2000000000 r=2303 s=868608\nr = 2303 | host time = 1.080933 | device time = 0.044882 | speedup = 24.1 check = PASS\n"
    },
-   "gpu": "NVIDIA L4, 610.57.04"
+   "gpu": "NVIDIA L4, 620.70.06"
   },
   {
    "name": "lif",
@@ -5163,12 +5166,12 @@
     ],
     "timed_out": false,
     "metrics": {
-     "serial time: # s": 0.24521,
-     "average parallel time: # ms": 2.78992,
-     "average  execution time: # ms": 0.11908
+     "serial time: # s": 0.405002,
+     "average parallel time: # ms": 4.41632,
+     "average  execution time: # ms": 0.125312
     },
-    "wall_s": 3.2996387020000384,
-    "output": "No Print() output due to size too large\n       Serial time: 0.24521 s\nAverage parallel time: 2.78992 ms\nAverage kernel execution time: 0.11908 ms\nSuccess\n"
+    "wall_s": 5.090923725000003,
+    "output": "No Print() output due to size too large\n       Serial time: 0.405839 s\nAverage parallel time: 4.82407 ms\nAverage kernel execution time: 0.125312 ms\nSuccess\n"
    },
    "sycl": {
     "built": true,
@@ -5180,12 +5183,12 @@
     ],
     "timed_out": false,
     "metrics": {
-     "serial time: # s": 0.443236,
-     "average parallel time: # ms": 2.62137,
-     "average  execution time: # ms": 0.119127
+     "serial time: # s": 0.594654,
+     "average parallel time: # ms": 4.11985,
+     "average  execution time: # ms": 0.128621
     },
-    "wall_s": 3.360464274000037,
-    "output": "No Print() output due to size too large\n       Serial time: 0.443236 s\nAverage parallel time: 2.62137 ms\nAverage kernel execution time: 0.119154 ms\nSuccess\n"
+    "wall_s": 4.975781872999995,
+    "output": "No Print() output due to size too large\n       Serial time: 0.594768 s\nAverage parallel time: 4.27776 ms\nAverage kernel execution time: 0.128621 ms\nSuccess\n"
    },
    "cu2sycl": {
     "built": true,
@@ -5197,14 +5200,14 @@
     ],
     "timed_out": false,
     "metrics": {
-     "serial time: # s": 0.441641,
-     "average parallel time: # ms": 2.89932,
-     "average  execution time: # ms": 0.122765
+     "serial time: # s": 0.593528,
+     "average parallel time: # ms": 4.62298,
+     "average  execution time: # ms": 0.129532
     },
-    "wall_s": 3.578824784000062,
-    "output": "No Print() output due to size too large\n       Serial time: 0.443076 s\nAverage parallel time: 2.94257 ms\nAverage kernel execution time: 0.122984 ms\nSuccess\n"
+    "wall_s": 5.453296348999999,
+    "output": "No Print() output due to size too large\n       Serial time: 0.59402 s\nAverage parallel time: 5.61519 ms\nAverage kernel execution time: 0.129532 ms\nSuccess\n"
    },
-   "gpu": "NVIDIA L4, 620.70.06"
+   "gpu": "NVIDIA L4, 610.57.04"
   },
   {
    "name": "marchingCubes",
@@ -5678,13 +5681,13 @@
     ],
     "timed_out": false,
     "metrics": {
-     "pass. average  execution time: # (us).": 21.213981,
-     "pass. average  execution time: # (us).#2": 20.882721,
-     "pass. average  execution time: # (us).#3": 22.269041,
-     "pass. average  execution time: # (us).#4": 26.461401
+     "pass. average  execution time: # (us).": 36.185422,
+     "pass. average  execution time: # (us).#2": 30.679261,
+     "pass. average  execution time: # (us).#3": 33.672212,
+     "pass. average  execution time: # (us).#4": 33.112952
     },
-    "wall_s": 11.636241430000041,
-    "output": "uint32_t 100000 :\n\terrors \t: 0\nPASS. Warmup run\n\nuint32_t 100000 :\n\terrors \t: 0\nPASS. Average kernel execution time: 21.213981 (us).\n\nfloat 100000 :\n\terrors \t: 0\nPASS. Warmup run\n\nfloat 100000 :\n\terrors \t: 0\nPASS. Average kernel execution time: 22.306841 (us).\n\nuint64_t 100000 :\n\terrors \t: 0\nPASS. Warmup run\n\nuint64_t 100000 :\n\terrors \t: 0\nPASS. Average kernel execution time: 22.269041 (us).\n\ndouble 100000 :\n\terrors \t: 0\nPASS. Warmup run\n\ndouble 100000 :\n\terrors \t: 0\nPASS. Average kernel execution time: 27.371361 (us).\n\n"
+    "wall_s": 17.20904482200001,
+    "output": "uint32_t 100000 :\n\terrors \t: 0\nPASS. Warmup run\n\nuint32_t 100000 :\n\terrors \t: 0\nPASS. Average kernel execution time: 37.342012 (us).\n\nfloat 100000 :\n\terrors \t: 0\nPASS. Warmup run\n\nfloat 100000 :\n\terrors \t: 0\nPASS. Average kernel execution time: 30.679261 (us).\n\nuint64_t 100000 :\n\terrors \t: 0\nPASS. Warmup run\n\nuint64_t 100000 :\n\terrors \t: 0\nPASS. Average kernel execution time: 33.672212 (us).\n\ndouble 100000 :\n\terrors \t: 0\nPASS. Warmup run\n\ndouble 100000 :\n\terrors \t: 0\nPASS. Average kernel execution time: 33.112952 (us).\n\n"
    },
    "sycl": {
     "built": true,
@@ -5696,13 +5699,13 @@
     ],
     "timed_out": false,
     "metrics": {
-     "pass. average  execution time: # (us).": 26.929141,
-     "pass. average  execution time: # (us).#2": 27.145091,
-     "pass. average  execution time: # (us).#3": 28.143741,
-     "pass. average  execution time: # (us).#4": 32.427582
+     "pass. average  execution time: # (us).": 60.616903,
+     "pass. average  execution time: # (us).#2": 58.014623,
+     "pass. average  execution time: # (us).#3": 64.722883,
+     "pass. average  execution time: # (us).#4": 72.523083
     },
-    "wall_s": 11.807728457999985,
-    "output": "uint32_t 100000 :\n\terrors \t: 0\nPASS. Warmup run\n\nuint32_t 100000 :\n\terrors \t: 0\nPASS. Average kernel execution time: 27.148191 (us).\n\nfloat 100000 :\n\terrors \t: 0\nPASS. Warmup run\n\nfloat 100000 :\n\terrors \t: 0\nPASS. Average kernel execution time: 29.475711 (us).\n\nuint64_t 100000 :\n\terrors \t: 0\nPASS. Warmup run\n\nuint64_t 100000 :\n\terrors \t: 0\nPASS. Average kernel execution time: 28.211461 (us).\n\ndouble 100000 :\n\terrors \t: 0\nPASS. Warmup run\n\ndouble 100000 :\n\terrors \t: 0\nPASS. Average kernel execution time: 32.759312 (us).\n\n"
+    "wall_s": 17.754782183000003,
+    "output": "uint32_t 100000 :\n\terrors \t: 0\nPASS. Warmup run\n\nuint32_t 100000 :\n\terrors \t: 0\nPASS. Average kernel execution time: 60.616903 (us).\n\nfloat 100000 :\n\terrors \t: 0\nPASS. Warmup run\n\nfloat 100000 :\n\terrors \t: 0\nPASS. Average kernel execution time: 58.014623 (us).\n\nuint64_t 100000 :\n\terrors \t: 0\nPASS. Warmup run\n\nuint64_t 100000 :\n\terrors \t: 0\nPASS. Average kernel execution time: 64.722883 (us).\n\ndouble 100000 :\n\terrors \t: 0\nPASS. Warmup run\n\ndouble 100000 :\n\terrors \t: 0\nPASS. Average kernel execution time: 72.523083 (us).\n\n"
    },
    "cu2sycl": {
     "built": true,
@@ -5714,15 +5717,15 @@
     ],
     "timed_out": false,
     "metrics": {
-     "pass. average  execution time: # (us).": 27.159831,
-     "pass. average  execution time: # (us).#2": 27.920021,
-     "pass. average  execution time: # (us).#3": 29.035411,
-     "pass. average  execution time: # (us).#4": 30.757551
+     "pass. average  execution time: # (us).": 56.437593,
+     "pass. average  execution time: # (us).#2": 46.495402,
+     "pass. average  execution time: # (us).#3": 50.666902,
+     "pass. average  execution time: # (us).#4": 46.776352
     },
-    "wall_s": 11.822940176999964,
-    "output": "uint32_t 100000 :\n\terrors \t: 0\nPASS. Warmup run\n\nuint32_t 100000 :\n\terrors \t: 0\nPASS. Average kernel execution time: 27.159831 (us).\n\nfloat 100000 :\n\terrors \t: 0\nPASS. Warmup run\n\nfloat 100000 :\n\terrors \t: 0\nPASS. Average kernel execution time: 27.920021 (us).\n\nuint64_t 100000 :\n\terrors \t: 0\nPASS. Warmup run\n\nuint64_t 100000 :\n\terrors \t: 0\nPASS. Average kernel execution time: 29.035411 (us).\n\ndouble 100000 :\n\terrors \t: 0\nPASS. Warmup run\n\ndouble 100000 :\n\terrors \t: 0\nPASS. Average kernel execution time: 31.489941 (us).\n\n"
+    "wall_s": 17.220363108,
+    "output": "uint32_t 100000 :\n\terrors \t: 0\nPASS. Warmup run\n\nuint32_t 100000 :\n\terrors \t: 0\nPASS. Average kernel execution time: 56.437593 (us).\n\nfloat 100000 :\n\terrors \t: 0\nPASS. Warmup run\n\nfloat 100000 :\n\terrors \t: 0\nPASS. Average kernel execution time: 57.320203 (us).\n\nuint64_t 100000 :\n\terrors \t: 0\nPASS. Warmup run\n\nuint64_t 100000 :\n\terrors \t: 0\nPASS. Average kernel execution time: 50.666902 (us).\n\ndouble 100000 :\n\terrors \t: 0\nPASS. Warmup run\n\ndouble 100000 :\n\terrors \t: 0\nPASS. Average kernel execution time: 46.776352 (us).\n\n"
    },
-   "gpu": "NVIDIA L4, 620.70.06"
+   "gpu": "NVIDIA L4, 610.57.04"
   },
   {
    "name": "mergeVS",
@@ -6112,11 +6115,11 @@
     ],
     "timed_out": false,
     "metrics": {
-     "average  execution time (w/o shift): # (us)": 41.183151,
-     "average  execution time (w/ shift): # (us)": 43.131798
+     "average  execution time (w/o shift): # (us)": 39.012825,
+     "average  execution time (w/ shift): # (us)": 40.845036
     },
-    "wall_s": 1.23401832899998,
-    "output": "Average kernel execution time (w/o shift): 41.183151 (us)\n[w/o shift] validation: PASS\nAverage kernel execution time (w/ shift): 43.469765 (us)\n[w/ shift] validation: PASS\n"
+    "wall_s": 1.2093952529999967,
+    "output": "Average kernel execution time (w/o shift): 39.215118 (us)\n[w/o shift] validation: PASS\nAverage kernel execution time (w/ shift): 41.017395 (us)\n[w/ shift] validation: PASS\n"
    },
    "sycl": {
     "built": true,
@@ -6128,11 +6131,11 @@
     ],
     "timed_out": false,
     "metrics": {
-     "average  execution time (w/o shift): # (us)": 54.25605,
-     "average  execution time (w/ shift): # (us)": 65.280258
+     "average  execution time (w/o shift): # (us)": 49.631405,
+     "average  execution time (w/ shift): # (us)": 60.893452
     },
-    "wall_s": 1.575817967999967,
-    "output": "Average kernel execution time (w/o shift): 54.393131 (us)\n[w/o shift] validation: PASS\nAverage kernel execution time (w/ shift): 65.460167 (us)\n[w/ shift] validation: PASS\n"
+    "wall_s": 1.4819320779999998,
+    "output": "Average kernel execution time (w/o shift): 49.929203 (us)\n[w/o shift] validation: PASS\nAverage kernel execution time (w/ shift): 60.997814 (us)\n[w/ shift] validation: PASS\n"
    },
    "cu2sycl": {
     "built": true,
@@ -6144,11 +6147,11 @@
     ],
     "timed_out": false,
     "metrics": {
-     "average  execution time (w/o shift): # (us)": 65.101585,
-     "average  execution time (w/ shift): # (us)": 72.10611
+     "average  execution time (w/o shift): # (us)": 61.364601,
+     "average  execution time (w/ shift): # (us)": 67.430504
     },
-    "wall_s": 1.7309000800000263,
-    "output": "Average kernel execution time (w/o shift): 65.428131 (us)\n[w/o shift] validation: PASS\nAverage kernel execution time (w/ shift): 72.507004 (us)\n[w/ shift] validation: PASS\n"
+    "wall_s": 1.6800949520000046,
+    "output": "Average kernel execution time (w/o shift): 61.384186 (us)\n[w/o shift] validation: PASS\nAverage kernel execution time (w/ shift): 67.430504 (us)\n[w/ shift] validation: PASS\n"
    },
    "gpu": "NVIDIA L4, 610.57.04"
   },
@@ -6165,10 +6168,10 @@
     ],
     "timed_out": false,
     "metrics": {
-     "# total time (s) : #": 0.0155791
+     "# total time (s) : #": 0.0156493
     },
-    "wall_s": 15.899958375999972,
-    "output": "===============================\n Initialize Gravity Simulation\n\n# Total Energy        : 14571.5\n# Total Time (s)      : 0.0156223\n# Average Performance : 3520.04 +- 2.65772\n===============================\n\nPASS\n"
+    "wall_s": 16.268935194999983,
+    "output": "===============================\n Initialize Gravity Simulation\n\n# Total Energy        : 14571.5\n# Total Time (s)      : 0.0156493\n# Average Performance : 3500.46 +- 1.84499\n===============================\n\nPASS\n"
    },
    "sycl": {
     "built": true,
@@ -6180,10 +6183,10 @@
     ],
     "timed_out": false,
     "metrics": {
-     "# total time (s) : #": 0.0200894
+     "# total time (s) : #": 0.0201146
     },
-    "wall_s": 16.168085121000047,
-    "output": "===============================\n Initialize Gravity Simulation\n\n# Total Energy        : 14571.5\n# Total Time (s)      : 0.0203932\n# Average Performance : 2744.82 +- 0.94803\n===============================\n\nPASS\n"
+    "wall_s": 16.095742217999984,
+    "output": "===============================\n Initialize Gravity Simulation\n\n# Total Energy        : 14571.5\n# Total Time (s)      : 0.0201369\n# Average Performance : 2740.54 +- 0.898763\n===============================\n\nPASS\n"
    },
    "cu2sycl": {
     "built": true,
@@ -6195,10 +6198,10 @@
     ],
     "timed_out": false,
     "metrics": {
-     "# total time (s) : #": 0.0201235
+     "# total time (s) : #": 0.0200866
     },
-    "wall_s": 15.90579178400003,
-    "output": "===============================\n Initialize Gravity Simulation\n\n# Total Energy        : 14571.5\n# Total Time (s)      : 0.0201567\n# Average Performance : 2745.49 +- 0.504863\n===============================\n\nPASS\n"
+    "wall_s": 16.328226334999982,
+    "output": "===============================\n Initialize Gravity Simulation\n\n# Total Energy        : 14571.5\n# Total Time (s)      : 0.0201562\n# Average Performance : 2739.55 +- 0.905009\n===============================\n\nPASS\n"
    },
    "gpu": "NVIDIA L4, 610.57.04"
   },
@@ -6407,10 +6410,10 @@
     ],
     "timed_out": false,
     "metrics": {
-     "total  execution time: # (s)": 0.520509
+     "total  execution time: # (s)": 0.747258
     },
-    "wall_s": 5.364770365000027,
-    "output": "Total kernel execution time: 0.595655 (s)\nPASS\n"
+    "wall_s": 9.890467805,
+    "output": "Total kernel execution time: 0.747258 (s)\nPASS\n"
    },
    "sycl": {
     "built": true,
@@ -6422,10 +6425,10 @@
     ],
     "timed_out": false,
     "metrics": {
-     "total  execution time: # (s)": 0.753358
+     "total  execution time: # (s)": 1.353055
     },
-    "wall_s": 3.9959250399999746,
-    "output": "Total kernel execution time: 0.786784 (s)\nPASS\n"
+    "wall_s": 7.3523376999999925,
+    "output": "Total kernel execution time: 1.408253 (s)\nPASS\n"
    },
    "cu2sycl": {
     "built": true,
@@ -6437,12 +6440,12 @@
     ],
     "timed_out": false,
     "metrics": {
-     "total  execution time: # (s)": 0.741731
+     "total  execution time: # (s)": 0.795519
     },
-    "wall_s": 4.396678484999995,
-    "output": "Total kernel execution time: 0.741731 (s)\nPASS\n"
+    "wall_s": 8.627437517000004,
+    "output": "Total kernel execution time: 0.795519 (s)\nPASS\n"
    },
-   "gpu": "NVIDIA L4, 620.70.06"
+   "gpu": "NVIDIA L4, 610.57.04"
   },
   {
    "name": "p4",
@@ -6506,10 +6509,10 @@
     ],
     "timed_out": false,
     "metrics": {
-     "\"options\": \"-n # -i # -t #\". total  execution time: # (s)": 6.716961
+     "\"options\": \"-n # -i # -t #\". total  execution time: # (s)": 3.570591
     },
-    "wall_s": 198.373345545,
-    "output": "Threshold: 0.000000\n\"Options\": \"-n 20000 -i 100 -t 0.000000\". Total kernel execution time: 6.716961 (s)\nPASS\nMax difference 0.000001 is reached at iteration 101\n"
+    "wall_s": 197.47339200199997,
+    "output": "Threshold: 0.000000\n\"Options\": \"-n 20000 -i 100 -t 0.000000\". Total kernel execution time: 3.570591 (s)\nPASS\nMax difference 0.000001 is reached at iteration 101\n"
    },
    "sycl": {
     "built": true,
@@ -6520,10 +6523,10 @@
     ],
     "timed_out": false,
     "metrics": {
-     "\"options\": \"-n # -i # -t #\". total  execution time: # (s)": 7.071854
+     "\"options\": \"-n # -i # -t #\". total  execution time: # (s)": 3.605108
     },
-    "wall_s": 202.37441602599995,
-    "output": "\"Options\": \"-n 20000 -i 100 -t 0.000000\". Total kernel execution time: 7.071854 (s)\nPASS\nMax difference 0.000001 is reached at iteration 101\n"
+    "wall_s": 194.706959225,
+    "output": "\"Options\": \"-n 20000 -i 100 -t 0.000000\". Total kernel execution time: 3.605108 (s)\nPASS\nMax difference 0.000001 is reached at iteration 101\n"
    },
    "cu2sycl": {
     "built": true,
@@ -6534,10 +6537,10 @@
     ],
     "timed_out": false,
     "metrics": {
-     "\"options\": \"-n # -i # -t #\". total  execution time: # (s)": 7.79583
+     "\"options\": \"-n # -i # -t #\". total  execution time: # (s)": 3.883918
     },
-    "wall_s": 198.25451903599992,
-    "output": "Threshold: 0.000000\n\"Options\": \"-n 20000 -i 100 -t 0.000000\". Total kernel execution time: 7.795830 (s)\nPASS\nMax difference 0.000001 is reached at iteration 101\n"
+    "wall_s": 195.06084882600004,
+    "output": "Threshold: 0.000000\n\"Options\": \"-n 20000 -i 100 -t 0.000000\". Total kernel execution time: 3.883918 (s)\nPASS\nMax difference 0.000001 is reached at iteration 101\n"
    },
    "gpu": "NVIDIA L4, 610.57.04"
   },
@@ -6722,10 +6725,10 @@
     ],
     "timed_out": false,
     "metrics": {
-     "average  execution time: # (s)": 0.008519
+     "average  execution time: # (s)": 0.008521
     },
-    "wall_s": 1.473888315,
-    "output": "Average kernel execution time: 0.008519 (s)\nPASS\n"
+    "wall_s": 1.2990705309999981,
+    "output": "Average kernel execution time: 0.008521 (s)\nPASS\n"
    },
    "sycl": {
     "built": true,
@@ -6737,10 +6740,10 @@
     ],
     "timed_out": false,
     "metrics": {
-     "average  execution time: # (s)": 0.009525
+     "average  execution time: # (s)": 0.009456
     },
-    "wall_s": 1.5839932959999956,
-    "output": "Average kernel execution time: 0.009525 (s)\nPASS\n"
+    "wall_s": 1.387999807,
+    "output": "Average kernel execution time: 0.009462 (s)\nPASS\n"
    },
    "cu2sycl": {
     "built": true,
@@ -6752,12 +6755,12 @@
     ],
     "timed_out": false,
     "metrics": {
-     "average  execution time: # (s)": 0.009521
+     "average  execution time: # (s)": 0.009462
     },
-    "wall_s": 1.571368831000001,
-    "output": "Average kernel execution time: 0.009523 (s)\nPASS\n"
+    "wall_s": 1.3992373779999951,
+    "output": "Average kernel execution time: 0.009466 (s)\nPASS\n"
    },
-   "gpu": "NVIDIA L4, 610.57.04"
+   "gpu": "NVIDIA L4, 620.70.06"
   },
   {
    "name": "pnpoly",
@@ -7520,10 +7523,10 @@
     ],
     "timed_out": false,
     "metrics": {
-     "total  execution time: # (s)": 1.347525
+     "total  execution time: # (s)": 1.328897
     },
-    "wall_s": 1.5361161900000297,
-    "output": "Total kernel execution time: 1.347525 (s)\nPASS\n"
+    "wall_s": 1.5288846170000028,
+    "output": "Total kernel execution time: 1.328897 (s)\nPASS\n"
    },
    "sycl": {
     "built": true,
@@ -7535,10 +7538,10 @@
     ],
     "timed_out": false,
     "metrics": {
-     "total  execution time: # (s)": 2.439824
+     "total  execution time: # (s)": 2.441172
     },
-    "wall_s": 2.629799776000027,
-    "output": "Total kernel execution time: 2.439824 (s)\nPASS\n"
+    "wall_s": 2.632402416000005,
+    "output": "Total kernel execution time: 2.516989 (s)\nPASS\n"
    },
    "cu2sycl": {
     "built": true,
@@ -7550,10 +7553,10 @@
     ],
     "timed_out": false,
     "metrics": {
-     "total  execution time: # (s)": 2.46902
+     "total  execution time: # (s)": 1.797763
     },
-    "wall_s": 2.669038037000064,
-    "output": "Total kernel execution time: 2.509754 (s)\nPASS\n"
+    "wall_s": 1.9913064520000034,
+    "output": "Total kernel execution time: 1.797763 (s)\nPASS\n"
    },
    "gpu": "NVIDIA L4, 610.57.04"
   },
@@ -7623,37 +7626,37 @@
     ],
     "timed_out": false,
     "metrics": {
-     "average total exchange time: # (us)": 3.61832,
-     "average exchange time per : # (us)": 3.61832,
-     "average total exchange time: # (us)#2": 3.60823,
-     "average exchange time per : # (us)#2": 3.60823,
-     "average total exchange time: # (us)#3": 3.55507,
-     "average exchange time per : # (us)#3": 3.55507,
-     "average total exchange time: # (us)#4": 3.66267,
-     "average exchange time per : # (us)#4": 3.66267,
-     "average total exchange time: # (us)#5": 3.6856,
-     "average exchange time per : # (us)#5": 3.6856,
-     "average total exchange time: # (us)#6": 3.54333,
-     "average exchange time per : # (us)#6": 3.54333,
-     "average total exchange time: # (us)#7": 3.78827,
-     "average exchange time per : # (us)#7": 3.78827,
-     "average total exchange time: # (us)#8": 3.54892,
-     "average exchange time per : # (us)#8": 3.54892,
-     "average total exchange time: # (us)#9": 3.5447,
-     "average exchange time per : # (us)#9": 3.5447,
-     "average total exchange time: # (us)#10": 3.66278,
-     "average exchange time per : # (us)#10": 3.66278,
-     "average total exchange time: # (us)#11": 3.79947,
-     "average exchange time per : # (us)#11": 3.79947,
-     "average total exchange time: # (us)#12": 3.88894,
-     "average exchange time per : # (us)#12": 3.88894,
-     "average total exchange time: # (us)#13": 3.77648,
-     "average exchange time per : # (us)#13": 3.77648,
-     "average total exchange time: # (us)#14": 3.80617,
-     "average exchange time per : # (us)#14": 3.80617
+     "average total exchange time: # (us)": 2.83437,
+     "average exchange time per : # (us)": 2.83437,
+     "average total exchange time: # (us)#2": 2.59826,
+     "average exchange time per : # (us)#2": 2.59826,
+     "average total exchange time: # (us)#3": 2.61447,
+     "average exchange time per : # (us)#3": 2.61447,
+     "average total exchange time: # (us)#4": 2.60886,
+     "average exchange time per : # (us)#4": 2.60886,
+     "average total exchange time: # (us)#5": 2.60996,
+     "average exchange time per : # (us)#5": 2.60996,
+     "average total exchange time: # (us)#6": 2.61416,
+     "average exchange time per : # (us)#6": 2.61416,
+     "average total exchange time: # (us)#7": 2.60487,
+     "average exchange time per : # (us)#7": 2.60487,
+     "average total exchange time: # (us)#8": 2.79958,
+     "average exchange time per : # (us)#8": 2.79958,
+     "average total exchange time: # (us)#9": 2.62446,
+     "average exchange time per : # (us)#9": 2.62446,
+     "average total exchange time: # (us)#10": 2.60616,
+     "average exchange time per : # (us)#10": 2.60616,
+     "average total exchange time: # (us)#11": 2.51656,
+     "average exchange time per : # (us)#11": 2.51656,
+     "average total exchange time: # (us)#12": 2.57476,
+     "average exchange time per : # (us)#12": 2.57476,
+     "average total exchange time: # (us)#13": 2.62207,
+     "average exchange time per : # (us)#13": 2.62207,
+     "average total exchange time: # (us)#14": 2.65596,
+     "average exchange time per : # (us)#14": 2.65596
     },
-    "wall_s": 0.8592885570000135,
-    "output": "-------------------------------------\nCopy length = 1\nAverage total exchange time: 3.618320 (us)\nAverage exchange time per device: 3.618320 (us)\nPASS\n----------------------------------------------------------------\nCopy length = 4\nAverage total exchange time: 3.844280 (us)\nAverage exchange time per device: 3.844280 (us)\nPASS\n----------------------------------------------------------------\nCopy length = 16\nAverage total exchange time: 3.555070 (us)\nAverage exchange time per device: 3.555070 (us)\nPASS\n----------------------------------------------------------------\nCopy length = 64\nAverage total exchange time: 3.662670 (us)\nAverage exchange time per device: 3.662670 (us)\nPASS\n----------------------------------------------------------------\nCopy length = 256\nAverage total exchange time: 3.685600 (us)\nAverage exchange time per device: 3.685600 (us)\nPASS\n----------------------------------------------------------------\nCopy length = 1024\nAverage total exchange time: 3.543330 (us)\nAverage exchange time per device: 3.543330 (us)\nPASS\n----------------------------------------------------------------\nCopy length = 4096\nAverage total exchange time: 3.788270 (us)\nAverage exchange time per device: 3.788270 (us)\nPASS\n----------------------------------------------------------------\nCopy length = 16384\nAverage total exchange time: 3.548920 (us)\nAverage exchange time per device: 3.548920 (us)\nPASS\n----------------------------------------------------------------\nCopy length = 65536\nAverage total exchange time: 3.544700 (us)\nAverage exchange time per device: 3.544700 (us)\nPASS\n----------------------------------------------------------------\nCopy length = 262144\nAverage total exchange time: 3.662780 (us)\nAverage exchange time per device: 3.662780 (us)\nPASS\n----------------------------------------------------------------\nCopy length = 1048576\nAverage total exchange time: 3.814720 (us)\nAverage exchange time per device: 3.814720 (us)\nPASS\n----------------------------------------------------------------\nCopy length = 4194304\nAverage total exchange time: 3.929550 (us)\nAverage exchange time per device: 3.929550 (us)\nPASS\n----------------------------------------------------------------\nCopy length = 16777216\nAverage total exchange time: 3.797810 (us)\nAverage exchange time per device: 3.797810 (us)\nPASS\n----------------------------------------------------------------\nCopy length = 67108864\nAverage total exchange time: 3.806170 (us)\nAverage exchange time per device: 3.806170 (us)\nPASS\n"
+    "wall_s": 0.6645256209999957,
+    "output": "-------------------------------------\nCopy length = 1\nAverage total exchange time: 2.834370 (us)\nAverage exchange time per device: 2.834370 (us)\nPASS\n----------------------------------------------------------------\nCopy length = 4\nAverage total exchange time: 2.598260 (us)\nAverage exchange time per device: 2.598260 (us)\nPASS\n----------------------------------------------------------------\nCopy length = 16\nAverage total exchange time: 2.708870 (us)\nAverage exchange time per device: 2.708870 (us)\nPASS\n----------------------------------------------------------------\nCopy length = 64\nAverage total exchange time: 2.789670 (us)\nAverage exchange time per device: 2.789670 (us)\nPASS\n----------------------------------------------------------------\nCopy length = 256\nAverage total exchange time: 2.609960 (us)\nAverage exchange time per device: 2.609960 (us)\nPASS\n----------------------------------------------------------------\nCopy length = 1024\nAverage total exchange time: 2.782270 (us)\nAverage exchange time per device: 2.782270 (us)\nPASS\n----------------------------------------------------------------\nCopy length = 4096\nAverage total exchange time: 2.604870 (us)\nAverage exchange time per device: 2.604870 (us)\nPASS\n----------------------------------------------------------------\nCopy length = 16384\nAverage total exchange time: 2.799580 (us)\nAverage exchange time per device: 2.799580 (us)\nPASS\n----------------------------------------------------------------\nCopy length = 65536\nAverage total exchange time: 2.627470 (us)\nAverage exchange time per device: 2.627470 (us)\nPASS\n----------------------------------------------------------------\nCopy length = 262144\nAverage total exchange time: 2.606160 (us)\nAverage exchange time per device: 2.606160 (us)\nPASS\n----------------------------------------------------------------\nCopy length = 1048576\nAverage total exchange time: 2.516560 (us)\nAverage exchange time per device: 2.516560 (us)\nPASS\n----------------------------------------------------------------\nCopy length = 4194304\nAverage total exchange time: 2.574760 (us)\nAverage exchange time per device: 2.574760 (us)\nPASS\n----------------------------------------------------------------\nCopy length = 16777216\nAverage total exchange time: 2.622070 (us)\nAverage exchange time per device: 2.622070 (us)\nPASS\n----------------------------------------------------------------\nCopy length = 67108864\nAverage total exchange time: 2.655960 (us)\nAverage exchange time per device: 2.655960 (us)\nPASS\n"
    },
    "sycl": {
     "built": true,
@@ -7665,37 +7668,37 @@
     ],
     "timed_out": false,
     "metrics": {
-     "average total exchange time: # (us)": 9.590111,
-     "average exchange time per : # (us)": 9.590111,
-     "average total exchange time: # (us)#2": 9.360571,
-     "average exchange time per : # (us)#2": 9.360571,
-     "average total exchange time: # (us)#3": 9.455701,
-     "average exchange time per : # (us)#3": 9.455701,
-     "average total exchange time: # (us)#4": 9.43653,
-     "average exchange time per : # (us)#4": 9.43653,
-     "average total exchange time: # (us)#5": 9.489581,
-     "average exchange time per : # (us)#5": 9.489581,
-     "average total exchange time: # (us)#6": 9.14739,
-     "average exchange time per : # (us)#6": 9.14739,
-     "average total exchange time: # (us)#7": 9.27389,
-     "average exchange time per : # (us)#7": 9.27389,
-     "average total exchange time: # (us)#8": 9.49603,
-     "average exchange time per : # (us)#8": 9.49603,
-     "average total exchange time: # (us)#9": 9.61799,
-     "average exchange time per : # (us)#9": 9.61799,
-     "average total exchange time: # (us)#10": 10.292841,
-     "average exchange time per : # (us)#10": 10.292841,
-     "average total exchange time: # (us)#11": 13.257191,
-     "average exchange time per : # (us)#11": 13.257191,
-     "average total exchange time: # (us)#12": 24.439611,
-     "average exchange time per : # (us)#12": 24.439611,
-     "average total exchange time: # (us)#13": 582.553894,
-     "average exchange time per : # (us)#13": 582.553894,
-     "average total exchange time: # (us)#14": 2323.100342,
-     "average exchange time per : # (us)#14": 2323.100342
+     "average total exchange time: # (us)": 7.520891,
+     "average exchange time per : # (us)": 7.520891,
+     "average total exchange time: # (us)#2": 7.43848,
+     "average exchange time per : # (us)#2": 7.43848,
+     "average total exchange time: # (us)#3": 7.357891,
+     "average exchange time per : # (us)#3": 7.357891,
+     "average total exchange time: # (us)#4": 7.560091,
+     "average exchange time per : # (us)#4": 7.560091,
+     "average total exchange time: # (us)#5": 7.373781,
+     "average exchange time per : # (us)#5": 7.373781,
+     "average total exchange time: # (us)#6": 7.46349,
+     "average exchange time per : # (us)#6": 7.46349,
+     "average total exchange time: # (us)#7": 7.54898,
+     "average exchange time per : # (us)#7": 7.54898,
+     "average total exchange time: # (us)#8": 7.57169,
+     "average exchange time per : # (us)#8": 7.57169,
+     "average total exchange time: # (us)#9": 7.67869,
+     "average exchange time per : # (us)#9": 7.67869,
+     "average total exchange time: # (us)#10": 8.41851,
+     "average exchange time per : # (us)#10": 8.41851,
+     "average total exchange time: # (us)#11": 12.2152,
+     "average exchange time per : # (us)#11": 12.2152,
+     "average total exchange time: # (us)#12": 23.57979,
+     "average exchange time per : # (us)#12": 23.57979,
+     "average total exchange time: # (us)#13": 580.338562,
+     "average exchange time per : # (us)#13": 580.338562,
+     "average total exchange time: # (us)#14": 2293.994629,
+     "average exchange time per : # (us)#14": 2293.994629
     },
-    "wall_s": 0.9004952850000336,
-    "output": "---------------------\nCopy length = 1\nAverage total exchange time: 9.590111 (us)\nAverage exchange time per device: 9.590111 (us)\nPASS\n----------------------------------------------------------------\nCopy length = 4\nAverage total exchange time: 9.471821 (us)\nAverage exchange time per device: 9.471821 (us)\nPASS\n----------------------------------------------------------------\nCopy length = 16\nAverage total exchange time: 9.455701 (us)\nAverage exchange time per device: 9.455701 (us)\nPASS\n----------------------------------------------------------------\nCopy length = 64\nAverage total exchange time: 9.436530 (us)\nAverage exchange time per device: 9.436530 (us)\nPASS\n----------------------------------------------------------------\nCopy length = 256\nAverage total exchange time: 9.489581 (us)\nAverage exchange time per device: 9.489581 (us)\nPASS\n----------------------------------------------------------------\nCopy length = 1024\nAverage total exchange time: 9.147390 (us)\nAverage exchange time per device: 9.147390 (us)\nPASS\n----------------------------------------------------------------\nCopy length = 4096\nAverage total exchange time: 9.273890 (us)\nAverage exchange time per device: 9.273890 (us)\nPASS\n----------------------------------------------------------------\nCopy length = 16384\nAverage total exchange time: 9.496030 (us)\nAverage exchange time per device: 9.496030 (us)\nPASS\n----------------------------------------------------------------\nCopy length = 65536\nAverage total exchange time: 9.617990 (us)\nAverage exchange time per device: 9.617990 (us)\nPASS\n----------------------------------------------------------------\nCopy length = 262144\nAverage total exchange time: 10.292841 (us)\nAverage exchange time per device: 10.292841 (us)\nPASS\n----------------------------------------------------------------\nCopy length = 1048576\nAverage total exchange time: 13.262120 (us)\nAverage exchange time per device: 13.262120 (us)\nPASS\n----------------------------------------------------------------\nCopy length = 4194304\nAverage total exchange time: 24.439611 (us)\nAverage exchange time per device: 24.439611 (us)\nPASS\n----------------------------------------------------------------\nCopy length = 16777216\nAverage total exchange time: 582.866455 (us)\nAverage exchange time per device: 582.866455 (us)\nPASS\n----------------------------------------------------------------\nCopy length = 67108864\nAverage total exchange time: 2324.933838 (us)\nAverage exchange time per device: 2324.933838 (us)\nPASS\n"
+    "wall_s": 0.7062167379999948,
+    "output": "-----------------------\nCopy length = 1\nAverage total exchange time: 7.520891 (us)\nAverage exchange time per device: 7.520891 (us)\nPASS\n----------------------------------------------------------------\nCopy length = 4\nAverage total exchange time: 7.438480 (us)\nAverage exchange time per device: 7.438480 (us)\nPASS\n----------------------------------------------------------------\nCopy length = 16\nAverage total exchange time: 7.357891 (us)\nAverage exchange time per device: 7.357891 (us)\nPASS\n----------------------------------------------------------------\nCopy length = 64\nAverage total exchange time: 7.560091 (us)\nAverage exchange time per device: 7.560091 (us)\nPASS\n----------------------------------------------------------------\nCopy length = 256\nAverage total exchange time: 7.373781 (us)\nAverage exchange time per device: 7.373781 (us)\nPASS\n----------------------------------------------------------------\nCopy length = 1024\nAverage total exchange time: 7.463490 (us)\nAverage exchange time per device: 7.463490 (us)\nPASS\n----------------------------------------------------------------\nCopy length = 4096\nAverage total exchange time: 7.651990 (us)\nAverage exchange time per device: 7.651990 (us)\nPASS\n----------------------------------------------------------------\nCopy length = 16384\nAverage total exchange time: 7.605290 (us)\nAverage exchange time per device: 7.605290 (us)\nPASS\n----------------------------------------------------------------\nCopy length = 65536\nAverage total exchange time: 7.678690 (us)\nAverage exchange time per device: 7.678690 (us)\nPASS\n----------------------------------------------------------------\nCopy length = 262144\nAverage total exchange time: 8.418510 (us)\nAverage exchange time per device: 8.418510 (us)\nPASS\n----------------------------------------------------------------\nCopy length = 1048576\nAverage total exchange time: 12.215200 (us)\nAverage exchange time per device: 12.215200 (us)\nPASS\n----------------------------------------------------------------\nCopy length = 4194304\nAverage total exchange time: 23.579790 (us)\nAverage exchange time per device: 23.579790 (us)\nPASS\n----------------------------------------------------------------\nCopy length = 16777216\nAverage total exchange time: 580.338562 (us)\nAverage exchange time per device: 580.338562 (us)\nPASS\n----------------------------------------------------------------\nCopy length = 67108864\nAverage total exchange time: 2295.240479 (us)\nAverage exchange time per device: 2295.240479 (us)\nPASS\n"
    },
    "cu2sycl": {
     "built": true,
@@ -7707,39 +7710,39 @@
     ],
     "timed_out": false,
     "metrics": {
-     "average total exchange time: # (us)": 9.54586,
-     "average exchange time per : # (us)": 9.54586,
-     "average total exchange time: # (us)#2": 9.420501,
-     "average exchange time per : # (us)#2": 9.420501,
-     "average total exchange time: # (us)#3": 9.43647,
-     "average exchange time per : # (us)#3": 9.43647,
-     "average total exchange time: # (us)#4": 9.55986,
-     "average exchange time per : # (us)#4": 9.55986,
-     "average total exchange time: # (us)#5": 9.47154,
-     "average exchange time per : # (us)#5": 9.47154,
-     "average total exchange time: # (us)#6": 9.50123,
-     "average exchange time per : # (us)#6": 9.50123,
-     "average total exchange time: # (us)#7": 9.577041,
-     "average exchange time per : # (us)#7": 9.577041,
-     "average total exchange time: # (us)#8": 9.569241,
-     "average exchange time per : # (us)#8": 9.569241,
-     "average total exchange time: # (us)#9": 9.72608,
-     "average exchange time per : # (us)#9": 9.72608,
-     "average total exchange time: # (us)#10": 10.343121,
-     "average exchange time per : # (us)#10": 10.343121,
-     "average total exchange time: # (us)#11": 13.30019,
-     "average exchange time per : # (us)#11": 13.30019,
-     "average total exchange time: # (us)#12": 24.36841,
-     "average exchange time per : # (us)#12": 24.36841,
-     "average total exchange time: # (us)#13": 582.370178,
-     "average exchange time per : # (us)#13": 582.370178,
-     "average total exchange time: # (us)#14": 2324.328857,
-     "average exchange time per : # (us)#14": 2324.328857
+     "average total exchange time: # (us)": 7.65059,
+     "average exchange time per : # (us)": 7.65059,
+     "average total exchange time: # (us)#2": 7.627191,
+     "average exchange time per : # (us)#2": 7.627191,
+     "average total exchange time: # (us)#3": 7.58249,
+     "average exchange time per : # (us)#3": 7.58249,
+     "average total exchange time: # (us)#4": 7.594491,
+     "average exchange time per : # (us)#4": 7.594491,
+     "average total exchange time: # (us)#5": 7.34319,
+     "average exchange time per : # (us)#5": 7.34319,
+     "average total exchange time: # (us)#6": 7.660291,
+     "average exchange time per : # (us)#6": 7.660291,
+     "average total exchange time: # (us)#7": 7.45079,
+     "average exchange time per : # (us)#7": 7.45079,
+     "average total exchange time: # (us)#8": 7.089981,
+     "average exchange time per : # (us)#8": 7.089981,
+     "average total exchange time: # (us)#9": 7.7698,
+     "average exchange time per : # (us)#9": 7.7698,
+     "average total exchange time: # (us)#10": 8.522811,
+     "average exchange time per : # (us)#10": 8.522811,
+     "average total exchange time: # (us)#11": 12.296211,
+     "average exchange time per : # (us)#11": 12.296211,
+     "average total exchange time: # (us)#12": 23.651182,
+     "average exchange time per : # (us)#12": 23.651182,
+     "average total exchange time: # (us)#13": 581.121033,
+     "average exchange time per : # (us)#13": 581.121033,
+     "average total exchange time: # (us)#14": 2298.283691,
+     "average exchange time per : # (us)#14": 2298.283691
     },
-    "wall_s": 0.8999919389999604,
-    "output": "---------------------\nCopy length = 1\nAverage total exchange time: 9.545860 (us)\nAverage exchange time per device: 9.545860 (us)\nPASS\n----------------------------------------------------------------\nCopy length = 4\nAverage total exchange time: 9.420501 (us)\nAverage exchange time per device: 9.420501 (us)\nPASS\n----------------------------------------------------------------\nCopy length = 16\nAverage total exchange time: 9.436470 (us)\nAverage exchange time per device: 9.436470 (us)\nPASS\n----------------------------------------------------------------\nCopy length = 64\nAverage total exchange time: 9.559860 (us)\nAverage exchange time per device: 9.559860 (us)\nPASS\n----------------------------------------------------------------\nCopy length = 256\nAverage total exchange time: 9.471540 (us)\nAverage exchange time per device: 9.471540 (us)\nPASS\n----------------------------------------------------------------\nCopy length = 1024\nAverage total exchange time: 9.501230 (us)\nAverage exchange time per device: 9.501230 (us)\nPASS\n----------------------------------------------------------------\nCopy length = 4096\nAverage total exchange time: 9.577041 (us)\nAverage exchange time per device: 9.577041 (us)\nPASS\n----------------------------------------------------------------\nCopy length = 16384\nAverage total exchange time: 9.569241 (us)\nAverage exchange time per device: 9.569241 (us)\nPASS\n----------------------------------------------------------------\nCopy length = 65536\nAverage total exchange time: 9.726080 (us)\nAverage exchange time per device: 9.726080 (us)\nPASS\n----------------------------------------------------------------\nCopy length = 262144\nAverage total exchange time: 10.343121 (us)\nAverage exchange time per device: 10.343121 (us)\nPASS\n----------------------------------------------------------------\nCopy length = 1048576\nAverage total exchange time: 13.300190 (us)\nAverage exchange time per device: 13.300190 (us)\nPASS\n----------------------------------------------------------------\nCopy length = 4194304\nAverage total exchange time: 24.368410 (us)\nAverage exchange time per device: 24.368410 (us)\nPASS\n----------------------------------------------------------------\nCopy length = 16777216\nAverage total exchange time: 582.986572 (us)\nAverage exchange time per device: 582.986572 (us)\nPASS\n----------------------------------------------------------------\nCopy length = 67108864\nAverage total exchange time: 2326.253662 (us)\nAverage exchange time per device: 2326.253662 (us)\nPASS\n"
+    "wall_s": 0.7037119860000018,
+    "output": "-----------------------\nCopy length = 1\nAverage total exchange time: 7.654190 (us)\nAverage exchange time per device: 7.654190 (us)\nPASS\n----------------------------------------------------------------\nCopy length = 4\nAverage total exchange time: 7.627191 (us)\nAverage exchange time per device: 7.627191 (us)\nPASS\n----------------------------------------------------------------\nCopy length = 16\nAverage total exchange time: 7.582490 (us)\nAverage exchange time per device: 7.582490 (us)\nPASS\n----------------------------------------------------------------\nCopy length = 64\nAverage total exchange time: 7.594491 (us)\nAverage exchange time per device: 7.594491 (us)\nPASS\n----------------------------------------------------------------\nCopy length = 256\nAverage total exchange time: 7.718990 (us)\nAverage exchange time per device: 7.718990 (us)\nPASS\n----------------------------------------------------------------\nCopy length = 1024\nAverage total exchange time: 7.692291 (us)\nAverage exchange time per device: 7.692291 (us)\nPASS\n----------------------------------------------------------------\nCopy length = 4096\nAverage total exchange time: 7.450790 (us)\nAverage exchange time per device: 7.450790 (us)\nPASS\n----------------------------------------------------------------\nCopy length = 16384\nAverage total exchange time: 7.089981 (us)\nAverage exchange time per device: 7.089981 (us)\nPASS\n----------------------------------------------------------------\nCopy length = 65536\nAverage total exchange time: 7.854600 (us)\nAverage exchange time per device: 7.854600 (us)\nPASS\n----------------------------------------------------------------\nCopy length = 262144\nAverage total exchange time: 8.522811 (us)\nAverage exchange time per device: 8.522811 (us)\nPASS\n----------------------------------------------------------------\nCopy length = 1048576\nAverage total exchange time: 12.296211 (us)\nAverage exchange time per device: 12.296211 (us)\nPASS\n----------------------------------------------------------------\nCopy length = 4194304\nAverage total exchange time: 23.651182 (us)\nAverage exchange time per device: 23.651182 (us)\nPASS\n----------------------------------------------------------------\nCopy length = 16777216\nAverage total exchange time: 582.808899 (us)\nAverage exchange time per device: 582.808899 (us)\nPASS\n----------------------------------------------------------------\nCopy length = 67108864\nAverage total exchange time: 2298.283691 (us)\nAverage exchange time per device: 2298.283691 (us)\nPASS\n"
    },
-   "gpu": "NVIDIA L4, 610.57.04"
+   "gpu": "NVIDIA L4, 620.70.06"
   },
   {
    "name": "rng-wallace",
@@ -8370,11 +8373,11 @@
     ],
     "timed_out": false,
     "metrics": {
-     "average  execution time : # (ms)": 5.972535,
-     "using #bit operations : # gb/sec (# billion accesses/sec)": 899.43
+     "average  execution time : # (ms)": 5.970276,
+     "using #bit operations : # gb/sec (# billion accesses/sec)": 899.77
     },
-    "wall_s": 6.2344760659999565,
-    "output": "Shared memory bandwidth microbenchmark\nBuffer sizes: 4MB\nAverage kernel execution time : 6.020834 (ms)\nPASS\nMemory throughput\n\tusing 128bit operations : 14275.38 GB/sec (892.21 billion accesses/sec)\n"
+    "wall_s": 6.176768563999985,
+    "output": "Shared memory bandwidth microbenchmark\nBuffer sizes: 4MB\nAverage kernel execution time : 5.970276 (ms)\nPASS\nMemory throughput\n\tusing 128bit operations : 14396.26 GB/sec (899.77 billion accesses/sec)\n"
    },
    "sycl": {
     "built": true,
@@ -8386,11 +8389,11 @@
     ],
     "timed_out": false,
     "metrics": {
-     "average  execution time : # (ms)": 18.69496,
-     "using #bit operations : # gb/sec (# billion accesses/sec)": 287.34
+     "average  execution time : # (ms)": 17.689902,
+     "using #bit operations : # gb/sec (# billion accesses/sec)": 303.67
     },
-    "wall_s": 18.96193197299999,
-    "output": "Shared memory bandwidth microbenchmark\nBuffer sizes: 4MB\nAverage kernel execution time : 18.715115 (ms)\nPASS\nMemory throughput\n\tusing 128bit operations :  4592.53 GB/sec (287.03 billion accesses/sec)\n"
+    "wall_s": 17.889187848000006,
+    "output": "Shared memory bandwidth microbenchmark\nBuffer sizes: 4MB\nAverage kernel execution time : 17.768866 (ms)\nPASS\nMemory throughput\n\tusing 128bit operations :  4837.09 GB/sec (302.32 billion accesses/sec)\n"
    },
    "cu2sycl": {
     "built": true,
@@ -8402,13 +8405,13 @@
     ],
     "timed_out": false,
     "metrics": {
-     "average  execution time : # (ms)": 8.798641,
-     "using #bit operations : # gb/sec (# billion accesses/sec)": 610.53
+     "average  execution time : # (ms)": 8.797239,
+     "using #bit operations : # gb/sec (# billion accesses/sec)": 610.63
     },
-    "wall_s": 9.058945206999965,
-    "output": "Shared memory bandwidth microbenchmark\nBuffer sizes: 4MB\nAverage kernel execution time : 8.798641 (ms)\nPASS\nMemory throughput\n\tusing 128bit operations :  9768.52 GB/sec (610.53 billion accesses/sec)\n"
+    "wall_s": 8.985159328999998,
+    "output": "Shared memory bandwidth microbenchmark\nBuffer sizes: 4MB\nAverage kernel execution time : 8.799585 (ms)\nPASS\nMemory throughput\n\tusing 128bit operations :  9767.47 GB/sec (610.47 billion accesses/sec)\n"
    },
-   "gpu": "NVIDIA L4, 610.57.04"
+   "gpu": "NVIDIA L4, 620.70.06"
   },
   {
    "name": "shuffle",
@@ -9158,8 +9161,8 @@
     "metrics": {
      "average raycast time: # ms": 0.255
     },
-    "wall_s": 1.045959421,
-    "output": "Spheres=12  Image=1280x720  Reps=1000\nSparse volume: 22930 active blocks out of 262144 (8.7% occupancy)\nReference: 75380 / 921600 pixels hit a surface\nRaycast: PASS\nAverage Raycast time: 0.256 ms\n"
+    "wall_s": 1.049840967999998,
+    "output": "Spheres=12  Image=1280x720  Reps=1000\nSparse volume: 22930 active blocks out of 262144 (8.7% occupancy)\nReference: 75380 / 921600 pixels hit a surface\nRaycast: PASS\nAverage Raycast time: 0.255 ms\n"
    },
    "sycl": {
     "built": true,
@@ -9171,10 +9174,10 @@
     ],
     "timed_out": false,
     "metrics": {
-     "average raycast time: # ms": 0.284
+     "average raycast time: # ms": 0.283
     },
-    "wall_s": 1.1147171159999996,
-    "output": "Spheres=12  Image=1280x720  Reps=1000\nSparse volume: 22930 active blocks out of 262144 (8.7% occupancy)\nReference: 75380 / 921600 pixels hit a surface\nRaycast: PASS\nAverage Raycast time: 0.284 ms\n"
+    "wall_s": 1.1307006190000095,
+    "output": "Spheres=12  Image=1280x720  Reps=1000\nSparse volume: 22930 active blocks out of 262144 (8.7% occupancy)\nReference: 75380 / 921600 pixels hit a surface\nRaycast: PASS\nAverage Raycast time: 0.283 ms\n"
    },
    "cu2sycl": {
     "built": true,
@@ -9186,10 +9189,10 @@
     ],
     "timed_out": false,
     "metrics": {
-     "average raycast time: # ms": 0.302
+     "average raycast time: # ms": 0.301
     },
-    "wall_s": 1.156537021,
-    "output": "Spheres=12  Image=1280x720  Reps=1000\nSparse volume: 22930 active blocks out of 262144 (8.7% occupancy)\nReference: 75380 / 921600 pixels hit a surface\nRaycast: PASS\nAverage Raycast time: 0.302 ms\n"
+    "wall_s": 1.1555733349999855,
+    "output": "Spheres=12  Image=1280x720  Reps=1000\nSparse volume: 22930 active blocks out of 262144 (8.7% occupancy)\nReference: 75380 / 921600 pixels hit a surface\nRaycast: PASS\nAverage Raycast time: 0.301 ms\n"
    },
    "gpu": "NVIDIA L4, 620.70.06"
   },
@@ -9398,10 +9401,10 @@
     ],
     "timed_out": false,
     "metrics": {
-     "average  execution time: # (ms)": 22.122939
+     "average  execution time: # (ms)": 22.154778
     },
-    "wall_s": 2.6577640960001645,
-    "output": "Average kernel execution time: 22.142632 (ms)\nPASS\n"
+    "wall_s": 2.623433504000019,
+    "output": "Average kernel execution time: 22.154778 (ms)\nPASS\n"
    },
    "sycl": {
     "built": true,
@@ -9413,10 +9416,10 @@
     ],
     "timed_out": false,
     "metrics": {
-     "average  execution time: # (ms)": 22.303978
+     "average  execution time: # (ms)": 22.299957
     },
-    "wall_s": 2.6917257259999587,
-    "output": "Average kernel execution time: 22.303978 (ms)\nPASS\n"
+    "wall_s": 2.617415116000018,
+    "output": "Average kernel execution time: 22.334776 (ms)\nPASS\n"
    },
    "cu2sycl": {
     "built": true,
@@ -9428,10 +9431,10 @@
     ],
     "timed_out": false,
     "metrics": {
-     "average  execution time: # (ms)": 25.598206
+     "average  execution time: # (ms)": 25.672839
     },
-    "wall_s": 3.0335940489999302,
-    "output": "Average kernel execution time: 25.598206 (ms)\nPASS\n"
+    "wall_s": 2.957930847,
+    "output": "Average kernel execution time: 25.672839 (ms)\nPASS\n"
    },
    "gpu": "NVIDIA L4, 610.57.04"
   },
