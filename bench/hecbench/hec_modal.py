@@ -107,7 +107,7 @@ def run(src_tgz: bytes, b: dict, rounds: int, variants: list[str] | None = None)
     gpu = subprocess.run(["nvidia-smi", "--query-gpu=name,driver_version", "--format=csv,noheader"],
                          capture_output=True, text=True).stdout.strip()
     res = {}
-    variants = variants or ["cuda", "sycl", "cu2sycl", "agent", "agentmcp"]
+    variants = variants or ["cuda", "sycl", "cu2sycl", "agent", "agentmcp", "agentmcpt"]
     for v in variants:
         src = pathlib.Path(BINROOT) / f"{b['name']}-{v}" / "main"
         if src.exists():
@@ -152,7 +152,7 @@ def run(src_tgz: bytes, b: dict, rounds: int, variants: list[str] | None = None)
     base_temp = gpu_temp()
     # The native port runs last in round 1: a killed (timed-out) process leaves
     # its queued kernels running on the GPU, which would slow whatever follows.
-    order = [v for v in ("cuda", "cu2sycl", "sycl", "agent", "agentmcp") if v in variants]
+    order = [v for v in ("cuda", "cu2sycl", "sycl", "agent", "agentmcp", "agentmcpt") if v in variants]
     present = [v for v in order if (work / f"{b['name']}-{v}" / "main").exists()]
     for rnd in range(rounds):
         long_ = any(x["wall"] > 30 for xs in res.values() for x in xs)
@@ -211,7 +211,7 @@ def sh(cmd: str, only: str = "", extra: str = "", gpu: bool = False):
 
 
 def _bench_tgz(stage: pathlib.Path, b: dict) -> bytes:
-    dirs = [f"{b['name']}-{v}" for v in ("cuda", "sycl", "cu2sycl", "agent", "agentmcp")] + list(b["deps"])
+    dirs = [f"{b['name']}-{v}" for v in ("cuda", "sycl", "cu2sycl", "agent", "agentmcp", "agentmcpt")] + list(b["deps"])
     return _tar(stage, dirs)
 
 
@@ -229,7 +229,7 @@ def main(only: str = "", shards: int = 6, rounds: int = 2, build_only: bool = Fa
         keep = set(only.split(","))
         suite = [b for b in suite if b["name"] in keep]
     stage = hec.STAGE
-    want = set(variants.split(",")) if variants else {"cuda", "sycl", "cu2sycl", "agent", "agentmcp"}
+    want = set(variants.split(",")) if variants else {"cuda", "sycl", "cu2sycl", "agent", "agentmcp", "agentmcpt"}
     logs_path = hec.WORK / f"modal_build{TAG}.json"
     logs = json.loads(logs_path.read_text()) if logs_path.exists() else {}
     if not skip_build:
@@ -252,7 +252,7 @@ def main(only: str = "", shards: int = 6, rounds: int = 2, build_only: bool = Fa
     runs = {}
     hosts = {}
     gpu = "?"
-    rv = run_variants.split(",") if run_variants else ["cuda", "sycl", "cu2sycl", "agent", "agentmcp"]
+    rv = run_variants.split(",") if run_variants else ["cuda", "sycl", "cu2sycl", "agent", "agentmcp", "agentmcpt"]
     for r in run.map([_bench_tgz(stage, b) for b in suite], suite, [rounds] * len(suite),
                      [rv] * len(suite), return_exceptions=True):
         if isinstance(r, Exception):

@@ -106,3 +106,22 @@ ports in training; raw-agent results are likely an upper bound.
 The MCP server imports cu2sycl from this repository's `src/` at the commit
 above (`CU2SYCL_SRC` → `PYTHONPATH`), not from a shared checkout. Neither
 tool is edited during the benchmark; bugs found go into the report.
+
+## Amendment 1 (before any held-out GPU result was seen)
+
+After the 32 held-out ports of the two pre-registered agent arms were written,
+the transcripts showed that **none of the 16 agent + MCP agents called a
+cu2sycl tool**: told they *may* use the translator, all ported by hand. That
+arm therefore measures "an agent that was offered cu2sycl" and says nothing
+about agents working *from* cu2sycl output. A third held-out arm is added,
+registered here and committed before any held-out build or run:
+
+| variant | what it is |
+|---|---|
+| `agentmcpt` | agent + cu2sycl MCP, **translate first**: same prompt as `agentmcp` plus one paragraph requiring a first `translate_project` call into the output directory, after which the agent reviews and fixes the output as it sees fit |
+
+Same 16 programs, model, compiler helper, 3-compile limit, isolation,
+scoring and reporting as the other arms. The `agent` and `agentmcp` prompts
+are unchanged (the new `[mcpt]` block renders to nothing for them). All three
+agent arms are built and run in the same single CPU build pass and the same
+batched L4 run as `cuda`, `sycl` and `cu2sycl`.

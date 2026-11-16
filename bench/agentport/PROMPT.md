@@ -62,6 +62,12 @@ inside `{PROG_DIR}`. You may use the translator's output as is, edit it, or
 ignore it; the cu2sycl runtime headers count as SYCL 2020 code you may ship.
 Tool calls do not count toward the compiler limit below.
 [/mcp]
+[mcpt]
+**Required first step.** Start by running `translate_project` with `path` =
+`{CUDA_DIR}` and `out_dir` = `{OUT_DIR}`. Then review its output and
+diagnostics and fix whatever is wrong, missing or slow; keep the cu2sycl
+output where it is correct. What you change is up to you.
+[/mcpt]
 
 **Rules.**
 - Work only from `{CUDA_DIR}` and your own knowledge. Do not read, search or

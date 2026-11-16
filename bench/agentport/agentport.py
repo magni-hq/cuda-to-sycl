@@ -53,7 +53,7 @@ SETS = {
                 "stage": HERE / "_work" / "holdout" / "src",
                 "suite": HERE / "_work" / "holdout" / "suite.json",
                 "results": PRIVATE / "holdout.json",
-                "times": PRIVATE / "translate_times_holdout.json", "arms": ["agent", "agentmcp"]},
+                "times": PRIVATE / "translate_times_holdout.json", "arms": ["agent", "agentmcp", "agentmcpt"]},
 }
 
 
@@ -97,8 +97,9 @@ def render(a, name: str) -> str:
     text = c["prompt"].read_text(encoding="utf-8").split("\n---\n", 1)[1].strip()
     if a.set == "holdout":
         d = sc / a.arm / name
-        keep = a.arm == "agentmcp"
-        text = re.sub(r"\[mcp\]\n?(.*?)\[/mcp\]\n?", (lambda m: m.group(1)) if keep else "", text, flags=re.S)
+        for tag, keep in (("mcp", a.arm in ("agentmcp", "agentmcpt")), ("mcpt", a.arm == "agentmcpt")):
+            text = re.sub(rf"\[{tag}\]\n?(.*?)\[/{tag}\]\n?", (lambda m: m.group(1)) if keep else "", text,
+                          flags=re.S)
         sub = {"{PROG_DIR}": str(d), "{COMPILE}": str(sc / "_tools" / "modal_compile.sh"),
                "{MCP}": str(sc / "_tools" / "cu2sycl_mcp.sh")}
     else:
@@ -145,7 +146,7 @@ def cmd_audit(a) -> None:
         for f in d.rglob("*"):
             if not (f.is_file() and f.suffix in hec.SRC_EXT | {".json"}):
                 continue
-            if a.arm == "agentmcp" and "include" in f.relative_to(d).parts[:1]:
+            if a.arm.startswith("agentmcp") and "include" in f.relative_to(d).parts[:1]:
                 continue  # cu2sycl runtime headers written by translate_project
             for i, line in enumerate(f.read_text(errors="replace").splitlines(), 1):
                 if FORBIDDEN.search(line) or (a.arm == "agent" and "cu2sycl" in line.lower()):
@@ -258,11 +259,11 @@ def cmd_modal(a) -> None:
 
 
 # ------------------------------------------------------------------ MCP share
-def mcp_share(c: dict, name: str) -> dict:
+def mcp_share(c: dict, name: str, arm: str = "agentmcp") -> dict:
     """How much of an agent+MCP port is unchanged cu2sycl output: share of the
     port's source lines (runtime headers excluded) that match cu2sycl's own
     translation of the program (default options, as translate_project uses)."""
-    port = port_dir(c, "agentmcp", name)
+    port = port_dir(c, arm, name)
     ref = c["stage"] / f"{name}-cu2sycl"
     tot = same = 0
     for f in port.rglob("*"):
@@ -282,7 +283,8 @@ def mcp_share(c: dict, name: str) -> dict:
 
 # ------------------------------------------------------------------ report
 LAB = {"cuda": "CUDA (nvcc)", "sycl": "native SYCL (HeCBench port)", "cu2sycl": "cu2sycl (translator alone)",
-       "agent": "raw agent", "agentmcp": "agent + cu2sycl MCP"}
+       "agent": "raw agent", "agentmcp": "agent + cu2sycl MCP (optional)",
+       "agentmcpt": "agent + cu2sycl MCP (translate first)"}
 
 
 def fail_kind(row: dict, v: str) -> str:
@@ -440,7 +442,7 @@ def main() -> None:
     for name in ("scratch", "prompt", "collect", "audit", "fmtcheck", "stage", "modal"):
         p = sp.add_parser(name)
         p.add_argument("--set", choices=SETS, required=True)
-        p.add_argument("--arm", choices=["agent", "agentmcp"], default="agent")
+        p.add_argument("--arm", choices=["agent", "agentmcp", "agentmcpt"], default="agent")
         if name in ("scratch", "prompt", "collect"):
             p.add_argument("--scratch", required=True)
         if name == "prompt":
