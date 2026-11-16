@@ -273,7 +273,8 @@ def higher_is_better(label: str) -> bool:
 
 
 FAIL_RE = re.compile(r"(?i)\b(fail|failed|failure|mismatch|incorrect|wrong)\b|error opening|cannot be opened|"
-                     r"illegal|aborted|terminate called|segmentation")
+                     r"illegal|aborted|terminate called|segmentation|"
+                     r"(?m)^\s*usage:|invalid (?:infile|input|argument)")
 PASS_RE = re.compile(r"(?i)\b(pass|passed|success|successful|correct|ok)\b")
 
 

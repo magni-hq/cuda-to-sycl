@@ -6,20 +6,20 @@ Hosts: NVIDIA L4, 610.57.04, NVIDIA L4, 620.70.06.
 
 | variant | builds | passes |
 |---|---|---|
-| CUDA (nvcc) | 182/183 | 168/183 |
-| native SYCL (HeCBench port) | 178/183 | 158/183 |
-| cu2sycl (from the CUDA program) | 182/183 | 168/183 |
+| CUDA (nvcc) | 182/183 | 167/183 |
+| native SYCL (HeCBench port) | 178/183 | 157/183 |
+| cu2sycl (from the CUDA program) | 182/183 | 167/183 |
 
-On the **157** benchmarks where all three pass (geomean speed, higher = faster):
+On the **156** benchmarks where all three pass (geomean speed, higher = faster):
 
 | | vs CUDA | vs native SYCL |
 |---|---|---|
-| native SYCL | 0.890× | 1 |
-| cu2sycl | 0.992× | 1.115× |
+| native SYCL | 0.892× | 1 |
+| cu2sycl | 0.995× | 1.116× |
 
-Median speed vs CUDA: native SYCL 0.997×, cu2sycl 0.998×. cu2sycl is within ±10% of CUDA on 123, slower on 22, faster on 12; counting nothing above 1.1× (every win capped), the geomean is 0.964×.
+Median speed vs CUDA: native SYCL 0.997×, cu2sycl 0.998×. cu2sycl is within ±10% of CUDA on 123, slower on 21, faster on 12; counting nothing above 1.1× (every win capped), the geomean is 0.967×.
 
-cu2sycl vs native SYCL: faster on 32, within ±3% on 105, slower on 20.
+cu2sycl vs native SYCL: faster on 32, within ±3% on 105, slower on 19.
 
 Ratios come from the timing lines each program prints (kernel / region timers); † marks programs without comparable timer output, where whole-process wall time is used.
 
@@ -37,11 +37,11 @@ Ratios come from the timing lines each program prints (kernel / region timers); 
 | fpc | 0.86 | 1.11 |
 | nbnxm | 0.86 | 0.61 |
 | score | 0.87 | 0.94 |
-| gmm | 0.89 | 0.62 |
 | fluidSim | 0.92 | 0.97 |
 | rainflow | 0.93 | 1.01 |
 | ga | 0.94 | 0.83 |
 | threadfence | 0.94 | 0.93 |
+| dpid | 0.95 | 0.95 |
 
 ### All benchmarks
 
@@ -120,7 +120,7 @@ Ratios come from the timing lines each program prints (kernel / region timers); 
 | gaussian | PASS | PASS | PASS | 1.00 | 1.00 | 1.00 |
 | geglu | PASS | PASS | PASS | 0.83 | 1.00 | 1.21 |
 | glu | PASS | PASS | PASS | 1.00 | 1.00 | 1.00 |
-| gmm | PASS | PASS | PASS | 0.70† | 0.62† | 0.89† |
+| gmm | FAIL | FAIL | FAIL | – | – | – |
 | goulash | PASS | PASS | PASS | 1.00 | 1.00 | 1.00 |
 | gpp | PASS | PASS | PASS | 0.97 | 0.97 | 1.01 |
 | gru2 | PASS | PASS | PASS | 0.86 | 0.92 | 1.07 |
