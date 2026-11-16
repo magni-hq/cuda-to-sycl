@@ -695,9 +695,12 @@ class FileTranslator:
         if s in ("this_grid", "grid_group") and f.t(p - 1) == "::":
             self.diags.error(f, p, "COOP-GRID", f"cooperative_groups::{s} has no SYCL 2020 equivalent")
             return p + 1
-        if f.t(p - 1) == "::" and f.t(p + 1) == "(" and s in proj.implicits and qualifier(f, p) and \
-                any(d.qualname.endswith(f"{qualifier(f, p)}::{s}") for d in proj.funcs.get(s, [])):
-            cp = call_parts(f, p)                       # 'ns::helper(...)' needing implicit args
+        if f.t(p + 1) == "(" and s in proj.implicits and (
+                (f.t(p - 1) == "::" and qualifier(f, p) and
+                 any(d.qualname.endswith(f"{qualifier(f, p)}::{s}") for d in proj.funcs.get(s, [])))
+                or (f.t(p - 1) in (".", "->", "::") and proj.member_only(s))):
+            # 'ns::helper(...)', 'obj.member(...)', 'Alias::member(...)' needing implicit args
+            cp = call_parts(f, p)
             if cp and ctx.fn is not None and proj.implicit_of(s):
                 lp, rp, args = cp
                 extra = ", ".join(self._imp_arg(ctx.fn, i) for i in proj.implicit_of(s))

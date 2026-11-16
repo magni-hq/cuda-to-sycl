@@ -189,6 +189,9 @@ class Project:
                     any(d.qualname.endswith(f"{qualifier(f, p)}::{s}") for d in self.funcs.get(s, [])):
                 ff.calls.add(s)                       # 'ns::helper(...)'
                 continue
+            if prev in (".", "->", "::") and f.t(p + 1) == "(" and self.member_only(s):
+                ff.calls.add(s)                       # 'obj.member(...)', 'Alias::member(...)'
+                continue
             if prev in (".", "->", "::"):
                 continue
             if s in INDEX_BUILTINS and f.t(p + 1) == "." and f.t(p + 2) in COMPONENT:
@@ -498,6 +501,14 @@ class Project:
     # ------------------------------------------------------------------
     def implicit_of(self, name: str) -> list[Implicit]:
         return self.implicits.get(name, [])
+
+    def member_only(self, name: str) -> bool:
+        """Every device definition of `name` is a class member function, so a
+        call through an object ('t.get_i(l)') or through a type alias or
+        template parameter ('tile_C::get_i(l)') can only reach one of them."""
+        defs = self.funcs.get(name, [])
+        return bool(defs) and name in self.device_names and \
+            all(d.in_class and d.is_device_code for d in defs)
 
 
 def _mentions(text: str, names: set[str]) -> bool:
