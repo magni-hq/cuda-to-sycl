@@ -69,6 +69,10 @@ ATOMICS = {
     "atomicXor": "atomic_xor", "atomicExch": "atomic_exch", "atomicCAS": "atomic_cas",
     "atomicInc": "atomic_inc", "atomicDec": "atomic_dec",
 }
+# CUDA 12 '__nv_atomic_<op>' builtins implemented by the runtime as cu2sycl::nv_atomic_<op>
+NV_ATOMICS = {"load", "load_n", "store", "store_n", "exchange", "exchange_n", "compare_exchange",
+              "compare_exchange_n", "fetch_add", "fetch_sub", "fetch_and", "fetch_or", "fetch_xor",
+              "fetch_min", "fetch_max", "thread_fence", "add", "sub", "and", "or", "xor", "min", "max"}
 ATOMIC_SCOPES = {"": None, "_block": "sycl::memory_scope::work_group",
                  "_system": "sycl::memory_scope::system"}
 

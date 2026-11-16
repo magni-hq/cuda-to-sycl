@@ -83,6 +83,24 @@ q.submit([&](sycl::handler& cgh) {
 See [docs/DESIGN.md](docs/DESIGN.md) for the architecture and the
 faithful-vs-fast semantic switches (`--index-type`, `--warp`, `--shared`).
 
+### Build notes
+
+- **More than `INT_MAX` work-items in one launch.** DPC++ assumes by default
+  that global ids fit in an `int` (`-fsycl-id-queries-fit-in-int`) and aborts
+  a larger launch at run time. A source translator cannot change compiler
+  flags, so cu2sycl warns instead (`ID-RANGE-INT`): when a launch's work-item
+  count is a constant above `INT_MAX`, or its grid is computed from a 64-bit
+  value. Build such programs with `-fno-sycl-id-queries-fit-in-int`.
+- **CUDA version guards.** `CUDA_VERSION`, `CUDART_VERSION` and
+  `__CUDACC_VER_*__` are not defined in the SYCL build, so `#if CUDA_VERSION >= …`
+  selects the older branch; cu2sycl warns (`VERSION-GUARD`). CUDA 12's
+  `__nv_atomic_*` builtins are translated (`cu2sycl::nv_atomic_*`, mapped to
+  `sycl::atomic_ref` with the same memory order and scope) in both branches.
+- **Device and queue.** The runtime's default queue is an in-order queue on
+  the device chosen by `sycl::default_selector_v` (`ONEAPI_DEVICE_SELECTOR`
+  applies); streams are in-order queues on the same device. Hand-written
+  additions can use `cu2sycl::default_queue()`.
+
 ## Benchmark
 
 There are 12 CUDA programs (reduction, tiled matmul, transpose, histogram, stencil,
@@ -190,15 +208,17 @@ How to rerun it: [bench/README.md](bench/README.md#hecbench-translated-vs-hand-w
 ## Tests
 
 ```bash
-python -m pytest -q            # 266 unit tests + 25 compile-and-run programs
+python -m pytest -q            # 280 unit tests + 27 compile-and-run programs
 ```
 
-The 25 programs in `tests/programs/` exercise semantics such as out-of-range
+The 27 programs in `tests/programs/` exercise semantics such as out-of-range
 shuffles, width-16 shuffles, warp lane order in 2-D/3-D blocks, unsigned index
 wraparound, aliased dynamic shared memory, `atomicInc` wraparound, streams and
 events. Each is translated, compiled with DPC++ and run on the SYCL CPU device.
 The WSL toolchain is set up with `tools/setup_wsl.sh`; the program tests are
-skipped when that toolchain isn't present.
+skipped when that toolchain isn't present. `python -m modal run tools/modal_tests.py`
+runs the whole suite, program tests included, in a Modal CPU container with the
+same toolchain instead.
 
 ## Layout
 

@@ -340,6 +340,10 @@ class Project:
         d3 = self._dim3_names(f)
         if len(toks) == 1 and toks[0] in d3:
             return self._dim3_var_dims(ln, toks[0])
+        # 'cfg.grid' / 'p->block': a dim3 field (declared in any project file)
+        if b - a >= 3 and f.t(b - 2) in (".", "->") and f.is_ident(b - 1) and \
+                f.t(b - 1) in self._dim3_member_names():
+            return 3
         for p in range(a, b):
             if f.is_ident(p) and f.t(p) in d3 and f.t(p - 1) not in (".", "->"):
                 # e.g. 'grid.x' (scalar member) or a dim3-returning call
@@ -371,7 +375,32 @@ class Project:
                             s.add(f.t(q))
                             continue
                         break
+                # 'const dim3 &g', 'dim3 const& g', 'dim3 &&g' (references, e.g. parameters)
+                elif f.t(p) == "dim3":
+                    q = p + 1
+                    while f.t(q) in ("const", "&", "&&"):
+                        q += 1
+                    if q > p + 1 and f.t(q - 1) in ("&", "&&") and f.is_ident(q):
+                        s.add(f.t(q))
+                # 'auto g = dim3(..)' / 'auto g{dim3(..)}'
+                if f.t(p) == "auto" and f.is_ident(p + 1):
+                    r = p + 2
+                    if f.t(r) in ("=", "{"):
+                        r += 1
+                    if f.t(r) == "dim3" or (f.t(r) == "cu2sycl" and f.t(r + 1) == "::" and f.t(r + 2) == "dim3"):
+                        s.add(f.t(p + 1))
             self.dim3_names[f] = s
+        return s
+
+    def _dim3_member_names(self) -> set[str]:
+        """Names declared as dim3 anywhere in the project (struct fields in
+        headers included), for 'cfg.grid' / 'cfg->block' launch configs."""
+        s = getattr(self, "_dim3_members", None)
+        if s is None:
+            s = set()
+            for u in self.units:
+                s |= self._dim3_names(u.file)
+            self._dim3_members = s
         return s
 
     def _dim3_var_dims(self, ln: Launch, name: str) -> int:
