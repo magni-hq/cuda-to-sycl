@@ -815,6 +815,7 @@ def _resolve_kernel(idx: _Index, f: SourceFile, unit: Unit, call: Call, w: Wrapp
         return None, None
     lb, rb = fn.body
     decl = None
+    bare = None
     for x in range(lb + 1, call.start):
         if f.t(x) != name or f.t(x - 1) in (".", "->", "::"):
             continue
@@ -826,6 +827,10 @@ def _resolve_kernel(idx: _Index, f: SourceFile, unit: Unit, call: Call, w: Wrapp
                 decl = x
         elif is_decl and f.t(x + 1) in (";", ","):
             decl = None
+            blk = _enclosing_block(f, x, lb, rb)
+            bare = x if f.t(x + 1) == ";" and blk[0] < call.start < blk[1] else None
+    if decl is None and bare is not None:
+        return _resolve_assigned(idx, f, fn, name, bare, call)
     if decl is None:
         return None, None
     blk = _enclosing_block(f, decl, lb, rb)
@@ -840,6 +845,108 @@ def _resolve_kernel(idx: _Index, f: SourceFile, unit: Unit, call: Call, w: Wrapp
     if chain is None:
         return None, None
     return chain, (name, decl, blk, stmt)
+
+
+def _resolve_assigned(idx: _Index, f: SourceFile, fn: Function, name: str, bare: int, call: Call):
+    """'T v; ... if (..) { constexpr bool c = ..; v = k<.., c>; } else { .. v = k2; } ... W(v, ..);'
+
+    Each assignment becomes 'v_sel = i;' and the call is inlined once per
+    assignment under 'if (v_sel == i)'.  Names declared constexpr in the
+    assignment's own blocks are replaced by their initialisers, and enclosing
+    'if constexpr' conditions are repeated at the call so kernels the original
+    never instantiated stay uninstantiated.
+    -> (('sel', var, [(guard | None, kernel expr)]), ('edits', [...]))"""
+    lb, rb = fn.body
+    dblk = _enclosing_block(f, bare, lb, rb)
+    dstmt = _stmt_bounds(f, bare, dblk[0], dblk[1])
+    if dstmt is None:
+        return None, None
+    idents = {f.t(p) for p in range(lb + 1, rb) if f.is_ident(p)}
+    sel = name + "_sel"
+    while sel in idents:
+        sel += "_"
+    branches: list[tuple[str | None, str]] = []
+    edits: list[tuple[int, int, str]] = []
+    for x in range(bare + 1, dblk[1]):
+        if f.t(x) != name or f.t(x - 1) in (".", "->", "::"):
+            continue
+        if x >= call.start:
+            if call.end < x and (f.t(x + 1) in ASSIGN_OPS or f.t(x - 1) == "&"):
+                return None, None  # reassigned after the call
+            continue
+        if f.t(x + 1) not in ASSIGN_OPS and f.t(x - 1) != "&":
+            continue                     # a read (e.g. a no-op cudaFuncSetAttribute)
+        if f.t(x + 1) != "=" or f.t(x - 1) not in (";", "{", "}", ")", ":", "else"):
+            return None, None
+        end = x + 2
+        while end < rb and f.t(end) != ";":
+            if f.t(end) in ("(", "[", "{") and end in f.match:
+                end = f.match[end]
+            end += 1
+        if idx.kernel_expr(f, x + 2, end) is None:
+            return None, None
+        consts, guards = _branch_context(f, x, lb, rb, call.start)
+        if consts is None:
+            return None, None
+        ke = _resolve_names(_render(f, x + 2, end), consts)
+        gs = [_resolve_names(g, consts) for g in guards]
+        guard = " && ".join(f"({g})" for g in gs) if gs else None
+        edits.append((f.tok(x).start, f.tok(end).end, f"{sel} = {len(branches)};"))
+        branches.append((guard, ke))
+    if not branches:
+        return None, None
+    # 'T v;' -> 'T v{}; int v_sel = -1;' (v itself is only read by no-op calls)
+    a = f.tok(bare).end
+    edits.append((a, f.tok(dstmt[1]).end, f"{{}}; int {sel} = -1;"))
+    return ("sel", sel, branches), ("edits", edits)
+
+
+def _branch_context(f: SourceFile, x: int, lb: int, rb: int, call_p: int):
+    """constexpr names declared in the blocks around x that do not also hold
+    the call, and the 'if constexpr' conditions selecting those blocks."""
+    consts: dict[str, str] = {}
+    guards: list[str] = []
+    blk = _enclosing_block(f, x, lb, rb)
+    while blk[0] > lb and not (blk[0] < call_p < blk[1]):
+        p = blk[0] + 1
+        while p < min(x, blk[1]):
+            if f.t(p) in ("(", "[", "{") and p in f.match and f.t(p) != "(":
+                p = f.match[p] + 1
+                continue
+            if f.t(p) == "constexpr" and f.t(p - 1) != "if":
+                q = p
+                while q < blk[1] and f.t(q) not in ("=", ";", "{"):
+                    q += 1
+                if f.t(q) == "=" and f.is_ident(q - 1):
+                    e = q + 1
+                    while e < blk[1] and f.t(e) != ";":
+                        if f.t(e) in ("(", "[", "{") and e in f.match:
+                            e = f.match[e]
+                        e += 1
+                    consts.setdefault(f.t(q - 1), _render(f, q + 1, e))
+                    p = e
+            p += 1
+        o = blk[0]
+        if f.t(o - 1) == ")" and o - 1 in f.match and f.t(f.match[o - 1] - 1) == "constexpr" \
+                and f.t(f.match[o - 1] - 2) == "if":
+            guards.append(_render(f, f.match[o - 1] + 1, o - 1))
+        elif f.t(o - 1) == "else" and f.t(o - 2) == "}" and o - 2 in f.match:
+            t0 = f.match[o - 2]
+            if f.t(t0 - 1) == ")" and t0 - 1 in f.match and f.t(f.match[t0 - 1] - 1) == "constexpr" \
+                    and f.t(f.match[t0 - 1] - 2) == "if":
+                guards.append("!(" + _render(f, f.match[t0 - 1] + 1, t0 - 1) + ")")
+        blk = _enclosing_block(f, blk[0], lb, rb)
+    return consts, guards
+
+
+def _resolve_names(text: str, consts: dict[str, str]) -> str:
+    for _ in range(4):
+        new = _subst_text(text, {k: f"({v})" if not re.fullmatch(r"[\w:]+", v) else v
+                                 for k, v in consts.items()})
+        if new == text:
+            break
+        text = new
+    return text
 
 
 def _ternary_chain(idx: _Index, f: SourceFile, a: int, b: int):
@@ -905,6 +1012,7 @@ def _rewrite_file(idx: _Index, path: str, off: set[str], diags: Diagnostics, sta
         if r is not None:
             edits.append((f.tok(call.start).start, f.tok(call.end).end, r))
             stats.inlined[w.fn.name] = stats.inlined.get(w.fn.name, 0) + 1
+    edits += sorted(decl_uses.pop("edits", ()))
     # local kernel variables that are no longer used
     for (name, decl, blk, stmt), n_inlined in decl_uses.items():
         uses = sum(1 for x in range(blk[0] + 1, blk[1])
@@ -968,7 +1076,10 @@ def _inline_one(idx, f, unit, call, w, off, macro_params, diags, decl_uses):
         if macro_params is None:
             diags.warn(f, call.start, "LAUNCH-WRAPPER", f"call of launch wrapper '{w.fn.name}' not inlined: {e}")
         return None
-    if decl is not None and decl_uses is not None:
+    if decl is not None and decl[0] == "edits":
+        if decl_uses is not None:
+            decl_uses.setdefault("edits", set()).update(decl[1])
+    elif decl is not None and decl_uses is not None:
         ent = decl_uses.setdefault(decl, [0, 0])
         ent[0] += 1
         ent[1] += 1
@@ -978,6 +1089,17 @@ def _inline_one(idx, f, unit, call, w, off, macro_params, diags, decl_uses):
 def _render_tree(tree, inst, indent: str) -> str:
     if isinstance(tree, str):
         return inst(tree, indent)
+    if tree[0] == "sel":
+        _, var, branches = tree
+        parts = []
+        for i, (guard, ke) in enumerate(branches):
+            if guard is None:
+                body = inst(ke, indent)
+            else:
+                ind = indent + "    "
+                body = "{\n" + ind + f"if constexpr ({guard}) " + inst(ke, ind) + "\n" + indent + "}"
+            parts.append(f"if ({var} == {i}) {body}")
+        return " else ".join(parts)
     cond, then, other = tree
     if isinstance(then, str):
         t = inst(then, indent)

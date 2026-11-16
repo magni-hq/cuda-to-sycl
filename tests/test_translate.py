@@ -1455,6 +1455,35 @@ def test_launch_wrapper_copy_renames_shadowing_locals():
     assert "const int v_ = f(3);" in run and "k<D, v>(x, item);" in run
 
 
+def test_launch_wrapper_kernel_assigned_in_branches():
+    t = T("template <bool A, bool B> __global__ void k(int * x) { x[threadIdx.x] = A + B; }\n"
+          "typedef void (*kt)(int *);\n"
+          "template <typename K> void lw(K kern, int * x) { kern<<<1, 32>>>(x); }\n"
+          "constexpr bool ok(int n) { return n > 1; }\n"
+          "template <int N> void run(int * x, bool s) {\n"
+          "    kt kp;\n"
+          "    if (s) {\n"
+          "        constexpr bool a = true;\n"
+          "        if constexpr (ok(N)) {\n"
+          "            constexpr bool b = false;\n"
+          "            kp = k<a, b>;\n"
+          "        } else {\n"
+          "            kp = k<a, true>;\n"
+          "        }\n"
+          "    } else {\n"
+          "        kp = k<false, false>;\n"
+          "    }\n"
+          "    lw(kp, x);\n"
+          "}\n")
+    run = code_only(t.text).split("void run")[1]
+    assert "kt kp{}; int kp_sel = -1;" in run
+    assert "kp_sel = 0;" in run and "kp_sel = 2;" in run and "kp = k" not in run
+    assert re.search(r"if \(kp_sel == 0\) \{\s*if constexpr \(\(ok\(N\)\)\)", run)
+    assert re.search(r"if constexpr \(\(!\(ok\(N\)\)\)\)", run)
+    assert "k<true, false>(x, item);" in run and "k<true, true>(x, item);" in run
+    assert "k<false, false>(x, item);" in run
+
+
 def test_launch_wrapper_return_becomes_break():
     t = T("__global__ void k(int * x) { x[threadIdx.x] = 1; }\n"
           "template <typename K>\n"
