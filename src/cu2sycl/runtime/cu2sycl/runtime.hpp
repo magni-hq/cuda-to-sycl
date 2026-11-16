@@ -351,7 +351,7 @@ struct arg_arena {
       off = 0;
     }
     std::memcpy(host + off, src, n);
-    q.memcpy(dev + off, host + off, n);   // in-order queue: lands before the kernel
+    memcpy(q, dev + off, host + off, n);  // in-order queue: lands before the kernel
     const void *r = dev + off;
     off += n;
     return r;
@@ -365,7 +365,10 @@ inline arg_arena &arena_for(sycl::queue &q) {
 }
 }  // namespace detail
 
-constexpr std::size_t stage_threshold = 1024;
+#ifndef CU2SYCL_STAGE_THRESHOLD
+#define CU2SYCL_STAGE_THRESHOLD 256   // structs this big usually hold arrays indexed at run time
+#endif
+constexpr std::size_t stage_threshold = CU2SYCL_STAGE_THRESHOLD;
 // Kernel parameter type for a by-value struct: a copy when small (stays in
 // registers), a reference to the staged device copy when large.
 template <class T>
