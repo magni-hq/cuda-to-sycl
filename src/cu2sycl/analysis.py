@@ -378,6 +378,9 @@ class Project:
         d3 = self._dim3_names(f)
         if len(toks) == 1 and toks[0] in d3:
             return self._dim3_var_dims(ln, toks[0])
+        if len(toks) >= 3 and toks[-2] in (".", "->") and toks[-1] in self._dim3_members() and \
+                all(f.is_ident(p) or f.t(p) in (".", "->") for p in range(a, b)):
+            return 3  # 'params.block_nums': a dim3 data member
         for p in range(a, b):
             if f.is_ident(p) and f.t(p) in d3 and f.t(p - 1) not in (".", "->"):
                 # e.g. 'grid.x' (scalar member) or a dim3-returning call
@@ -385,6 +388,26 @@ class Project:
                     continue
                 return 3
         return 1
+
+    def _dim3_members(self) -> set[str]:
+        """Names declared 'dim3 name;' inside a class body, in any file."""
+        s = getattr(self, "_dim3_member_names", None)
+        if s is None:
+            s = set()
+            for u in self.units:
+                t = u.file.text
+                if "dim3" not in t:
+                    continue
+                for m in re.finditer(r"\b(?:struct|class)\s+\w+[^;{]*\{", t):
+                    depth, i = 1, m.end()
+                    while i < len(t) and depth:
+                        c = t[i]
+                        depth += (c == "{") - (c == "}")
+                        i += 1
+                    body = t[m.end():i]
+                    s |= set(re.findall(r"\bdim3\s+([A-Za-z_]\w*)\s*[;=,{]", body))
+            self._dim3_member_names = s
+        return s
 
     def _dim3_names(self, f: SourceFile) -> set[str]:
         s = self.dim3_names.get(f)
