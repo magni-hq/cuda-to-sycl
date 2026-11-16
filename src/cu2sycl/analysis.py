@@ -86,6 +86,7 @@ class Project:
         self.ref_params: dict[str, set[int]] = {}
         self.kernel_ptrs: dict[str, list[str]] = {}
         self.device_copyable: set[str] = set()
+        self.int_consts: dict[str, int] = {}
         self.ptr_kernels: set[str] = set()
         self.uses_streams = True
         self.funcs: dict[str, list[Function]] = {}

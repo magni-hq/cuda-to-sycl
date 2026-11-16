@@ -531,12 +531,18 @@ class FileTranslator:
                 (x + 1 for x in range(body_a, rb) if f.t(x) == ";"), rb)
             # like nvcc, only small loops: few iterations when the bound is a
             # literal, a short body, and no calls into user device functions
-            if cond[1] - cond[0] == 3 and f.kind(cond[0] + 2) is K.NUMBER:
-                try:
-                    if int(f.t(cond[0] + 2).rstrip("uUlL"), 0) > 32:
-                        continue
-                except ValueError:
-                    pass
+            if cond[1] - cond[0] == 3:
+                bound = f.t(cond[0] + 2)
+                n = None
+                if f.kind(cond[0] + 2) is K.NUMBER:
+                    try:
+                        n = int(bound.rstrip("uUlL"), 0)
+                    except ValueError:
+                        n = None
+                else:
+                    n = self.proj.int_consts.get(bound)       # #define N 45 / const int N = 45
+                if n is not None and n > 32:
+                    continue
             def big_call(x):
                 if f.t(x) not in self.proj.device_names or f.t(x + 1) != "(":
                     return False
@@ -1705,6 +1711,7 @@ def translate_sources(sources: dict[str, str], opts: Options | None = None,
     proj = Project(units, opts, diags)
     proj.user_macros = defined_names(sources) - expanded
     _device_allocs(proj)
+    _int_consts(proj, sources)
     _device_copyable(proj)
     _kernel_ptrs(proj)
     _ref_params(proj, sources)
@@ -1777,6 +1784,19 @@ def _kernel_ptrs(proj: Project) -> None:
                 ptrs[ln.callee] = cands
     proj.kernel_ptrs = ptrs
     proj.ptr_kernels = {k for ks in ptrs.values() for k in ks}
+
+
+def _int_consts(proj: Project, sources: dict[str, str]) -> None:
+    """Integer constants with a literal value ('#define N 45', 'const int N = 45;')."""
+    out: dict[str, int] = {}
+    pat = re.compile(r"^[ 	]*#[ 	]*define[ 	]+([A-Za-z_]\w*)[ 	]+\(?\s*(\d+)[uUlL]*\s*\)?[ 	]*$"
+                     r"|\b(?:const|constexpr)\s+(?:static\s+)?(?:unsigned\s+|signed\s+)?(?:int|long|size_t|short)"
+                     r"\s+([A-Za-z_]\w*)\s*=\s*(\d+)[uUlL]*\s*;", re.M)
+    for t in sources.values():
+        for m in pat.finditer(t):
+            name, val = (m.group(1), m.group(2)) if m.group(1) else (m.group(3), m.group(4))
+            out[name] = int(val)
+    proj.int_consts = out
 
 
 def _device_allocs(proj: Project) -> None:

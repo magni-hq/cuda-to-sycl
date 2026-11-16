@@ -70,6 +70,8 @@ Clang installation to run.
 | `__shared__` | hoisted `local_accessor` | `--shared group-local` |
 | global id idiom | `blockIdx.x*blockDim.x+threadIdx.x` → `item.get_global_id(0)`; with a `(size_t)` cast → native `size_t` | `--no-peephole` |
 | sub-group size | `[[sycl::reqd_sub_group_size(32)]]` only on kernels that (transitively) use warp operations, `warpSize` or tiles | — |
+| launches / async copies | `cu2sycl::launch` / `submit` / `memcpy` / `memset`: `sycl_ext_oneapi_enqueue_functions` (no `sycl::event`) when available, plain SYCL otherwise | `--plain-launch` |
+| constant loops over per-thread arrays | `#pragma unroll`, like nvcc's default unrolling | `--no-unroll` |
 
 ## Host side
 
@@ -79,14 +81,24 @@ Clang installation to run.
 * Memory → USM. `cudaMalloc(&p, n * sizeof(T))` becomes
   `p = sycl::malloc_device<T>(n, q)` when `p`'s declaration can be found,
   otherwise a `static_cast` or `void**` form.
-* A launch becomes `q.parallel_for(nd_range, [=](nd_item) { kernel(args..., item, ...); })`,
-  or `q.submit` when local accessors are needed. CUDA evaluates launch arguments
+* A launch becomes `cu2sycl::launch(q, nd_range, [=](nd_item) { kernel(args..., item, ...); })`,
+  or `cu2sycl::submit` when local accessors are needed. A CUDA launch returns
+  nothing, so no `sycl::event` is created: this saves about 1.3 µs per launch on the
+  CUDA backend. Launches through a kernel pointer become a host-side dispatch over
+  the kernels the pointer is assigned. CUDA evaluates launch arguments
   on the host, so arguments that the device lambda can't evaluate itself (calls,
   globals, `a[i]`, `p->x`, `*p`) are hoisted to host locals first.
 * `cudaMemset` on device memory and device-to-device `cudaMemcpy` don't block
   the host in CUDA, and they don't in the translation either when the program
   uses no explicit streams (with streams, a host wait keeps the CUDA
   legacy-stream ordering).
+* Kernel parameters that are by-value structs the kernel never writes become
+  `cu2sycl::arg_t<T>` (or `T&` for a deduced template type). Their launch
+  arguments go through `cu2sycl::stage(q, x)`, which copies structs of 256 bytes
+  or more into a per-queue device arena. DPC++'s launch cost grows by about
+  10 ns per argument byte, and it copies such structs into per-thread local
+  memory when they are indexed at run time. HeCBench `axpby` goes from 0.07× to
+  0.83× of CUDA, and `scatter` from 0.05× to about 1×.
 * Implicit parameters go *before* defaulted parameters and parameter packs, so
   calls that rely on defaults keep compiling. Device functions and kernels that
   are defined in one `.cu` and declared or launched from another get
@@ -114,15 +126,22 @@ NVPTX. Every other target uses `sycl::atomic_ref`. On HeCBench this is the
 difference between 0.07× and 0.95× of CUDA for `jacobi` (one contended float
 atomic per block).
 `cuComplex.h` maps to `cu2sycl/cucomplex.hpp`, which has the same arithmetic as
-the CUDA header.
+the CUDA header, and `cuda_fp8.h` maps to `cu2sycl/fp8.hpp` (E4M3/E5M2
+conversions, checked against nvcc). `cooperative_groups::coalesced_threads()` is
+built on the opportunistic group from `sycl_ext_oneapi_non_uniform_groups`.
+
+Three translation steps exist only for performance, because nvcc does them
+implicitly:
+* `pow` of literals is folded when the result is exactly representable.
+* Small constant loops that index per-thread arrays get `#pragma unroll`.
+* Kernel structs are staged, as described under *Host side*.
 
 ## Known limitations
 
 * Not supported: textures/surfaces, dynamic parallelism, `grid_group`,
   CUDA libraries (cuBLAS, cuFFT, thrust, CUB), inline PTX, the driver API,
-  `__half`.
+  `__half`, fp8 arithmetic (only the conversions are supported).
 * There is no full C++ semantic analysis. Overloaded device functions share
-  implicit parameters by name. Kernels launched through function pointers,
-  `__constant__` variable templates and `cooperative_groups::coalesced_threads`
-  aren't translated.
+  implicit parameters by name. `__constant__` variable templates aren't
+  translated.
 * Warp masks are assumed to be full. A partial mask produces a warning.
