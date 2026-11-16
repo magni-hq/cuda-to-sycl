@@ -989,6 +989,11 @@ class FileTranslator:
             n += 1
             qname = f"q{n}" if n > 1 else "q_"
         ctx = Ctx(fn, device=False, queue=qname)
+        if any(f.is_ident(x) and f.t(x + 1) == "(" and f.t(x) in self.proj.device_setters
+               for x in range(lb + 1, rb)):
+            # the body switches devices (cudaSetDevice, directly or through a
+            # call): the default queue must be looked up where it is used
+            ctx.queue = "cu2sycl::default_queue()"
         self._locals = self._local_names(fn)
         launches = {ln.stmt[0]: ln for ln in self.unit.launches if ln.func is fn}
         p = lb + 1
@@ -999,7 +1004,7 @@ class FileTranslator:
                 p = ln.stmt[1]
                 continue
             p = self._host_token(ctx, p)
-        if ctx.uses_queue:
+        if ctx.uses_queue and ctx.queue == qname:
             indent = self._body_indent(fn)
             self.rw.insert_after(lb, f"\n{indent}sycl::queue& {qname} = cu2sycl::default_queue();")
 
@@ -1140,33 +1145,41 @@ class FileTranslator:
         if name == "cudaGetErrorString" or name == "cudaGetErrorName":
             return (lambda r: f"cu2sycl::error_string({A(r, 0)})"), False
         if name in ("cudaMalloc", "cudaMallocManaged", "cudaMallocHost", "cudaHostAlloc", "cudaMallocAsync") and n >= 2:
+            # cu2sycl::malloc_*(T**, bytes, queue) returns cudaErrorMemoryAllocation
+            # (2) when the allocation fails, like CUDA
             kind = {"cudaMalloc": "device", "cudaMallocManaged": "shared", "cudaMallocHost": "host",
                     "cudaHostAlloc": "host", "cudaMallocAsync": "device"}[name]
             q = self._stream(ctx, f, args[2])[0] if name == "cudaMallocAsync" and n > 2 else self._q(ctx)
-
-            def gen(r, kind=kind, q=q):
-                target = strip_addr(r(*args[0]))
-                size = r(*args[1])
-                if target is None:
-                    return f"*reinterpret_cast<void**>({r(*args[0])}) = sycl::malloc_{kind}({size}, {q})"
-                ty = self._pointee_type(ctx, target)
-                if ty:
-                    m = re.fullmatch(r"\s*(.+?)\s*\*\s*sizeof\s*\(\s*(.+?)\s*\)\s*", size) or \
-                        re.fullmatch(r"\s*sizeof\s*\(\s*(.+?)\s*\)\s*\*\s*(.+?)\s*", size)
-                    if m:
-                        cnt, st = (m.group(1), m.group(2)) if size.strip().startswith("sizeof") is False else (m.group(2), m.group(1))
-                        if _norm(st) == _norm(ty):
-                            return f"{target} = sycl::malloc_{kind}<{ty}>({cnt}, {q})"
-                    if _norm(ty) in ("void",):
-                        return f"{target} = sycl::malloc_{kind}({size}, {q})"
-                    return f"{target} = static_cast<{ty}*>(sycl::malloc_{kind}({size}, {q}))"
-                return f"*reinterpret_cast<void**>(&{target}) = sycl::malloc_{kind}({size}, {q})"
-            return gen, True
+            return (lambda r, kind=kind, q=q: f"cu2sycl::malloc_{kind}({A(r, 0)}, {A(r, 1)}, {q})"), False
         if name in ("cudaFree", "cudaFreeHost", "cudaFreeAsync") and n >= 1:
             q = self._q(ctx)
-            if name == "cudaFreeAsync":
-                return (lambda r: f"sycl::free({A(r, 0)}, {q})"), True
-            return (lambda r: f"sycl::free({A(r, 0)}, {q})"), True
+            return (lambda r: f"cu2sycl::usm_free({A(r, 0)}, {q})"), False
+        if name == "cudaHostGetDevicePointer" and n >= 2:
+            return (lambda r: f"cu2sycl::host_get_device_pointer(reinterpret_cast<void**>({A(r, 0)}), "
+                              f"{A(r, 1)}, {A(r, 2) if n > 2 else '0'})"), False
+        if name == "cudaHostRegister" and n >= 2:
+            return (lambda r: f"cu2sycl::host_register({A(r, 0)}, {A(r, 1)}, {A(r, 2) if n > 2 else '0'})"), False
+        if name == "cudaHostUnregister" and n >= 1:
+            return (lambda r: f"cu2sycl::host_unregister({A(r, 0)})"), False
+        if name == "cudaDeviceCanAccessPeer" and n >= 3:
+            return (lambda r: f"cu2sycl::device_can_access_peer({A(r, 0)}, {A(r, 1)}, {A(r, 2)})"), False
+        if name == "cudaDeviceEnablePeerAccess" and n >= 1:
+            return (lambda r: f"cu2sycl::device_enable_peer_access({A(r, 0)}, {A(r, 1) if n > 1 else '0'})"), False
+        if name == "cudaDeviceDisablePeerAccess" and n >= 1:
+            return (lambda r: f"cu2sycl::device_disable_peer_access({A(r, 0)})"), False
+        if name in ("cudaMemcpyPeer", "cudaMemcpyPeerAsync") and n >= 5:
+            if name == "cudaMemcpyPeer":
+                q, sync = self._q(ctx), "true"
+            else:
+                q, sync = self._stream(ctx, f, stream_arg(5))[0], "false"
+            return (lambda r: f"cu2sycl::memcpy_peer({q}, {', '.join(A(r, i) for i in range(5))}, {sync})"), False
+        if name in ("cudaRuntimeGetVersion", "cudaDriverGetVersion") and n >= 1:
+            return (lambda r: f"cu2sycl::runtime_version({A(r, 0)})"), False
+        if name == "cudaFuncGetAttributes" and n >= 1:
+            # the kernel argument is not inspected (and need not be a host expression)
+            return (lambda r: f"cu2sycl::func_get_attributes({A(r, 0)})"), False
+        if name == "cudaDeviceGetPCIBusId" and n >= 3:
+            return (lambda r: f"cu2sycl::device_pci_bus_id({A(r, 0)}, {A(r, 1)}, {A(r, 2)})"), False
         if name in ("cudaMemcpy", "cudaMemcpyAsync") and n >= 3:
             if name == "cudaMemcpy":
                 q = self._q(ctx)
@@ -1261,11 +1274,11 @@ class FileTranslator:
         if name == "cudaGetDevice" and n >= 1:
             return (lambda r: f"{_deref(A(r, 0))} = cu2sycl::get_device()"), True
         if name == "cudaSetDevice" and n >= 1:
-            return (lambda r: f"cu2sycl::set_device({A(r, 0)})"), True
+            return (lambda r: f"cu2sycl::set_device({A(r, 0)})"), False
         if name == "cudaGetDeviceProperties" and n >= 2:
             return (lambda r: f"{_deref(A(r, 0))} = cu2sycl::device_properties({A(r, 1)})"), True
         if name == "cudaMemGetInfo" and n >= 2:
-            return (lambda r: f"cu2sycl::mem_get_info({A(r, 0)}, {A(r, 1)})"), True
+            return (lambda r: f"cu2sycl::mem_get_info({A(r, 0)}, {A(r, 1)})"), False
         if name == "cudaDeviceGetStreamPriorityRange" and n >= 2:
             # SYCL queues have no priorities here: a single level 0
             return (lambda r: f"cu2sycl::stream_priority_range({A(r, 0)}, {A(r, 1)})"), True
@@ -1302,67 +1315,6 @@ class FileTranslator:
         queue, so dropping a host wait cannot reorder anything."""
         return not self.proj.uses_streams
 
-    def _pointee_type(self, ctx: Ctx, target: str) -> str | None:
-        """Best-effort: the declared pointee type of pointer variable `target`."""
-        if not re.fullmatch(r"[A-Za-z_]\w*", target):
-            return None
-        f = self.f
-        ranges = []
-        if ctx.fn is not None and ctx.fn.body:
-            ranges.append((ctx.fn.lparen, ctx.fn.body[1]))
-        ranges.append((0, len(f.sig)))
-        for a, b in ranges:
-            for p in range(a, b):
-                if f.t(p) != target or f.t(p - 1) != "*":
-                    continue
-                if f.t(p + 1) not in (";", ",", "=", ")", "["):
-                    continue
-                # walk back over '*'s to the type
-                q = p - 1
-                stars = 0
-                while f.t(q) == "*":
-                    stars += 1
-                    q -= 1
-                if stars != 1:
-                    continue
-                # previous declarators in a comma list: 'float *a = NULL, b[4], *c'
-                while f.t(q) == ",":
-                    q -= 1
-                    depth = 0
-                    while q > a:
-                        t = f.t(q)
-                        if t in (")", "]", "}"):
-                            depth += 1
-                        elif t in ("(", "[", "{"):
-                            if depth == 0:
-                                break
-                            depth -= 1
-                        elif depth == 0 and t in (";", ","):
-                            break
-                        elif depth == 0 and f.is_ident(q) and f.t(q + 1) in (",", "=", "[", ";") and \
-                                (f.t(q - 1) in ("*", "&", ">") or f.is_ident(q - 1)):
-                            q -= 1          # the declarator's name: skip it and its '*'s
-                            while f.t(q) in ("*", "&"):
-                                q -= 1
-                            break
-                        q -= 1
-                end = q + 1
-                start = end
-                while start - 1 >= a and (f.is_ident(start - 1) or f.t(start - 1) in ("::", "<", ">")):
-                    start -= 1
-                toks = [f.t(x) for x in range(start, end)
-                        if f.t(x) not in ("static", "extern", "volatile", "__restrict__", "register")]
-                toks = [t for t in toks if t not in ("return", "else")]
-                if not toks or toks[-1] in ("<", "::"):
-                    continue
-                if any(t in ("=", "(", ")") for t in toks):
-                    continue
-                return " ".join(toks).replace(" :: ", "::")
-        return None
-
-    # ------------------------------------------------------------------
-    # kernel launches
-    # ------------------------------------------------------------------
     def _launch(self, ctx: Ctx, ln: Launch) -> None:
         f, rw, proj = self.f, self.rw, self.proj
         targets = proj.kernel_ptrs.get(ln.callee) if ln.callee not in proj.funcs else None
@@ -1803,11 +1755,23 @@ DEV_ATTRS = {
     "L2CacheSize": "l2CacheSize", "MaxThreadsPerMultiProcessor": "maxThreadsPerMultiProcessor",
     "ConcurrentKernels": "concurrentKernels", "ManagedMemory": "managedMemory",
     "UnifiedAddressing": "unifiedAddressing", "MemoryBusWidth": "memoryBusWidth",
+    "GlobalMemoryBusWidth": "memoryBusWidth", "MemoryClockRate": "memoryClockRate",
+    "MaxSharedMemoryPerBlockOptin": "sharedMemPerBlockOptin",
+    "MaxSharedMemoryPerMultiprocessor": "sharedMemPerMultiprocessor",
+    "CooperativeLaunch": "cooperativeLaunch", "Integrated": "integrated",
+    "PciBusId": "pciBusID", "PciDeviceId": "pciDeviceID", "PciDomainId": "pciDomainID",
+    "TotalConstantMemory": "totalConstMem", "MaxRegistersPerBlock": "regsPerBlock",
+    "MaxRegistersPerMultiprocessor": "regsPerMultiprocessor", "CanMapHostMemory": "canMapHostMemory",
+    "AsyncEngineCount": "asyncEngineCount", "ComputeMode": "computeMode", "EccEnabled": "ECCEnabled",
+    "MaxBlocksPerMultiprocessor": "maxBlocksPerMultiProcessor",
+    "CanUseHostPointerForRegisteredMem": "canUseHostPointerForRegisteredMem",
+    "PageableMemoryAccess": "pageableMemoryAccess", "ConcurrentManagedAccess": "concurrentManagedAccess",
+    "HostNativeAtomicSupported": "hostNativeAtomicSupported",
+    "StreamPrioritiesSupported": "streamPrioritiesSupported",
+    "GlobalL1CacheSupported": "globalL1CacheSupported", "LocalL1CacheSupported": "localL1CacheSupported",
+    "MemoryPoolsSupported": "memoryPoolsSupported", "ClusterLaunch": "clusterLaunch",
+    "ReservedSharedMemoryPerBlock": "reservedSharedMemPerBlock",
 }
-
-
-def _norm(t: str) -> str:
-    return re.sub(r"\s+", " ", t.replace("const", "")).strip()
 
 
 def _deref(s: str) -> str:
@@ -1871,6 +1835,7 @@ def translate_sources(sources: dict[str, str], opts: Options | None = None,
     proj = Project(units, opts, diags)
     proj.user_macros = defined_names(sources) - expanded
     _device_allocs(proj)
+    _device_setters(proj)
     _int_consts(proj, sources)
     _device_copyable(proj)
     _kernel_ptrs(proj)
@@ -1978,6 +1943,30 @@ def _device_allocs(proj: Project) -> None:
                     names.add(f.t(q))
     proj.device_allocs = names
     proj.uses_streams = streams
+
+
+def _device_setters(proj: Project) -> None:
+    """cudaSetDevice and the host functions that (transitively) call it.  A
+    host function calling one of these must not take the default queue once
+    on entry: CUDA's current device can change in between."""
+    calls: dict[str, set[str]] = {}
+    for fs in proj.funcs.values():
+        for fn in fs:
+            if fn.body is None or fn.is_device_code:
+                continue
+            f = fn.file
+            lb, rb = fn.body
+            calls.setdefault(fn.name, set()).update(
+                f.t(p) for p in range(lb + 1, rb) if f.is_ident(p) and f.t(p + 1) == "(")
+    setters = {"cudaSetDevice"}
+    changed = True
+    while changed:
+        changed = False
+        for name, called in calls.items():
+            if name not in setters and called & setters:
+                setters.add(name)
+                changed = True
+    proj.device_setters = setters
 
 
 def _param_name_pos(f: SourceFile, a: int, b: int) -> int | None:

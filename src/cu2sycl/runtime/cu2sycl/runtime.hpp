@@ -15,6 +15,7 @@
 #endif
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cfloat>
 #include <climits>
@@ -25,6 +26,7 @@
 #include <ctime>
 #include <cstdio>
 #include <cstring>
+#include <memory>
 #include <mutex>
 #include <unordered_map>
 #include <string>
@@ -45,10 +47,14 @@ namespace cu2sycl {
 namespace detail {
 struct state {
   std::vector<sycl::device> devices;
-  int current = 0;
-  std::vector<sycl::queue *> queues;  // default queue per device (lazily)
+  // default queue per device, created on first use; read without the lock
+  std::unique_ptr<std::atomic<sycl::queue *>[]> queues;
   std::vector<sycl::queue *> streams;  // user-created streams
   std::mutex mu;
+  // bytes of device/managed memory allocated through cu2sycl, per device
+  // (free-memory estimate where the backend cannot report it)
+  std::vector<std::size_t> allocated;
+  std::unordered_map<const void *, std::pair<int, std::size_t>> allocs;
   state() {
     try {
       sycl::device d{sycl::default_selector_v};
@@ -60,13 +66,26 @@ struct state {
     } catch (...) {
       devices = sycl::device::get_devices();
     }
-    queues.assign(devices.size(), nullptr);
+    queues.reset(new std::atomic<sycl::queue *>[devices.size() ? devices.size() : 1]);
+    for (std::size_t i = 0; i < devices.size(); ++i) queues[i].store(nullptr);
+    allocated.assign(devices.size(), 0);
   }
   static state &get() {
     static state s;
     return s;
   }
 };
+/// The calling thread's current device (cudaSetDevice is per host thread).
+inline int &current_device() {
+  static thread_local int cur = 0;
+  return cur;
+}
+inline int device_index(const sycl::device &d) {
+  auto &s = state::get();
+  for (std::size_t i = 0; i < s.devices.size(); ++i)
+    if (s.devices[i] == d) return (int)i;
+  return -1;
+}
 inline void async_handler(sycl::exception_list el) {
   for (auto &e : el) {
     try {
@@ -78,14 +97,22 @@ inline void async_handler(sycl::exception_list el) {
 }
 }  // namespace detail
 
-/// The in-order queue standing in for CUDA's legacy default stream.
+/// The in-order queue standing in for CUDA's legacy default stream of the
+/// calling thread's current device.
 inline sycl::queue &default_queue() {
   auto &s = detail::state::get();
-  std::lock_guard<std::mutex> g(s.mu);
-  auto &q = s.queues[s.current];
-  if (!q)
-    q = new sycl::queue(s.devices[s.current], detail::async_handler,
-                        sycl::property_list{sycl::property::queue::in_order()});
+  const int c = detail::current_device();
+  auto &slot = s.queues[c];
+  sycl::queue *q = slot.load(std::memory_order_acquire);
+  if (!q) {
+    std::lock_guard<std::mutex> g(s.mu);
+    q = slot.load(std::memory_order_relaxed);
+    if (!q) {
+      q = new sycl::queue(s.devices[c], detail::async_handler,
+                          sycl::property_list{sycl::property::queue::in_order()});
+      slot.store(q, std::memory_order_release);
+    }
+  }
   return *q;
 }
 
@@ -114,23 +141,32 @@ inline void stream_destroy(sycl::queue *q) {
   delete q;
 }
 
-/// cudaDeviceSynchronize: waits for the default queue and every stream.
+/// cudaDeviceSynchronize: waits for the current device's default queue and
+/// every stream created on that device.
 inline void device_synchronize() {
-  default_queue().wait_and_throw();
+  sycl::queue &dq = default_queue();
+  dq.wait_and_throw();
+  const sycl::device dev = dq.get_device();
   auto &s = detail::state::get();
   std::vector<sycl::queue *> qs;
   {
     std::lock_guard<std::mutex> g(s.mu);
     qs = s.streams;
   }
-  for (auto *q : qs) q->wait_and_throw();
+  for (auto *q : qs)
+    if (q->get_device() == dev) q->wait_and_throw();
 }
 
 inline int device_count() { return (int)detail::state::get().devices.size(); }
-inline int get_device() { return detail::state::get().current; }
-inline void set_device(int i) {
+inline int get_device() { return detail::current_device(); }
+/// cudaSetDevice: selects the calling thread's device; later default-stream
+/// work, allocations and new streams go to it.  cudaErrorInvalidDevice (101)
+/// for an out-of-range ordinal.
+inline int set_device(int i) {
   auto &s = detail::state::get();
-  if (i >= 0 && i < (int)s.devices.size()) s.current = i;
+  if (i < 0 || i >= (int)s.devices.size()) return 101;
+  detail::current_device() = i;
+  return 0;
 }
 
 struct device_prop {
@@ -163,17 +199,63 @@ struct device_prop {
   std::size_t sharedMemPerMultiprocessor;
   int regsPerMultiprocessor;
   int deviceOverlap;
+  std::size_t sharedMemPerBlockOptin;
+  std::size_t reservedSharedMemPerBlock;
+  int cooperativeLaunch;
+  int maxBlocksPerMultiProcessor;
+  int persistingL2CacheMaxSize;
+  int pageableMemoryAccess;
+  int concurrentManagedAccess;
+  int canUseHostPointerForRegisteredMem;
+  int hostNativeAtomicSupported;
+  int directManagedMemAccessFromHost;
+  int isMultiGpuBoard;
+  int multiGpuBoardGroupID;
+  int tccDriver;
+  int kernelExecTimeoutEnabled;
+  int globalL1CacheSupported;
+  int localL1CacheSupported;
+  int streamPrioritiesSupported;
+  int computePreemptionSupported;
+  int memoryPoolsSupported;
+  int clusterLaunch;
+  int unifiedFunctionPointers;
+  char luid[8];
+  unsigned int luidDeviceNodeMask;
+  struct { char bytes[16]; } uuid;
 };
+
+namespace detail {
+// sycl_ext_intel_device_info PCI address "DDDD:BB:DD.F" (hex), when the
+// backend reports one (Level Zero, and CUDA through cuDeviceGetPCIBusId).
+inline bool pci_address(const sycl::device &d, unsigned *dom, unsigned *bus, unsigned *dv, unsigned *fn) {
+#if defined(SYCL_EXT_INTEL_DEVICE_INFO) && SYCL_EXT_INTEL_DEVICE_INFO >= 2
+  try {
+    if (!d.has(sycl::aspect::ext_intel_pci_address)) return false;
+    std::string a = d.get_info<sycl::ext::intel::info::device::pci_address>();
+    return std::sscanf(a.c_str(), "%x:%x:%x.%x", dom, bus, dv, fn) == 4;
+  } catch (...) {
+  }
+#endif
+  (void)d, (void)dom, (void)bus, (void)dv, (void)fn;
+  return false;
+}
+}  // namespace detail
 
 inline device_prop device_properties(int dev = -1) {
   auto &s = detail::state::get();
-  const sycl::device &d = s.devices[dev < 0 ? s.current : dev];
+  const sycl::device &d = s.devices[dev < 0 ? detail::current_device() : dev];
   device_prop p{};
   std::string n = d.get_info<sycl::info::device::name>();
   std::snprintf(p.name, sizeof(p.name), "%s", n.c_str());
   p.totalGlobalMem = d.get_info<sycl::info::device::global_mem_size>();
-  p.sharedMemPerBlock = d.get_info<sycl::info::device::local_mem_size>();
-  p.totalConstMem = p.totalGlobalMem;
+  // Local memory: SYCL reports one size, the most a work-group can use.  On
+  // the CUDA backend that is the opt-in limit (e.g. 99 KiB on sm_89) and the
+  // backend opts kernels in by itself, so it is the opt-in value here, and the
+  // default per-block limit is CUDA's 48 KiB (or less, when the device has less).
+  p.sharedMemPerBlockOptin = d.get_info<sycl::info::device::local_mem_size>();
+  p.sharedMemPerBlock = std::min<std::size_t>(p.sharedMemPerBlockOptin, 48 * 1024);
+  p.totalConstMem = 64 * 1024;
   p.regsPerBlock = 65536;
   auto sgs = d.get_info<sycl::info::device::sub_group_sizes>();
   p.warpSize = std::find(sgs.begin(), sgs.end(), 32) != sgs.end() ? 32 : (int)sgs.back();
@@ -203,11 +285,55 @@ inline device_prop device_properties(int dev = -1) {
   p.asyncEngineCount = 2;
   p.deviceOverlap = 1;
   p.canMapHostMemory = d.has(sycl::aspect::usm_host_allocations);
-  p.integrated = d.get_info<sycl::info::device::host_unified_memory>();
+  p.integrated = d.is_gpu() && d.get_info<sycl::info::device::host_unified_memory>();
   p.memPitch = 0x7fffffff;
-  p.sharedMemPerMultiprocessor = p.sharedMemPerBlock;
+  p.sharedMemPerMultiprocessor = p.sharedMemPerBlockOptin;
   p.regsPerMultiprocessor = 65536;
+  // cooperative (grid-synchronizing) launches are not translated
+  p.cooperativeLaunch = 0;
+  p.maxBlocksPerMultiProcessor = 32;
+  const bool gpu = d.is_gpu();
+  p.canUseHostPointerForRegisteredMem = !gpu || d.has(sycl::aspect::usm_system_allocations);
+  p.pageableMemoryAccess = d.has(sycl::aspect::usm_system_allocations);
+  p.concurrentManagedAccess = p.managedMemory;
+  p.directManagedMemAccessFromHost = p.integrated || !gpu;
+  p.hostNativeAtomicSupported = !gpu;
+  p.globalL1CacheSupported = p.localL1CacheSupported = 1;
+  p.streamPrioritiesSupported = 0;
+  p.memoryPoolsSupported = 0;
+#if defined(SYCL_EXT_INTEL_DEVICE_INFO)
+  try {
+    if (d.has(sycl::aspect::ext_intel_memory_bus_width))
+      p.memoryBusWidth = (int)d.get_info<sycl::ext::intel::info::device::memory_bus_width>();
+    if (d.has(sycl::aspect::ext_intel_memory_clock_rate))   // MHz -> kHz
+      p.memoryClockRate = (int)d.get_info<sycl::ext::intel::info::device::memory_clock_rate>() * 1000;
+  } catch (...) {
+  }
+#endif
+  unsigned dom = 0, bus = 0, dv = 0, fn = 0;
+  if (detail::pci_address(d, &dom, &bus, &dv, &fn)) {
+    p.pciDomainID = (int)dom;
+    p.pciBusID = (int)bus;
+    p.pciDeviceID = (int)dv;
+  }
   return p;
+}
+
+/// cudaDeviceGetPCIBusId: "DDDD:BB:DD.F", the form CUDA 12 returns (checked
+/// on an L4, where the CUDA backend's PCI address is the same string).
+/// Devices without a PCI address get a placeholder in domain FFFF derived from
+/// the ordinal, so ids stay unique (Ollama matches devices by this id).
+inline int device_pci_bus_id(char *buf, int len, int dev) {
+  auto &s = detail::state::get();
+  if (dev < 0 || dev >= (int)s.devices.size()) return 101;
+  if (!buf || len <= 0) return 1;
+  unsigned dom = 0, bus = 0, dv = 0, fn = 0;
+  if (!detail::pci_address(s.devices[dev], &dom, &bus, &dv, &fn)) {
+    dom = 0xffff;
+    bus = (unsigned)dev & 0xff;
+  }
+  std::snprintf(buf, (std::size_t)len, "%04X:%02X:%02X.%X", dom & 0xffff, bus & 0xff, dv & 0x1f, fn & 7);
+  return 0;
 }
 
 inline int stream_priority_range(int *least, int *greatest) {
@@ -215,11 +341,31 @@ inline int stream_priority_range(int *least, int *greatest) {
   if (greatest) *greatest = 0;
   return 0;
 }
-inline void mem_get_info(std::size_t *free_b, std::size_t *total_b) {
-  auto d = default_queue().get_device();
+// cudaMemGetInfo for the current device.  Free memory comes from
+// sycl_ext_intel_device_info's free_memory where the backend reports it (CUDA:
+// cuMemGetInfo; Level Zero: needs ZES_ENABLE_SYSMAN=1); otherwise it is
+// estimated as the device size minus what cu2sycl itself has allocated.
+inline int mem_get_info(std::size_t *free_b, std::size_t *total_b) {
+  const int c = detail::current_device();
+  auto &s = detail::state::get();
+  const sycl::device &d = s.devices[c];
   std::size_t total = d.get_info<sycl::info::device::global_mem_size>();
+  std::size_t used;
+  {
+    std::lock_guard<std::mutex> g(s.mu);
+    used = s.allocated[c];
+  }
+  std::size_t free = total > used ? total - used : 0;
+#if defined(SYCL_EXT_INTEL_DEVICE_INFO)
+  try {
+    if (d.has(sycl::aspect::ext_intel_free_memory))
+      free = std::min<std::size_t>(d.get_info<sycl::ext::intel::info::device::free_memory>(), total);
+  } catch (...) {
+  }
+#endif
   if (total_b) *total_b = total;
-  if (free_b) *free_b = total;  // SYCL has no portable free-memory query
+  if (free_b) *free_b = free;
+  return 0;
 }
 // cudaOccupancyMaxActiveBlocksPerMultiprocessor: an estimate.  SYCL exposes no
 // per-compute-unit thread or register limits, so this assumes an sm_80-class
@@ -260,6 +406,258 @@ inline sycl::event memcpy_2d(sycl::queue &q, void *dst, std::size_t dpitch, cons
     e = q.memcpy(static_cast<char *>(dst) + r * dpitch,
                  static_cast<const char *>(src) + r * spitch, width);
   return e;
+}
+
+// ---------------------------------------------------------------------------
+// Memory management.  Status codes follow CUDA: cudaErrorInvalidValue (1),
+// cudaErrorMemoryAllocation (2), cudaErrorInvalidDevice (101),
+// cudaErrorPeerAccessAlreadyEnabled (704), cudaErrorPeerAccessNotEnabled (705),
+// cudaErrorHostMemoryAlreadyRegistered (712), cudaErrorHostMemoryNotRegistered (713).
+// ---------------------------------------------------------------------------
+namespace detail {
+inline void track_alloc(sycl::queue &q, const void *p, std::size_t n) {
+  const int dev = device_index(q.get_device());
+  if (!p || dev < 0) return;
+  auto &s = state::get();
+  std::lock_guard<std::mutex> g(s.mu);
+  s.allocs[p] = {dev, n};
+  s.allocated[dev] += n;
+}
+inline void untrack_alloc(const void *p) {
+  if (!p) return;
+  auto &s = state::get();
+  std::lock_guard<std::mutex> g(s.mu);
+  auto it = s.allocs.find(p);
+  if (it == s.allocs.end()) return;
+  s.allocated[it->second.first] -= it->second.second;
+  s.allocs.erase(it);
+}
+template <class T>
+inline int usm_alloc(T **p, std::size_t n, sycl::queue &q, sycl::usm::alloc kind) {
+  if (!p) return 1;
+  *p = nullptr;
+  if (n == 0) return 0;   // CUDA: success with a null pointer
+  // more device memory than the device has can never succeed (the backend may
+  // not fail such a request eagerly); managed memory may oversubscribe
+  if (kind == sycl::usm::alloc::device &&
+      n > q.get_device().get_info<sycl::info::device::global_mem_size>())
+    return 2;
+  void *r = nullptr;
+  try {
+    r = sycl::malloc(n, q, kind);
+  } catch (...) {
+    r = nullptr;
+  }
+  if (!r) return 2;
+  if (kind != sycl::usm::alloc::host) track_alloc(q, r, n);
+  *p = static_cast<T *>(r);
+  return 0;
+}
+}  // namespace detail
+
+/// cudaMalloc / cudaMallocAsync
+template <class T>
+inline int malloc_device(T **p, std::size_t n, sycl::queue &q) { return detail::usm_alloc(p, n, q, sycl::usm::alloc::device); }
+/// cudaMallocManaged
+template <class T>
+inline int malloc_shared(T **p, std::size_t n, sycl::queue &q) { return detail::usm_alloc(p, n, q, sycl::usm::alloc::shared); }
+/// cudaMallocHost / cudaHostAlloc (pinned host memory, device accessible)
+template <class T>
+inline int malloc_host(T **p, std::size_t n, sycl::queue &q) { return detail::usm_alloc(p, n, q, sycl::usm::alloc::host); }
+/// cudaFree / cudaFreeHost / cudaFreeAsync
+inline int usm_free(void *p, sycl::queue &q) {
+  if (!p) return 0;
+  detail::untrack_alloc(p);
+  sycl::free(p, q);
+  return 0;
+}
+
+/// cudaHostGetDevicePointer: USM host and shared memory is addressed with the
+/// same pointer on the device.  Plain (pageable or cudaHostRegister'ed) host
+/// memory is device accessible only where the device supports system USM.
+inline int host_get_device_pointer(void **dev, void *host, unsigned int /*flags*/) {
+  if (!dev) return 1;
+  *dev = nullptr;
+  if (!host) return 1;
+  sycl::queue &q = default_queue();
+  const auto t = sycl::get_pointer_type(host, q.get_context());
+  if (t == sycl::usm::alloc::host || t == sycl::usm::alloc::shared ||
+      (t == sycl::usm::alloc::unknown && q.get_device().has(sycl::aspect::usm_system_allocations))) {
+    *dev = host;
+    return 0;
+  }
+  return 1;
+}
+
+namespace detail {
+inline std::unordered_map<void *, bool> &host_registrations() {
+  static std::unordered_map<void *, bool> m;   // ptr -> pinned through the backend
+  return m;
+}
+}  // namespace detail
+/// cudaHostRegister.  Pins the range for faster copies where DPC++ provides
+/// sycl_ext_oneapi_copy_optimize; otherwise (or if pinning fails) the memory
+/// stays pageable, which SYCL copies handle too.  Registration never yields a
+/// device-addressable mapping (see host_get_device_pointer).
+inline int host_register(void *p, std::size_t n, unsigned int /*flags*/) {
+  if (!p || n == 0) return 1;
+  auto &s = detail::state::get();
+  {
+    std::lock_guard<std::mutex> g(s.mu);
+    if (detail::host_registrations().count(p)) return 712;
+  }
+  bool pinned = false;
+#if defined(SYCL_EXT_ONEAPI_COPY_OPTIMIZE)
+  try {
+    sycl::ext::oneapi::experimental::prepare_for_device_copy(p, n, default_queue().get_context());
+    pinned = true;
+  } catch (...) {
+  }
+#endif
+  std::lock_guard<std::mutex> g(s.mu);
+  detail::host_registrations()[p] = pinned;
+  return 0;
+}
+/// cudaHostUnregister
+inline int host_unregister(void *p) {
+  auto &s = detail::state::get();
+  bool pinned;
+  {
+    std::lock_guard<std::mutex> g(s.mu);
+    auto &m = detail::host_registrations();
+    auto it = m.find(p);
+    if (it == m.end()) return 713;
+    pinned = it->second;
+    m.erase(it);
+  }
+#if defined(SYCL_EXT_ONEAPI_COPY_OPTIMIZE)
+  if (pinned) {
+    try {
+      sycl::ext::oneapi::experimental::release_from_device_copy(p, default_queue().get_context());
+    } catch (...) {
+    }
+  }
+#endif
+  (void)pinned;
+  return 0;
+}
+
+// --- peer access (sycl_ext_oneapi_peer_access) ------------------------------
+namespace detail {
+inline std::vector<std::pair<int, int>> &peer_enabled() {
+  static std::vector<std::pair<int, int>> v;
+  return v;
+}
+}  // namespace detail
+/// cudaDeviceCanAccessPeer
+inline int device_can_access_peer(int *can, int dev, int peer) {
+  auto &s = detail::state::get();
+  const int n = (int)s.devices.size();
+  if (!can) return 1;
+  *can = 0;
+  if (dev < 0 || dev >= n || peer < 0 || peer >= n) return 101;
+  if (dev == peer) return 0;
+#if defined(SYCL_EXT_ONEAPI_PEER_ACCESS)
+  try {
+    *can = s.devices[dev].ext_oneapi_can_access_peer(
+        s.devices[peer], sycl::ext::oneapi::peer_access::access_supported);
+  } catch (...) {
+    *can = 0;
+  }
+#endif
+  return 0;
+}
+/// cudaDeviceEnablePeerAccess: the current device may access `peer`'s memory.
+inline int device_enable_peer_access(int peer, unsigned int /*flags*/) {
+  auto &s = detail::state::get();
+  const int dev = detail::current_device();
+  if (peer < 0 || peer >= (int)s.devices.size() || peer == dev) return 101;
+  {
+    std::lock_guard<std::mutex> g(s.mu);
+    auto &v = detail::peer_enabled();
+    if (std::find(v.begin(), v.end(), std::make_pair(dev, peer)) != v.end()) return 704;
+  }
+#if defined(SYCL_EXT_ONEAPI_PEER_ACCESS)
+  try {
+    s.devices[dev].ext_oneapi_enable_peer_access(s.devices[peer]);
+  } catch (...) {
+    return 1;
+  }
+#else
+  return 1;
+#endif
+  std::lock_guard<std::mutex> g(s.mu);
+  detail::peer_enabled().push_back({dev, peer});
+  return 0;
+}
+/// cudaDeviceDisablePeerAccess
+inline int device_disable_peer_access(int peer) {
+  auto &s = detail::state::get();
+  const int dev = detail::current_device();
+  {
+    std::lock_guard<std::mutex> g(s.mu);
+    auto &v = detail::peer_enabled();
+    auto it = std::find(v.begin(), v.end(), std::make_pair(dev, peer));
+    if (it == v.end()) return 705;
+    v.erase(it);
+  }
+#if defined(SYCL_EXT_ONEAPI_PEER_ACCESS)
+  try {
+    s.devices[dev].ext_oneapi_disable_peer_access(s.devices[peer]);
+  } catch (...) {
+  }
+#endif
+  return 0;
+}
+/// cudaMemcpyPeer(Async).  All devices share the platform's default context,
+/// so a USM copy between two devices' allocations is an ordinary memcpy (the
+/// backend copies directly with peer access, or stages through the host).
+inline int memcpy_peer(sycl::queue &q, void *dst, int /*dst_dev*/, const void *src, int /*src_dev*/,
+                       std::size_t n, bool sync) {
+  if (n == 0) return 0;
+  auto e = q.memcpy(dst, src, n);
+  if (sync) e.wait();
+  return 0;
+}
+
+// --- versions and function attributes ---------------------------------------
+/// cudaRuntimeGetVersion / cudaDriverGetVersion
+inline int runtime_version(int *v) {
+  if (!v) return 1;
+  *v = CUDART_VERSION;   // the version translated code is compiled against
+  return 0;
+}
+
+/// cudaFuncAttributes.  Per-kernel resource usage is not visible through SYCL
+/// before the kernel is built for a device, so the fields describe the device
+/// limits; ptxVersion/binaryVersion are the reported compute capability.
+struct func_attributes {
+  std::size_t sharedSizeBytes;
+  std::size_t constSizeBytes;
+  std::size_t localSizeBytes;
+  int maxThreadsPerBlock;
+  int numRegs;
+  int ptxVersion;
+  int binaryVersion;
+  int cacheModeCA;
+  int maxDynamicSharedSizeBytes;
+  int preferredShmemCarveout;
+  int clusterDimMustBeSet;
+  int requiredClusterWidth, requiredClusterHeight, requiredClusterDepth;
+  int clusterSchedulingPolicyPreference;
+  int nonPortableClusterSizeAllowed;
+};
+/// cudaFuncGetAttributes (the kernel itself is not inspected)
+inline int func_get_attributes(func_attributes *a) {
+  if (!a) return 1;
+  const device_prop p = device_properties();
+  *a = func_attributes{};
+  a->maxThreadsPerBlock = p.maxThreadsPerBlock;
+  a->numRegs = 32;
+  a->ptxVersion = a->binaryVersion = p.major * 10 + p.minor;
+  a->maxDynamicSharedSizeBytes = (int)std::min<std::size_t>(p.sharedMemPerBlockOptin, INT_MAX);
+  a->preferredShmemCarveout = -1;
+  return 0;
 }
 
 // ---------------------------------------------------------------------------
@@ -428,18 +826,29 @@ inline auto stage(sycl::queue *q, const T &v) { return stage(stream(q), v); }
 // array type.  ptr() returns a device USM pointer of type T*; the host-side
 // initializer (if any) is uploaded on first use.
 // ---------------------------------------------------------------------------
+// Like CUDA, each device has its own copy (allocated on the calling thread's
+// current device the first time it is used there).
 template <class T>
 struct symbol {
+  static constexpr int max_devices = 64;
   T init{};
-  T *dev = nullptr;
+  std::atomic<T *> dev[max_devices] = {};
   T *ptr() {
-    if (!dev) {
-      auto &q = default_queue();
-      void *raw = sycl::malloc_device(sizeof(T), q);
-      q.memcpy(raw, &init, sizeof(T)).wait();
-      dev = static_cast<T *>(raw);
+    const int c = detail::current_device();
+    auto &slot = dev[c < max_devices ? c : 0];
+    T *p = slot.load(std::memory_order_acquire);
+    if (!p) {
+      auto &q = default_queue();   // before the lock: it may take it itself
+      std::lock_guard<std::mutex> g(detail::state::get().mu);
+      p = slot.load(std::memory_order_relaxed);
+      if (!p) {
+        void *raw = sycl::malloc_device(sizeof(T), q);
+        q.memcpy(raw, &init, sizeof(T)).wait();
+        p = static_cast<T *>(raw);
+        slot.store(p, std::memory_order_release);
+      }
     }
-    return dev;
+    return p;
   }
 };
 
