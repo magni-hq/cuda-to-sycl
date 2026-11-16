@@ -297,7 +297,7 @@ HOST_CMAKE = [
     "-DCMAKE_C_COMPILER_LAUNCHER=ccache", "-DCMAKE_CXX_COMPILER_LAUNCHER=ccache",
     "-DCMAKE_CUDA_COMPILER_LAUNCHER=ccache",
 ]
-HOST_TARGETS = ["test-backend-ops", "llama-bench", "llama-completion", "ggml-cpu", "ggml-cuda"]
+HOST_TARGETS = ["test-backend-ops", "llama-bench", "llama-completion", "llama-perplexity", "ggml-cpu", "ggml-cuda"]
 # llama.cpp top-level entries that the build does not need
 LLAMA_SKIP = {".git", ".github", ".devops", "docs", "models", "media", "ui", "benches", "conversion",
               "gguf-py", "app", "pocs", "examples", "skills", ".pi", ".gemini"}
