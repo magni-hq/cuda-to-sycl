@@ -476,6 +476,11 @@ def _decl(f: SourceFile, u: Unit, a: int, end: int, body, in_class: bool, qual: 
         space = "device"
     if space is None or in_class:
         return
+    if space == "device" and names & {"const", "constexpr"} and "extern" not in names and \
+            "=" in names | {f.t(p) for p in range(spec_start, end + 1)}:
+        # '__device__ const float a = -0.75f;' is a constant-initialised const
+        # global, which SYCL device code may read directly: no device symbol
+        return
     for x, y in _split_declarators(f, spec_start, end):
         gv = _parse_var(f, x, y, spec_start)
         if gv is None:
@@ -497,6 +502,11 @@ def _split_declarators(f: SourceFile, a: int, b: int) -> list[tuple[int, int]]:
     """'float a[3], b;' -> declarator ranges; first range includes the type."""
     parts = f.split_commas(a, b)
     return parts
+
+
+def _is_attr(f: SourceFile, p: int) -> bool:
+    """Is sig token p the '[' opening a '[[ attribute ]]' group?"""
+    return f.t(p) == "[" and f.t(p + 1) == "[" and p in f.match and f.t(f.match[p] - 1) == "]"
 
 
 def _parse_var(f: SourceFile, a: int, b: int, type_start: int):
@@ -524,6 +534,9 @@ def _parse_var(f: SourceFile, a: int, b: int, type_start: int):
     name_p = None
     p = a
     while p < decl_end:
+        if _is_attr(f, p):                 # [[maybe_unused]] etc.
+            p = f.match[p] + 1
+            continue
         if f.t(p) == "[":
             break
         if f.is_ident(p) and f.t(p) not in _SPEC_SKIP and f.t(p) not in TYPE_KEYWORDS:
@@ -548,7 +561,11 @@ def _parse_var(f: SourceFile, a: int, b: int, type_start: int):
         if tb is None:
             # take the type from the first declarator: tokens up to its name
             tb = _first_decl_name(f, type_start)
-        type_toks = [p for p in range(ta, tb) if f.t(p) not in _SPEC_SKIP]
+        in_attr = set()
+        for q in range(ta, tb):
+            if _is_attr(f, q):
+                in_attr.update(range(q, f.match[q] + 1))
+        type_toks = [p for p in range(ta, tb) if f.t(p) not in _SPEC_SKIP and p not in in_attr]
         # pointer declarators on non-first declarators: '*' before name
         extra = ""
         if a != type_start:

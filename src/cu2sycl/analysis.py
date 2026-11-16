@@ -69,6 +69,11 @@ def resolved(p: Path) -> Path:
     return p.resolve()
 
 
+def global_scope(f: SourceFile, p: int) -> bool:
+    """Is the identifier at p qualified with a bare '::' ('::helper(...)')?"""
+    return f.t(p - 1) == "::" and not f.is_ident(p - 2) and f.t(p - 2) not in (">", ">>")
+
+
 def qualifier(f: SourceFile, p: int) -> str | None:
     """Name of the scope qualifying the identifier at p ('ns' in 'ns::f',
     'Cls' in 'Cls<A, B<C>>::f'), or None when p is not qualified."""
@@ -173,6 +178,7 @@ class Project:
         lb, rb = fn.body
         locals_ = set(fn.param_names())
         params = set(locals_)
+        lambdas = self.local_callables(fn)
         init = fn.init_list()
         for p in [*range(*init), *range(lb + 1, rb)] if init else range(lb + 1, rb):
             s = f.t(p)
@@ -188,6 +194,9 @@ class Project:
             if prev == "::" and f.t(p + 1) == "(" and s in self.device_names and qualifier(f, p) and \
                     any(d.qualname.endswith(f"{qualifier(f, p)}::{s}") for d in self.funcs.get(s, [])):
                 ff.calls.add(s)                       # 'ns::helper(...)'
+                continue
+            if prev == "::" and global_scope(f, p) and f.t(p + 1) == "(" and s in self.device_names:
+                ff.calls.add(s)                       # '::helper(...)'
                 continue
             if prev in (".", "->", "::") and f.t(p + 1) == "(" and self.member_only(s):
                 ff.calls.add(s)                       # 'obj.member(...)', 'Alias::member(...)'
@@ -207,7 +216,8 @@ class Project:
                 if s != "warpSize":
                     ff.uses_item = True
                 ff.uses_sg = True
-            elif s in self.device_names and s != fn.name and (f.t(p + 1) == "(" or f.t(p + 1) == "<"):
+            elif s in self.device_names and s != fn.name and (f.t(p + 1) == "(" or f.t(p + 1) == "<") and \
+                    s not in lambdas:
                 ff.calls.add(s)
             elif s in self.ctor_names and s != fn.name and f.is_ident(p + 1) and f.t(p + 2) in ("(", "{", ";"):
                 ff.calls.add(s)                       # 'Local l(p);' constructs a device class
@@ -501,6 +511,27 @@ class Project:
     # ------------------------------------------------------------------
     def implicit_of(self, name: str) -> list[Implicit]:
         return self.implicits.get(name, [])
+
+    def local_callables(self, fn: Function) -> set[str]:
+        """Names of local lambdas/callables ('auto load = [=](...) {...};')
+        declared in fn's body; a call 'load(...)' then means the local, not a
+        same-named device function."""
+        cache = self.__dict__.setdefault("_local_callables", {})
+        key = id(fn)
+        if key not in cache:
+            f, out = fn.file, set()
+            if fn.body:
+                lb, rb = fn.body
+                for p in range(lb + 1, rb):
+                    if f.t(p) != "auto":
+                        continue
+                    q = p + 1
+                    while f.t(q) in ("&", "&&", "*", "const"):
+                        q += 1
+                    if f.is_ident(q) and f.t(q + 1) == "=":
+                        out.add(f.t(q))
+            cache[key] = out
+        return cache[key]
 
     def member_only(self, name: str) -> bool:
         """Every device definition of `name` is a class member function, so a

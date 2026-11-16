@@ -5,7 +5,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .analysis import GROUP_FUNCS, WARP_FUNCS, Implicit, Options, Project, qualifier, resolved
+from .analysis import GROUP_FUNCS, WARP_FUNCS, Implicit, Options, Project, global_scope, qualifier, resolved
 from .diagnostics import Diagnostics
 from .lexer import K
 from .macros import DEFINE, defined_names, expand_project
@@ -698,8 +698,9 @@ class FileTranslator:
         if f.t(p + 1) == "(" and s in proj.implicits and (
                 (f.t(p - 1) == "::" and qualifier(f, p) and
                  any(d.qualname.endswith(f"{qualifier(f, p)}::{s}") for d in proj.funcs.get(s, [])))
+                or (global_scope(f, p) and s in proj.device_names)
                 or (f.t(p - 1) in (".", "->", "::") and proj.member_only(s))):
-            # 'ns::helper(...)', 'obj.member(...)', 'Alias::member(...)' needing implicit args
+            # 'ns::helper(...)', '::helper(...)', 'obj.member(...)', 'Alias::member(...)'
             cp = call_parts(f, p)
             if cp and ctx.fn is not None and proj.implicit_of(s):
                 lp, rp, args = cp
@@ -822,7 +823,8 @@ class FileTranslator:
         if s == "printf" and f.t(p - 1) != "::":
             rw.replace(p, p + 1, "sycl::ext::oneapi::experimental::printf")
             return lp
-        if s in proj.device_names and s in proj.implicits and f.t(p - 1) != "::":
+        if s in proj.device_names and s in proj.implicits and f.t(p - 1) != "::" and \
+                (ctx.fn is None or s not in proj.local_callables(ctx.fn)):
             callee_imps = proj.implicit_of(s)
             if callee_imps and ctx.fn is not None:
                 extra = ", ".join(self._imp_arg(ctx.fn, i) for i in callee_imps)

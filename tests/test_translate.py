@@ -1244,3 +1244,32 @@ def test_implicit_item_through_member_calls():
           "__global__ void k(int *y) { tile<8> t; y[threadIdx.x] = use(t); }\n")
     assert "t.get_i(0, item) + tile_C::get_i(1, item) + T::get_i(2, item)" in t.text
     assert "use(t, item)" in t.text
+
+
+def test_shared_with_attribute_is_hoisted():
+    # ggml mmvq.cu: '[[maybe_unused]] __shared__ float tmp[..]'
+    t = T("__global__ void k(float *y) {\n"
+          "  [[maybe_unused]] __shared__ float tmp[32][33];\n"
+          "  __shared__ [[maybe_unused]] int z;\n"
+          "  tmp[threadIdx.x][0] = y[threadIdx.x]; __syncthreads(); y[threadIdx.x] = tmp[0][threadIdx.x] + z;\n"
+          "}\n")
+    assert "__shared__" not in t.text
+    assert "float (&tmp)[32][33]" in t.text and "int& z" in t.text
+
+
+def test_const_device_global_stays_a_plain_constant():
+    # ggml upscale.cu: '__device__ const float a = -0.75f;' read by device helpers
+    t = T("namespace bi { __device__ const float a = -0.75f;\n"
+          "static __device__ float w(float x) { return (a + 2) * x; } }\n"
+          "__global__ void k(float *y) { y[threadIdx.x] = bi::w(y[threadIdx.x]); }\n")
+    assert "const float a = -0.75f;" in t.text
+    assert "float& a" not in t.text and "symbol" not in t.text
+
+
+def test_local_lambda_shadows_device_function_and_global_scope_call():
+    t = T("__device__ float load(int i) { return threadIdx.x + i; }\n"
+          "__global__ void k(const float *x, float *y) {\n"
+          "  auto load = [=](int o) -> float { return x[o]; };\n"
+          "  y[threadIdx.x] = load(1) + ::load(2);\n"
+          "}\n")
+    assert "load(1) + ::load(2, item)" in t.text
