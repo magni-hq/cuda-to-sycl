@@ -1277,3 +1277,17 @@ def test_occupancy_estimate():
           "void h() { int n; cudaOccupancyMaxActiveBlocksPerMultiprocessor(&n, k, 256, 1024); }\n")
     assert "cu2sycl::occupancy_max_active_blocks(&n, 256, 1024)" in t.text
     assert "UNSUPPORTED-API" not in t.codes
+
+def test_implicit_item_through_member_calls():
+    # ggml mma.cuh: tile<I, J>::get_i reads threadIdx; called as t.get_i(l),
+    # through a typedef (tile_C::get_i) and through a template parameter
+    t = T("template <int I_> struct tile {\n"
+          "  static __device__ int get_i(int l) { return threadIdx.x / 4 + l * I_; }\n"
+          "};\n"
+          "template <typename T> __device__ int use(const T &t) {\n"
+          "  typedef tile<8> tile_C;\n"
+          "  return t.get_i(0) + tile_C::get_i(1) + T::get_i(2);\n"
+          "}\n"
+          "__global__ void k(int *y) { tile<8> t; y[threadIdx.x] = use(t); }\n")
+    assert "t.get_i(0, item) + tile_C::get_i(1, item) + T::get_i(2, item)" in t.text
+    assert "use(t, item)" in t.text
