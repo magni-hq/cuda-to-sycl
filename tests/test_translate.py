@@ -1513,6 +1513,22 @@ def test_local_shadows_device_global_of_another_file():
     assert "a.ptr()" not in b and "k(o);" in b
 
 
+def test_pack_expansion_launch_args_evaluated_on_host():
+    # '(const int *) srcs[I]->data...' reads host structs: CUDA evaluates it at
+    # launch on the host, so it must not run inside the device lambda
+    t = T("struct ten { int * data; };\n"
+          "template <typename... P> __global__ void k(int * o, P... ps) { o[threadIdx.x] = sizeof...(ps); }\n"
+          "template <int... I> void h(int * o, ten * const * srcs) {\n"
+          "    k<<<1, 32>>>(o, (const int *) srcs[I]->data...);\n"
+          "}\n"
+          "template <typename... A> void g(int * o, A... a) { k<<<1, 32>>>(o, a...); }\n")
+    h = t.text.split("void h")[1].split("void g")[0]
+    assert "auto pk0_ = std::make_tuple((const int *) srcs[I]->data...);" in h
+    assert "std::apply([&](auto... p0_) { k(o, item, p0_...); }, pk0_);" in h
+    # a bare parameter pack is captured by value as before
+    assert "k(o, item, a...);" in t.text.split("void g")[1]
+
+
 def test_hoisted_launch_args_have_unique_names():
     # unnamed kernel parameters: names derived from the types must not clash
     t = T("__global__ void k(long long, long long, float * o) { o[0] = 1; }\n"
