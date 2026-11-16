@@ -36,7 +36,7 @@
 //
 // Tensor cores: on the CUDA backend, f16 and bf16 GEMMs instead run a
 // joint_matrix kernel (sycl_ext_oneapi_matrix, which DPC++ lowers to wmma /
-// mma.sync on NVPTX): 64x64 output tile per 4-sub-group work-group, 16x16x16
+// mma.sync on NVPTX): 64x64 or 64x128 output tile per 4-sub-group work-group, 16x16x16
 // fragments, fp32 accumulators, 32-deep k slices staged through local memory
 // with the next slice prefetched into registers.  It is used when the device
 // code was compiled for sm_70+ (sm_80+ for bf16), which a one-time probe kernel
@@ -411,13 +411,13 @@ inline int tc_arch(sycl::queue &q) {
   return arch;
 }
 
-constexpr int TC_BM = 64, TC_BN = 64, TC_BK = 32, TC_LD = TC_BK + 8;  // LD: 80-byte rows
-constexpr int TC_WG = 128;                                             // 4 sub-groups of 32
+constexpr int TC_BK = 32, TC_LD = TC_BK + 8;  // LD: 80-byte rows
+constexpr int TC_WG = 128;                     // 4 sub-groups of 32, 2 x 2 over the tile
 
 struct alignas(32) tc_chunk { std::uint32_t w[8]; };
 using tc_vec = sycl::vec<std::uint32_t, 4>;  // 8 x 16-bit elements
 
-template <class TAB>
+template <class TAB, int FM, int FN>
 struct gemm_tc_kernel;
 
 /// One 8-element k-run of op(X)[row, l0 : l0+8], for a k-contiguous operand
@@ -439,8 +439,11 @@ inline tc_vec tc_load8(const TAB *X, long long ld, bool kcontig, bool vec_ok, in
   return v;
 }
 
-template <class TAB>
+/// FM x FN 16x16 fragments per sub-group: a (32 FM) x (32 FN) tile per work-group.
+template <class TAB, int FM, int FN>
 inline void launch_gemm_tc(sycl::queue &q, const gemm_args &g) {
+  constexpr int TC_BM = 32 * FM, TC_BN = 32 * FN;
+  constexpr int RA = TC_BM * TC_BK / 8 / TC_WG, RB = TC_BN * TC_BK / 8 / TC_WG;  // 8-element runs per item
   const int tiles_m = (g.m + TC_BM - 1) / TC_BM, tiles_n = (g.n + TC_BN - 1) / TC_BN;
   const std::size_t groups = (std::size_t)tiles_m * tiles_n * g.batch;
   const gemm_args a = g;
@@ -448,7 +451,7 @@ inline void launch_gemm_tc(sycl::queue &q, const gemm_args &g) {
     // A tile [BM][LD], B tile [BN][LD] (both k-contiguous), 4 x 16x16 f32 scratch
     constexpr int ab_chunks = (TC_BM + TC_BN) * TC_LD * 2 / 32;
     sycl::local_accessor<tc_chunk, 1> smem(sycl::range<1>(ab_chunks + 4 * 256 * 4 / 32), h);
-    h.parallel_for<gemm_tc_kernel<TAB>>(
+    h.parallel_for<gemm_tc_kernel<TAB, FM, FN>>(
         sycl::nd_range<1>(groups * TC_WG, TC_WG),
         [a, smem, tiles_m, tiles_n](sycl::nd_item<1> it) CU2SYCL_BLAS_SG32 {
 #if CU2SYCL_BLAS_DEV_ARCH >= 700
@@ -463,7 +466,7 @@ inline void launch_gemm_tc(sycl::queue &q, const gemm_args &g) {
             const int lid = (int)it.get_local_id(0);
             sycl::sub_group sg = it.get_sub_group();
             const int sgid = (int)sg.get_group_linear_id(), lane = (int)sg.get_local_linear_id();
-            const int wm = sgid % 2, wn = sgid / 2;  // 32x32 sub-tile per sub-group
+            const int wm = sgid % 2, wn = sgid / 2;  // (16 FM) x (16 FN) sub-tile per sub-group
             const TAB *A = a.a.ptrs ? static_cast<const TAB *>(a.a.ptrs[bi])
                                     : static_cast<const TAB *>(a.a.base) + (long long)bi * a.a.stride;
             const TAB *B = a.b.ptrs ? static_cast<const TAB *>(a.b.ptrs[bi])
@@ -486,54 +489,62 @@ inline void launch_gemm_tc(sycl::queue &q, const gemm_args &g) {
             const TAB *Bg = B + (kb ? (long long)n0 * a.ldb : (long long)n0);
 
             // each item stages two 8-element runs of A and two of B per k slice
-            tc_vec ra[2], rb[2];
+            tc_vec ra[RA], rb[RB];
             auto fetch = [&](int k0) {
 #pragma unroll
-              for (int v = 0; v < 2; ++v) {
+              for (int v = 0; v < RA; ++v) {
                 const int e = lid + v * TC_WG, row = e / (TC_BK / 8), kv = (e % (TC_BK / 8)) * 8;
                 ra[v] = tc_load8(Ag, a.lda, ka, va, row, rm, k0 + kv, a.k);
+              }
+#pragma unroll
+              for (int v = 0; v < RB; ++v) {
+                const int e = lid + v * TC_WG, row = e / (TC_BK / 8), kv = (e % (TC_BK / 8)) * 8;
                 rb[v] = tc_load8(Bg, a.ldb, kb, vb, row, rn, k0 + kv, a.k);
               }
             };
-            jm::joint_matrix<sycl::sub_group, float, jm::use::accumulator, 16, 16> acc[2][2];
+            jm::joint_matrix<sycl::sub_group, float, jm::use::accumulator, 16, 16> acc[FM][FN];
 #pragma unroll
-            for (int i = 0; i < 2; ++i)
+            for (int i = 0; i < FM; ++i)
 #pragma unroll
-              for (int j = 0; j < 2; ++j) jm::joint_matrix_fill(sg, acc[i][j], 0.0f);
+              for (int j = 0; j < FN; ++j) jm::joint_matrix_fill(sg, acc[i][j], 0.0f);
 
             fetch(0);
             for (int k0 = 0; k0 < a.k; k0 += TC_BK) {
               sycl::group_barrier(it.get_group());
 #pragma unroll
-              for (int v = 0; v < 2; ++v) {
+              for (int v = 0; v < RA; ++v) {
                 const int e = lid + v * TC_WG, row = e / (TC_BK / 8), kv = (e % (TC_BK / 8)) * 8;
                 *reinterpret_cast<tc_vec *>(As + row * TC_LD + kv) = ra[v];
+              }
+#pragma unroll
+              for (int v = 0; v < RB; ++v) {
+                const int e = lid + v * TC_WG, row = e / (TC_BK / 8), kv = (e % (TC_BK / 8)) * 8;
                 *reinterpret_cast<tc_vec *>(Bs + row * TC_LD + kv) = rb[v];
               }
               sycl::group_barrier(it.get_group());
               if (k0 + TC_BK < a.k) fetch(k0 + TC_BK);  // global latency overlaps the MMAs
 #pragma unroll
               for (int kk = 0; kk < TC_BK; kk += 16) {
-                jm::joint_matrix<sycl::sub_group, TAB, jm::use::a, 16, 16, jm::layout::row_major> fa[2];
-                jm::joint_matrix<sycl::sub_group, TAB, jm::use::b, 16, 16, jm::layout::col_major> fb[2];
+                jm::joint_matrix<sycl::sub_group, TAB, jm::use::a, 16, 16, jm::layout::row_major> fa[FM];
+                jm::joint_matrix<sycl::sub_group, TAB, jm::use::b, 16, 16, jm::layout::col_major> fb[FN];
 #pragma unroll
-                for (int i = 0; i < 2; ++i)
+                for (int i = 0; i < FM; ++i)
                   jm::joint_matrix_load(
                       sg, fa[i],
                       sycl::address_space_cast<address_space::local_space, decorated::no>(
-                          As + (wm * 32 + i * 16) * TC_LD + kk),
+                          As + (wm * TC_BM / 2 + i * 16) * TC_LD + kk),
                       TC_LD);
 #pragma unroll
-                for (int j = 0; j < 2; ++j)
+                for (int j = 0; j < FN; ++j)
                   jm::joint_matrix_load(
                       sg, fb[j],
                       sycl::address_space_cast<address_space::local_space, decorated::no>(
-                          Bs + (wn * 32 + j * 16) * TC_LD + kk),
+                          Bs + (wn * TC_BN / 2 + j * 16) * TC_LD + kk),
                       TC_LD);
 #pragma unroll
-                for (int i = 0; i < 2; ++i)
+                for (int i = 0; i < FM; ++i)
 #pragma unroll
-                  for (int j = 0; j < 2; ++j) jm::joint_matrix_mad(sg, acc[i][j], fa[i], fb[j], acc[i][j]);
+                  for (int j = 0; j < FN; ++j) jm::joint_matrix_mad(sg, acc[i][j], fa[i], fb[j], acc[i][j]);
               }
             }
 
@@ -541,9 +552,9 @@ inline void launch_gemm_tc(sycl::queue &q, const gemm_args &g) {
             // 16 lanes per C column (C is column-major, rows contiguous)
             const float alpha = a.alpha.get(), beta = a.beta.get();
 #pragma unroll
-            for (int i = 0; i < 2; ++i)
+            for (int i = 0; i < FM; ++i)
 #pragma unroll
-              for (int j = 0; j < 2; ++j) {
+              for (int j = 0; j < FN; ++j) {
                 jm::joint_matrix_store(
                     sg, acc[i][j],
                     sycl::address_space_cast<address_space::local_space, decorated::no>(Cs), 16,
@@ -552,7 +563,7 @@ inline void launch_gemm_tc(sycl::queue &q, const gemm_args &g) {
 #pragma unroll
                 for (int t = 0; t < 8; ++t) {
                   const int e = lane + 32 * t, r = e % 16, c = e / 16;
-                  const int gi = m0 + wm * 32 + i * 16 + r, gj = n0 + wn * 32 + j * 16 + c;
+                  const int gi = m0 + wm * TC_BM / 2 + i * 16 + r, gj = n0 + wn * TC_BN / 2 + j * 16 + c;
                   if (gi < a.m && gj < a.n) {
                     char *p = C + (gi + (long long)gj * a.ldc) * csz;
                     float v = alpha * Cs[r * 16 + c];
@@ -568,6 +579,17 @@ inline void launch_gemm_tc(sycl::queue &q, const gemm_args &g) {
   });
 }
 
+
+/// 64x128 tiles (2x4 fragments per sub-group: half the local-memory fragment
+/// loads per MMA) when there are enough of them to give every compute unit
+/// work, else 64x64.
+template <class TAB>
+inline void launch_gemm_tc_auto(sycl::queue &q, const gemm_args &g) {
+  static const std::size_t cus = q.get_device().get_info<sycl::info::device::max_compute_units>();
+  const std::size_t wide = (std::size_t)((g.m + 63) / 64) * ((g.n + 127) / 128) * g.batch;
+  if (g.n > 64 && wide >= cus) launch_gemm_tc<TAB, 2, 4>(q, g);
+  else launch_gemm_tc<TAB, 2, 2>(q, g);
+}
 
 /// The single GEMM backend entry point (the oneMath seam).
 inline cublasStatus_t gemm(cublasContext *h, const gemm_args &g) {
@@ -587,12 +609,12 @@ inline cublasStatus_t gemm(cublasContext *h, const gemm_args &g) {
     switch (g.tab) {
       case elem::f32: launch_gemm<float>(q, g); return CUBLAS_STATUS_SUCCESS;
       case elem::f16:
-        if (tc_arch(q) >= tc_min_arch<sycl::half>()) launch_gemm_tc<sycl::half>(q, g);
+        if (tc_arch(q) >= tc_min_arch<sycl::half>()) launch_gemm_tc_auto<sycl::half>(q, g);
         else launch_gemm<sycl::half>(q, g);
         return CUBLAS_STATUS_SUCCESS;
       case elem::bf16:
         if (tc_arch(q) >= tc_min_arch<sycl::ext::oneapi::bfloat16>())
-          launch_gemm_tc<sycl::ext::oneapi::bfloat16>(q, g);
+          launch_gemm_tc_auto<sycl::ext::oneapi::bfloat16>(q, g);
         else launch_gemm<sycl::ext::oneapi::bfloat16>(q, g);
         return CUBLAS_STATUS_SUCCESS;
       default: return CUBLAS_STATUS_NOT_SUPPORTED;
