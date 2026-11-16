@@ -109,6 +109,9 @@ def run(src_tgz: bytes, b: dict, rounds: int, variants: list[str] | None = None)
             (work / f"{b['name']}-{v}").mkdir(exist_ok=True)
             shutil.copy2(src, work / f"{b['name']}-{v}" / "main")
     for rnd in range(rounds):
+        # long programs are stable enough with one round; keeps GPU time bounded
+        if rnd > 0 and any(x["wall"] > 30 for xs in res.values() for x in xs):
+            break
         for v in variants:
             d = work / f"{b['name']}-{v}"
             if not (d / "main").exists() or any(x["timed_out"] for x in res.get(v, [])):
@@ -122,7 +125,7 @@ def run(src_tgz: bytes, b: dict, rounds: int, variants: list[str] | None = None)
                 rc, txt, to = -9, ((e.stdout or b"") + (e.stderr or b"")).decode(errors="replace"), True
             res.setdefault(v, []).append({"rc": rc, "out": txt[-8000:], "wall": time.monotonic() - t0,
                                           "timed_out": to})
-    return {"gpu": gpu, "name": b["name"], "runs": res}
+    return {"gpu": gpu, "name": b["name"], "runs": res, "host_gpu": gpu}
 
 
 @app.function(cpu=4.0, memory=8192, timeout=1800)
@@ -197,6 +200,7 @@ def main(only: str = "", shards: int = 6, rounds: int = 2, build_only: bool = Fa
         return
 
     runs = {}
+    hosts = {}
     gpu = "?"
     rv = run_variants.split(",") if run_variants else ["cuda", "sycl", "cu2sycl"]
     for r in run.map([_bench_tgz(stage, b) for b in suite], suite, [rounds] * len(suite),
@@ -205,6 +209,7 @@ def main(only: str = "", shards: int = 6, rounds: int = 2, build_only: bool = Fa
             print(f"run error: {r}")
             continue
         runs[r["name"]] = r["runs"]
+        hosts[r["name"]] = r["gpu"]
         gpu = r["gpu"]
 
     rows = {}
@@ -213,6 +218,8 @@ def main(only: str = "", shards: int = 6, rounds: int = 2, build_only: bool = Fa
         rows = {r["name"]: r for r in old["benchmarks"]}
     for b in suite:
         row = dict(rows.get(b["name"], {}), name=b["name"], args=b["args"])
+        if b["name"] in hosts:
+            row["gpu"] = hosts[b["name"]]
         for v in rv:
             lg = logs.get(f"{b['name']}-{v}", {"rc": None, "log": ""})
             rr = runs.get(b["name"], {}).get(v, [])

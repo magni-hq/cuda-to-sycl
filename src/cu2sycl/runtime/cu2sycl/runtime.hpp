@@ -544,12 +544,24 @@ struct warp_item {
   sycl::id<D> lid, grp;
   warp_item(const sycl::nd_item<1> &i, const sycl::range<D> &local, const sycl::range<D> &groups)
       : it(i), lr(local), gr(groups) {
-    std::size_t a = i.get_local_linear_id(), b = i.get_group_linear_id();
+    // 32-bit decomposition: 64-bit division is emulated on GPUs
+    unsigned a = (unsigned)i.get_local_linear_id();
     for (int d = D - 1; d >= 0; --d) {
-      lid[d] = a % lr[d];
-      a /= lr[d];
-      grp[d] = b % gr[d];
-      b /= gr[d];
+      lid[d] = a % (unsigned)lr[d];
+      a /= (unsigned)lr[d];
+    }
+    std::size_t b = i.get_group_linear_id();
+    if (b <= 0xffffffffu) {
+      unsigned b32 = (unsigned)b;
+      for (int d = D - 1; d >= 0; --d) {
+        grp[d] = b32 % (unsigned)gr[d];
+        b32 /= (unsigned)gr[d];
+      }
+    } else {
+      for (int d = D - 1; d >= 0; --d) {
+        grp[d] = b % gr[d];
+        b /= gr[d];
+      }
     }
   }
   std::size_t get_local_id(int d) const { return lid[d]; }
