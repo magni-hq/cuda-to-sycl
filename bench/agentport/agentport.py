@@ -278,7 +278,83 @@ def mcp_share(c: dict, name: str, arm: str = "agentmcp") -> dict:
             sm = difflib.SequenceMatcher(None, rl, lines, autojunk=False)
             same += sum(b.size for b in sm.get_matching_blocks())
     uses_rt = any(port.glob("include/cu2sycl/*.hpp"))
-    return {"lines": tot, "cu2sycl_lines": same, "share": same / tot if tot else 0.0, "runtime_headers": uses_rt}
+    # refined measure (deviation, see report): only the lines cu2sycl *wrote*,
+    # i.e. lines of its translation that are not in the CUDA source; how many
+    # of them appear verbatim in the port.  Host code copied unchanged by both
+    # cu2sycl and a hand port does not count.
+    from collections import Counter
+    def lines_of(d: Path) -> Counter:
+        c = Counter()
+        for f in d.rglob("*"):
+            r = f.relative_to(d)
+            if f.is_file() and f.suffix in hec.SRC_EXT and r.parts[0] != "include":
+                c.update(l.strip() for l in f.read_text(errors="replace").splitlines() if len(l.strip()) > 2)
+        return c
+    written = lines_of(ref) - lines_of(HEC / f"{name}-cuda")
+    kept = written & lines_of(port)
+    return {"lines": tot, "cu2sycl_lines": same, "share": same / tot if tot else 0.0, "runtime_headers": uses_rt,
+            "written": sum(written.values()), "kept": sum(kept.values())}
+
+
+# ------------------------------------------------------------------ contamination check
+TOK_RE = re.compile(r"[A-Za-z_]\w*|\d[\w.]*|[^\s\w]")
+
+
+def _src_lines(d: Path) -> list[str]:
+    """Normalised non-blank code lines of every source file (comments and
+    whitespace removed; runtime headers under include/ left out), files ordered
+    by stem so .cu/.cpp/.h renames do not reorder them."""
+    out = []
+    for f in sorted((f for f in d.rglob("*") if f.is_file() and f.suffix in hec.SRC_EXT
+                     and f.relative_to(d).parts[0] != "include"), key=lambda f: (f.stem, f.suffix)):
+        t = re.sub(r"//[^\n]*|/\*.*?\*/", "", f.read_text(errors="replace"), flags=re.S)
+        out += [re.sub(r"\s+", " ", l).strip() for l in t.splitlines() if l.strip()]
+    return out
+
+
+def _sim(a: list[str], b: list[str]) -> dict:
+    """token-level diff ratio, longest common run of lines, multiset line overlap (Jaccard)."""
+    from collections import Counter
+    ta, tb = TOK_RE.findall("\n".join(a)), TOK_RE.findall("\n".join(b))
+    # the token diff is quadratic; skip it on very large programs (lines still compared)
+    r = difflib.SequenceMatcher(None, ta, tb, autojunk=False).ratio() if max(len(ta), len(tb)) < 15000 else None
+    run = max((x.size for x in difflib.SequenceMatcher(None, a, b, autojunk=False).get_matching_blocks()), default=0)
+    ca, cb = Counter(a), Counter(b)
+    jac = sum((ca & cb).values()) / max(1, sum((ca | cb).values()))
+    return {"ratio": round(r, 3) if r is not None else None, "run": run, "jaccard": round(jac, 3)}
+
+
+def cmd_similarity(a) -> None:
+    """Contamination check.  For every port (agent arms, cu2sycl as control):
+    similarity to HeCBench's native SYCL port and to the CUDA source, and the
+    share of *native-specific* lines (native SYCL lines that are not in the CUDA
+    source) the port reproduces.  cu2sycl never saw the native port, so its
+    share is what a mechanical translation reproduces anyway; two independent
+    agent ports of the same program give the agent-to-agent baseline."""
+    from collections import Counter
+    c = cfg(a)
+    out = {}
+    for p in programs(c):
+        n = p["name"]
+        cuda, nat = _src_lines(HEC / f"{n}-cuda"), _src_lines(HEC / f"{n}-sycl")
+        nat_only = Counter(nat) - Counter(cuda)
+        row, texts = {}, {}
+        for v in c["arms"] + ["cu2sycl"]:
+            d = c["stage"] / f"{n}-cu2sycl" if v == "cu2sycl" else port_dir(c, v, n)
+            if not d.exists():
+                continue
+            texts[v] = _src_lines(d)
+            sn, sc = _sim(texts[v], nat), _sim(texts[v], cuda)
+            repro = sum((Counter(texts[v]) & nat_only).values()) / max(1, sum(nat_only.values()))
+            row[v] = {"native": sn, "cuda": sc, "native_specific_reproduced": round(repro, 3),
+                      "native_specific_lines": sum(nat_only.values())}
+        if "agent" in texts and "agentmcp" in texts:
+            row["agent_vs_agentmcp"] = _sim(texts["agent"], texts["agentmcp"])
+        out[n] = row
+        print(n, {k: v["native_specific_reproduced"] for k, v in row.items() if "native" in v}, flush=True)
+    path = (PRIVATE if a.set == "holdout" else HERE) / f"similarity_{a.set}.json"
+    path.parent.mkdir(exist_ok=True)
+    path.write_text(json.dumps(out, indent=1) + "\n", encoding="utf-8", newline="\n")
 
 
 # ------------------------------------------------------------------ report
@@ -300,10 +376,40 @@ def fail_kind(row: dict, v: str) -> str:
     return "PASS" if hec.verdict(row, v) else "wrong output"
 
 
+NUM_RE = re.compile(r"[-+]?(?:\d+\.\d*|\.\d+|\d+)(?:[eE][-+]?\d+)?")
+SKIP_LINE_RE = re.compile(r"(?i)time|elapsed|duration|throughput|bandwidth|gflop|gb/s|/s\b|device|gpu|cpu|"
+                          r"platform|driver|memory|usage|speed|rate|ms\b|sec|deviation|%error|min |max |average")
+
+
+def strict_agree(row: dict, v: str) -> bool | None:
+    """Post-hoc check (not the pre-registered rule): every non-timing output
+    line of the variant that has the same label as a CUDA output line (numbers
+    masked) must carry the same numbers to a relative 1e-3.  None when the
+    program prints no comparable numeric result line."""
+    def lines(out: str) -> dict:
+        d = {}
+        for l in out.splitlines():
+            l = l.strip()
+            if not NUM_RE.search(l) or SKIP_LINE_RE.search(l):
+                continue
+            d.setdefault(NUM_RE.sub("#", l), []).append([float(x) for x in NUM_RE.findall(l)])
+        return d
+    ref, out = lines(row.get("cuda", {}).get("output", "")), lines(row.get(v, {}).get("output", ""))
+    shared = [k for k in ref if k in out]
+    if not shared:
+        return None
+    for k in shared:
+        for xs, ys in zip(ref[k], out[k]):
+            for x, y in zip(xs, ys):
+                if abs(x - y) > 1e-3 * max(abs(x), abs(y)) and abs(x - y) > 1e-6:
+                    return False
+    return True
+
+
 def summarize(c: dict, rows: dict, overrides: dict) -> dict:
     """Per-variant pass counts, failure kinds and speeds over each variant's own passes."""
     V = ["cuda", "sycl", "cu2sycl"] + c["arms"]
-    out = {v: {"pass": 0, "kinds": {}, "speed": []} for v in V}
+    out = {v: {"pass": 0, "kinds": {}, "speed": [], "strict": [0, 0, 0]} for v in V}
     per = {}
     for p in programs(c):
         r = rows.get(p["name"], {})
@@ -315,6 +421,9 @@ def summarize(c: dict, rows: dict, overrides: dict) -> dict:
             per[p["name"]][v] = {"status": k}
             out[v]["kinds"][k] = out[v]["kinds"].get(k, 0) + 1
             out[v]["pass"] += k == "PASS"
+            if k == "PASS" and v != "cuda":
+                st = strict_agree(r, v)
+                out[v]["strict"][0 if st else 1 if st is False else 2] += 1
             if v != "cuda" and k == "PASS":
                 x, how = hec.compare(r, "cuda", v)
                 per[p["name"]][v].update(speed=x, how=how)
@@ -326,12 +435,14 @@ def summarize(c: dict, rows: dict, overrides: dict) -> dict:
 def _agg_lines(c: dict, s: dict) -> list[str]:
     g = lambda xs: f"{hec.geomean(xs):.3f}×" if xs else "–"
     md = lambda xs: f"{hec.median(xs):.3f}×" if xs else "–"
-    lines = ["| variant | passes | median speed vs CUDA | geomean speed vs CUDA | failures |",
-             "|---|---|---|---|---|"]
+    lines = ["| variant | passes | median speed vs CUDA | geomean speed vs CUDA | failures | "
+             "post-hoc numeric check of passes (agree / disagree / no result line) |",
+             "|---|---|---|---|---|---|"]
     for v, x in s["variants"].items():
         fails = ", ".join(f"{n} {k}" for k, n in sorted(x["kinds"].items()) if k != "PASS") or "–"
         sp = (md(x["speed"]), g(x["speed"])) if v != "cuda" else ("1", "1")
-        lines.append(f"| {LAB[v]} | {x['pass']}/{s['n']} | {sp[0]} | {sp[1]} | {fails} |")
+        stc = "–" if v == "cuda" else " / ".join(map(str, x["strict"]))
+        lines.append(f"| {LAB[v]} | {x['pass']}/{s['n']} | {sp[0]} | {sp[1]} | {fails} | {stc} |")
     return lines
 
 
@@ -360,10 +471,15 @@ def cmd_report(a) -> None:
         lines += [f"## Held-out set ({s['n']} programs, {data.get('gpu', '?')}) — headline", "",
                   "Aggregates only (hold-out policy). Speeds are over each variant's own passing programs.", ""]
         lines += _agg_lines(H, s)
-        both = _both(s, "agent", "agentmcp")
-        lines += ["", f"On the {len(both)} programs where both agent arms pass: raw agent median "
-                  f"{md([x[0] for x in both])} / geomean {g([x[0] for x in both])}; agent + MCP median "
-                  f"{md([x[1] for x in both])} / geomean {g([x[1] for x in both])}.", ""]
+        arms_all = ["cu2sycl"] + H["arms"]
+        common = [x for x in s["per"].values() if all(x[v].get("speed") for v in arms_all)]
+        lines += ["", f"On the **{len(common)}** programs where cu2sycl and all three agent arms pass (same programs "
+                  "for every row):", "", "| variant | median vs CUDA | geomean vs CUDA | within ±10% of CUDA |",
+                  "|---|---|---|---|"]
+        for v in arms_all:
+            xs = [x[v]["speed"] for x in common]
+            lines.append(f"| {LAB[v]} | {md(xs)} | {g(xs)} | {sum(0.9 <= y <= 1.1 for y in xs)}/{len(xs)} |")
+        lines.append("")
         lines += ["| arm | agent wall time (median / total) | tokens (median / total) | tool calls (median) | "
                   "compiler calls (median / max) |", "|---|---|---|---|---|"]
         for arm in H["arms"]:
@@ -377,17 +493,26 @@ def cmd_report(a) -> None:
                          f"{hec.median([x['compiles'] for x in xs]):.0f} / {max(x['compiles'] for x in xs)} |")
         lines.append(f"| cu2sycl alone | {hec.median(list(tt.values())):.1f} s / {sum(tt.values()):.0f} s "
                      "(no model) | – | – | – |")
-        shares = [mcp_share(H, p["name"]) for p in programs(H) if (port_dir(H, "agentmcp", p["name"]) / "port.json").exists()]
-        if shares:
-            used = [x for x in shares if x["runtime_headers"]]
-            lines += ["", f"**How much of the agent + MCP output is cu2sycl's.** {len(used)}/{len(shares)} agent + MCP "
-                      "ports ship the cu2sycl runtime headers (i.e. build on `translate_project` output). Across all "
-                      f"agent + MCP ports, {sum(x['cu2sycl_lines'] for x in shares):,} of "
-                      f"{sum(x['lines'] for x in shares):,} non-blank source lines "
-                      f"({sum(x['cu2sycl_lines'] for x in shares) / max(1, sum(x['lines'] for x in shares)):.0%}) "
-                      "are identical to cu2sycl's own translation of the same program (runtime headers excluded); "
-                      f"per port the median share is {hec.median([x['share'] for x in shares]):.0%} "
-                      f"(range {min(x['share'] for x in shares):.0%}–{max(x['share'] for x in shares):.0%}).", ""]
+        sh = {arm: [mcp_share(H, p["name"], arm) for p in programs(H)
+                    if (port_dir(H, arm, p["name"]) / "port.json").exists()] for arm in H["arms"]}
+        lines += ["", "**How much of each agent arm's output is cu2sycl's.** *Line share* (pre-registered): share of "
+                  "the port's non-blank source lines identical to cu2sycl's translation of the same program. "
+                  "*Kept of cu2sycl-written* (added after the fact, see deviations): of the lines cu2sycl wrote "
+                  "(its output minus lines already in the CUDA source), how many appear verbatim in the port. The raw "
+                  "arm, which never saw cu2sycl output, is the control for both.", "",
+                  "| arm | MCP tool calls | ports shipping cu2sycl runtime headers | line share | kept of cu2sycl-written "
+                  "(total) | kept of cu2sycl-written (median port) |", "|---|---|---|---|---|---|"]
+        aud = json.loads((PRIVATE / "audit_holdout.json").read_text()) if (PRIVATE / "audit_holdout.json").exists() else {}
+        for arm, xs in sh.items():
+            if not xs:
+                continue
+            calls = sum(v.get("mcp_calls", 0) for v in aud.get(arm, {}).values())
+            lines.append(f"| {LAB[arm]} | {calls} | {sum(x['runtime_headers'] for x in xs)}/{len(xs)} | "
+                         f"{sum(x['cu2sycl_lines'] for x in xs) / max(1, sum(x['lines'] for x in xs)):.0%} | "
+                         f"{sum(x['kept'] for x in xs) / max(1, sum(x['written'] for x in xs)):.0%} | "
+                         f"{hec.median([x['kept'] / max(1, x['written']) for x in xs]):.0%} |")
+        lines.append("")
+        shares = sh.get("agentmcpt", [])
         # private per-program detail
         priv = [f"# PRIVATE held-out per-program detail (not for commit)", "",
                 "| program | " + " | ".join(LAB[v] for v in s["variants"]) + " |",
@@ -396,11 +521,12 @@ def cmd_report(a) -> None:
             cell = lambda d: d["status"] + (f" {d['speed']:.2f}" if d.get("speed") else "")
             priv.append(f"| {n} | " + " | ".join(cell(x[v]) for v in s["variants"]) + " |")
         if shares:
-            priv += ["", "| program | MCP share | lines |", "|---|---|---|"]
+            priv += ["", "| program | arm | line share | kept/written |", "|---|---|---|---|"]
             for p in programs(H):
-                if (port_dir(H, "agentmcp", p["name"]) / "port.json").exists():
-                    m = mcp_share(H, p["name"])
-                    priv.append(f"| {p['name']} | {m['share']:.0%} | {m['lines']} |")
+                for arm in H["arms"]:
+                    if (port_dir(H, arm, p["name"]) / "port.json").exists():
+                        m = mcp_share(H, p["name"], arm)
+                        priv.append(f"| {p['name']} | {arm} | {m['share']:.0%} | {m['kept']}/{m['written']} |")
         (PRIVATE / "holdout_detail.md").write_text("\n".join(priv) + "\n", encoding="utf-8", newline="\n")
 
     # ---- tuned set (per program)
@@ -429,6 +555,44 @@ def cmd_report(a) -> None:
         w = [x["wall_s"] for x in sess.values()]; t = [x["tokens"] for x in sess.values()]
         lines += [f"| **total** | | | | | | | | {sum(w) / 60:.0f} min | {sum(t):,} | | {sum(tt.values()):.0f} s |",
                   "", "† whole-process wall time (no comparable timer lines)."]
+    # ---- contamination check (aggregates; held-out per-program detail stays private)
+    lines += ["", "## Contamination check", "",
+              "Every agent transcript's tool calls were searched for paths or strings from forbidden places "
+              "(`-sycl` directories, `_work`, `holdout`, `results`, HeCBench, this repository, `dpct`/`c2s`) and for web "
+              "access. Every port's sources were searched for the same strings. *Native-specific lines* are the "
+              "lines of HeCBench's SYCL port that are not in its CUDA source (normalised, comments removed). The "
+              "reproduction rate is the share of those lines that a port also contains. cu2sycl never saw the native "
+              "ports, so its rate is the control: what any mechanical SYCL rewrite shares with them anyway.", "",
+              "| set | variant | native-specific lines reproduced (median / mean) | line overlap with native SYCL "
+              "(median Jaccard) | line overlap with CUDA source (median Jaccard) | programs reproducing ≥ 20 points "
+              "more than cu2sycl |", "|---|---|---|---|---|---|"]
+    for key, c in (("holdout", H), ("tuned", T)):
+        path = (PRIVATE if key == "holdout" else HERE) / f"similarity_{key}.json"
+        if not path.exists():
+            continue
+        sim = json.loads(path.read_text())
+        for v in c["arms"] + ["cu2sycl"]:
+            xs = [r[v] for r in sim.values() if v in r]
+            rep = [x["native_specific_reproduced"] for x in xs]
+            more = "–" if v == "cu2sycl" else str(sum(r[v]["native_specific_reproduced"] - r["cu2sycl"]
+                                                      ["native_specific_reproduced"] >= 0.2 for r in sim.values()))
+            lines.append(f"| {key} | {LAB[v]} | {hec.median(rep):.0%} / {sum(rep) / len(rep):.0%} | "
+                         f"{hec.median([x['native']['jaccard'] for x in xs]):.2f} | "
+                         f"{hec.median([x['cuda']['jaccard'] for x in xs]):.2f} | {more} |")
+        if any("agent_vs_agentmcp" in r for r in sim.values()):
+            aa = [r["agent_vs_agentmcp"]["jaccard"] for r in sim.values() if "agent_vs_agentmcp" in r]
+            lines.append(f"| {key} | raw agent vs optional-MCP agent (two independent agent ports) | – | "
+                         f"{hec.median(aa):.2f} (to each other) | – | – |")
+        if key == "holdout":
+            priv = ["", "# PRIVATE held-out similarity", "", "| program | variant | reproduced | jac native | jac cuda |",
+                    "|---|---|---|---|---|"]
+            for n, r in sim.items():
+                for v in c["arms"] + ["cu2sycl"]:
+                    if v in r:
+                        priv.append(f"| {n} | {v} | {r[v]['native_specific_reproduced']:.2f} | "
+                                    f"{r[v]['native']['jaccard']:.2f} | {r[v]['cuda']['jaccard']:.2f} |")
+            with open(PRIVATE / "holdout_detail.md", "a", encoding="utf-8", newline="\n") as fh:
+                fh.write("\n".join(priv) + "\n")
     post = Path(a.postamble).read_text(encoding="utf-8") if a.postamble else ""
     lines += ["", post.strip(), ""]
     out = Path(a.output or ROOT / "bench" / "results" / "agentport.md")
@@ -439,7 +603,7 @@ def cmd_report(a) -> None:
 def main() -> None:
     ap = argparse.ArgumentParser()
     sp = ap.add_subparsers(dest="cmd", required=True)
-    for name in ("scratch", "prompt", "collect", "audit", "fmtcheck", "stage", "modal"):
+    for name in ("scratch", "prompt", "collect", "audit", "fmtcheck", "stage", "modal", "similarity"):
         p = sp.add_parser(name)
         p.add_argument("--set", choices=SETS, required=True)
         p.add_argument("--arm", choices=["agent", "agentmcp", "agentmcpt"], default="agent")
@@ -452,7 +616,7 @@ def main() -> None:
     p = sp.add_parser("report"); p.add_argument("--output"); p.add_argument("--preamble"); p.add_argument("--postamble")
     a = ap.parse_args()
     {"scratch": cmd_scratch, "prompt": cmd_prompt, "collect": cmd_collect, "audit": cmd_audit,
-     "fmtcheck": cmd_fmtcheck, "stage": cmd_stage, "modal": cmd_modal, "report": cmd_report}[a.cmd](a)
+     "fmtcheck": cmd_fmtcheck, "similarity": cmd_similarity, "stage": cmd_stage, "modal": cmd_modal, "report": cmd_report}[a.cmd](a)
 
 
 if __name__ == "__main__":
