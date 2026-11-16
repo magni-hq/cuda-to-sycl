@@ -12,11 +12,12 @@ from .lexer import K
 from .macros import DEFINE, defined_names, expand_project
 from .parse import Function, GlobalVar, Launch, SharedDecl, TYPE_KEYWORDS, Unit, parse
 from .source import Rewriter, SourceFile
+from .launch_ex import lower_launch_ex
 from .wrappers import inline_launch_wrappers
 from .typeinfer import MATH_D, MATH_F, Ty, TypeEnv, _norm_base, float_literal
 from .tables import (ATOMIC_SCOPES, ATOMICS, COMPONENT, CUDA_INCLUDES, DEFAULT_STREAMS, FENCES,
                      INDEX_BUILTINS, INTRINSICS, LEGACY_SHUFFLES, NOOP_APIS, SHUFFLES, STATUS_APIS,
-                     TYPE_MAP, shim_header)
+                     PDL_DEVICE_NOOPS, TYPE_MAP, shim_header)
 
 # APIs with no SYCL counterpart that are only reached on paths ggml-style code
 # guards at run time: they return CUDA's own "not supported" status
@@ -878,6 +879,11 @@ class FileTranslator:
                 else:
                     rw.insert_before(rp, (", " if args else "") + extra)
             return lp
+        if s in PDL_DEVICE_NOOPS and not args and f.t(p - 1) not in (".", "->", "::"):
+            # programmatic dependent launch: kernels on a SYCL in-order queue
+            # already run after their predecessor, so both are no-ops
+            rw.replace(p, rp + 1, "((void)0)")
+            return rp + 1
         if s.startswith("cuda") and s not in TYPE_MAP:
             self.diags.warn(f, p, "DEVICE-API", f"CUDA runtime call '{s}' in device code is not supported")
         return lp
@@ -1876,6 +1882,7 @@ def translate_sources(sources: dict[str, str], opts: Options | None = None,
                       diags: Diagnostics | None = None) -> tuple[list[Result], Diagnostics]:
     opts = opts or Options()
     diags = diags or Diagnostics()
+    sources = lower_launch_ex(sources, diags)
     sources = inline_launch_wrappers(sources, diags)
     sources, expanded = expand_project(sources)
     files = [SourceFile(p, t) for p, t in sources.items()]

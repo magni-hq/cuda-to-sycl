@@ -1706,3 +1706,123 @@ def test_void_cast_of_status_api_and_isnanf_and_unsupported_apis():
     assert "cu2sycl::unsupported_api(900)" in t.text and "cu2sycl::unsupported_api(801)" in t.text
     assert "cg::grid_group" in t.text
     assert [d.level for d in t.diags.items if d.code == "COOP-GRID"] == ["warning", "warning"]
+
+
+# ---------------------------------------------------------------------------
+# cudaLaunchKernelEx / programmatic dependent launch
+
+LEX_KERNEL = ("__global__ void k(const int * in, int * out, int a) {\n"
+              "    extern __shared__ int tmp[];\n"
+              "    cudaGridDependencySynchronize();\n"
+              "    tmp[threadIdx.x] = in[threadIdx.x]; __syncthreads();\n"
+              "    cudaTriggerProgrammaticLaunchCompletion();\n"
+              "    out[threadIdx.x] = tmp[0] + a;\n"
+              "}\n")
+
+
+def test_launch_kernel_ex_direct_call_is_a_launch():
+    t = T(LEX_KERNEL +
+          "int run(const int * in, int * out, cudaStream_t s) {\n"
+          "    cudaLaunchAttribute attr;\n"
+          "    attr.id = cudaLaunchAttributeProgrammaticStreamSerialization;\n"
+          "    attr.val.programmaticStreamSerializationAllowed = 1;\n"
+          "    cudaLaunchConfig_t cfg = {};\n"
+          "    cfg.gridDim = dim3(4); cfg.blockDim = dim3(64); cfg.dynamicSmemBytes = 256;\n"
+          "    cfg.stream = s; cfg.attrs = &attr; cfg.numAttrs = 1;\n"
+          "    CUDA_CHECK(cudaLaunchKernelEx(&cfg, k, in, out, 3));\n"
+          "    return 0;\n"
+          "}\n")
+    code = code_only(t.text)
+    assert "cudaLaunchKernelEx" not in code
+    assert "const auto &cfg_ex_ = cfg;" in code
+    assert "cu2sycl::stream(cfg_ex_.stream)" in code
+    assert "sycl::range<1>((cfg_ex_.dynamicSmemBytes + 15) / 16)" in code
+    assert "sycl::nd_range<3>(sycl::range<3>(grid_ex_) * sycl::range<3>(block_ex_), sycl::range<3>(block_ex_))" in code
+    assert "k(in, out, 3, item, &dyn_smem_acc[0]);" in code
+    # device-side PDL calls are no-ops, not diagnostics
+    assert "cudaGridDependencySynchronize" not in code and "cudaTriggerProgrammatic" not in code
+    assert "DEVICE-API" not in t.codes and "UNSUPPORTED-API" not in t.codes
+
+
+def test_launch_kernel_ex_status_forms():
+    t = T("template <typename T> __global__ void z(T * x) { x[threadIdx.x] = 0; }\n"
+          "cudaError_t a(float * x, cudaLaunchConfig_t * c) { return cudaLaunchKernelEx(c, z<float>, x); }\n"
+          "void b(float * x, const cudaLaunchConfig_t & c, bool f) {\n"
+          "    cudaError_t e = cudaLaunchKernelEx(&c, &z<float>, x);\n"
+          "    if (f) e = cudaLaunchKernelEx(&c, z<float>, x);\n"
+          "}\n")
+    code = code_only(t.text)
+    assert "cudaLaunchKernelEx" not in code
+    assert "const auto &cfg_ex_ = *(c);" in code and "return 0;" in code
+    assert "int e = 0;" in code
+    assert re.search(r"if \(f\) \{\s*\{.*e = 0;\s*\}", code, re.S)
+    assert code.count("z<float>(x, item);") == 3
+
+
+def test_launch_kernel_ex_in_expression_is_reported():
+    t = T(LEX_KERNEL +
+          "bool run(const int * in, int * out, cudaLaunchConfig_t c) {\n"
+          "    return cudaLaunchKernelEx(&c, k, in, out, 1) == cudaSuccess;\n"
+          "}\n")
+    assert "UNSUPPORTED-API" in t.codes
+
+
+GGML_PDL = (
+    "#include <utility>\n"
+    "#if !defined(GGML_USE_HIP) && (CUDART_VERSION >= 12030 || CUDART_VERSION >= 11080)\n"
+    "#define USE_PDL\n#endif\n"
+    "#if CUDART_VERSION >= 11070\n#define USE_CUB\n#endif\n"
+    "struct lparams { dim3 grid; dim3 block; size_t smem; cudaStream_t stream; };\n"
+    "bool can_use_pdl(const void * k);\n"
+    "template <typename Kernel, typename... Args>\n"
+    "static void klaunch(Kernel kernel, const lparams & lp, Args&&... args) {\n"
+    "#if defined(USE_PDL)\n"
+    "    if (can_use_pdl(reinterpret_cast<const void *>(kernel))) {\n"
+    "        cudaLaunchConfig_t cfg = {};\n"
+    "        cfg.gridDim = lp.grid; cfg.blockDim = lp.block; cfg.dynamicSmemBytes = lp.smem; cfg.stream = lp.stream;\n"
+    "        CUDA_CHECK(cudaLaunchKernelEx(&cfg, kernel, std::forward<Args>(args)...));\n"
+    "        return;\n"
+    "    }\n"
+    "#endif\n"
+    "#ifdef USE_CUB\n"
+    "    cub_marker();\n"
+    "#endif\n"
+    "    kernel<<<lp.grid, lp.block, lp.smem, lp.stream>>>(std::forward<Args>(args)...);\n"
+    "}\n")
+
+
+def test_launch_wrapper_copy_keeps_only_the_plain_launch_of_a_pdl_wrapper():
+    # USE_PDL is defined for CUDART_VERSION 12000, but its block is a
+    # cudaLaunchKernelEx alternative to the <<<>>> fallback: copies keep only
+    # the fallback.  USE_CUB (also on at 12000) is kept like in the rest of the TU.
+    t = T(GGML_PDL + LEX_KERNEL +
+          "void run(const int * in, int * out, cudaStream_t s) {\n"
+          "    const lparams lp = {dim3(2), dim3(32), 128, s};\n"
+          "    klaunch(k, lp, in, out, 5);\n"
+          "}\n")
+    run = code_only(t.text).split("void run")[1]
+    assert "can_use_pdl" not in run and "cfg_ex_" not in run
+    assert "cub_marker();" in run
+    assert run.count("k(in, out, 5, item, &dyn_smem_acc[0]);") == 1
+
+
+def test_version_test_three_valued():
+    from cu2sycl.wrappers import version_test
+    assert version_test("CUDART_VERSION >= 11080") is True
+    assert version_test("CUDART_VERSION >= 12080") is False
+    assert version_test("!defined(GGML_USE_HIP) && CUDART_VERSION >= 11080") is None
+    assert version_test("!defined(GGML_USE_HIP) && CUDART_VERSION >= 12080") is False
+    assert version_test("defined(X) || CUDART_VERSION >= 11000") is True
+    assert version_test("CUDART_VERSION < 11020") is False
+
+
+def test_fp8_header_and_types_used_in_kernel():
+    t = T("#include <cuda_fp8.h>\n"
+          "__global__ void k(const unsigned char * q, float * o, const __nv_fp8x2_e4m3 * p, float2 * o2) {\n"
+          "    __nv_fp8_e4m3 v; v.__x = q[threadIdx.x];\n"
+          "    o[threadIdx.x] = static_cast<float>(v);\n"
+          "    o2[threadIdx.x] = __half22float2(static_cast<half2>(__nv_cvt_fp8x2_to_halfraw2(p[threadIdx.x].__x, __NV_E4M3)));\n"
+          "}\n")
+    assert '#include "cu2sycl/fp8.hpp"' in t.text
+    assert "v.__x = q[unsigned(item.get_local_id(2))];" in t.text or "v.__x = q[" in t.text
+    assert "__nv_cvt_fp8x2_to_halfraw2(" in t.text

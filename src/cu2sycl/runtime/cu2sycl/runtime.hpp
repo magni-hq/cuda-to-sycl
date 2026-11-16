@@ -1501,3 +1501,49 @@ CU2SYCL_USING_VEC(ulonglong)
 CU2SYCL_USING_VEC(long)
 CU2SYCL_USING_VEC(ulong)
 #undef CU2SYCL_USING_VEC
+
+// ---------------------------------------------------------------------------
+// Extended launches (cudaLaunchKernelEx).  The translator turns
+// 'cudaLaunchKernelEx(&cfg, kernel, args...)' into an ordinary launch with
+// cfg's grid, block, dynamic shared memory and stream; the attributes are
+// ignored.  The one ggml uses, programmatic stream serialization (PDL), only
+// lets the next kernel start early: SYCL in-order queues run kernels one after
+// the other, which is a valid schedule, so dropping it is safe (and the
+// device-side cudaGridDependencySynchronize() becomes a no-op).
+// ---------------------------------------------------------------------------
+enum cudaLaunchAttributeID {
+  cudaLaunchAttributeIgnore = 0,
+  cudaLaunchAttributeAccessPolicyWindow = 1,
+  cudaLaunchAttributeCooperative = 2,
+  cudaLaunchAttributeSynchronizationPolicy = 3,
+  cudaLaunchAttributeClusterDimension = 4,
+  cudaLaunchAttributeClusterSchedulingPolicyPreference = 5,
+  cudaLaunchAttributeProgrammaticStreamSerialization = 6,
+  cudaLaunchAttributeProgrammaticEvent = 7,
+  cudaLaunchAttributePriority = 8,
+  cudaLaunchAttributeMemSyncDomainMap = 9,
+  cudaLaunchAttributeMemSyncDomain = 10,
+  cudaLaunchAttributeLaunchCompletionEvent = 12,
+};
+typedef cudaLaunchAttributeID cudaLaunchAttributeID_t;
+union cudaLaunchAttributeValue {
+  char pad[64];
+  int cooperative;
+  unsigned int programmaticStreamSerializationAllowed;
+  struct { unsigned int x, y, z; } clusterDim;
+  int priority;
+};
+struct cudaLaunchAttribute {
+  cudaLaunchAttributeID id;
+  char pad[8 - sizeof(cudaLaunchAttributeID)];
+  cudaLaunchAttributeValue val;
+};
+typedef cudaLaunchAttribute cudaLaunchAttribute_t;
+struct cudaLaunchConfig_t {
+  dim3 gridDim;
+  dim3 blockDim;
+  size_t dynamicSmemBytes;
+  cu2sycl::stream_t stream;
+  cudaLaunchAttribute *attrs;
+  unsigned int numAttrs;
+};

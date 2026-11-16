@@ -22,11 +22,12 @@ A function template whose every call site was inlined keeps its signature but
 gets a stub body, so its (untranslatable) launch is never instantiated.
 
 Preprocessor conditionals in a copied body are kept, except blocks guarded by
-a macro that is only ever defined under a CUDA toolkit version test
-(``CUDART_VERSION >= ...``).  Such macros switch on features of newer CUDA
-toolkits (ggml's PDL path through ``cudaLaunchKernelEx``) that have no SYCL
-counterpart, so the copy takes the path without them, whatever
-``CUDART_VERSION`` the runtime header reports.
+a macro that the translated code never defines (all its definitions sit under
+a CUDA version test that is false for cu2sycl's ``CUDART_VERSION``), and
+blocks guarded by a version-dependent macro around a ``cudaLaunchKernelEx``
+path (ggml's PDL launch): that call is lowered to the same launch as the
+``<<<>>>`` fallback beside it, so the copy keeps only the fallback (see
+``off_macros``).
 """
 from __future__ import annotations
 
@@ -39,6 +40,8 @@ from .parse import TYPE_KEYWORDS, Function, Unit, parse
 from .source import SourceFile
 
 VERSION_GUARD = re.compile(r"\b(?:CUDART_VERSION|CUDA_VERSION|__CUDACC_VER_MAJOR__)\s*>=?\s*\d")
+# what translated code sees in version tests (runtime.hpp defines CUDART_VERSION 12000)
+VERSION_VALUES = {"CUDART_VERSION": 12000, "CUDA_VERSION": 12000, "__CUDACC_VER_MAJOR__": 12}
 ASSIGN_OPS = {"=", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<=", ">>=", "++", "--"}
 NOT_DECL_PREV = {"return", "case", "goto", "new", "delete", "throw", "else", "do", "sizeof",
                  "co_return", "co_yield", "typename", "template", "operator"}
@@ -380,32 +383,138 @@ class _Index:
 # preprocessor facts
 
 
+def _pp_tokens(cond: str) -> list[str]:
+    return re.findall(r"\d[\w.]*|[A-Za-z_]\w*|&&|\|\||[<>=!]=|[<>!()]", cond)
+
+
+def version_test(cond: str) -> bool | None:
+    """Value of an `#if` condition for translated code (VERSION_VALUES), in
+    three-valued logic: other macros and defined() are unknown (None).  E.g.
+    '!defined(HIP) && CUDART_VERSION >= 11080' is None, 'CUDART_VERSION >= 12080'
+    is False."""
+    toks = _pp_tokens(cond)
+    pos = 0
+
+    def peek() -> str:
+        return toks[pos] if pos < len(toks) else ""
+
+    def take() -> str:
+        nonlocal pos
+        pos += 1
+        return toks[pos - 1] if pos <= len(toks) else ""
+
+    def primary():
+        t = take()
+        if t == "!":
+            v = primary()
+            return None if v is None else (not v)
+        if t == "(":
+            v = disj()
+            if peek() == ")":
+                take()
+            return v
+        if t == "defined":
+            if peek() == "(":
+                take()
+                take()
+                if peek() == ")":
+                    take()
+            else:
+                take()
+            return None
+        if t in VERSION_VALUES:
+            return VERSION_VALUES[t]
+        if t[:1].isdigit():
+            try:
+                return int(re.sub(r"[uUlL]+$", "", t), 0)
+            except ValueError:
+                return None
+        return None
+
+    def rel():
+        v = primary()
+        while peek() in ("<", ">", "<=", ">=", "==", "!="):
+            op, w = take(), primary()
+            if v is None or w is None:
+                v = None
+            else:
+                v = {"<": v < w, ">": v > w, "<=": v <= w, ">=": v >= w, "==": v == w, "!=": v != w}[op]
+        return v
+
+    def conj():
+        v = rel()
+        while peek() == "&&":
+            take()
+            w = rel()
+            v = False if (v is False or w is False) else (None if (v is None or w is None) else bool(v and w))
+        return v
+
+    def disj():
+        v = conj()
+        while peek() == "||":
+            take()
+            w = conj()
+            v = True if (v is True or w is True) else (None if (v is None or w is None) else bool(v or w))
+        return v
+
+    v = disj()
+    if pos != len(toks) or v is None:
+        return None
+    return bool(v)
+
+
 def off_macros(sources: dict[str, str]) -> set[str]:
-    """Macros only ever #defined under a CUDA toolkit version test, i.e.
-    switches for CUDA-toolkit features; inlined copies take their 'off' path."""
-    rec: dict[str, list[bool]] = {}
+    """Macros a wrapper copy treats as undefined.
+
+    * Macros whose every #define sits under a CUDA version test that is false
+      for translated code (VERSION_VALUES, matching runtime.hpp): never defined.
+    * Macros only ever defined under version tests that guard a
+      cudaLaunchKernelEx call (ggml's GGML_CUDA_USE_PDL).  cu2sycl lowers that
+      call to the same launch as the plain '<<<>>>' fallback beside it, so a
+      copy keeps just the fallback: one kernel instance per call site, and
+      programmatic dependent launch is a no-op on in-order queues anyway.
+    """
+    rec: dict[str, list[tuple[bool, bool]]] = {}     # name -> [(under a version test, disabled)]
+    ext: set[str] = set()                              # macros guarding a cudaLaunchKernelEx call
     for text in sources.values():
         if "#" not in text:
             continue
         stack: list[str] = []
+        guards: list[str | None] = []                  # macro tested by each open #if
         for line in re.sub(r"\\\r?\n", " ", text).splitlines():
             m = re.match(r"\s*#\s*(\w+)(.*)", line)
             if not m:
+                if "cudaLaunchKernelEx" in line:
+                    ext.update(g for g in guards if g)
                 continue
             d, rest = m.group(1), m.group(2)
             if d in ("if", "ifdef", "ifndef"):
                 stack.append(rest if d == "if" else "")
+                g = None
+                if d == "ifdef":
+                    g = rest.strip()
+                elif d == "if":
+                    gm = re.fullmatch(r"\s*defined\s*\(?\s*([A-Za-z_]\w*)\s*\)?\s*", rest)
+                    g = gm.group(1) if gm else None
+                guards.append(g)
             elif d == "elif" and stack:
                 stack[-1] = rest
+                guards[-1] = None
             elif d == "else" and stack:
                 stack[-1] = ""
+                guards[-1] = None
             elif d == "endif" and stack:
                 stack.pop()
+                guards.pop()
             elif d == "define":
                 nm = re.match(r"\s*([A-Za-z_]\w*)", rest)
                 if nm:
-                    rec.setdefault(nm.group(1), []).append(any(VERSION_GUARD.search(c) for c in stack))
-    return {n for n, g in rec.items() if all(g)}
+                    vers = [c for c in stack if VERSION_GUARD.search(c)]
+                    rec.setdefault(nm.group(1), []).append(
+                        (bool(vers), any(version_test(c) is False for c in vers)))
+    off = {n for n, g in rec.items() if all(dis for _, dis in g)}
+    off |= {n for n in ext if n in rec and all(ver for ver, _ in rec[n])}
+    return off
 
 
 def _directive_value(words: list[str], off: set[str]) -> bool | None:
