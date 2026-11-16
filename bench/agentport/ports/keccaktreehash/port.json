@@ -1,0 +1,1 @@
+{"sources": ["KeccakF.cpp", "KeccakTreeCPU.cpp", "KeccakTreeGPU.cpp", "Test.cpp", "main.cpp"], "flags": []}

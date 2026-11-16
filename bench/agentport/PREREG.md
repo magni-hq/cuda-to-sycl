@@ -1,0 +1,108 @@
+# Pre-registration: agents porting CUDA → SYCL, with and without cu2sycl
+
+Written and committed **before** any held-out port was run. Nothing below is
+changed after seeing results; any departure is listed as a deviation in
+`bench/results/agentport.md`.
+
+## Question
+
+Do LLM agents port CUDA programs to SYCL better with the cu2sycl MCP server
+than without it, and how do both compare with cu2sycl alone and with
+HeCBench's hand-written SYCL ports?
+
+## Arms (variants in the harness)
+
+| variant | what it is |
+|---|---|
+| `cuda` | the HeCBench CUDA program, nvcc (reference for checksums and speed) |
+| `sycl` | HeCBench's hand-written SYCL port |
+| `cu2sycl` | `python -m cu2sycl <name>-cuda`, default options, no edits |
+| `agent` | an LLM agent porting by hand (raw: no translator) |
+| `agentmcp` | an LLM agent with the cu2sycl MCP tools |
+
+Agents: Claude Code subagents (`general-purpose`), model Opus 5.5, one fresh
+agent per program and arm, no conversation context. Prompts: `PROMPT.md`
+(held-out, both arms; the MCP arm adds the `[mcp]` blocks, one paragraph plus
+a clause in the rules) and `PROMPT_TUNED.md` (tuned set, raw arm, run before
+this pre-registration). Each held-out agent is told to read its rendered
+prompt from a file and follow it; the file is its only instruction.
+
+## Programs
+
+- **Held-out set (headline)**, `holdout_programs.json`: 16 programs drawn with
+  seed 20261116 from the 36 sealed hold-out programs that need no sibling
+  directories or extracted archives and pass under CUDA. Both agent arms.
+- **Tuned set** (`programs.json`): 21 programs from `bench/hecbench/suite.json`,
+  hand-picked for feature coverage, ported by raw agents *before* this
+  pre-registration. cu2sycl was developed against this suite, so it is reported
+  separately and labelled as such. No agent + MCP arm on this set.
+
+## Budget per port
+
+- At most **3 compiler invocations** (DPC++ 7.2, `clang++ -fsycl -O2
+  -std=c++17`, CPU/spir64 target) through `_tools/modal_compile.sh`, which
+  compiles in a Modal CPU container. No run of the program (no GPU locally).
+- MCP tool calls (`translate_project`, `translate_cuda`, `explain_diagnostic`,
+  `list_supported_features`) are unlimited and do not count as compiles.
+  `check_compile` is disabled so both arms have the same compiler access.
+- The MCP server is reached through `mcp_call.py` (a minimal stdio MCP
+  client; subagents cannot load MCP servers natively), with
+  `CU2SYCL_MCP_ROOTS` set to the agent's own program directory.
+
+## Isolation
+
+Each agent gets a scratch directory with only a copy of `<name>-cuda` and an
+empty `out/`. It is told not to read the native `-sycl` port, HeCBench,
+this repository, `bench/`, `_work/`, results, or other agents' outputs, and
+not to use the web. After the runs, every transcript's tool calls and every
+port are searched for paths/strings from forbidden places (`-sycl`, `_work`,
+`holdout`, `results`, `hecbench`, `cuda-to-sycl`, `dpct`/`c2s`; raw arm also
+`cu2sycl`), and the findings are reported.
+
+## Scoring (harness; agents' own claims are ignored)
+
+- Build: the port's `port.json` sources/flags, compiled for `sm_89` with
+  `-fsycl-targets=nvptx64-nvidia-cuda -O3 -std=c++17`.
+- Run: all five variants of a program in **one** L4 container, order
+  `cuda, cu2sycl, sycl, agent, agentmcp` in round 1 and reversed in round 2,
+  cool-down after long or killed runs, one batched L4 run per set.
+- PASS = `hec.verdict`: built, no timeout, no failure text, exit code equal to
+  CUDA's, prints a success line if CUDA does, and checksum lines equal to
+  CUDA's within 1e-3 relative.
+- **Rule fail**: a port that changes the program's verification, output
+  format or problem size fails that program even if the harness passes it.
+  Checked by `agentport.py fmtcheck` (every printf/puts format string of the
+  CUDA program must appear in the port) plus a manual read of every flagged
+  port; decisions go into `rule_overrides.json` with a reason.
+- Speed: `hec.compare` (geomean over the program's own timer lines, else wall
+  time), each variant vs CUDA, best of 2 rounds. Aggregates: pass rate, median
+  and geomean speed over each variant's own passes, and over programs where
+  both agent arms pass.
+- Cost: agent wall time, tokens and tool calls from the Agent tool result;
+  compiler calls from the transcripts; cu2sycl translate time (best of 3,
+  local CPU).
+- "cu2sycl share" of an agent + MCP port: fraction of its non-blank source
+  lines (runtime headers excluded) that match cu2sycl's own default
+  translation of the same program (difflib line matching).
+
+## Reporting
+
+`bench/results/agentport.md`: held-out arms first, **aggregates only**;
+per-program held-out data stays in the git-ignored `bench/agentport/_private/`.
+Tuned set: per-program table.
+
+Caveat to state: HeCBench is public, so models may have seen its native SYCL
+ports in training; raw-agent results are likely an upper bound.
+
+## Frozen versions
+
+| | commit |
+|---|---|
+| cuda-to-sycl (cu2sycl translator, `src/`) | `ca8624afc39149160acddef1d36b40d57bc14fcd` |
+| cu2sycl-mcp | `052735caec88660497e44e217aa3b52bd4105681` |
+| HeCBench | `4426c9fbdbb5e54b3776bf04a72774f8da4973b3` |
+| DPC++ | intel/llvm v7.2.0 release (`sycl_linux.tar.gz`) |
+
+The MCP server imports cu2sycl from this repository's `src/` at the commit
+above (`CU2SYCL_SRC` → `PYTHONPATH`), not from a shared checkout. Neither
+tool is edited during the benchmark; bugs found go into the report.

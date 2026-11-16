@@ -1,0 +1,23 @@
+{
+ "reverse": 0.73,
+ "heat2d": 0.49,
+ "atomicReduction": 0.51,
+ "stencil3d": 0.49,
+ "overlap": 0.35,
+ "atomicAggregate": 0.56,
+ "shuffle": 0.51,
+ "jacobi": 0.54,
+ "concurrentKernels": 0.47,
+ "bincount": 0.63,
+ "wedford": 0.4,
+ "lfib4": 0.57,
+ "is": 0.7,
+ "qem": 0.59,
+ "histogram": 0.75,
+ "bh": 0.55,
+ "nbnxm": 0.61,
+ "marchingCubes": 0.61,
+ "quicksort": 0.87,
+ "bn": 1.31,
+ "keccaktreehash": 0.57
+}

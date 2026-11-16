@@ -1,0 +1,149 @@
+{
+ "bn": {
+  "wall_s": 359.9,
+  "tokens": 80334,
+  "tool_calls": 10,
+  "compiles": 1,
+  "last_compile_ok": "yes"
+ },
+ "nbnxm": {
+  "wall_s": 368.3,
+  "tokens": 94765,
+  "tool_calls": 8,
+  "compiles": 1,
+  "last_compile_ok": "yes"
+ },
+ "bh": {
+  "wall_s": 374.9,
+  "tokens": 93533,
+  "tool_calls": 7,
+  "compiles": 1,
+  "last_compile_ok": "yes"
+ },
+ "marchingCubes": {
+  "wall_s": 397.3,
+  "tokens": 89218,
+  "tool_calls": 8,
+  "compiles": 1,
+  "last_compile_ok": "yes"
+ },
+ "quicksort": {
+  "wall_s": 407.1,
+  "tokens": 94041,
+  "tool_calls": 16,
+  "compiles": 1,
+  "last_compile_ok": "yes"
+ },
+ "histogram": {
+  "wall_s": 411.4,
+  "tokens": 98747,
+  "tool_calls": 20,
+  "compiles": 1,
+  "last_compile_ok": "yes"
+ },
+ "concurrentKernels": {
+  "wall_s": 70.3,
+  "tokens": 63059,
+  "tool_calls": 4,
+  "compiles": 1,
+  "last_compile_ok": "yes"
+ },
+ "jacobi": {
+  "wall_s": 97.3,
+  "tokens": 65773,
+  "tool_calls": 4,
+  "compiles": 1,
+  "last_compile_ok": "yes"
+ },
+ "wedford": {
+  "wall_s": 100.0,
+  "tokens": 65550,
+  "tool_calls": 6,
+  "compiles": 1,
+  "last_compile_ok": "yes"
+ },
+ "lfib4": {
+  "wall_s": 106.1,
+  "tokens": 67932,
+  "tool_calls": 5,
+  "compiles": 1,
+  "last_compile_ok": "yes"
+ },
+ "bincount": {
+  "wall_s": 144.7,
+  "tokens": 72472,
+  "tool_calls": 10,
+  "compiles": 1,
+  "last_compile_ok": "yes"
+ },
+ "keccaktreehash": {
+  "wall_s": 610.4,
+  "tokens": 102120,
+  "tool_calls": 26,
+  "compiles": 2,
+  "last_compile_ok": "yes"
+ },
+ "reverse": {
+  "wall_s": 64.2,
+  "tokens": 59501,
+  "tool_calls": 4,
+  "compiles": 1,
+  "last_compile_ok": "yes"
+ },
+ "qem": {
+  "wall_s": 187.5,
+  "tokens": 84235,
+  "tool_calls": 7,
+  "compiles": 1,
+  "last_compile_ok": "yes"
+ },
+ "overlap": {
+  "wall_s": 92.9,
+  "tokens": 62843,
+  "tool_calls": 4,
+  "compiles": 1,
+  "last_compile_ok": "yes"
+ },
+ "atomicReduction": {
+  "wall_s": 101.6,
+  "tokens": 64487,
+  "tool_calls": 4,
+  "compiles": 1,
+  "last_compile_ok": "yes"
+ },
+ "heat2d": {
+  "wall_s": 101.7,
+  "tokens": 63767,
+  "tool_calls": 6,
+  "compiles": 1,
+  "last_compile_ok": "yes"
+ },
+ "shuffle": {
+  "wall_s": 108.2,
+  "tokens": 68545,
+  "tool_calls": 5,
+  "compiles": 1,
+  "last_compile_ok": "yes"
+ },
+ "atomicAggregate": {
+  "wall_s": 109.0,
+  "tokens": 63405,
+  "tool_calls": 7,
+  "compiles": 1,
+  "last_compile_ok": "yes"
+ },
+ "is": {
+  "wall_s": 237.0,
+  "tokens": 92736,
+  "tool_calls": 14,
+  "compiles": 1,
+  "last_compile_ok": "yes"
+ },
+ "stencil3d": {
+  "wall_s": 126.7,
+  "tokens": 73892,
+  "tool_calls": 7,
+  "compiles": 1,
+  "last_compile_ok": "yes"
+ }
+}
