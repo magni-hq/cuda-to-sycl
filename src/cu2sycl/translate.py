@@ -2201,7 +2201,7 @@ class FileTranslator:
             lb = self._launch_bounds_ref(ln, kname, callee)
             if ln.targs is not None:
                 callee += "<" + ", ".join(t.strip() for t in ln.targs) + ">"
-            attr = f" [[sycl::reqd_sub_group_size({sg})]]" if sg and not lb else ""
+            attr = f" [[sycl::reqd_sub_group_size({sg})]]" if sg else ""
             lam_open, lam_close = "[=]", "}"
             if lb:
                 # __launch_bounds__: the kernel functor carries .maxntid / .minnctapersm

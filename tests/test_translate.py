@@ -142,9 +142,10 @@ def test_launch_bounds_with_subgroup_kernel():
     t = T("__global__ void __launch_bounds__(128, 4) w(int *a) {\n"
           "  a[threadIdx.x] = __shfl_xor_sync(0xffffffff, a[threadIdx.x], 1);\n}\n"
           "void h(int *a) { w<<<1, 128>>>(a); }\n")
-    m = re.search(r"cu2sycl::bounded<1, w_lb_\(\)\.nt, w_lb_\(\)\.mb, (\d+)>\(\[=\]\(sycl::nd_item<1> item\) \{", t.text)
+    m = re.search(r"cu2sycl::bounded<1, w_lb_\(\)\.nt, w_lb_\(\)\.mb, (\d+)>\(\[=\]\(sycl::nd_item<1> item\)", t.text)
     assert m and int(m.group(1)) == 32
-    assert "reqd_sub_group_size" not in t.text
+    # kept on the lambda too: small bounds launch the lambda itself
+    assert "(sycl::nd_item<1> item) [[sycl::reqd_sub_group_size(32)]] {" in t.text
 
 
 def test_forceinline_and_inline():

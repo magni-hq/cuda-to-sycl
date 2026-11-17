@@ -867,8 +867,17 @@ struct bounded_kernel<D, NT, 0, SG, F> {
   void operator()(sycl::nd_item<D> it) const { [[clang::always_inline]] f(it); }
   auto get(sycl::ext::oneapi::experimental::properties_tag) const { return detail::bounds_props<NT, SG>(); }
 };
+// Only bounds that can change code generation get the functor: ptxas's own
+// cap is 255 registers, and 65536 / (NT * max(MB, 1)) is below that only from
+// 257 threads per SM.  The wrapper is not free (flashinfer's prefill kernel,
+// 128 threads: 13% slower as a functor member than as the SYCL kernel lambda).
 template <int D, std::size_t NT, int MB = 0, int SG = 0, class F>
-inline bounded_kernel<D, NT, (MB > 0 ? MB : 0), SG, F> bounded(F f) { return {f}; }
+inline auto bounded(F f) {
+  if constexpr (NT * std::size_t(MB > 1 ? MB : 1) > 256)
+    return bounded_kernel<D, NT, (MB > 0 ? MB : 0), SG, F>{f};
+  else
+    return f;
+}
 #else
 template <int D, std::size_t NT, int MB = 0, int SG = 0, class F>
 inline F bounded(F f) { return f; }
