@@ -201,6 +201,7 @@ class FileTranslator:
             self._signature(fn)
             if fn.body:
                 self.covered_bodies.append(fn.body)
+                self._dependent_template_kw(fn)
                 if fn.is_device_code:
                     self._device_body(fn)
                 else:
@@ -337,6 +338,7 @@ class FileTranslator:
                     rw.replace(a, name_p, lambda r, a=a, name_p=name_p: f"cu2sycl::arg_t<{r(a, name_p).strip()}>")
         if not fn.is_device_code:
             return
+        self._builtin_default_args(fn)
         imps = self.proj.implicit_of(fn.name)
         if not imps:
             return
@@ -354,6 +356,77 @@ class FileTranslator:
                 rw.insert_before(params[k][0], ", ".join(decls) + ", ")
             else:
                 rw.insert_before(fn.rparen, ", " + ", ".join(decls))
+
+    def _trailing_return_type(self, p: int) -> bool:
+        """p follows the '->' of a trailing return type ('[&](...) -> T {',
+        'auto f(...) -> T'), not a member access."""
+        f = self.f
+        return f.t(p - 1) == "->" and f.t(p - 2) in (")", "mutable", "noexcept", "const") \
+            and f.t(p) in TYPE_MAP
+
+    def _dependent_template_kw(self, fn: Function) -> None:
+        """'C<T>::f<N>(x)' in a template, C<T> dependent on its parameters:
+        nvcc's front end accepts the member template call without the
+        'template' keyword that C++ requires ('C<T>::template f<N>(x)'), clang
+        (DPC++) rejects it.  The keyword is inserted."""
+        if not fn.tparams:
+            return
+        f = self.f
+        tnames = {tp.name for tp in fn.tparams}
+        lb, rb = fn.body
+        for p in range(lb + 1, rb):
+            if f.t(p) != "::" or f.t(p - 1) != ">" or not f.is_ident(p + 1) or f.t(p + 2) != "<":
+                continue
+            if f.t(p + 1) == "template":
+                continue
+            # the qualifier's template argument list: back to its '<'
+            depth, q = 0, p - 1
+            while q > lb:
+                s = f.t(q)
+                if s in (")", "]") and q in f.match:
+                    q = f.match[q] - 1
+                    continue
+                if s == ">":
+                    depth += 1
+                elif s == ">>":
+                    depth += 2
+                elif s == "<":
+                    depth -= 1
+                    if depth == 0:
+                        break
+                elif s in (";", "{", "}"):
+                    q = lb
+                    break
+                q -= 1
+            if q <= lb or not f.is_ident(q - 1):
+                continue
+            if not any(f.t(x) in tnames for x in range(q + 1, p - 1)):
+                continue
+            end = f.skip_angles(p + 2)
+            if f.t(end - 1) in (">", ">>") and f.t(end) == "(":
+                self.rw.insert_before(p + 1, "template ")
+
+    def _builtin_default_args(self, fn: Function) -> None:
+        """'const uint32_t tx = threadIdx.x' in a device function's parameter
+        list: a default argument cannot name the function's nd_item parameter,
+        so it reads the calling work-item's index through the free-function
+        query (evaluated at the call site, in the caller's work-item, like the
+        CUDA builtin)."""
+        f = self.f
+        d = self.proj.dims.get(fn.name, 3)
+        ctx = None
+        for a, b in fn.param_ranges():
+            eq = next((x for x in range(a, b) if f.t(x) == "=" and not f.in_brackets(x, a, b)), None)
+            if eq is None:
+                continue
+            for p in range(eq + 1, b):
+                s = f.t(p)
+                if s in INDEX_BUILTINS and f.t(p + 1) == "." and f.t(p + 2) in COMPONENT \
+                        and f.t(p - 1) not in (".", "->", "::"):
+                    if ctx is None:
+                        ctx = Ctx(fn, device=True, dims=d,
+                                  item=f"sycl::ext::oneapi::this_work_item::get_nd_item<{d}>()")
+                    self.rw.replace(p, p + 3, self._index(ctx, s, f.t(p + 2)))
 
     def _fnptr_decls(self) -> None:
         """Function-pointer declarators in this file whose pointees take
@@ -598,7 +671,13 @@ class FileTranslator:
         for sd in sds:
             if sd.is_extern:
                 vol = "volatile " if sd.is_volatile else ""
-                out.append(f"{vol}{sd.type_text}* {sd.name} = reinterpret_cast<{vol}{sd.type_text}*>(dyn_smem);")
+                inner = "".join(f"[{d}]" for d in sd.dims[1:])
+                if inner:
+                    # 'extern __shared__ T a[][N];': a pointer to rows of N
+                    out.append(f"{vol}{sd.type_text} (*{sd.name}){inner} = "
+                               f"reinterpret_cast<{vol}{sd.type_text} (*){inner}>(dyn_smem);")
+                else:
+                    out.append(f"{vol}{sd.type_text}* {sd.name} = reinterpret_cast<{vol}{sd.type_text}*>(dyn_smem);")
             elif sd.key in self.proj.hoisted:
                 continue
             else:
@@ -761,6 +840,12 @@ class FileTranslator:
             return p + 1
         if proj.is_cub_block(f, p):
             self._cub_ctor(ctx, p)
+            return p + 1
+        if s in TYPE_MAP and f.t(p + 1) == "::" and f.t(p + 2) in TYPE_MAP and f.t(p - 1) != "::":
+            rw.replace(p, p + 2, "")
+            return p + 2
+        if self._trailing_return_type(p) and s in TYPE_MAP:
+            rw.replace(p, p + 1, self._type_text(p, s))
             return p + 1
         if f.t(p - 1) in (".", "->") or (f.t(p - 1) == "::" and f.t(p - 2) not in ("",)):
             return p + 1
@@ -1136,8 +1221,13 @@ class FileTranslator:
         s = f.t(p)
         if not f.is_ident(p):
             return p + 1
-        if f.t(p - 1) in (".", "->"):
+        if f.t(p - 1) in (".", "->") and not self._trailing_return_type(p):
             return p + 1
+        if s in TYPE_MAP and f.t(p + 1) == "::" and f.t(p + 2) in TYPE_MAP:
+            # 'cudaStreamCaptureStatus::cudaStreamCaptureStatusActive': the
+            # enumerator's own mapping is the value; the enum type is not a scope
+            rw.replace(p, p + 2, "")
+            return p + 2
         if s in TYPE_MAP:
             rw.replace(p, p + 1, self._type_text(p, s))
             return p + 1
@@ -1243,6 +1333,10 @@ class FileTranslator:
             # estimate from the block size and dynamic shared memory; the kernel
             # itself (its registers / static shared memory) is not inspected
             return (lambda r: f"cu2sycl::occupancy_max_active_blocks({A(r, 0)}, {A(r, 2)}, {A(r, 3)})"), True
+        if name == "cudaOccupancyMaxPotentialClusterSize" and n >= 3:
+            # thread-block clusters are not translated: every launch has clusters
+            # of one block (the size the CUDA API reports for a non-cluster launch)
+            return (lambda r: f"cu2sycl::occupancy_max_potential_cluster_size({A(r, 0)}, {A(r, 1)}, {A(r, 2)})"), True
         if name == "cudaLaunchKernel" and n >= 4:
             # 'func' is a kernel's host launch stub (kernel_ptrs.py), found by its address
             return (lambda r: f"cu2sycl::launch_kernel({A(r, 0)}, {A(r, 1)}, {A(r, 2)}, {A(r, 3)}, "
@@ -1886,7 +1980,7 @@ class FileTranslator:
         if not m:
             return full
         head, body = m.group(1), m.group(2)
-        if not re.search(r"\b(cuda\w+|CUDA_SUCCESS|CUresult|CUdevice|cuGetError\w+|threadIdx|blockIdx|blockDim|gridDim|__syncthreads|__shfl\w*|atomic\w+|warpSize|__global__|__device__|__host__|__forceinline__|__align__|__launch_bounds__)\b", body):
+        if not re.search(r"\b(cuda\w+|CUDA_SUCCESS|CUresult|CUdevice|cuGetError\w+|threadIdx|blockIdx|blockDim|gridDim|__syncthreads|__shfl\w*|__ld\w+|__trap|__brkpt|atomic\w+|warpSize|__global__|__device__|__host__|__forceinline__|__align__|__launch_bounds__)\b", body):
             return full
         return head + translate_fragment(body, self.proj)
 
@@ -2014,7 +2108,8 @@ def translate_fragment(text: str, proj: Project) -> str:
     ctx_h = Ctx(None, device=False)
     p = 0
     has_device = any(f.t(x) in INDEX_BUILTINS or f.t(x) in GROUP_FUNCS or f.t(x) in WARP_FUNCS
-                     or f.t(x) in ATOMICS for x in range(len(f.sig)))
+                     or f.t(x) in ATOMICS or f.t(x).startswith("__ld")
+                     or f.t(x) in ("__trap", "__brkpt") for x in range(len(f.sig)))
     while p < len(f.sig):
         s = f.t(p)
         if s in ("__device__", "__host__", "__global__", "__forceinline__", "__noinline__"):

@@ -667,8 +667,23 @@ def _shared_decl(f: SourceFile, fn: Function, p: int) -> list[SharedDecl]:
 
 
 def _strip_align(t: str) -> str:
+    """Drop '__align__(...)' / 'alignas(...)', whose argument may itself hold
+    parentheses ('__align__(sizeof(float))')."""
     import re
-    return re.sub(r"(__align__|alignas)\s*\(\s*[^)]*\)\s*", "", t).strip()
+    while True:
+        m = re.search(r"\b(__align__|alignas)\s*\(", t)
+        if not m:
+            return t.strip()
+        depth, j = 0, m.end() - 1
+        while j < len(t):
+            depth += {"(": 1, ")": -1}.get(t[j], 0)
+            if depth == 0:
+                break
+            j += 1
+        k = j + 1
+        while k < len(t) and t[k] in " \t":
+            k += 1
+        t = t[:m.start()] + t[k:]
 
 
 def _launch(f: SourceFile, fn: Function, p: int) -> Launch | None:

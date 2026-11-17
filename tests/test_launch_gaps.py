@@ -1,0 +1,84 @@
+"""Kernel addresses taken inside macros, __ldg in macro bodies, builtins in
+default arguments."""
+from __future__ import annotations
+
+from conftest import translate as T
+from test_translate import code_only
+
+
+def test_kernel_address_inside_function_like_macro():
+    src = ("typedef void (*fp_kernel)(const float*, float*, int);\n"
+           "template <bool A, int M> __global__ void __launch_bounds__(128) k(const float* a, float* c, int n) {\n"
+           "  int i = blockIdx.x * blockDim.x + threadIdx.x; if (i < n) c[i] = a[i] * M; }\n"
+           "fp_kernel pick(int m, int bit) {\n"
+           "#define SELECT(M) \\\n  if (m == M) { if (bit == 4) return k<true, M>; }\n"
+           "  SELECT(1);\n  SELECT(2);\n  return NULL;\n}\n"
+           "void run(const float* a, float* c, int n, int m) {\n"
+           "  fp_kernel kern = pick(m, 4);\n  kern<<<1, 128>>>(a, c, n);\n}\n")
+    code = code_only(T(src).text)
+    assert "return k_ptr_<true, 1>;" in code and "return k_ptr_<true, 2>;" in code
+    assert "void k_ptr_(const float* a, float* c, int n) {" in code
+
+
+def test_macro_selection_for_kernel_addresses():
+    from cu2sycl.macros import _uses_kernel_as_value, kernel_names
+    ks = kernel_names({"a.cu": "template <int N> __global__ void kk(int) {}\n__global__ void k2(int);\n"})
+    assert ks == {"kk", "k2"}
+    assert not _uses_kernel_as_value("kk<4><<<1, 1>>>(x)", ks)
+    assert not _uses_kernel_as_value("k2(x)", ks)
+    assert _uses_kernel_as_value("return kk<4>;", ks)
+    assert _uses_kernel_as_value("table[i] = k2", ks)
+
+
+def test_ldg_in_macro_body_is_translated():
+    src = ("#define LDG(arg) __ldg(arg)\n"
+           "struct H { unsigned short x; };\n"
+           "__global__ void k(const H* p, H* o) { o[threadIdx.x] = LDG(p + threadIdx.x); }\n")
+    code = T(src).text
+    assert "#define LDG(arg) cu2sycl::ldg(arg)" in code
+
+
+def test_index_builtin_in_default_argument_uses_free_query():
+    src = ("template <int V> __device__ __forceinline__ void put(float* s, const unsigned tx = threadIdx.x,\n"
+           "    const unsigned ty = threadIdx.y) { s[ty * V + tx] = 1.f; __syncthreads(); }\n"
+           "__global__ void k(float* s) { put<4>(s); }\n"
+           "void run(float* s) { k<<<dim3(1), dim3(4, 4)>>>(s); }\n")
+    code = code_only(T(src).text)
+    assert "const unsigned tx = unsigned(sycl::ext::oneapi::this_work_item::get_nd_item<2>().get_local_id(1))" in code
+    assert "threadIdx" not in code
+    assert "put<4>(s, item);" in code
+
+
+def test_dependent_member_template_call_gets_template_keyword():
+    src = ("template <typename A, typename B> struct vc {\n"
+           "  template <int N> static void cast(float* d, const float* s) { d[0] = s[N]; } };\n"
+           "template <typename S, typename T, int N> __device__ void cf(float* d, const float* s) {\n"
+           "  vc<T, S>::cast<N>(d, s);\n  vc<T, S>::template cast<N>(d, s);\n}\n")
+    code = code_only(T(src).text)
+    assert code.count("vc<T, S>::template cast<N>(d, s);") == 2
+
+
+def test_two_dimensional_extern_shared_array():
+    src = ("#define W 16\n__global__ void k(int* p) { extern __shared__ int rows[][W];\n"
+           "  rows[1][threadIdx.x] = 1; p[0] = rows[1][2]; }\n")
+    code = code_only(T(src).text)
+    assert "int (*rows)[W] = reinterpret_cast<int (*)[W]>(dyn_smem);" in code
+
+
+def test_lambda_trailing_return_type_and_scoped_enumerator():
+    src = ("__global__ void k(int* p) { p[0] = 1; }\n"
+           "cudaError_t run(int* p, cudaStream_t st) {\n"
+           "  auto go = [&](auto kernel) -> cudaError_t { kernel<<<1, 32, 0, st>>>(p); return cudaSuccess; };\n"
+           "  cudaStreamCaptureStatus s;\n  cudaStreamIsCapturing(st, &s);\n"
+           "  if (s == cudaStreamCaptureStatus::cudaStreamCaptureStatusActive) return cudaSuccess;\n"
+           "  return go(k);\n}\n")
+    code = code_only(T(src).text)
+    assert "-> cudaError_t" not in code and "::1" not in code
+    assert "if (s == 1)" in code
+
+
+def test_align_with_nested_parentheses_in_extern_shared():
+    src = ("__global__ void k(float* p) { extern __shared__ __align__(sizeof(float)) char raw[];\n"
+           "  float* b = reinterpret_cast<float*>(raw); b[threadIdx.x] = 1.f; p[0] = b[0]; }\n")
+    code = code_only(T(src).text)
+    assert "char* raw = reinterpret_cast<char*>(dyn_smem);" in code
