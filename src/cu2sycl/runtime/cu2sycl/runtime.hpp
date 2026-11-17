@@ -1246,14 +1246,62 @@ inline unsigned int atomic_dec(unsigned int *p, unsigned int limit) {
 // --- warp (sub-group) operations with exact CUDA semantics -----------------
 // SYCL leaves out-of-range shifts unspecified; CUDA returns the caller's own
 // value.  `width` partitions the warp into independent segments like CUDA.
+#if defined(__SYCL_DEVICE_ONLY__) && defined(__NVPTX__)
+// On NVIDIA the PTX shuffle is CUDA's: its clamp/segment operand
+// ((32 - width) << 8 | clamp) gives the out-of-range and width semantics with
+// no extra instructions.  DPC++ issues the same instruction for its sub-group
+// shifts (full member mask, lanes = sub-group ids), minus the segment operand.
+namespace detail {
+enum { shfl_idx, shfl_down_, shfl_up_, shfl_bfly };
+template <int M>
+inline unsigned ptx_shfl32(unsigned v, unsigned b, unsigned c) {
+  unsigned r;
+  if constexpr (M == shfl_idx)
+    asm volatile("shfl.sync.idx.b32 %0, %1, %2, %3, -1;" : "=r"(r) : "r"(v), "r"(b), "r"(c));
+  else if constexpr (M == shfl_down_)
+    asm volatile("shfl.sync.down.b32 %0, %1, %2, %3, -1;" : "=r"(r) : "r"(v), "r"(b), "r"(c));
+  else if constexpr (M == shfl_up_)
+    asm volatile("shfl.sync.up.b32 %0, %1, %2, %3, -1;" : "=r"(r) : "r"(v), "r"(b), "r"(c));
+  else
+    asm volatile("shfl.sync.bfly.b32 %0, %1, %2, %3, -1;" : "=r"(r) : "r"(v), "r"(b), "r"(c));
+  return r;
+}
+template <int M, class T>
+inline T ptx_shfl(T v, unsigned b, int width) {
+  const unsigned c = ((32u - (unsigned)width) << 8) | (M == shfl_up_ ? 0u : 0x1fu);
+  if constexpr (sizeof(T) == 4) {
+    return sycl::bit_cast<T>(ptx_shfl32<M>(sycl::bit_cast<unsigned>(v), b, c));
+  } else {
+    constexpr int W = (sizeof(T) + 3) / 4;
+    unsigned w[W] = {};
+    __builtin_memcpy(w, &v, sizeof(T));
+#pragma unroll
+    for (int i = 0; i < W; ++i) w[i] = ptx_shfl32<M>(w[i], b, c);
+    T r;
+    __builtin_memcpy(&r, w, sizeof(T));
+    return r;
+  }
+}
+template <class T>
+inline constexpr bool ptx_shfl_ok = std::is_trivially_copyable_v<T> && sizeof(T) <= 16;
+}  // namespace detail
+#define CU2SYCL_PTX_SHFL(MODE, B)                                                   \
+  if constexpr (detail::ptx_shfl_ok<T>) {                                           \
+    if (sg.get_max_local_range()[0] == 32) return detail::ptx_shfl<MODE>(v, B, width); \
+  }
+#else
+#define CU2SYCL_PTX_SHFL(MODE, B)
+#endif
 template <class T>
 inline T shfl(sycl::sub_group sg, T v, int src, int width = 32) {
+  CU2SYCL_PTX_SHFL(detail::shfl_idx, (unsigned)src)
   unsigned lane = sg.get_local_linear_id();
   unsigned base = lane & ~(unsigned)(width - 1);
   return sycl::select_from_group(sg, v, base + ((unsigned)src & (unsigned)(width - 1)));
 }
 template <class T>
 inline T shfl_down(sycl::sub_group sg, T v, unsigned d, int width = 32) {
+  CU2SYCL_PTX_SHFL(detail::shfl_down_, d)
   unsigned lane = sg.get_local_linear_id();
   T r = sycl::shift_group_left(sg, v, d);
   if (width == 32) return (lane + d < 32u) ? r : v;
@@ -1262,6 +1310,7 @@ inline T shfl_down(sycl::sub_group sg, T v, unsigned d, int width = 32) {
 }
 template <class T>
 inline T shfl_up(sycl::sub_group sg, T v, unsigned d, int width = 32) {
+  CU2SYCL_PTX_SHFL(detail::shfl_up_, d)
   unsigned lane = sg.get_local_linear_id();
   T r = sycl::shift_group_right(sg, v, d);
   unsigned seg = lane & (unsigned)(width - 1);
@@ -1269,6 +1318,7 @@ inline T shfl_up(sycl::sub_group sg, T v, unsigned d, int width = 32) {
 }
 template <class T>
 inline T shfl_xor(sycl::sub_group sg, T v, unsigned m, int width = 32) {
+  CU2SYCL_PTX_SHFL(detail::shfl_bfly, m)
   if (width == 32) return sycl::permute_group_by_xor(sg, v, m);
   unsigned lane = sg.get_local_linear_id();
   unsigned dst = lane ^ m;
@@ -1276,6 +1326,7 @@ inline T shfl_xor(sycl::sub_group sg, T v, unsigned m, int width = 32) {
   if (dst >= base + (unsigned)width) dst = lane;
   return sycl::select_from_group(sg, v, dst);
 }
+#undef CU2SYCL_PTX_SHFL
 inline unsigned int ballot(sycl::sub_group sg, bool p) {
   unsigned lane = sg.get_local_linear_id();
   return sycl::reduce_over_group(sg, p ? (1u << lane) : 0u, sycl::bit_or<unsigned int>());
