@@ -82,6 +82,13 @@ int main() {
       }
     }
   }
+  // nvcc's version macros select CUDA-11+ code paths in headers
+#if defined(__CUDACC_VER_MAJOR__) && (__CUDACC_VER_MAJOR__ >= 11)
+  const bool modern_nvcc = true;
+#else
+  const bool modern_nvcc = false;
+#endif
+  if (!modern_nvcc) bad++;
   int cluster = 0;
   cudaLaunchConfig_t cfg = {};
   cfg.gridDim = dim3(8);

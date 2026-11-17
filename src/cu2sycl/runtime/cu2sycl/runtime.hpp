@@ -59,6 +59,17 @@
 #ifndef CUDA_VERSION
 #define CUDA_VERSION CUDART_VERSION
 #endif
+// nvcc's own version, which feature tests in CUDA headers use
+// ('#if __CUDACC_VER_MAJOR__ >= 11' around mma / bf16 paths): the same release
+#ifndef __CUDACC_VER_MAJOR__
+#define __CUDACC_VER_MAJOR__ (CUDART_VERSION / 1000)
+#endif
+#ifndef __CUDACC_VER_MINOR__
+#define __CUDACC_VER_MINOR__ (CUDART_VERSION % 1000 / 10)
+#endif
+#ifndef __CUDACC_VER_BUILD__
+#define __CUDACC_VER_BUILD__ 0
+#endif
 
 namespace cu2sycl {
 

@@ -1994,7 +1994,8 @@ class FileTranslator:
                     self.diags.warn(self.f, -1, "VERSION-GUARD",
                                     f"'{st.strip()}' tests the CUDA version: CUDART_VERSION and CUDA_VERSION are "
                                     "12000 in the SYCL build (cu2sycl/runtime.hpp, override with -D), "
-                                    "__CUDACC_VER_* are undefined; check that the selected branch does not rely "
+                                    "__CUDACC_VER_MAJOR__/MINOR__ follow it (12.0); check that the selected branch "
+                                    "does not rely "
                                     "on CUDA-only builtins")
                 elif re.match(r"#\s*define\b", st):
                     full = fold_pow_text(self._macro(full))
