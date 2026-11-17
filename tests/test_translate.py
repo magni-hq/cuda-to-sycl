@@ -2749,3 +2749,15 @@ def test_alias_macro_inside_another_macro_body_is_spelled_out():
     out = code_only(T(src).text)
     assert not re.search(r"\bHD\b", out), out
     assert "add(" in out
+
+
+def test_runtime_bound_loop_annotated_by_pragma_macro_gets_no_second_unroll():
+    src = ('#define MY_UNROLL _Pragma("unroll")\n'
+           "__global__ void k(float *o, int n) {\n"
+           "  MY_UNROLL\n"
+           "  for (int i = 0; i < n; ++i) {\n"
+           "    o[i] = 1.f;\n"
+           "  }\n"
+           "}\n")
+    out = code_only(T(src).text)
+    assert "#pragma unroll" not in out, out

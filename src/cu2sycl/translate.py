@@ -1293,8 +1293,9 @@ class FileTranslator:
             if f.t(p) != "for" or f.t(p + 1) != "(" or p in getattr(self, "_unrolled", ()):
                 continue
             gap = f.text[f.tok(p - 1).end:f.tok(p).start]
-            if "\n" not in gap or re.search(r"^[ \t]*#[ \t]*pragma", gap, re.M):
-                continue
+            if "\n" not in gap or re.search(r"^[ \t]*#[ \t]*pragma", gap, re.M) or \
+                    f.t(p - 1) in self._pragma_macros():
+                continue                          # annotated (also through a pragma macro)
             lp, rp = p + 1, f.close_of(p + 1)
             semis = [x for x in range(lp + 1, rp) if f.t(x) == ";" and not f.in_brackets(x, lp + 1, rp)]
             if len(semis) != 2:
