@@ -831,6 +831,79 @@ inline cublasStatus_t cublasHgemm(cublasHandle_t h, cublasOperation_t ta, cublas
   return cublasGemmEx(h, ta, tb, m, n, k, alpha, A, CUDA_R_16F, lda, B, CUDA_R_16F, ldb, beta, C, CUDA_R_16F,
                       ldc, CUBLAS_COMPUTE_16F);
 }
+inline cublasStatus_t cublasHgemmStridedBatched(cublasHandle_t h, cublasOperation_t ta, cublasOperation_t tb,
+                                                int m, int n, int k, const sycl::half *alpha, const sycl::half *A,
+                                                int lda, long long strideA, const sycl::half *B, int ldb,
+                                                long long strideB, const sycl::half *beta, sycl::half *C, int ldc,
+                                                long long strideC, int batchCount) {
+  return cublasGemmStridedBatchedEx(h, ta, tb, m, n, k, alpha, A, CUDA_R_16F, lda, strideA, B, CUDA_R_16F, ldb,
+                                    strideB, beta, C, CUDA_R_16F, ldc, strideC, batchCount, CUBLAS_COMPUTE_16F);
+}
+inline cublasStatus_t cublasHgemmBatched(cublasHandle_t h, cublasOperation_t ta, cublasOperation_t tb, int m,
+                                         int n, int k, const sycl::half *alpha, const sycl::half *const Aarray[],
+                                         int lda, const sycl::half *const Barray[], int ldb, const sycl::half *beta,
+                                         sycl::half *const Carray[], int ldc, int batchCount) {
+  return cublasGemmBatchedEx(h, ta, tb, m, n, k, alpha, (const void *const *)Aarray, CUDA_R_16F, lda,
+                             (const void *const *)Barray, CUDA_R_16F, ldb, beta, (void *const *)Carray,
+                             CUDA_R_16F, ldc, batchCount, CUBLAS_COMPUTE_16F);
+}
+
+// ---------------------------------------------------------------------------
+// cublas{Set,Get}{Matrix,Vector}[Async]: column-major strided copies between
+// host and device memory (the synchronous forms finish before returning)
+// ---------------------------------------------------------------------------
+namespace cu2sycl::blas::detail {
+inline cublasStatus_t copy2d(sycl::queue &q, int rows, int cols, int elemSize, const void *src, int lds,
+                             void *dst, int ldd, bool wait) {
+  if (rows < 0 || cols < 0 || elemSize <= 0 || lds < rows || ldd < rows) return CUBLAS_STATUS_INVALID_VALUE;
+  if (rows == 0 || cols == 0) return CUBLAS_STATUS_SUCCESS;
+  try {
+    const std::size_t w = (std::size_t)rows * elemSize;
+    if (lds == rows && ldd == rows) {
+      q.memcpy(dst, src, w * cols);
+    } else {
+      for (int c = 0; c < cols; ++c)
+        q.memcpy((char *)dst + (std::size_t)c * ldd * elemSize, (const char *)src + (std::size_t)c * lds * elemSize,
+                 w);
+    }
+    if (wait) q.wait_and_throw();
+  } catch (const sycl::exception &) {
+    return CUBLAS_STATUS_MAPPING_ERROR;
+  }
+  return CUBLAS_STATUS_SUCCESS;
+}
+}  // namespace cu2sycl::blas::detail
+inline cublasStatus_t cublasSetMatrix(int rows, int cols, int elemSize, const void *A, int lda, void *B, int ldb) {
+  return cu2sycl::blas::detail::copy2d(cu2sycl::default_queue(), rows, cols, elemSize, A, lda, B, ldb, true);
+}
+inline cublasStatus_t cublasGetMatrix(int rows, int cols, int elemSize, const void *A, int lda, void *B, int ldb) {
+  return cu2sycl::blas::detail::copy2d(cu2sycl::default_queue(), rows, cols, elemSize, A, lda, B, ldb, true);
+}
+inline cublasStatus_t cublasSetMatrixAsync(int rows, int cols, int elemSize, const void *A, int lda, void *B,
+                                           int ldb, sycl::queue *stream) {
+  return cu2sycl::blas::detail::copy2d(cu2sycl::stream(stream), rows, cols, elemSize, A, lda, B, ldb, false);
+}
+inline cublasStatus_t cublasGetMatrixAsync(int rows, int cols, int elemSize, const void *A, int lda, void *B,
+                                           int ldb, sycl::queue *stream) {
+  return cu2sycl::blas::detail::copy2d(cu2sycl::stream(stream), rows, cols, elemSize, A, lda, B, ldb, false);
+}
+// vectors: element stride incx / incy (a 1 x n matrix with leading dimension inc)
+inline cublasStatus_t cublasSetVector(int n, int elemSize, const void *x, int incx, void *y, int incy) {
+  if (incx <= 0 || incy <= 0) return CUBLAS_STATUS_INVALID_VALUE;
+  return cu2sycl::blas::detail::copy2d(cu2sycl::default_queue(), 1, n, elemSize, x, incx, y, incy, true);
+}
+inline cublasStatus_t cublasGetVector(int n, int elemSize, const void *x, int incx, void *y, int incy) {
+  return cublasSetVector(n, elemSize, x, incx, y, incy);
+}
+inline cublasStatus_t cublasSetVectorAsync(int n, int elemSize, const void *x, int incx, void *y, int incy,
+                                           sycl::queue *stream) {
+  if (incx <= 0 || incy <= 0) return CUBLAS_STATUS_INVALID_VALUE;
+  return cu2sycl::blas::detail::copy2d(cu2sycl::stream(stream), 1, n, elemSize, x, incx, y, incy, false);
+}
+inline cublasStatus_t cublasGetVectorAsync(int n, int elemSize, const void *x, int incx, void *y, int incy,
+                                           sycl::queue *stream) {
+  return cublasSetVectorAsync(n, elemSize, x, incx, y, incy, stream);
+}
 
 // ---------------------------------------------------------------------------
 // TRSM (batched, float): op(A) X = alpha B (left) or X op(A) = alpha B (right);

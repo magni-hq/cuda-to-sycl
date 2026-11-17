@@ -374,16 +374,27 @@ def _substitute(m: Macro, args: list[str]) -> str:
 
 
 def expand_text(text: str, macros: dict[str, Macro], sel: set[str], depth: int = 0,
-                active: frozenset = frozenset()) -> str:
+                active: frozenset = frozenset(), in_defines: frozenset = frozenset()) -> str:
+    """in_defines: object-like aliases also expanded inside other #define bodies
+    ('#define CHECK(x) if ((x) != gpuSuccess) ...')."""
     if depth > 32 or not any(n in text for n in sel):
         return text
     toks = [t for t in tokenize(text) if t.kind is not K.EOF]
     out: list[str] = []
     i = 0
     changed = False
+    directive, seen = None, 0          # current directive and identifiers seen on its line
     while i < len(toks):
         t = toks[i]
-        if t.kind is K.IDENT and t.text in sel and t.text not in active and not t.in_pp:
+        if not t.in_pp:
+            directive, seen = None, 0
+        elif t.kind is K.IDENT:
+            if directive is None:
+                directive = t.text
+            else:
+                seen += 1
+        body_of_define = t.in_pp and directive == "define" and seen > 1 and t.text in in_defines
+        if t.kind is K.IDENT and t.text in sel and t.text not in active and (not t.in_pp or body_of_define):
             m = macros[t.text]
             if m.params is None:
                 body = _substitute(m, [])
@@ -498,5 +509,5 @@ def expand_project(sources: dict[str, str]) -> tuple[dict[str, str], set[str]]:
                 return head + inner_re.sub(lambda w: inner[w.group(1)], m.group(3))
             return m.group(0)
         t = DEFINE.sub(drop, text)
-        out[path] = expand_text(t, macros, sel)
+        out[path] = expand_text(t, macros, sel, in_defines=frozenset(al))
     return out, sel

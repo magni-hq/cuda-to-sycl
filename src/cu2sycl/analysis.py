@@ -304,7 +304,9 @@ class Project:
             if prev == "::" and global_scope(f, p) and f.t(p + 1) == "(" and s in self.device_names:
                 ff.calls.add(s)                       # '::helper(...)'
                 continue
-            if prev in (".", "->", "::") and f.t(p + 1) == "(" and self.member_call(s, prev):
+            # (with explicit template arguments: 'obj.template f<A>(...)', 'obj.f<true>(...)')
+            nxt = f.skip_angles(p + 1) if f.t(p + 1) == "<" and prev in (".", "->", "::") else p + 1
+            if prev in (".", "->", "::") and f.t(nxt) == "(" and self.member_call(s, prev):
                 ff.calls.add(s)                       # 'obj.member(...)', 'Alias::member(...)'
                 continue
             if prev in (".", "->", "::"):
@@ -341,7 +343,7 @@ class Project:
                 ff.calls.add(self.type_alias[s])      # 'Alias(storage)' / 'Alias a(storage);' 
             elif s in params and f.t(p + 1) == "(" and "operator()" in self.device_names:
                 ff.calls.add("operator()")            # functor parameter 'op(x)' 
-            elif s in self.globals and s not in locals_ and f.t(p + 1) != "(":
+            elif s in self.globals and s not in locals_ and f.t(p + 1) != "(" and not self.globals[s].is_const_value:
                 if self.globals[s].tparams and f.t(p + 1) == "<":
                     end = f.skip_angles(p + 1)       # 'v<T>': one implicit per instantiation
                     ff.syms.add(f"{s}<{f.compact(p + 2, end - 1)}>")
