@@ -16,6 +16,26 @@
 #define __grid_constant__
 #endif
 
+// warpSize: the translator replaces it in device code it sees; library code also
+// uses it where the translator does not look (default arguments of shuffle
+// wrappers, macros such as `#define WARP_SIZE warpSize`, unannotated helpers).
+// Kernels that use warp primitives are compiled with reqd_sub_group_size(32),
+// and NVPTX sub-groups are always 32 wide, so CUDA's value is exact.
+#ifndef CU2SYCL_WARP_SIZE
+#define CU2SYCL_WARP_SIZE 32
+#endif
+inline constexpr int warpSize = CU2SYCL_WARP_SIZE;
+
+// CUDA math functions that are not in <cmath>.  CUDA declares them
+// __host__ __device__, so library helpers without a qualifier (which the
+// translator treats as host code) call them too.
+inline float rsqrtf(float x) { return sycl::rsqrt(x); }
+inline double rsqrt(double x) { return sycl::rsqrt(x); }
+inline float rcbrtf(float x) { return 1.0f / sycl::cbrt(x); }
+inline double rcbrt(double x) { return 1.0 / sycl::cbrt(x); }
+inline float __fdividef(float a, float b) { return a / b; }
+inline float __saturatef(float x) { return x > 0.0f ? (x < 1.0f ? x : 1.0f) : 0.0f; }  // NaN -> 0
+
 inline float __int_as_float(int x) { return sycl::bit_cast<float>(x); }
 inline float __uint_as_float(unsigned int x) { return sycl::bit_cast<float>(x); }
 inline int __float_as_int(float x) { return sycl::bit_cast<int>(x); }
