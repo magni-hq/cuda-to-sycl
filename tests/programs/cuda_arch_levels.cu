@@ -60,9 +60,15 @@ int main() {
   k<<<1, 1>>>(o);
   int h[4];
   CHECK(cudaMemcpy(h, o, sizeof(h), cudaMemcpyDeviceToHost));
-  if (h[0] != 2) { printf("device level %d\n", h[0]); bad++; }
-  if (h[1] != 800) { printf("device __CUDA_ARCH__ %d\n", h[1]); bad++; }
-  if (h[2] != 1 || h[3] != 1) { printf("device feature macros %d %d\n", h[2], h[3]); bad++; }
+  // the device pass sees the arch the program was compiled for (__CUDA_ARCH_LIST__):
+  // 800 for cu2sycl's default --cuda-arch, 890 for nvcc -arch=sm_89
+  const int arch = h[1];
+  const int want_level = arch >= CC_HOPPER ? 3 : arch >= CC_AMPERE ? 2 : arch >= CC_VOLTA ? 1 : 0;
+  if (arch < CC_VOLTA || h[0] != want_level) { printf("device level %d for arch %d\n", h[0], arch); bad++; }
+  if (h[2] != (arch >= CC_AMPERE) || h[3] != (arch != 610)) {
+    printf("device feature macros %d %d\n", h[2], h[3]);
+    bad++;
+  }
   if (level() != 0) { printf("host level %d\n", level()); bad++; }
   if (ARCH_VALUE != -1) { printf("host sees __CUDA_ARCH__\n"); bad++; }
 #ifdef FAST_PATH_AVAILABLE
@@ -71,7 +77,8 @@ int main() {
 #endif
   cudaDeviceProp p;
   CHECK(cudaGetDeviceProperties(&p, 0));
-  if (p.major * 100 + p.minor * 10 != 800) { printf("compute capability %d.%d\n", p.major, p.minor); bad++; }
+  // a binary built for an arch runs on devices of that compute capability or newer
+  if (p.major * 100 + p.minor * 10 < arch) { printf("compute capability %d.%d < arch %d\n", p.major, p.minor, arch); bad++; }
   if (strlen(cudaGetErrorString(cudaSuccess)) == 0) { printf("empty error string\n"); bad++; }
   int nb = -1;
   CHECK(cudaOccupancyMaxActiveBlocksPerMultiprocessor(&nb, k, 256, 0));
@@ -83,7 +90,7 @@ int main() {
   bad++;
 #endif
 #ifdef __CUDA_ARCH_LIST__
-  if (__CUDA_ARCH_LIST__ != 800) { printf("__CUDA_ARCH_LIST__ %d\n", __CUDA_ARCH_LIST__); bad++; }
+  if (__CUDA_ARCH_LIST__ != arch) { printf("__CUDA_ARCH_LIST__ %d, device arch %d\n", __CUDA_ARCH_LIST__, arch); bad++; }
 #else
   printf("__CUDA_ARCH_LIST__ undefined on the host\n");
   bad++;

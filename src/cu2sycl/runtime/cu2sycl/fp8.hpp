@@ -161,7 +161,12 @@ inline __half_raw __nv_cvt_fp8_to_halfraw(__nv_fp8_storage_t x, __nv_fp8_interpr
 #if CU2SYCL_PTX_FP8
   return {(unsigned short)(cu2sycl::ptx_cvt_fp8x2_to_f16x2((unsigned short)x, fmt) & 0xFFFFu)};
 #endif
-  if (fmt == __NV_E5M2) return {(unsigned short)((unsigned)x << 8)};
+  if (fmt == __NV_E5M2) {
+    // e5m2 is the top byte of a half, except NaN: the hardware conversion
+    // (cvt.rn.f16x2.e5m2x2) returns the canonical half NaN 0x7FFF
+    if (((unsigned)x & 0x7Fu) > 0x7Cu) return {(unsigned short)0x7FFFu};
+    return {(unsigned short)((unsigned)x << 8)};
+  }
   const unsigned sign = ((unsigned)x & 0x80u) << 8;
   const unsigned absx = (unsigned)x & 0x7Fu;
   if (absx == 0x7Fu) return {(unsigned short)0x7FFFu};    // NaN -> canonical half NaN (sign dropped)
