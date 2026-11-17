@@ -20,7 +20,7 @@ TYPE_MAP = {
     **{f"cudaError{k}": str(v) for k, v in {   # the codes cu2sycl's runtime returns, and peers
         "InvalidValue": 1, "MemoryAllocation": 2, "InitializationError": 3, "CudartUnloading": 4,
         "InvalidConfiguration": 9, "InvalidSymbol": 13, "InvalidDevicePointer": 17,
-        "InvalidMemcpyDirection": 21, "InsufficientDriver": 35, "NoDevice": 100, "InvalidDevice": 101,
+        "InvalidMemcpyDirection": 21, "InsufficientDriver": 35, "InvalidDeviceFunction": 98, "NoDevice": 100, "InvalidDevice": 101,
         "InvalidResourceHandle": 400, "NotReady": 600, "IllegalAddress": 700, "LaunchOutOfResources": 701,
         "LaunchTimeout": 702, "PeerAccessAlreadyEnabled": 704, "PeerAccessNotEnabled": 705,
         "HostMemoryAlreadyRegistered": 712, "HostMemoryNotRegistered": 713, "LaunchFailure": 719,

@@ -166,6 +166,54 @@ class SourceFile:
             parts.append((start, b))
         return parts
 
+    def split_args(self, a: int, b: int) -> list[tuple[int, int]]:
+        """split_commas that also keeps template-ids whole: an identifier
+        followed by '<' whose matching '>' is followed by ',', ')', '(', '::',
+        '>' or the end ('k<A, B, C>' and 'f<T>(x)', but not 'a < b, c > d')."""
+        parts: list[tuple[int, int]] = []
+        start = p = a
+        while p < b:
+            s = self.t(p)
+            if s in OPEN and p in self.match:
+                p = self.match[p] + 1
+                continue
+            if s == "<" and p > a and self.is_ident(p - 1):
+                e = self._template_close(p, b)
+                if e is not None:
+                    p = e
+                    continue
+            if s == ",":
+                parts.append((start, p))
+                start = p + 1
+            p += 1
+        if start < b or parts:
+            parts.append((start, b))
+        return parts
+
+    def _template_close(self, p: int, b: int) -> int | None:
+        """p at '<' after an identifier: index just past the matching '>' if
+        the bracket looks like a template argument list, else None."""
+        depth = 0
+        q = p
+        while q < b:
+            s = self.t(q)
+            if s in OPEN and q in self.match:
+                q = self.match[q] + 1
+                continue
+            if s == "<":
+                depth += 1
+            elif s in (">", ">>"):
+                depth -= 1 if s == ">" else 2
+                if depth <= 0:
+                    if depth < 0:
+                        return None
+                    nxt = self.t(q + 1) if q + 1 < b else ","
+                    return q + 1 if nxt in (",", ")", "(", "::", ">", "{") else None
+            elif s in (";", "{", "}", "&&", "||", "?"):
+                return None
+            q += 1
+        return None
+
     def _looks_template_open(self, p: int) -> bool:
         prev = self.t(p - 1)
         return prev in ("static_cast", "reinterpret_cast", "const_cast", "dynamic_cast",

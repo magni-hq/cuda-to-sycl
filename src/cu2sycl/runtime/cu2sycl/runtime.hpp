@@ -44,6 +44,7 @@
 #include <memory>
 #include <mutex>
 #include <unordered_map>
+#include <utility>
 #include <string>
 #include <type_traits>
 #include <vector>
@@ -1624,6 +1625,71 @@ inline unsigned int match_all(const sycl::sub_group &sg, T v, int *pred) {
   if (!same) return 0u;
   const unsigned int n = sg.get_local_range()[0];
   return n >= 32 ? 0xffffffffu : ((1u << n) - 1u);
+}
+
+// ---------------------------------------------------------------------------
+// Kernel pointers.  The translator gives every kernel whose address is used a
+// host launch stub with the kernel's original signature; the address of the
+// kernel is the stub's address.  A launch through a pointer stores the launch
+// configuration in a thread-local slot and calls the stub, which takes it
+// back and submits the SYCL kernel exactly as a direct launch would.  Each
+// stub registers an unpacker for cudaLaunchKernel's void** argument arrays.
+// ---------------------------------------------------------------------------
+struct pending_launch_t {
+  dim3 grid, block;
+  std::size_t smem = 0;
+  sycl::queue *stream = nullptr;
+};
+inline pending_launch_t &pending_launch() {
+  static thread_local pending_launch_t p;
+  return p;
+}
+inline pending_launch_t take_pending_launch() { return pending_launch(); }
+
+using packed_launcher_t = void (*)(void **);
+inline std::unordered_map<const void *, packed_launcher_t> &kernel_registry() {
+  static std::unordered_map<const void *, packed_launcher_t> m;
+  return m;
+}
+namespace detail {
+template <class... P, std::size_t... I>
+inline void call_packed(void (*fn)(P...), void **a, std::index_sequence<I...>) {
+  fn(*static_cast<std::remove_reference_t<P> *>(a[I])...);
+}
+}  // namespace detail
+template <auto F> struct kernel_ptr {
+  template <class... P> static void unpack(void (*fn)(P...), void **a) {
+    detail::call_packed(fn, a, std::index_sequence_for<P...>{});
+  }
+  static void packed(void **a) { unpack(F, a); }
+  static inline const bool registered =
+      (kernel_registry()[reinterpret_cast<const void *>(F)] = &packed, true);
+};
+
+/// 'ptr<<<grid, block, smem, stream>>>(args...)' with 'ptr' a kernel pointer
+template <class F, class... A>
+inline void launch_ptr(F fn, const dim3 &grid, const dim3 &block, std::size_t smem, sycl::queue *stream,
+                       A &&...args) {
+  if constexpr (std::is_pointer_v<F>)
+    if (!fn) return;
+  pending_launch() = pending_launch_t{grid, block, smem, stream};
+  fn(std::forward<A>(args)...);
+}
+
+/// cudaLaunchKernel(func, grid, block, args, smem, stream)
+inline int launch_kernel(const void *fn, const dim3 &grid, const dim3 &block, void **args,
+                         std::size_t smem = 0, sycl::queue *stream = nullptr) {
+  auto &reg = kernel_registry();
+  auto it = reg.find(fn);
+  if (it == reg.end()) return 98;   // cudaErrorInvalidDeviceFunction
+  pending_launch() = pending_launch_t{grid, block, smem, stream};
+  it->second(args);
+  return 0;
+}
+template <class... P>
+inline int launch_kernel(void (*fn)(P...), const dim3 &grid, const dim3 &block, void **args,
+                         std::size_t smem = 0, sycl::queue *stream = nullptr) {
+  return launch_kernel(reinterpret_cast<const void *>(fn), grid, block, args, smem, stream);
 }
 
 }  // namespace cu2sycl

@@ -81,7 +81,7 @@ def _lower_file(path: str, text: str, diags: Diagnostics) -> str | None:
             continue
         a = p - 1 if f.t(p - 1) == "::" else p
         rp = f.close_of(p + 1)
-        args = f.split_commas(p + 2, rp)
+        args = f.split_args(p + 2, rp)
         if len(args) < 2 or rp >= len(f.sig):
             continue
         s0 = _stmt_start(f, a)

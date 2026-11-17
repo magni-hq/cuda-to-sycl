@@ -14,6 +14,7 @@ import re
 
 from . import fnptr
 from .diagnostics import Diagnostics
+from .kernel_ptrs import CFG as STUB_CFG, SUFFIX as STUB_SUFFIX
 from .parse import Function, GlobalVar, Launch, SharedDecl, Unit
 from .source import SourceFile
 from .tables import ATOMICS, COMPONENT, CUB_BLOCK_CLASSES, FENCES, INDEX_BUILTINS, LEGACY_SHUFFLES, SHUFFLES
@@ -127,10 +128,8 @@ class Project:
         self.device_allocs: set[str] = set()
         self.device_setters: set[str] = {"cudaSetDevice"}   # functions that may switch devices
         self.ref_params: dict[str, set[int]] = {}
-        self.kernel_ptrs: dict[str, list[str]] = {}
         self.device_copyable: set[str] = set()
         self.int_consts: dict[str, int] = {}
-        self.ptr_kernels: set[str] = set()
         self.uses_streams = True
         self.funcs: dict[str, list[Function]] = {}
         self.globals: dict[str, GlobalVar] = {}
@@ -632,6 +631,9 @@ class Project:
         launch_need: dict[str, int] = {}
         block1: dict[str, bool] = {}  # every launch of the kernel has a 1-D block
         for ln in self.launches:
+            if ln.func is not None and ln.func.name.endswith(STUB_SUFFIX) and len(ln.cfg) > 2 and \
+                    ln.file.t(ln.cfg[2][0]) == STUB_CFG:
+                continue    # a kernel's host launch stub forwards whatever configuration it is given
             d = max(self.launch_dims(ln, 0), self.launch_dims(ln, 1))
             launch_need[ln.callee] = max(launch_need.get(ln.callee, 1), d)
             block1[ln.callee] = block1.get(ln.callee, True) and self.block_is_1d(ln)
