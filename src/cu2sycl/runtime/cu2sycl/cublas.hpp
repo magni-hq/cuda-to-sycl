@@ -59,6 +59,7 @@
 #include <type_traits>
 
 #include "cu2sycl/runtime.hpp"
+#include "cu2sycl/fp16.hpp"   // cublas_v2.h brings __half / __nv_bfloat16 along
 
 #if defined(CU2SYCL_USE_ONEMATH)
 #error "cu2sycl/cublas.hpp: the oneMath GEMM backend (CU2SYCL_USE_ONEMATH) is not implemented yet"
@@ -981,3 +982,5 @@ inline cublasStatus_t cublasLtMatmul(cublasLtHandle_t, cublasLtMatmulDesc_t, con
                                      const cublasLtMatmulAlgo_t *, void *, std::size_t, sycl::queue *) {
   return CUBLAS_STATUS_NOT_SUPPORTED;
 }
+
+#include "cu2sycl/cublas_level12.hpp"

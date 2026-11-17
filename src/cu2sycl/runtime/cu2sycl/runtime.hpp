@@ -53,6 +53,29 @@
 #ifndef CUDART_VERSION
 #define CUDART_VERSION 12000
 #endif
+#ifndef CUDA_VERSION
+#define CUDA_VERSION CUDART_VERSION
+#endif
+// The CUDA headers this runtime replaces are "included": code guarded by their
+// include guards (cuda-samples' helper_cuda.h: '#ifdef __DRIVER_TYPES_H__')
+// stays visible, and a CUDA header kept by the program does not pull in
+// vector_types.h a second time (its float4 would clash with cu2sycl's).
+#ifndef __CUDA_RUNTIME_H__
+#define __CUDA_RUNTIME_H__
+#endif
+#ifndef __CUDA_RUNTIME_API_H__
+#define __CUDA_RUNTIME_API_H__
+#endif
+#ifndef __DRIVER_TYPES_H__
+#define __DRIVER_TYPES_H__
+#endif
+#ifndef __VECTOR_TYPES_H__
+#define __VECTOR_TYPES_H__
+#endif
+
+// nvcc accepts narrowing in braced initialisation ('uchar4 v = {s.x, s.y, ..}'
+// with ushort fields) with a warning; clang makes it an error by default
+#pragma clang diagnostic ignored "-Wc++11-narrowing"
 
 namespace cu2sycl {
 
@@ -133,15 +156,57 @@ inline sycl::queue &default_queue() {
 
 /// cudaStream_t is `sycl::queue *`; nullptr is the default stream.
 using stream_t = sycl::queue *;
-inline sycl::queue &stream(sycl::queue *s) { return s ? *s : default_queue(); }
 
-inline sycl::queue *stream_create() {
+// CUDA's legacy default stream synchronizes with every blocking stream (made
+// by cudaStreamCreate, or WithFlags(cudaStreamDefault)) on the device: an
+// operation on it starts after their earlier work, and their later work
+// starts after it.  Programs that create streams have their default-stream
+// operations go through legacy() and their stream operations through stream().
+namespace detail {
+inline std::vector<sycl::queue *> &nonblocking_streams() {
+  static std::vector<sycl::queue *> v;
+  return v;
+}
+inline bool is_blocking(sycl::queue *q) {
+  auto &v = nonblocking_streams();
+  return std::find(v.begin(), v.end(), q) == v.end();
+}
+}  // namespace detail
+inline sycl::queue &legacy(sycl::queue &dq) {
+  auto &s = detail::state::get();
+  std::vector<sycl::event> evs;
+  {
+    std::lock_guard<std::mutex> g(s.mu);
+    for (auto *q : s.streams)
+      if (q != &dq && detail::is_blocking(q) && q->get_device() == dq.get_device() && !q->ext_oneapi_empty())
+        evs.push_back(q->ext_oneapi_submit_barrier());
+  }
+  if (!evs.empty()) dq.ext_oneapi_submit_barrier(evs);
+  return dq;
+}
+inline sycl::queue &stream(sycl::queue *s) {
+  if (!s) return legacy(default_queue());
+  auto &dq = default_queue();
+  if (s != &dq && !dq.ext_oneapi_empty()) {
+    bool blocking;
+    {
+      std::lock_guard<std::mutex> g(detail::state::get().mu);
+      blocking = detail::is_blocking(s);
+    }
+    if (blocking && s->get_device() == dq.get_device()) s->ext_oneapi_submit_barrier({dq.ext_oneapi_submit_barrier()});
+  }
+  return *s;
+}
+
+/// cudaStreamCreate / WithFlags / WithPriority (flags: cudaStreamNonBlocking = 1)
+inline sycl::queue *stream_create(unsigned flags = 0) {
   auto &dq = default_queue();
   auto *q = new sycl::queue(dq.get_context(), dq.get_device(), detail::async_handler,
                             sycl::property_list{sycl::property::queue::in_order()});
   auto &s = detail::state::get();
   std::lock_guard<std::mutex> g(s.mu);
   s.streams.push_back(q);
+  if (flags & 1u) detail::nonblocking_streams().push_back(q);
   return q;
 }
 
@@ -152,6 +217,8 @@ inline void stream_destroy(sycl::queue *q) {
   {
     std::lock_guard<std::mutex> g(s.mu);
     s.streams.erase(std::remove(s.streams.begin(), s.streams.end(), q), s.streams.end());
+    auto &nb = detail::nonblocking_streams();
+    nb.erase(std::remove(nb.begin(), nb.end(), q), nb.end());
   }
   delete q;
 }
@@ -255,6 +322,27 @@ struct device_prop {
   char luid[8];
   unsigned int luidDeviceNodeMask;
   struct { char bytes[16]; } uuid;
+  // texture / surface limits (CUDA's values for current GPUs; textures
+  // themselves are not translated)
+  std::size_t textureAlignment = 512, texturePitchAlignment = 32, surfaceAlignment = 512;
+  int maxTexture1D = 131072, maxTexture1DMipmap = 32768, maxTexture1DLinear = 268435456;
+  int maxTexture2D[2] = {131072, 65536}, maxTexture2DMipmap[2] = {32768, 32768};
+  int maxTexture2DLinear[3] = {131072, 65000, 2097120}, maxTexture2DGather[2] = {32768, 32768};
+  int maxTexture3D[3] = {16384, 16384, 16384}, maxTexture3DAlt[3] = {8192, 8192, 32768};
+  int maxTextureCubemap = 32768, maxTexture1DLayered[2] = {32768, 2048};
+  int maxTexture2DLayered[3] = {32768, 32768, 2048}, maxTextureCubemapLayered[2] = {32768, 2046};
+  int maxSurface1D = 32768, maxSurface2D[2] = {131072, 65536}, maxSurface3D[3] = {16384, 16384, 16384};
+  int maxSurface1DLayered[2] = {32768, 2048}, maxSurface2DLayered[3] = {32768, 32768, 2048};
+  int maxSurfaceCubemap = 32768, maxSurfaceCubemapLayered[2] = {32768, 2046};
+  int singleToDoublePrecisionPerfRatio = 32;
+  int pageableMemoryAccessUsesHostPageTables = 0;
+  int accessPolicyMaxWindowSize = 0;
+  int hostRegisterSupported = 1, sparseCudaArraySupported = 0, hostRegisterReadOnlySupported = 0;
+  int timelineSemaphoreInteropSupported = 0, gpuDirectRDMASupported = 0;
+  unsigned int gpuDirectRDMAFlushWritesOptions = 0;
+  int gpuDirectRDMAWritesOrdering = 0;
+  unsigned int memoryPoolSupportedHandleTypes = 0;
+  int deferredMappingCudaArraySupported = 0, ipcEventSupported = 0;
 };
 
 namespace detail {
@@ -270,6 +358,26 @@ inline bool pci_address(const sycl::device &d, unsigned *dom, unsigned *bus, uns
   }
 #endif
   (void)d, (void)dom, (void)bus, (void)dv, (void)fn;
+  return false;
+}
+}  // namespace detail
+
+namespace detail {
+inline bool nvidia_cc(const sycl::device &d, int &major, int &minor) {
+#if defined(SYCL_EXT_ONEAPI_DEVICE_ARCHITECTURE)
+  namespace ae = sycl::ext::oneapi::experimental;
+  try {
+    const auto a = d.get_info<ae::info::device::architecture>();
+#define CU2SYCL_SM(MA, MI) \
+    if (a == ae::architecture::nvidia_gpu_sm_##MA##MI) { major = MA; minor = MI; return true; }
+    CU2SYCL_SM(5, 0) CU2SYCL_SM(5, 2) CU2SYCL_SM(5, 3) CU2SYCL_SM(6, 0) CU2SYCL_SM(6, 1)
+    CU2SYCL_SM(6, 2) CU2SYCL_SM(7, 0) CU2SYCL_SM(7, 2) CU2SYCL_SM(7, 5) CU2SYCL_SM(8, 0)
+    CU2SYCL_SM(8, 6) CU2SYCL_SM(8, 7) CU2SYCL_SM(8, 9) CU2SYCL_SM(9, 0)
+#undef CU2SYCL_SM
+  } catch (...) {
+  }
+#endif
+  (void)d, (void)major, (void)minor;
   return false;
 }
 }  // namespace detail
@@ -300,17 +408,29 @@ inline device_prop device_properties(int dev = -1) {
   p.maxGridSize[1] = p.maxGridSize[2] = 65535;
   p.clockRate = (int)d.get_info<sycl::info::device::max_clock_frequency>() * 1000;
   p.multiProcessorCount = (int)d.get_info<sycl::info::device::max_compute_units>();
+  // the compute capability of the device itself, as CUDA reports it; devices
+  // without one report the level device code was translated for (--cuda-arch)
+  if (!detail::nvidia_cc(d, p.major, p.minor)) {
 #ifdef CU2SYCL_CUDA_ARCH_LEVEL
-  // report the arch level device code was translated for (cu2sycl --cuda-arch),
-  // so host dispatch on the compute capability matches the device #if branches
-  p.major = CU2SYCL_CUDA_ARCH_LEVEL / 100;
-  p.minor = CU2SYCL_CUDA_ARCH_LEVEL % 100 / 10;
+    p.major = CU2SYCL_CUDA_ARCH_LEVEL / 100;
+    p.minor = CU2SYCL_CUDA_ARCH_LEVEL % 100 / 10;
 #else
-  p.major = 8;
-  p.minor = 0;
+    p.major = 8;
+    p.minor = 0;
 #endif
+  }
   p.l2CacheSize = (int)d.get_info<sycl::info::device::global_mem_cache_size>();
   p.maxThreadsPerMultiProcessor = p.maxThreadsPerBlock;
+  {
+    // per-SM limits of NVIDIA architectures (CUDA programming guide, compute
+    // capabilities table) where the device reports its compute capability
+    int ma = 0, mi = 0;
+    if (detail::nvidia_cc(d, ma, mi)) {
+      const int cc = ma * 10 + mi;
+      p.maxThreadsPerMultiProcessor = cc == 75 ? 1024 : (cc == 86 || cc == 87 || cc == 89) ? 1536 : 2048;
+      p.maxBlocksPerMultiProcessor = cc == 75 ? 16 : (cc == 86 || cc == 87) ? 16 : cc == 89 ? 24 : 32;
+    }
+  }
   p.concurrentKernels = 1;
   p.unifiedAddressing = 1;
   p.managedMemory = d.has(sycl::aspect::usm_shared_allocations);
@@ -323,7 +443,7 @@ inline device_prop device_properties(int dev = -1) {
   p.regsPerMultiprocessor = 65536;
   // cooperative (grid-synchronizing) launches are not translated
   p.cooperativeLaunch = 0;
-  p.maxBlocksPerMultiProcessor = 32;
+  if (!p.maxBlocksPerMultiProcessor) p.maxBlocksPerMultiProcessor = 32;
   const bool gpu = d.is_gpu();
   p.canUseHostPointerForRegisteredMem = !gpu || d.has(sycl::aspect::usm_system_allocations);
   p.pageableMemoryAccess = d.has(sycl::aspect::usm_system_allocations);
@@ -419,7 +539,55 @@ inline int occupancy_max_active_blocks(int *n, int block_size, std::size_t dyn_s
 // ---------------------------------------------------------------------------
 // Errors (SYCL reports errors through exceptions; status codes are always 0)
 // ---------------------------------------------------------------------------
-inline const char *error_string(int e) { return e == 0 ? "no error" : "cu2sycl error"; }
+// cudaGetErrorString / cudaGetErrorName for the status codes cu2sycl maps
+// (tables.py), with CUDA's wording: programs print these when a call fails.
+namespace detail {
+struct error_info {
+  int code;
+  const char *name, *text;
+};
+inline const error_info *find_error(int e) {
+  static const error_info tab[] = {
+      {0, "cudaSuccess", "no error"},
+      {1, "cudaErrorInvalidValue", "invalid argument"},
+      {2, "cudaErrorMemoryAllocation", "out of memory"},
+      {3, "cudaErrorInitializationError", "initialization error"},
+      {4, "cudaErrorCudartUnloading", "driver shutting down"},
+      {9, "cudaErrorInvalidConfiguration", "invalid configuration argument"},
+      {13, "cudaErrorInvalidSymbol", "invalid device symbol"},
+      {17, "cudaErrorInvalidDevicePointer", "invalid device pointer"},
+      {21, "cudaErrorInvalidMemcpyDirection", "invalid copy direction for memcpy"},
+      {35, "cudaErrorInsufficientDriver", "CUDA driver version is insufficient for CUDA runtime version"},
+      {100, "cudaErrorNoDevice", "no CUDA-capable device is detected"},
+      {101, "cudaErrorInvalidDevice", "invalid device ordinal"},
+      {400, "cudaErrorInvalidResourceHandle", "invalid resource handle"},
+      {600, "cudaErrorNotReady", "device not ready"},
+      {700, "cudaErrorIllegalAddress", "an illegal memory access was encountered"},
+      {701, "cudaErrorLaunchOutOfResources", "too many resources requested for launch"},
+      {702, "cudaErrorLaunchTimeout", "the launch timed out and was terminated"},
+      {704, "cudaErrorPeerAccessAlreadyEnabled", "peer access is already enabled"},
+      {705, "cudaErrorPeerAccessNotEnabled", "peer access has not been enabled"},
+      {712, "cudaErrorHostMemoryAlreadyRegistered", "part or all of the requested memory range is already mapped"},
+      {713, "cudaErrorHostMemoryNotRegistered", "pointer does not correspond to a registered memory region"},
+      {719, "cudaErrorLaunchFailure", "unspecified launch failure"},
+      {720, "cudaErrorCooperativeLaunchTooLarge", "too many blocks in cooperative launch"},
+      {801, "cudaErrorNotSupported", "operation not supported"},
+      {900, "cudaErrorStreamCaptureUnsupported", "operation not permitted when stream is capturing"},
+      {999, "cudaErrorUnknown", "unknown error"},
+  };
+  for (const auto &x : tab)
+    if (x.code == e) return &x;
+  return nullptr;
+}
+}  // namespace detail
+inline const char *error_string(int e) {
+  const auto *x = detail::find_error(e);
+  return x ? x->text : "unrecognized error code";
+}
+inline const char *error_name(int e) {
+  const auto *x = detail::find_error(e);
+  return x ? x->name : "unrecognized error code";
+}
 
 enum mem_location_type { mem_location_invalid = 0, mem_location_device = 1, mem_location_host = 2 };
 struct mem_location {   // cudaMemLocation (prefetch / advise targets)
@@ -759,14 +927,41 @@ inline void stream_wait_event(sycl::queue *s, event_t e) {
 // sycl_ext_oneapi_enqueue_functions skips it (about 1.3 us per launch on the
 // CUDA backend).  Plain SYCL is used where the extension is unavailable.
 // ---------------------------------------------------------------------------
+// cudaGetLastError / cudaPeekAtLastError: a launch SYCL rejects (a block
+// larger than the device allows, ...) records cudaErrorInvalidConfiguration
+// and the program continues, as in CUDA.
+namespace detail {
+inline int &last_error() {
+  static thread_local int e = 0;
+  return e;
+}
+}  // namespace detail
+inline int get_last_error() {
+  const int e = detail::last_error();
+  detail::last_error() = 0;
+  return e;
+}
+inline int peek_at_last_error() { return detail::last_error(); }
 #if defined(SYCL_EXT_ONEAPI_ENQUEUE_FUNCTIONS)
 namespace syclex_ = sycl::ext::oneapi::experimental;
 template <int D, class K>
-inline void launch(sycl::queue &q, const sycl::nd_range<D> &r, const K &k) { syclex_::nd_launch(q, r, k); }
+inline void launch(sycl::queue &q, const sycl::nd_range<D> &r, const K &k) {
+  try {
+    syclex_::nd_launch(q, r, k);
+  } catch (const sycl::exception &) {
+    detail::last_error() = 9;
+  }
+}
 template <int D, class K>
 inline void launch(sycl::handler &h, const sycl::nd_range<D> &r, const K &k) { syclex_::nd_launch(h, r, k); }
 template <class F>
-inline void submit(sycl::queue &q, F &&cgf) { syclex_::submit(q, std::forward<F>(cgf)); }
+inline void submit(sycl::queue &q, F &&cgf) {
+  try {
+    syclex_::submit(q, std::forward<F>(cgf));
+  } catch (const sycl::exception &) {
+    detail::last_error() = 9;
+  }
+}
 inline void memcpy(sycl::queue &q, void *dst, const void *src, std::size_t n) { syclex_::memcpy(q, dst, src, n); }
 inline void memset(sycl::queue &q, void *p, int v, std::size_t n) { syclex_::memset(q, p, v, n); }
 #else
@@ -797,7 +992,14 @@ inline void memset(sycl::queue *q, void *p, int v, std::size_t n) { memset(strea
 template <class T>
 inline T ldg(const T *p) {
 #if defined(SYCL_EXT_ONEAPI_CUDA_TEX_CACHE_READ)
-  if constexpr (std::is_arithmetic_v<T>)
+  using U = std::remove_cv_t<T>;
+  if constexpr (std::is_same_v<U, long> || std::is_same_v<U, unsigned long>) {
+    using L = std::conditional_t<std::is_signed_v<U>, long long, unsigned long long>;
+    if constexpr (sizeof(U) == sizeof(L))
+      return static_cast<T>(sycl::ext::oneapi::experimental::cuda::ldg(reinterpret_cast<const L *>(p)));
+    else
+      return *p;
+  } else if constexpr (std::is_arithmetic_v<U> && !std::is_same_v<U, bool>)
     return sycl::ext::oneapi::experimental::cuda::ldg(p);
   else
 #endif
@@ -926,6 +1128,9 @@ struct dim3 {
   unsigned int x, y, z;
   constexpr dim3(unsigned int x_ = 1, unsigned int y_ = 1, unsigned int z_ = 1)
       : x(x_), y(y_), z(z_) {}
+  /// from uint3 / int3 ('grid = make_uint3(8, 1, 1);'), as CUDA's dim3 converts
+  template <class V, class = decltype(std::declval<const V &>().z), class = decltype(std::declval<const V &>().y)>
+  constexpr dim3(const V &v) : x((unsigned)v.x), y((unsigned)v.y), z((unsigned)v.z) {}
   operator sycl::range<3>() const { return sycl::range<3>(z, y, x); }
 };
 
@@ -989,6 +1194,234 @@ template <class A, class B>
 inline auto max(A a, B b) -> std::common_type_t<A, B> {
   using C = std::common_type_t<A, B>;
   return C(a) < C(b) ? C(b) : C(a);
+}
+
+// ---------------------------------------------------------------------------
+// Pitched and 3-D memory (cudaMallocPitch, cudaMemset2D, cudaMalloc3D,
+// cudaMemcpy3D for linear memory), host functions, occupancy, memory pools
+// ---------------------------------------------------------------------------
+}  // namespace cu2sycl
+struct cudaExtent { std::size_t width, height, depth; };
+struct cudaPos { std::size_t x, y, z; };
+struct cudaPitchedPtr { void *ptr; std::size_t pitch, xsize, ysize; };
+struct cudaMemcpy3DParms {
+  void *srcArray = nullptr;
+  cudaPos srcPos{0, 0, 0};
+  cudaPitchedPtr srcPtr{nullptr, 0, 0, 0};
+  void *dstArray = nullptr;
+  cudaPos dstPos{0, 0, 0};
+  cudaPitchedPtr dstPtr{nullptr, 0, 0, 0};
+  cudaExtent extent{0, 0, 0};
+  int kind = 0;
+};
+inline cudaExtent make_cudaExtent(std::size_t w, std::size_t h, std::size_t d) { return {w, h, d}; }
+inline cudaPos make_cudaPos(std::size_t x, std::size_t y, std::size_t z) { return {x, y, z}; }
+inline cudaPitchedPtr make_cudaPitchedPtr(void *p, std::size_t pitch, std::size_t xs, std::size_t ys) {
+  return {p, pitch, xs, ys};
+}
+typedef void (*cudaHostFn_t)(void *);
+#ifndef CUDART_CB
+#define CUDART_CB
+#endif
+struct cu2sycl_mem_pool { int dev; unsigned long long release_threshold; };
+typedef cu2sycl_mem_pool *cudaMemPool_t;
+enum cudaMemPoolAttr {
+  cudaMemPoolReuseFollowEventDependencies = 1, cudaMemPoolReuseAllowOpportunistic = 2,
+  cudaMemPoolReuseAllowInternalDependencies = 3, cudaMemPoolAttrReleaseThreshold = 4,
+  cudaMemPoolAttrReservedMemCurrent = 5, cudaMemPoolAttrReservedMemHigh = 6,
+  cudaMemPoolAttrUsedMemCurrent = 7, cudaMemPoolAttrUsedMemHigh = 8
+};
+namespace cu2sycl {
+constexpr std::size_t pitch_alignment = 512;   // cudaDeviceProp::texturePitchAlignment-like
+template <class T>
+inline int malloc_pitch(T **p, std::size_t *pitch, std::size_t width, std::size_t height, sycl::queue &q) {
+  const std::size_t pt = (width + pitch_alignment - 1) / pitch_alignment * pitch_alignment;
+  if (pitch) *pitch = pt;
+  return malloc_device(p, pt * height, q);
+}
+inline int malloc_3d(cudaPitchedPtr *pp, cudaExtent e, sycl::queue &q) {
+  if (!pp) return 1;
+  const std::size_t pt = (e.width + pitch_alignment - 1) / pitch_alignment * pitch_alignment;
+  void *p = nullptr;
+  int rc = malloc_device(&p, pt * e.height * (e.depth ? e.depth : 1), q);
+  *pp = {p, pt, e.width, e.height};
+  return rc;
+}
+inline sycl::event memset_2d(sycl::queue &q, void *p, std::size_t pitch, int v, std::size_t w, std::size_t h) {
+  if (pitch == w) return q.memset(p, v, w * h);
+  sycl::event e;
+  for (std::size_t r = 0; r < h; ++r) e = q.memset(static_cast<char *>(p) + r * pitch, v, w);
+  return e;
+}
+inline sycl::event memcpy_3d(sycl::queue &q, const cudaMemcpy3DParms *m) {
+  sycl::event e;
+  if (!m || m->srcArray || m->dstArray) return e;             // CUDA arrays are not supported
+  const std::size_t w = m->extent.width, h = m->extent.height, d = m->extent.depth ? m->extent.depth : 1;
+  const auto &s = m->srcPtr, &t = m->dstPtr;
+  const std::size_t sy = s.ysize ? s.ysize : h, ty = t.ysize ? t.ysize : h;
+  for (std::size_t z = 0; z < d; ++z) {
+    const char *src = static_cast<const char *>(s.ptr) + ((m->srcPos.z + z) * sy + m->srcPos.y) * s.pitch + m->srcPos.x;
+    char *dst = static_cast<char *>(t.ptr) + ((m->dstPos.z + z) * ty + m->dstPos.y) * t.pitch + m->dstPos.x;
+    e = memcpy_2d(q, dst, t.pitch, src, s.pitch, w, h);
+  }
+  return e;
+}
+template <class T>
+inline int get_symbol_size(std::size_t *n, symbol<T> &) {
+  if (n) *n = sizeof(T);
+  return 0;
+}
+inline int launch_host_func(sycl::queue &q, cudaHostFn_t fn, void *data) {
+  q.submit([&](sycl::handler &h) { h.host_task([=] { fn(data); }); });
+  return 0;
+}
+/// cudaOccupancyMaxPotentialBlockSize: the largest block the device allows (capped
+/// by blockSizeLimit) and enough blocks to fill every compute unit twice over
+inline int occupancy_max_potential_block_size(int *min_grid, int *block, int limit) {
+  auto &s = detail::state::get();
+  const sycl::device &d = s.devices[detail::current_device()];
+  int b = (int)d.get_info<sycl::info::device::max_work_group_size>();
+  if (b > 1024) b = 1024;
+  if (limit > 0 && limit < b) b = limit;
+  if (block) *block = b;
+  if (min_grid) *min_grid = (int)d.get_info<sycl::info::device::max_compute_units>() * (2048 / (b > 0 ? b : 1));
+  return 0;
+}
+inline int device_get_default_mem_pool(cudaMemPool_t *p, int dev) {
+  static cu2sycl_mem_pool pools[64];
+  if (!p || dev < 0 || dev >= 64) return 1;
+  pools[dev].dev = dev;
+  *p = &pools[dev];
+  return 0;
+}
+inline int mem_pool_set_attribute(cudaMemPool_t p, int attr, const void *v) {
+  if (!p || !v) return 1;
+  if (attr == cudaMemPoolAttrReleaseThreshold) p->release_threshold = *static_cast<const unsigned long long *>(v);
+  return 0;
+}
+inline int mem_pool_get_attribute(cudaMemPool_t p, int attr, void *v) {
+  if (!p || !v) return 1;
+  unsigned long long r = 0;
+  if (attr == cudaMemPoolAttrReleaseThreshold) r = p->release_threshold;
+  else if (attr >= cudaMemPoolReuseFollowEventDependencies && attr <= cudaMemPoolReuseAllowInternalDependencies)
+    r = 1;
+  if (attr <= cudaMemPoolReuseAllowInternalDependencies) *static_cast<int *>(v) = (int)r;
+  else *static_cast<unsigned long long *>(v) = r;
+  return 0;
+}
+
+// sqrtf / sqrt(float) / __fsqrt_rn: CUDA rounds to nearest (IEEE); DPC++
+// emits sqrt.approx.f32 for sycl::sqrt(float) on NVIDIA.
+#if defined(__SYCL_DEVICE_ONLY__) && defined(__NVPTX__)
+extern "C" SYCL_EXTERNAL float __nv_frsqrt_rn(float);
+#endif
+/// __frsqrt_rn: 1/sqrt(x) rounded to nearest (libdevice on NVIDIA)
+inline float frsqrt_rn(float x) {
+#if defined(__SYCL_DEVICE_ONLY__) && defined(__NVPTX__)
+  return __nv_frsqrt_rn(x);
+#else
+  return (float)(1.0 / sycl::sqrt((double)x));
+#endif
+}
+inline float sqrt_rn(float x) {
+#if defined(__SYCL_DEVICE_ONLY__) && defined(__NVPTX__)
+  float r;
+  asm("sqrt.rn.f32 %0, %1;" : "=f"(r) : "f"(x));
+  return r;
+#else
+  return sycl::sqrt(x);
+#endif
+}
+
+/// __activemask(): the lanes executing this instruction
+inline unsigned activemask() {
+#if defined(__SYCL_DEVICE_ONLY__) && defined(__NVPTX__)
+  unsigned m;
+  asm volatile("activemask.b32 %0;" : "=r"(m));
+  return m;
+#else
+  return 0xffffffffu;
+#endif
+}
+/// cudaFuncSetAttribute(f, cudaFuncAttributeMaxDynamicSharedMemorySize, n):
+/// cudaErrorInvalidValue past what a block of the current device can opt in to
+inline int func_set_max_dynamic_smem(long long n) {
+  auto &s = detail::state::get();
+  const sycl::device &d = s.devices[detail::current_device()];
+  return n < 0 || (unsigned long long)n > d.get_info<sycl::info::device::local_mem_size>() ? 1 : 0;
+}
+
+// __funnelshift_*: the 64-bit value hi:lo shifted, high (l) or low (r) word kept;
+// the plain forms take the shift mod 32, the 'c' forms clamp it to 32
+inline unsigned funnelshift_l(unsigned lo, unsigned hi, unsigned s) {
+  return (unsigned)(((((unsigned long long)hi << 32) | lo) << (s & 31u)) >> 32);
+}
+inline unsigned funnelshift_lc(unsigned lo, unsigned hi, unsigned s) {
+  return (unsigned)(((((unsigned long long)hi << 32) | lo) << (s < 32u ? s : 32u)) >> 32);
+}
+inline unsigned funnelshift_r(unsigned lo, unsigned hi, unsigned s) {
+  return (unsigned)((((unsigned long long)hi << 32) | lo) >> (s & 31u));
+}
+inline unsigned funnelshift_rc(unsigned lo, unsigned hi, unsigned s) {
+  return (unsigned)((((unsigned long long)hi << 32) | lo) >> (s < 32u ? s : 32u));
+}
+// __fns: position of the n-th set bit of mask counting from base (n > 0
+// upwards, n < 0 downwards, n == 0: base itself if set), 0xffffffff if none
+inline unsigned fns(unsigned mask, unsigned base, int offset) {
+  if (base > 31u) return 0xffffffffu;
+  if (offset == 0) return (mask >> base) & 1u ? base : 0xffffffffu;
+  int step = offset > 0 ? 1 : -1, need = offset > 0 ? offset : -offset;
+  for (int b = (int)base; b >= 0 && b < 32; b += step)
+    if ((mask >> b) & 1u && --need == 0) return (unsigned)b;
+  return 0xffffffffu;
+}
+// clock() / clock64() in device code: the SM cycle counters
+inline long long clock64() {
+#if defined(__SYCL_DEVICE_ONLY__) && defined(__NVPTX__)
+  long long r;
+  asm volatile("mov.u64 %0, %%clock64;" : "=l"(r));
+  return r;
+#else
+  return 0;
+#endif
+}
+inline unsigned clock32() {
+#if defined(__SYCL_DEVICE_ONLY__) && defined(__NVPTX__)
+  unsigned r;
+  asm volatile("mov.u32 %0, %%clock;" : "=r"(r));
+  return r;
+#else
+  return 0;
+#endif
+}
+
+// abs/fabs of an argument whose type the translator cannot see (template
+// parameter, macro): floating point goes to sycl::fabs (the C library forms
+// become compare-and-select in DPC++ device code), anything else keeps the
+// library overload set (integers, user types found by ADL).
+template <class T>
+inline auto abs_any(T x) {
+  if constexpr (std::is_floating_point_v<T> || std::is_same_v<T, sycl::half>) {
+    return sycl::fabs(x);
+  } else if constexpr (std::is_integral_v<T> && std::is_unsigned_v<T> && !std::is_same_v<T, bool>) {
+    // abs(unsigned) converts to the signed type, as CUDA's abs(int) overload does
+    using std::abs;
+    return abs(static_cast<std::make_signed_t<T>>(x));
+  } else {
+    using std::abs;
+    return abs(x);
+  }
+}
+template <class T>
+inline auto fabs_any(T x) {
+  if constexpr (std::is_floating_point_v<T> || std::is_same_v<T, sycl::half>) {
+    return sycl::fabs(x);
+  } else if constexpr (std::is_integral_v<T>) {
+    return sycl::fabs(static_cast<double>(x));
+  } else {
+    using std::fabs;
+    return fabs(x);
+  }
 }
 
 // 'long' atomics are routed through 'long long' (same width on LP64): some
@@ -1246,14 +1679,63 @@ inline unsigned int atomic_dec(unsigned int *p, unsigned int limit) {
 // --- warp (sub-group) operations with exact CUDA semantics -----------------
 // SYCL leaves out-of-range shifts unspecified; CUDA returns the caller's own
 // value.  `width` partitions the warp into independent segments like CUDA.
+#if defined(__SYCL_DEVICE_ONLY__) && defined(__NVPTX__)
+// On NVIDIA the PTX shuffle is CUDA's: its clamp/segment operand
+// ((32 - width) << 8 | clamp) gives the out-of-range and width semantics with
+// no extra instructions.  DPC++ issues the same instruction for its sub-group
+// shifts (full member mask, lanes = sub-group ids), minus the segment operand.
+namespace detail {
+enum { shfl_idx, shfl_down_, shfl_up_, shfl_bfly };
+template <int M>
+inline unsigned ptx_shfl32(unsigned v, unsigned b, unsigned c) {
+  unsigned r;
+  if constexpr (M == shfl_idx)
+    asm volatile("shfl.sync.idx.b32 %0, %1, %2, %3, -1;" : "=r"(r) : "r"(v), "r"(b), "r"(c));
+  else if constexpr (M == shfl_down_)
+    asm volatile("shfl.sync.down.b32 %0, %1, %2, %3, -1;" : "=r"(r) : "r"(v), "r"(b), "r"(c));
+  else if constexpr (M == shfl_up_)
+    asm volatile("shfl.sync.up.b32 %0, %1, %2, %3, -1;" : "=r"(r) : "r"(v), "r"(b), "r"(c));
+  else
+    asm volatile("shfl.sync.bfly.b32 %0, %1, %2, %3, -1;" : "=r"(r) : "r"(v), "r"(b), "r"(c));
+  return r;
+}
+template <int M, class T>
+inline T ptx_shfl(T v, unsigned b, int width) {
+  const unsigned c = ((32u - (unsigned)width) << 8) | (M == shfl_up_ ? 0u : 0x1fu);
+  if constexpr (sizeof(T) == 4) {
+    return sycl::bit_cast<T>(ptx_shfl32<M>(sycl::bit_cast<unsigned>(v), b, c));
+  } else {
+    constexpr int W = (sizeof(T) + 3) / 4;
+    unsigned w[W] = {};
+    __builtin_memcpy(w, &v, sizeof(T));
+#pragma unroll
+    for (int i = 0; i < W; ++i) w[i] = ptx_shfl32<M>(w[i], b, c);
+    T r;
+    __builtin_memcpy(&r, w, sizeof(T));
+    return r;
+  }
+}
+template <class T>
+inline constexpr bool ptx_shfl_ok = std::is_trivially_copyable_v<T> && sizeof(T) <= 16;
+}  // namespace detail
+#define CU2SYCL_PTX_SHFL(MODE, B)                                                   \
+  if constexpr (detail::ptx_shfl_ok<T>) {                                           \
+    if (sg.get_max_local_range()[0] == 32) return detail::ptx_shfl<MODE>(v, B, width); \
+  }
+#else
+#define CU2SYCL_PTX_SHFL(MODE, B)
+#endif
 template <class T>
 inline T shfl(sycl::sub_group sg, T v, int src, int width = 32) {
+  CU2SYCL_PTX_SHFL(detail::shfl_idx, (unsigned)src)
   unsigned lane = sg.get_local_linear_id();
   unsigned base = lane & ~(unsigned)(width - 1);
   return sycl::select_from_group(sg, v, base + ((unsigned)src & (unsigned)(width - 1)));
 }
 template <class T>
 inline T shfl_down(sycl::sub_group sg, T v, unsigned d, int width = 32) {
+  CU2SYCL_PTX_SHFL(detail::shfl_down_, d)
+  d &= 31u;                                       // shfl uses the low 5 bits, like PTX
   unsigned lane = sg.get_local_linear_id();
   T r = sycl::shift_group_left(sg, v, d);
   if (width == 32) return (lane + d < 32u) ? r : v;
@@ -1262,6 +1744,8 @@ inline T shfl_down(sycl::sub_group sg, T v, unsigned d, int width = 32) {
 }
 template <class T>
 inline T shfl_up(sycl::sub_group sg, T v, unsigned d, int width = 32) {
+  CU2SYCL_PTX_SHFL(detail::shfl_up_, d)
+  d &= 31u;
   unsigned lane = sg.get_local_linear_id();
   T r = sycl::shift_group_right(sg, v, d);
   unsigned seg = lane & (unsigned)(width - 1);
@@ -1269,6 +1753,8 @@ inline T shfl_up(sycl::sub_group sg, T v, unsigned d, int width = 32) {
 }
 template <class T>
 inline T shfl_xor(sycl::sub_group sg, T v, unsigned m, int width = 32) {
+  CU2SYCL_PTX_SHFL(detail::shfl_bfly, m)
+  m &= 31u;
   if (width == 32) return sycl::permute_group_by_xor(sg, v, m);
   unsigned lane = sg.get_local_linear_id();
   unsigned dst = lane ^ m;
@@ -1276,6 +1762,7 @@ inline T shfl_xor(sycl::sub_group sg, T v, unsigned m, int width = 32) {
   if (dst >= base + (unsigned)width) dst = lane;
   return sycl::select_from_group(sg, v, dst);
 }
+#undef CU2SYCL_PTX_SHFL
 inline unsigned int ballot(sycl::sub_group sg, bool p) {
   unsigned lane = sg.get_local_linear_id();
   return sycl::reduce_over_group(sg, p ? (1u << lane) : 0u, sycl::bit_or<unsigned int>());
@@ -1340,6 +1827,17 @@ namespace cg {
 /// cudaDevAttrCooperativeLaunch = 0 and cudaLaunchCooperativeKernel fails with
 /// cudaErrorNotSupported, so well-behaved callers never reach it.
 struct grid_group {
+  unsigned long long rank_ = 0, size_ = 0, block_ = 0, blocks_ = 0;
+  grid_group() = default;
+  template <class Item>
+  explicit grid_group(const Item &it)
+      : rank_(it.get_global_linear_id()), size_(it.get_global_range().size()),
+        block_(it.get_group_linear_id()), blocks_(it.get_group_range().size()) {}
+  unsigned long long thread_rank() const { return rank_; }
+  unsigned long long size() const { return size_; }
+  unsigned long long num_threads() const { return size_; }
+  unsigned long long block_rank() const { return block_; }
+  unsigned long long num_blocks() const { return blocks_; }
   void sync() const {
 #ifdef __SYCL_DEVICE_ONLY__
     __builtin_trap();
@@ -1350,6 +1848,8 @@ struct grid_group {
   bool is_valid() const { return false; }
 };
 inline grid_group this_grid() { return {}; }
+template <class Item>
+inline grid_group this_grid(const Item &it) { return grid_group(it); }
 
 template <int D, class Item = sycl::nd_item<D>>
 struct thread_block {
@@ -1404,6 +1904,29 @@ struct thread_block_tile {
     else return ballot(p) == ((1u << N) - 1u);
   }
 };
+/// cg::thread_group: any group above, its type erased (rank, size and sync)
+struct thread_group {
+  unsigned rank_ = 0, size_ = 0;
+  int kind_ = 0;   // 1..3: a work-group of that SYCL dimensionality; 0: the sub-group
+  template <int D, class I>
+  thread_group(const thread_block<D, I> &b)
+      : rank_(b.thread_rank()), size_(b.size()), kind_(std::is_same_v<I, sycl::nd_item<D>> ? D : 1) {}
+  template <unsigned N>
+  thread_group(const thread_block_tile<N> &t) : rank_(t.thread_rank()), size_(N), kind_(0) {}
+  unsigned thread_rank() const { return rank_; }
+  unsigned size() const { return size_; }
+  unsigned num_threads() const { return size_; }
+  void sync() const {
+    namespace wi = sycl::ext::oneapi::this_work_item;
+    switch (kind_) {
+      case 1: sycl::group_barrier(wi::get_work_group<1>()); break;
+      case 2: sycl::group_barrier(wi::get_work_group<2>()); break;
+      case 3: sycl::group_barrier(wi::get_work_group<3>()); break;
+      default: sycl::group_barrier(wi::get_sub_group()); break;
+    }
+  }
+};
+
 template <unsigned N, int D, class I>
 inline thread_block_tile<N> tiled_partition(const thread_block<D, I> &b) {
   static_assert(N <= 32 && (N & (N - 1)) == 0, "tile size must be a power of two <= 32");
@@ -1639,6 +2162,18 @@ CU2SYCL_MINMAX(unsigned long long)
 CU2SYCL_MINMAX(float)
 CU2SYCL_MINMAX(double)
 #undef CU2SYCL_MINMAX
+// CUDA's mixed-type overloads (math_functions.hpp): float/double give double,
+// signed/unsigned give unsigned
+#define CU2SYCL_MINMAX2(R, A, B)                                            \
+  inline R min(A a, B b) { return (R)b < (R)a ? (R)b : (R)a; }             \
+  inline R max(A a, B b) { return (R)a < (R)b ? (R)b : (R)a; }
+CU2SYCL_MINMAX2(double, double, float)
+CU2SYCL_MINMAX2(double, float, double)
+CU2SYCL_MINMAX2(unsigned int, int, unsigned int)
+CU2SYCL_MINMAX2(unsigned int, unsigned int, int)
+CU2SYCL_MINMAX2(unsigned long long, long long, unsigned long long)
+CU2SYCL_MINMAX2(unsigned long long, unsigned long long, long long)
+#undef CU2SYCL_MINMAX2
 #endif
 
 // CUDA spells these in the global namespace.
@@ -1706,3 +2241,6 @@ struct cudaLaunchConfig_t {
   cudaLaunchAttribute *attrs;
   unsigned int numAttrs;
 };
+
+// CUDA rounding intrinsics and CUDA-only math functions
+#include "nvmath.hpp"

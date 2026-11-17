@@ -174,7 +174,9 @@ class BlockScan {
   template <class Item>
   BlockScan(TempStorage &ts, const Item &it) : ts_(&ts), g_(it) {}
   template <class Item>
-  explicit BlockScan(const Item &it) : ts_(nullptr), g_(it) {}
+  // no TempStorage ('BlockScan<..>().X(..)'): work-group memory of its own
+  explicit BlockScan(const Item &it)
+      : ts_((TempStorage *)sycl::ext::oneapi::group_local_memory_for_overwrite<TempStorage>(it.get_group()).get()), g_(it) {}
 
   // -- scalar forms --------------------------------------------------------
   void InclusiveSum(T in, T &out) { T agg; scan<true>(in, out, Sum(), nullptr, agg); }
@@ -287,7 +289,9 @@ class BlockReduce {
   template <class Item>
   BlockReduce(TempStorage &ts, const Item &it) : ts_(&ts), g_(it) {}
   template <class Item>
-  explicit BlockReduce(const Item &it) : ts_(nullptr), g_(it) {}
+  // no TempStorage ('BlockReduce<..>().X(..)'): work-group memory of its own
+  explicit BlockReduce(const Item &it)
+      : ts_((TempStorage *)sycl::ext::oneapi::group_local_memory_for_overwrite<TempStorage>(it.get_group()).get()), g_(it) {}
 
   T Sum(T in) { return Reduce(in, cub::Sum()); }
   T Sum(T in, int num_valid) { return Reduce(in, cub::Sum(), num_valid); }
@@ -307,15 +311,16 @@ class BlockReduce {
         return sycl::reduce_over_group(g, v, detail::sycl_op<T, K>());
       });
     } else {
+      TempStorage *ts = ts_;
       const unsigned tid = g_.tid();
-      ts_->buf[tid] = in;
+      ts->buf[tid] = in;
       g_.barrier();
       const int n = num_valid < BLOCK_THREADS ? num_valid : BLOCK_THREADS;
       for (int s = 1; s < n; s *= 2) {  // pairwise tree, order preserving
-        if ((int)tid % (2 * s) == 0 && (int)tid + s < n) ts_->buf[tid] = op(ts_->buf[tid], ts_->buf[tid + s]);
+        if ((int)tid % (2 * s) == 0 && (int)tid + s < n) ts->buf[tid] = op(ts->buf[tid], ts->buf[tid + s]);
         g_.barrier();
       }
-      const T r = ts_->buf[0];
+      const T r = ts->buf[0];
       g_.barrier();
       return r;
     }
@@ -324,6 +329,72 @@ class BlockReduce {
  private:
   TempStorage *ts_;
   detail::group_ref g_;
+};
+
+// ---------------------------------------------------------------------------
+// KeyValuePair / ArgMax / ArgMin / Traits
+// ---------------------------------------------------------------------------
+template <class K, class V>
+struct KeyValuePair {
+  using Key = K;
+  using Value = V;
+  K key;
+  V value;
+  KeyValuePair() = default;
+  KeyValuePair(const K &k, const V &v) : key(k), value(v) {}
+};
+/// the pair with the larger (smaller) value; the lower key on ties, like CUB
+struct ArgMax {
+  template <class K, class V>
+  KeyValuePair<K, V> operator()(const KeyValuePair<K, V> &a, const KeyValuePair<K, V> &b) const {
+    return (b.value > a.value || (b.value == a.value && b.key < a.key)) ? b : a;
+  }
+};
+struct ArgMin {
+  template <class K, class V>
+  KeyValuePair<K, V> operator()(const KeyValuePair<K, V> &a, const KeyValuePair<K, V> &b) const {
+    return (b.value < a.value || (b.value == a.value && b.key < a.key)) ? b : a;
+  }
+};
+template <class T>
+struct Traits {
+  using UnsignedBits = std::conditional_t<sizeof(T) == 1, unsigned char,
+                       std::conditional_t<sizeof(T) == 2, unsigned short,
+                       std::conditional_t<sizeof(T) == 4, unsigned int, unsigned long long>>>;
+  static constexpr bool PRIMITIVE = std::is_arithmetic_v<T>;
+  static T Max() { return std::numeric_limits<T>::max(); }
+  static T Lowest() { return std::numeric_limits<T>::lowest(); }
+};
+
+// ---------------------------------------------------------------------------
+// WarpReduce (a logical warp of N <= 32 lanes; the result reaches every lane,
+// CUB defines it for lane 0)
+// ---------------------------------------------------------------------------
+template <class T, int LOGICAL_WARP_THREADS = 32, int LEGACY_PTX_ARCH = 0>
+class WarpReduce {
+ public:
+  struct TempStorage {};
+  template <class Item>
+  WarpReduce(TempStorage &, const Item &it) : sg_(it.get_sub_group()) {}
+  template <class Item>
+  explicit WarpReduce(const Item &it) : sg_(it.get_sub_group()) {}
+  T Sum(T in) { return Reduce(in, cub::Sum()); }
+  T Sum(T in, int valid) { return Reduce(in, cub::Sum(), valid); }
+  template <class Op> T Reduce(T in, Op op) { return Reduce(in, op, LOGICAL_WARP_THREADS); }
+  template <class Op>
+  T Reduce(T in, Op op, int valid) {
+    constexpr int N = LOGICAL_WARP_THREADS;
+    const int lane = (int)sg_.get_local_linear_id() % N;
+    T v = in;
+    for (int off = 1; off < N; off *= 2) {   // tree in lane order, invalid lanes skipped
+      const T o = cu2sycl::shfl_down(sg_, v, (unsigned)off, N);
+      if (lane % (2 * off) == 0 && lane + off < valid) v = op(v, o);
+    }
+    return cu2sycl::shfl(sg_, v, 0, N);
+  }
+
+ private:
+  sycl::sub_group sg_;
 };
 
 // ---------------------------------------------------------------------------
@@ -357,7 +428,9 @@ class BlockLoad {
   template <class Item>
   BlockLoad(TempStorage &ts, const Item &it) : ts_(&ts), g_(it) {}
   template <class Item>
-  explicit BlockLoad(const Item &it) : ts_(nullptr), g_(it) {}
+  // no TempStorage ('BlockLoad<..>().X(..)'): work-group memory of its own
+  explicit BlockLoad(const Item &it)
+      : ts_((TempStorage *)sycl::ext::oneapi::group_local_memory_for_overwrite<TempStorage>(it.get_group()).get()), g_(it) {}
 
   template <class InIt>
   void Load(InIt in, T (&items)[ITEMS_PER_THREAD]) { load(in, items, BLOCK_THREADS * ITEMS_PER_THREAD, nullptr); }
@@ -414,7 +487,9 @@ class BlockStore {
   template <class Item>
   BlockStore(TempStorage &ts, const Item &it) : ts_(&ts), g_(it) {}
   template <class Item>
-  explicit BlockStore(const Item &it) : ts_(nullptr), g_(it) {}
+  // no TempStorage ('BlockStore<..>().X(..)'): work-group memory of its own
+  explicit BlockStore(const Item &it)
+      : ts_((TempStorage *)sycl::ext::oneapi::group_local_memory_for_overwrite<TempStorage>(it.get_group()).get()), g_(it) {}
 
   template <class OutIt>
   void Store(OutIt out, T (&items)[ITEMS_PER_THREAD]) { store(out, items, BLOCK_THREADS * ITEMS_PER_THREAD); }
