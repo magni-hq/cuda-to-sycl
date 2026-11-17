@@ -6,14 +6,14 @@ Ratio = CUDA time / cu2sycl time (>1 means the SYCL translation is faster). Devi
 |---|---|---:|---:|
 | apex_layernorm | 8/8 | 1.038 | 0.999 |
 | awq_gemv | 6/6 | 1.027 | 0.987 |
-| bnb_4bit | 8/8 | 0.976 | 0.928 |
-| causal_conv1d | 8/8 | 0.996 | 0.923 |
+| bnb_4bit | 8/8 | 0.980 | 0.882 |
+| causal_conv1d | 8/8 | 0.988 | 0.882 |
 | exllamav2_qgemm | 4/4 | 0.963 | 0.906 |
 | flash_attn2 | 7/7 | 0.750 | 0.494 |
-| flashinfer_decode | 7/7 | 0.994 | 0.958 |
-| flashinfer_misc | 13/13 | 0.954 | 0.876 |
-| flashinfer_prefill | 5/5 | 0.851 | 0.761 |
-| mamba_scan | 4/4 | 0.824 | 0.804 |
+| flashinfer_decode | 7/7 | 0.993 | 0.947 |
+| flashinfer_misc | 13/13 | 0.956 | 0.881 |
+| flashinfer_prefill | 5/5 | 0.981 | 0.898 |
+| mamba_scan | 4/4 | 0.858 | 0.815 |
 | marlin | 5/8 | 0.951 | 0.910 |
 | megatron_softmax | 7/7 | 0.955 | 0.808 |
 | unit_ptx | 8/8 | 1.006 | nan |
@@ -21,10 +21,10 @@ Ratio = CUDA time / cu2sycl time (>1 means the SYCL translation is faster). Devi
 | vllm_awq | 8/8 | 1.002 | 0.946 |
 | vllm_cache | 9/9 | 1.090 | 0.988 |
 | vllm_gptq | 9/9 | 0.981 | 0.961 |
-| vllm_moe | 13/13 | 0.931 | 0.786 |
+| vllm_moe | 13/13 | 0.945 | 0.809 |
 | vllm_paged_attention | 8/8 | 0.993 | 0.796 |
-| vllm_quant | 10/10 | 0.949 | 0.785 |
-| vllm_rmsnorm | 14/14 | 0.971 | 0.911 |
+| vllm_quant | 10/10 | 0.943 | 0.853 |
+| vllm_rmsnorm | 14/14 | 0.966 | 0.875 |
 | vllm_rotary | 8/8 | 1.036 | 1.004 |
 
 ## Per case
@@ -45,22 +45,22 @@ Ratio = CUDA time / cu2sycl time (>1 means the SYCL translation is faster). Devi
 | awq_gemv | awq_gemv_m4_k4096_n4096 | ✓ | 17.64 | 17.87 | 0.987 | 16.90 | 15.85 | 1.067 |
 | awq_gemv | awq_gemv_m4_k4096_n14336 | ✓ | 61.18 | 58.98 | 1.037 | 50.91 | 48.92 | 1.041 |
 | awq_gemv | awq_gemv_m4_k14336_n4096 | ✓ | 64.12 | 62.91 | 1.019 | 52.86 | 50.91 | 1.038 |
-| bnb_4bit | nf4_quantize_bs64_f16_4096x4096 | ✓ | 276.19 | 270.18 | 1.022 | 273.42 | 266.53 | 1.026 |
-| bnb_4bit | nf4_quantize_bs64_bf16_14336x4096 | ✓ | 1049.09 | 1062.01 | 0.988 | 871.94 | 821.29 | 1.062 |
-| bnb_4bit | nf4_dequantize_bs64_f16_4096x4096 | ✓ | 104.61 | 101.84 | 1.027 | 75.66 | 69.88 | 1.083 |
-| bnb_4bit | nf4_dequantize_bs64_bf16_14336x4096 | ✓ | 631.81 | 643.07 | 0.982 | 631.81 | 644.04 | 0.981 |
-| bnb_4bit | nf4_gemv_bs64_f16_m1_n4096_k4096 | ✓ | 26.11 | 28.14 | 0.928 | 22.11 | 25.77 | 0.858 |
-| bnb_4bit | nf4_gemv_bs64_f16_m1_n14336_k4096 | ✓ | 88.78 | 94.13 | 0.943 | 72.56 | 78.80 | 0.921 |
-| bnb_4bit | nf4_gemv_bs64_bf16_m1_n4096_k4096 | ✓ | 26.67 | 27.93 | 0.955 | 24.53 | 23.92 | 1.026 |
-| bnb_4bit | nf4_gemv_bs64_bf16_m1_n14336_k4096 | ✓ | 88.80 | 91.48 | 0.971 | 71.94 | 77.11 | 0.933 |
-| causal_conv1d | conv1d_fwd_chfirst_f16_b1_d5120_l512_w4_silu | ✓ | 22.54 | 23.27 | 0.968 | 19.85 | 20.43 | 0.972 |
-| causal_conv1d | conv1d_fwd_chfirst_f16_b1_d5120_l2048_w4_silu | ✓ | 46.02 | 45.36 | 1.015 | 38.22 | 39.39 | 0.970 |
-| causal_conv1d | conv1d_fwd_chfirst_f16_b8_d5120_l512_w4_silu | ✓ | 352.67 | 353.88 | 0.997 | 352.87 | 353.69 | 0.998 |
-| causal_conv1d | conv1d_fwd_chfirst_f16_b8_d5120_l2048_w4_silu | ✓ | 1398.78 | 1403.81 | 0.996 | 1402.94 | 1408.20 | 0.996 |
-| causal_conv1d | conv1d_fwd_chlast_f16_b1_d5120_l2048_w4_silu | ✓ | 54.60 | 59.13 | 0.923 | 44.66 | 53.78 | 0.830 |
-| causal_conv1d | conv1d_fwd_chlast_f16_b8_d5120_l512_w4_silu | ✓ | 388.30 | 380.57 | 1.020 | 387.07 | 389.94 | 0.993 |
-| causal_conv1d | conv1d_update_f16_b1_d5120_w4_silu | ✓ | 2.46 | 2.40 | 1.028 | 2.81 | 3.08 | 0.912 |
-| causal_conv1d | conv1d_update_f16_b64_d5120_w4_silu | ✓ | 13.94 | 13.57 | 1.027 | 13.45 | 13.48 | 0.998 |
+| bnb_4bit | nf4_quantize_bs64_f16_4096x4096 | ✓ | 277.50 | 271.50 | 1.022 | 274.87 | 267.70 | 1.027 |
+| bnb_4bit | nf4_quantize_bs64_bf16_14336x4096 | ✓ | 1066.50 | 1092.53 | 0.976 | 851.98 | 822.75 | 1.036 |
+| bnb_4bit | nf4_dequantize_bs64_f16_4096x4096 | ✓ | 107.56 | 100.48 | 1.070 | 74.56 | 69.51 | 1.073 |
+| bnb_4bit | nf4_dequantize_bs64_bf16_14336x4096 | ✓ | 632.83 | 644.69 | 0.982 | 632.83 | 645.51 | 0.980 |
+| bnb_4bit | nf4_gemv_bs64_f16_m1_n4096_k4096 | ✓ | 26.61 | 26.15 | 1.018 | 22.17 | 23.75 | 0.933 |
+| bnb_4bit | nf4_gemv_bs64_f16_m1_n14336_k4096 | ✓ | 89.34 | 94.77 | 0.943 | 75.48 | 77.42 | 0.975 |
+| bnb_4bit | nf4_gemv_bs64_bf16_m1_n4096_k4096 | ✓ | 24.58 | 27.87 | 0.882 | 22.05 | 23.66 | 0.932 |
+| bnb_4bit | nf4_gemv_bs64_bf16_m1_n14336_k4096 | ✓ | 88.87 | 92.50 | 0.961 | 75.37 | 78.36 | 0.962 |
+| causal_conv1d | conv1d_fwd_chfirst_f16_b1_d5120_l512_w4_silu | ✓ | 23.28 | 23.25 | 1.001 | 19.71 | 20.36 | 0.968 |
+| causal_conv1d | conv1d_fwd_chfirst_f16_b1_d5120_l2048_w4_silu | ✓ | 46.54 | 47.10 | 0.988 | 38.24 | 38.81 | 0.985 |
+| causal_conv1d | conv1d_fwd_chfirst_f16_b8_d5120_l512_w4_silu | ✓ | 351.85 | 352.88 | 0.997 | 352.26 | 353.08 | 0.998 |
+| causal_conv1d | conv1d_fwd_chfirst_f16_b8_d5120_l2048_w4_silu | ✓ | 1400.83 | 1401.86 | 0.999 | 1402.88 | 1406.98 | 0.997 |
+| causal_conv1d | conv1d_fwd_chlast_f16_b1_d5120_l2048_w4_silu | ✓ | 54.09 | 61.29 | 0.882 | 44.65 | 49.26 | 0.906 |
+| causal_conv1d | conv1d_fwd_chlast_f16_b8_d5120_l512_w4_silu | ✓ | 394.85 | 380.86 | 1.037 | 394.44 | 383.98 | 1.027 |
+| causal_conv1d | conv1d_update_f16_b1_d5120_w4_silu | ✓ | 2.39 | 2.46 | 0.973 | 2.88 | 3.38 | 0.852 |
+| causal_conv1d | conv1d_update_f16_b64_d5120_w4_silu | ✓ | 13.97 | 13.52 | 1.033 | 13.31 | 13.30 | 1.001 |
 | exllamav2_qgemm | gptq_q4_gemm_g128_m1_n4096_k4096 | ✓ | 8.99 | 9.92 | 0.906 | 8.44 | 9.14 | 0.923 |
 | exllamav2_qgemm | gptq_q4_gemm_g128_m1_n14336_k4096 | ✓ | 27.20 | 25.47 | 1.068 | 24.06 | 25.41 | 0.947 |
 | exllamav2_qgemm | gptq_q4_gemm_g128_m16_n4096_k4096 | ✓ | 55.96 | 59.16 | 0.946 | 46.53 | 48.95 | 0.951 |
@@ -72,35 +72,35 @@ Ratio = CUDA time / cu2sycl time (>1 means the SYCL translation is faster). Devi
 | flash_attn2 | decode_b1_q1_k4096_splits11 | ✓ | 27.11 | 54.87 | 0.494 | 26.80 | 55.05 | 0.487 |
 | flash_attn2 | decode_b8_q1_k2048_splits8 | ✓ | 282.04 | 315.71 | 0.893 | 281.16 | 307.54 | 0.914 |
 | flash_attn2 | decode_b16_q1_k4096_splits1 | ✓ | 1161.22 | 1330.08 | 0.873 | 1154.05 | 1301.27 | 0.887 |
-| flashinfer_decode | single_decode_f16_kv512 | ✓ | 14.88 | 14.53 | 1.024 | 14.90 | 14.66 | 1.016 |
-| flashinfer_decode | single_decode_f16_kv4096 | ✓ | 24.95 | 24.32 | 1.026 | 23.03 | 23.34 | 0.987 |
-| flashinfer_decode | batch_paged_decode_f16_b1_kv512 | ✓ | 11.14 | 11.03 | 1.010 | 11.09 | 11.07 | 1.002 |
-| flashinfer_decode | batch_paged_decode_f16_b1_kv4096 | ✓ | 23.59 | 23.12 | 1.020 | 22.35 | 22.23 | 1.005 |
-| flashinfer_decode | batch_paged_decode_f16_b16_kv512_ragged | ✓ | 42.33 | 44.20 | 0.958 | 38.85 | 40.06 | 0.970 |
-| flashinfer_decode | batch_paged_decode_f16_b16_kv4096_ragged | ✓ | 1080.32 | 1121.58 | 0.963 | 1080.32 | 1112.79 | 0.971 |
-| flashinfer_decode | batch_paged_decode_bf16_b16_kv4096_ragged | ✓ | 1069.06 | 1115.23 | 0.959 | 1070.08 | 1110.84 | 0.963 |
-| flashinfer_misc | rmsnorm_f16_t1_h4096 | ✓ | 2.61 | 2.81 | 0.929 | 2.84 | 4.30 | 0.659 |
-| flashinfer_misc | rmsnorm_f16_t16_h4096 | ✓ | 2.61 | 2.81 | 0.931 | 2.74 | 4.22 | 0.650 |
-| flashinfer_misc | rmsnorm_f16_t4096_h4096 | ✓ | 265.22 | 265.51 | 0.999 | 264.92 | 265.95 | 0.996 |
-| flashinfer_misc | rmsnorm_bf16_t4096_h4096 | ✓ | 265.22 | 265.22 | 1.000 | 265.51 | 265.65 | 0.999 |
-| flashinfer_misc | fused_add_rmsnorm_f16_t16_h4096 | ✓ | 2.81 | 3.09 | 0.911 | 2.84 | 4.28 | 0.665 |
-| flashinfer_misc | fused_add_rmsnorm_f16_t4096_h4096 | ✓ | 573.78 | 576.17 | 0.996 | 574.46 | 577.55 | 0.995 |
-| flashinfer_misc | fused_add_rmsnorm_bf16_t4096_h4096 | ✓ | 574.46 | 577.55 | 0.995 | 575.83 | 578.94 | 0.995 |
-| flashinfer_misc | rope_pos_ids_f16_t16_pos4000 | ✓ | 3.11 | 3.08 | 1.010 | 3.14 | 3.60 | 0.873 |
-| flashinfer_misc | rope_pos_ids_f16_t4096_pos0 | ✓ | 363.73 | 364.55 | 0.998 | 363.52 | 364.36 | 0.998 |
-| flashinfer_misc | rope_pos_ids_bf16_t4096_pos0 | ✓ | 363.31 | 363.77 | 0.999 | 363.73 | 363.96 | 0.999 |
-| flashinfer_misc | top_p_sampling_f32_b1_v128256_p0.90 | ✓ | 29.66 | 33.84 | 0.876 | 32.14 | 36.34 | 0.884 |
-| flashinfer_misc | top_p_sampling_f32_b16_v128256_p0.90 | ✓ | 53.56 | 60.13 | 0.891 | 53.65 | 60.32 | 0.889 |
-| flashinfer_misc | top_p_sampling_f32_b16_v128256_p0.50 | ✓ | 122.62 | 138.81 | 0.883 | 122.75 | 139.19 | 0.882 |
-| flashinfer_prefill | single_prefill_f16_causal_q512_kv512 | ✓ | 52.27 | 68.64 | 0.761 | 42.99 | 60.51 | 0.710 |
-| flashinfer_prefill | single_prefill_f16_causal_q2048_kv2048 | ✓ | 595.20 | 679.61 | 0.876 | 507.14 | 566.24 | 0.896 |
-| flashinfer_prefill | single_prefill_f16_full_q512_kv512 | ✓ | 89.25 | 102.32 | 0.872 | 74.56 | 86.14 | 0.866 |
-| flashinfer_prefill | single_prefill_f16_causal_q128_kv2048 | ✓ | 82.47 | 94.38 | 0.874 | 71.09 | 79.18 | 0.898 |
-| flashinfer_prefill | single_prefill_bf16_causal_q2048_kv2048 | ✓ | 583.68 | 663.74 | 0.879 | 493.91 | 556.64 | 0.887 |
-| mamba_scan | selective_scan_fwd_f16_b1_d5120_l512_n16_z_softplus | ✓ | 145.54 | 181.01 | 0.804 | 122.11 | 152.03 | 0.803 |
-| mamba_scan | selective_scan_fwd_f16_b1_d5120_l2048_n16_z_softplus | ✓ | 759.81 | 941.59 | 0.807 | 742.06 | 775.67 | 0.957 |
-| mamba_scan | selective_scan_fwd_f16_b8_d5120_l512_n16_z_softplus | ✓ | 1572.86 | 1863.77 | 0.844 | 1221.63 | 1492.19 | 0.819 |
-| mamba_scan | selective_scan_fwd_f16_b8_d5120_l2048_n16_z_softplus | ✓ | 6877.18 | 8162.11 | 0.843 | 7869.44 | 8556.64 | 0.920 |
+| flashinfer_decode | single_decode_f16_kv512 | ✓ | 14.98 | 14.61 | 1.026 | 15.04 | 14.66 | 1.026 |
+| flashinfer_decode | single_decode_f16_kv4096 | ✓ | 24.76 | 24.45 | 1.013 | 24.16 | 23.44 | 1.031 |
+| flashinfer_decode | batch_paged_decode_f16_b1_kv512 | ✓ | 11.05 | 11.00 | 1.004 | 11.07 | 11.03 | 1.004 |
+| flashinfer_decode | batch_paged_decode_f16_b1_kv4096 | ✓ | 22.57 | 22.87 | 0.987 | 22.13 | 22.66 | 0.977 |
+| flashinfer_decode | batch_paged_decode_f16_b16_kv512_ragged | ✓ | 43.99 | 43.09 | 1.021 | 38.79 | 40.65 | 0.954 |
+| flashinfer_decode | batch_paged_decode_f16_b16_kv4096_ragged | ✓ | 1081.34 | 1130.37 | 0.957 | 1080.32 | 1116.21 | 0.968 |
+| flashinfer_decode | batch_paged_decode_bf16_b16_kv4096_ragged | ✓ | 1069.06 | 1128.42 | 0.947 | 1070.08 | 1119.14 | 0.956 |
+| flashinfer_misc | rmsnorm_f16_t1_h4096 | ✓ | 2.59 | 2.77 | 0.935 | 2.88 | 4.58 | 0.629 |
+| flashinfer_misc | rmsnorm_f16_t16_h4096 | ✓ | 2.59 | 2.85 | 0.907 | 2.78 | 4.52 | 0.615 |
+| flashinfer_misc | rmsnorm_f16_t4096_h4096 | ✓ | 263.46 | 263.46 | 1.000 | 263.31 | 264.19 | 0.997 |
+| flashinfer_misc | rmsnorm_bf16_t4096_h4096 | ✓ | 263.02 | 262.73 | 1.001 | 263.31 | 264.18 | 0.997 |
+| flashinfer_misc | fused_add_rmsnorm_f16_t16_h4096 | ✓ | 2.89 | 3.07 | 0.940 | 3.72 | 4.56 | 0.815 |
+| flashinfer_misc | fused_add_rmsnorm_f16_t4096_h4096 | ✓ | 578.22 | 579.26 | 0.998 | 578.56 | 580.65 | 0.996 |
+| flashinfer_misc | fused_add_rmsnorm_bf16_t4096_h4096 | ✓ | 578.56 | 577.47 | 1.002 | 578.56 | 577.88 | 1.001 |
+| flashinfer_misc | rope_pos_ids_f16_t16_pos4000 | ✓ | 3.16 | 3.15 | 1.005 | 3.15 | 4.08 | 0.773 |
+| flashinfer_misc | rope_pos_ids_f16_t4096_pos0 | ✓ | 363.73 | 363.87 | 1.000 | 363.52 | 363.77 | 0.999 |
+| flashinfer_misc | rope_pos_ids_bf16_t4096_pos0 | ✓ | 363.52 | 363.87 | 0.999 | 363.73 | 363.87 | 1.000 |
+| flashinfer_misc | top_p_sampling_f32_b1_v128256_p0.90 | ✓ | 29.62 | 33.62 | 0.881 | 32.42 | 36.53 | 0.888 |
+| flashinfer_misc | top_p_sampling_f32_b16_v128256_p0.90 | ✓ | 53.62 | 60.15 | 0.891 | 53.70 | 60.32 | 0.890 |
+| flashinfer_misc | top_p_sampling_f32_b16_v128256_p0.50 | ✓ | 122.50 | 138.85 | 0.882 | 122.75 | 139.26 | 0.881 |
+| flashinfer_prefill | single_prefill_f16_causal_q512_kv512 | ✓ | 52.04 | 57.98 | 0.898 | 44.05 | 52.85 | 0.834 |
+| flashinfer_prefill | single_prefill_f16_causal_q2048_kv2048 | ✓ | 607.23 | 558.11 | 1.088 | 506.20 | 531.17 | 0.953 |
+| flashinfer_prefill | single_prefill_f16_full_q512_kv512 | ✓ | 92.71 | 95.52 | 0.971 | 74.95 | 78.98 | 0.949 |
+| flashinfer_prefill | single_prefill_f16_causal_q128_kv2048 | ✓ | 85.76 | 86.39 | 0.993 | 74.24 | 74.26 | 1.000 |
+| flashinfer_prefill | single_prefill_bf16_causal_q2048_kv2048 | ✓ | 590.51 | 612.96 | 0.963 | 495.96 | 517.58 | 0.958 |
+| mamba_scan | selective_scan_fwd_f16_b1_d5120_l512_n16_z_softplus | ✓ | 148.48 | 157.49 | 0.943 | 122.30 | 125.82 | 0.972 |
+| mamba_scan | selective_scan_fwd_f16_b1_d5120_l2048_n16_z_softplus | ✓ | 789.85 | 969.24 | 0.815 | 712.02 | 784.39 | 0.908 |
+| mamba_scan | selective_scan_fwd_f16_b8_d5120_l512_n16_z_softplus | ✓ | 1452.03 | 1712.16 | 0.848 | 1517.57 | 1299.56 | 1.168 |
+| mamba_scan | selective_scan_fwd_f16_b8_d5120_l2048_n16_z_softplus | ✓ | 6898.69 | 8279.30 | 0.833 | 7881.73 | 8583.01 | 0.918 |
 | marlin | marlin_g128_m1_k4096_n4096 | ✓ | 13.22 | 13.86 | 0.954 | 11.96 | 13.03 | 0.918 |
 | marlin | marlin_g128_m1_k4096_n14336 | ✓ | 38.44 | 42.23 | 0.910 | 35.29 | 36.30 | 0.972 |
 | marlin | marlin_g128_m16_k4096_n14336 | ✓ | 44.32 | 43.37 | 1.022 | 38.61 | 42.65 | 0.905 |
@@ -159,19 +159,19 @@ Ratio = CUDA time / cu2sycl time (>1 means the SYCL translation is faster). Devi
 | vllm_gptq | gptq_gemm_m50_k4096_n4096 | ✓ | 184.24 | 185.26 | 0.994 | 152.73 | 153.77 | 0.993 |
 | vllm_gptq | gptq_reconstruct_exllama_k4096_n14336 | ✓ | 630.10 | 628.74 | 1.002 | 629.76 | 628.09 | 1.003 |
 | vllm_gptq | gptq_shuffle_k4096_n14336 | ✓ | 107.61 | 106.36 | 1.012 | 84.90 | 83.39 | 1.018 |
-| vllm_moe | topk_softmax_bf16_e8k2_t16 | ✓ | 2.08 | 2.30 | 0.906 | 2.67 | 3.19 | 0.836 |
-| vllm_moe | topk_softmax_bf16_e8k2_t512 | ✓ | 2.23 | 2.44 | 0.914 | 2.61 | 3.13 | 0.832 |
-| vllm_moe | topk_softmax_bf16_e8k2_t4096 | ✓ | 2.34 | 2.44 | 0.958 | 2.56 | 3.12 | 0.821 |
-| vllm_moe | topk_softmax_f32_e8k2_t4096 | ✓ | 2.38 | 2.73 | 0.871 | 2.56 | 3.12 | 0.820 |
-| vllm_moe | topk_softmax_bf16_e64k8_norenorm_t512 | ✓ | 3.98 | 4.39 | 0.906 | 3.98 | 4.42 | 0.902 |
-| vllm_moe | topk_softmax_bf16_e128k8_t16 | ✓ | 4.41 | 5.62 | 0.786 | 4.43 | 5.65 | 0.785 |
-| vllm_moe | topk_softmax_bf16_e128k8_t4096 | ✓ | 12.08 | 14.14 | 0.854 | 11.08 | 12.77 | 0.867 |
-| vllm_moe | moe_align_small_e8k2_t16_bs64 | ✓ | 3.54 | 3.42 | 1.035 | 3.79 | 4.36 | 0.871 |
-| vllm_moe | moe_align_small_e64k8_t16_bs64 | ✓ | 9.76 | 9.60 | 1.017 | 9.80 | 9.61 | 1.020 |
-| vllm_moe | moe_align_sort_e8k2_t512_bs64 | ✓ | 6.28 | 6.36 | 0.987 | 6.27 | 7.72 | 0.812 |
-| vllm_moe | moe_align_sort_e8k2_t4096_bs64 | ✓ | 9.94 | 10.48 | 0.948 | 9.99 | 10.54 | 0.948 |
-| vllm_moe | moe_align_sort_e64k8_t512_bs64 | ✓ | 7.79 | 7.95 | 0.981 | 7.81 | 7.97 | 0.981 |
-| vllm_moe | moe_align_sort_e64k8_t4096_bs64 | ✓ | 22.39 | 23.06 | 0.971 | 22.41 | 23.10 | 0.970 |
+| vllm_moe | topk_softmax_bf16_e8k2_t16 | ✓ | 2.13 | 2.27 | 0.941 | 2.67 | 3.56 | 0.749 |
+| vllm_moe | topk_softmax_bf16_e8k2_t512 | ✓ | 2.17 | 2.35 | 0.922 | 2.58 | 3.48 | 0.741 |
+| vllm_moe | topk_softmax_bf16_e8k2_t4096 | ✓ | 2.37 | 2.35 | 1.004 | 2.58 | 3.47 | 0.743 |
+| vllm_moe | topk_softmax_f32_e8k2_t4096 | ✓ | 2.44 | 2.68 | 0.910 | 2.57 | 3.54 | 0.726 |
+| vllm_moe | topk_softmax_bf16_e64k8_norenorm_t512 | ✓ | 3.99 | 4.35 | 0.919 | 4.00 | 4.36 | 0.919 |
+| vllm_moe | topk_softmax_bf16_e128k8_t16 | ✓ | 4.43 | 5.47 | 0.809 | 4.45 | 5.50 | 0.808 |
+| vllm_moe | topk_softmax_bf16_e128k8_t4096 | ✓ | 12.09 | 14.05 | 0.861 | 11.69 | 12.82 | 0.912 |
+| vllm_moe | moe_align_small_e8k2_t16_bs64 | ✓ | 3.48 | 3.35 | 1.040 | 3.66 | 4.20 | 0.871 |
+| vllm_moe | moe_align_small_e64k8_t16_bs64 | ✓ | 9.76 | 9.51 | 1.026 | 9.78 | 9.55 | 1.024 |
+| vllm_moe | moe_align_sort_e8k2_t512_bs64 | ✓ | 6.21 | 6.32 | 0.982 | 6.27 | 7.59 | 0.826 |
+| vllm_moe | moe_align_sort_e8k2_t4096_bs64 | ✓ | 9.94 | 10.47 | 0.949 | 9.99 | 10.52 | 0.950 |
+| vllm_moe | moe_align_sort_e64k8_t512_bs64 | ✓ | 7.79 | 7.96 | 0.978 | 7.84 | 8.00 | 0.980 |
+| vllm_moe | moe_align_sort_e64k8_t4096_bs64 | ✓ | 22.52 | 23.16 | 0.972 | 22.54 | 23.24 | 0.970 |
 | vllm_paged_attention | paged_attn_v1_f16_b1_l512 | ✓ | 14.30 | 17.96 | 0.796 | 14.34 | 18.02 | 0.796 |
 | vllm_paged_attention | paged_attn_v1_f16_b16_l512 | ✓ | 65.59 | 56.12 | 1.169 | 54.44 | 48.33 | 1.126 |
 | vllm_paged_attention | paged_attn_v2_f16_b1_l2048 | ✓ | 24.49 | 23.01 | 1.064 | 23.12 | 22.96 | 1.007 |
@@ -180,30 +180,30 @@ Ratio = CUDA time / cu2sycl time (>1 means the SYCL translation is faster). Devi
 | vllm_paged_attention | paged_attn_v2_f16_b16_l4096 | ✓ | 1046.53 | 1069.82 | 0.978 | 1044.48 | 1072.75 | 0.974 |
 | vllm_paged_attention | paged_attn_v2_f16_b16_mixed | ✓ | 392.40 | 397.95 | 0.986 | 386.46 | 395.51 | 0.977 |
 | vllm_paged_attention | paged_attn_v2_bf16_b8_l2048 | ✓ | 280.43 | 267.86 | 1.047 | 276.19 | 264.37 | 1.045 |
-| vllm_quant | fp8_static_per_tensor_f16_t16_h4096 | ✓ | 2.14 | 2.09 | 1.022 | 2.73 | 3.14 | 0.868 |
-| vllm_quant | fp8_static_per_tensor_bf16_t4096_h4096 | ✓ | 52.82 | 52.68 | 1.003 | 53.02 | 52.93 | 1.002 |
-| vllm_quant | fp8_dynamic_per_tensor_bf16_t512_h4096 | ✓ | 10.22 | 10.94 | 0.934 | 10.21 | 10.86 | 0.940 |
-| vllm_quant | fp8_dynamic_per_token_f16_t1_h4096 | ✓ | 2.81 | 2.82 | 0.998 | 2.80 | 3.07 | 0.912 |
-| vllm_quant | fp8_dynamic_per_token_bf16_t16_h4096 | ✓ | 2.81 | 2.88 | 0.977 | 2.83 | 3.08 | 0.918 |
-| vllm_quant | fp8_dynamic_per_token_f16_t512_h4096 | ✓ | 7.36 | 7.63 | 0.964 | 6.79 | 7.58 | 0.896 |
-| vllm_quant | fp8_dynamic_per_token_bf16_t4096_h4096 | ✓ | 68.83 | 81.99 | 0.840 | 58.08 | 62.81 | 0.925 |
-| vllm_quant | int8_static_bf16_t512_h4096 | ✓ | 6.56 | 6.18 | 1.060 | 6.49 | 6.33 | 1.025 |
-| vllm_quant | int8_dynamic_per_token_f16_t16_h4096 | ✓ | 2.38 | 2.51 | 0.945 | 2.63 | 3.10 | 0.850 |
-| vllm_quant | int8_dynamic_per_token_bf16_t4096_h4096 | ✓ | 50.45 | 64.24 | 0.785 | 50.73 | 51.80 | 0.979 |
-| vllm_rmsnorm | rms_norm_f16_t1_h4096 | ✓ | 2.47 | 2.50 | 0.990 | 2.73 | 3.12 | 0.874 |
-| vllm_rmsnorm | rms_norm_f16_t16_h4096 | ✓ | 2.56 | 2.55 | 1.002 | 2.63 | 3.04 | 0.864 |
-| vllm_rmsnorm | rms_norm_f16_t512_h4096 | ✓ | 7.51 | 7.67 | 0.979 | 7.28 | 7.24 | 1.005 |
-| vllm_rmsnorm | rms_norm_f16_t4096_h4096 | ✓ | 266.24 | 266.68 | 0.998 | 266.09 | 267.12 | 0.996 |
-| vllm_rmsnorm | rms_norm_bf16_t1_h4096 | ✓ | 2.47 | 2.62 | 0.945 | 2.70 | 3.02 | 0.895 |
-| vllm_rmsnorm | rms_norm_bf16_t512_h4096 | ✓ | 7.40 | 7.67 | 0.964 | 7.26 | 7.42 | 0.979 |
-| vllm_rmsnorm | fused_add_rms_norm_f16_t1_h4096 | ✓ | 2.74 | 2.91 | 0.944 | 2.75 | 2.97 | 0.926 |
-| vllm_rmsnorm | fused_add_rms_norm_f16_t16_h4096 | ✓ | 2.76 | 2.91 | 0.949 | 2.79 | 2.98 | 0.935 |
-| vllm_rmsnorm | fused_add_rms_norm_f16_t512_h4096 | ✓ | 11.11 | 11.20 | 0.992 | 10.59 | 10.33 | 1.025 |
-| vllm_rmsnorm | fused_add_rms_norm_f16_t4096_h4096 | ✓ | 568.66 | 569.34 | 0.999 | 570.03 | 568.68 | 1.002 |
-| vllm_rmsnorm | fused_add_rms_norm_bf16_t16_h4096 | ✓ | 2.74 | 2.91 | 0.944 | 2.77 | 2.97 | 0.935 |
-| vllm_rmsnorm | fused_add_rms_norm_bf16_t4096_h4096 | ✓ | 567.98 | 568.68 | 0.999 | 567.98 | 568.93 | 0.998 |
-| vllm_rmsnorm | qk_norm_bf16_t16_h32x128 | ✓ | 2.74 | 2.77 | 0.992 | 2.77 | 3.06 | 0.903 |
-| vllm_rmsnorm | qk_norm_bf16_t2048_h32x128 | ✓ | 64.34 | 70.66 | 0.911 | 54.89 | 59.23 | 0.927 |
+| vllm_quant | fp8_static_per_tensor_f16_t16_h4096 | ✓ | 2.16 | 2.17 | 0.995 | 2.79 | 3.10 | 0.898 |
+| vllm_quant | fp8_static_per_tensor_bf16_t4096_h4096 | ✓ | 64.66 | 71.86 | 0.900 | 65.13 | 65.97 | 0.987 |
+| vllm_quant | fp8_dynamic_per_tensor_bf16_t512_h4096 | ✓ | 10.31 | 10.89 | 0.947 | 10.28 | 10.85 | 0.947 |
+| vllm_quant | fp8_dynamic_per_token_f16_t1_h4096 | ✓ | 2.74 | 2.90 | 0.947 | 3.55 | 3.09 | 1.149 |
+| vllm_quant | fp8_dynamic_per_token_bf16_t16_h4096 | ✓ | 2.80 | 2.92 | 0.957 | 3.55 | 3.08 | 1.155 |
+| vllm_quant | fp8_dynamic_per_token_f16_t512_h4096 | ✓ | 7.17 | 8.02 | 0.894 | 6.83 | 7.58 | 0.902 |
+| vllm_quant | fp8_dynamic_per_token_bf16_t4096_h4096 | ✓ | 71.86 | 84.27 | 0.853 | 71.64 | 71.80 | 0.998 |
+| vllm_quant | int8_static_bf16_t512_h4096 | ✓ | 6.50 | 6.29 | 1.033 | 6.47 | 6.44 | 1.004 |
+| vllm_quant | int8_dynamic_per_token_f16_t16_h4096 | ✓ | 2.35 | 2.50 | 0.942 | 2.69 | 3.21 | 0.839 |
+| vllm_quant | int8_dynamic_per_token_bf16_t4096_h4096 | ✓ | 70.89 | 72.70 | 0.975 | 69.47 | 71.10 | 0.977 |
+| vllm_rmsnorm | rms_norm_f16_t1_h4096 | ✓ | 2.46 | 2.56 | 0.960 | 3.09 | 3.42 | 0.904 |
+| vllm_rmsnorm | rms_norm_f16_t16_h4096 | ✓ | 2.47 | 2.59 | 0.954 | 3.07 | 3.33 | 0.922 |
+| vllm_rmsnorm | rms_norm_f16_t512_h4096 | ✓ | 7.60 | 7.82 | 0.972 | 7.29 | 7.26 | 1.003 |
+| vllm_rmsnorm | rms_norm_f16_t4096_h4096 | ✓ | 265.36 | 265.51 | 0.999 | 265.51 | 265.80 | 0.999 |
+| vllm_rmsnorm | rms_norm_bf16_t1_h4096 | ✓ | 2.47 | 2.59 | 0.953 | 3.06 | 3.40 | 0.901 |
+| vllm_rmsnorm | rms_norm_bf16_t512_h4096 | ✓ | 7.40 | 7.76 | 0.954 | 7.29 | 7.35 | 0.991 |
+| vllm_rmsnorm | fused_add_rms_norm_f16_t1_h4096 | ✓ | 2.72 | 2.87 | 0.948 | 2.98 | 3.35 | 0.887 |
+| vllm_rmsnorm | fused_add_rms_norm_f16_t16_h4096 | ✓ | 2.73 | 2.88 | 0.948 | 2.92 | 3.24 | 0.900 |
+| vllm_rmsnorm | fused_add_rms_norm_f16_t512_h4096 | ✓ | 11.22 | 10.94 | 1.025 | 10.55 | 10.35 | 1.020 |
+| vllm_rmsnorm | fused_add_rms_norm_f16_t4096_h4096 | ✓ | 571.05 | 571.70 | 0.999 | 571.39 | 571.74 | 0.999 |
+| vllm_rmsnorm | fused_add_rms_norm_bf16_t16_h4096 | ✓ | 2.73 | 2.88 | 0.950 | 2.96 | 3.35 | 0.884 |
+| vllm_rmsnorm | fused_add_rms_norm_bf16_t4096_h4096 | ✓ | 571.39 | 571.78 | 0.999 | 572.76 | 571.04 | 1.003 |
+| vllm_rmsnorm | qk_norm_bf16_t16_h32x128 | ✓ | 2.73 | 2.73 | 0.998 | 3.06 | 3.41 | 0.898 |
+| vllm_rmsnorm | qk_norm_bf16_t2048_h32x128 | ✓ | 64.04 | 73.18 | 0.875 | 55.59 | 59.52 | 0.934 |
 | vllm_rotary | rope_neox_f16_t1_q32kv8_d128 | ✓ | 3.00 | 2.87 | 1.045 | 3.06 | 3.56 | 0.861 |
 | vllm_rotary | rope_neox_f16_t16_q32kv8_d128 | ✓ | 3.10 | 2.93 | 1.059 | 3.10 | 3.50 | 0.885 |
 | vllm_rotary | rope_neox_f16_t512_q32kv8_d128 | ✓ | 12.22 | 11.33 | 1.078 | 11.64 | 10.28 | 1.132 |
