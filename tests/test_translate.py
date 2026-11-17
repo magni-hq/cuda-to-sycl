@@ -1676,6 +1676,43 @@ def test_cub_member_alias_of_traits_class_gets_the_item():
     assert re.search(r"void k\(const float \*in, float \*out, const sycl::nd_item<\d>& item", n)
 
 
+def test_vector_type_reads_become_vector_loads():
+    t = T("__global__ void k(const unsigned char *B, const float *A, int4 *o, int i) {\n"
+          "  unsigned char lb[16]; float la[4];\n"
+          "  reinterpret_cast<int4(&)[1]>(lb)[0] = reinterpret_cast<const int4*>(B)[i + 1];\n"
+          "  reinterpret_cast<float4&>(la) = *reinterpret_cast<const float4 *>(A);\n"
+          "  reinterpret_cast<int4*>(o)[i] = reinterpret_cast<const int4*>(B)[0];\n"
+          "  int x = reinterpret_cast<const int4*>(B)[i].x;\n"
+          "  volatile int4 *vp = reinterpret_cast<volatile int4*>(o); o[1].y = vp[0].x;\n"
+          "  o[0].x = lb[3] + (int)la[1] + x; }\n"
+          "void h(const unsigned char *b, const float *a, int4 *o) { k<<<1, 32>>>(b, a, o, 0); }\n")
+    n = t.norm()
+    # assignments land by memcpy (the destination may be a punned local array)
+    assert "cu2sycl::vassign(reinterpret_cast<int4(&)[1]>(lb)[0] , reinterpret_cast<const int4*>(B) + (i + 1));" in n
+    assert "cu2sycl::vassign(reinterpret_cast<float4&>(la) , reinterpret_cast<const float4 *>(A));" in n
+    assert "cu2sycl::vassign(reinterpret_cast<int4*>(o)[i] , reinterpret_cast<const int4*>(B) + (0));" in n
+    assert "int x = reinterpret_cast<const int4*>(B)[i].x;" in n           # member read: unchanged
+    assert n.count("cu2sycl::vassign(") == 3 and "vload" not in n
+    t = T("__global__ void k(const int4 *p, int *o) { int4 v = p[0]; const int4 w = reinterpret_cast<const int4*>(o)[1];\n"
+          "  o[0] = v.x + w.y; }\nvoid h(const int4 *p, int *o) { k<<<1, 1>>>(p, o); }\n")
+    assert "const int4 w = cu2sycl::vload(reinterpret_cast<const int4*>(o) + (1));" in t.norm()
+
+
+def test_cub_alias_through_traits_member_alias():
+    t = T("#include <cub/cub.cuh>\n"
+          "template <bool V, int B> struct Pick { using Type = cub::BlockRadixSort<unsigned, B, 4>; };\n"
+          "template <int B> __global__ void k(unsigned *o) {\n"
+          "  using SortT = typename Pick<B != 0, B>::Type;\n"
+          "  __shared__ typename SortT::TempStorage ts;\n"
+          "  unsigned x[4] = {o[0], o[1], o[2], o[3]};\n"
+          "  SortT(ts).Sort(x, 0, 16);\n"
+          "  cub::BlockAdjacentDifference<unsigned, B>(ts.u.keys).SubtractLeft(x, x, cub::Sum()); o[0] = x[0]; }\n"
+          "void h(unsigned *p) { k<64><<<1, 64>>>(p); }\n")
+    n = t.norm()
+    assert "SortT(ts, item).Sort(x, 0, 16)" in n
+    assert "cub::BlockAdjacentDifference<unsigned, B>(ts.u.keys, item)" in n
+
+
 def test_cub_namespace_alias_and_warp_reduce():
     t = T("#include <cub/cub.cuh>\nnamespace my_cub = cub;\n"
           "template <int B> __global__ void k(const float *in, float *out) {\n"
