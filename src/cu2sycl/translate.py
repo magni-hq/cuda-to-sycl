@@ -314,6 +314,11 @@ class FileTranslator:
                 rw.replace(q, q + 1, "" if has_inline else "inline")
                 if has_inline:
                     self._eat_space_after(q)
+            elif s == "__global__":
+                # a CUDA kernel is its own entry point; here it is called from the
+                # SYCL kernel lambda, and an outlined call would cost a call frame,
+                # stack copies of by-reference arguments and lost alias facts
+                rw.replace(q, q + 1, "__attribute__((always_inline))")
             else:
                 rw.replace(q, q + 1, "")
                 self._eat_space_after(q)
