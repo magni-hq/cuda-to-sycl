@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from .lexer import K, tokenize
 
 TRIGGER = re.compile(r"<<<")
+KERNEL_DECL = re.compile(r"\b__global__\b")
 _LINE = r"(?:[^\n\\]|\\(?!\r?\n))*"
 DEFINE = re.compile(rf"^[ \t]*#[ \t]*define[ \t]+([A-Za-z_]\w*)(\([^)]*\))?({_LINE}(?:\\\r?\n{_LINE})*)", re.M)
 
@@ -53,6 +54,9 @@ _COMPONENT = re.compile(r"\b(?:threadIdx|blockIdx|blockDim|gridDim)\s*\.\s*([A-Z
 
 def to_expand(macros: dict[str, Macro]) -> set[str]:
     sel = {n for n, m in macros.items() if TRIGGER.search(m.body)}
+    # function-like macros that declare a kernel ('#define DEFINE_KERNEL(name, ...)
+    # template <...> __global__ void name(...)'): the parser must see the kernel
+    sel |= {n for n, m in macros.items() if m.params is not None and KERNEL_DECL.search(m.body)}
     # 'blockIdx.c' where c is a macro parameter: the component is only known at the use
     sel |= {n for n, m in macros.items()
             if m.params and any(c in m.params for c in _COMPONENT.findall(m.body))}

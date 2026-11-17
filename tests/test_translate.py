@@ -1967,3 +1967,23 @@ def test_cub_alias_with_the_class_name():
     assert "using BlockReduce = cub::BlockReduce<float, 1024>;" in n
     assert "typename BlockReduce::TempStorage" in n
     assert "BlockReduce(st, item).Reduce(" in n
+
+
+def test_kernel_defined_by_function_like_macro():
+    # '#define DEFINE_K(name, ...) template <..., __VA_ARGS__> __global__ void name(...)':
+    # the macro is expanded at its use so the kernel is seen (item, dynamic smem)
+    t = T("struct P { float *o; int n; };\n"
+          "#define DEFINE_K(kernelName, ...) \\\n"
+          "template <typename T, __VA_ARGS__> \\\n"
+          "__global__ void kernelName(__grid_constant__ const P params)\n"
+          "DEFINE_K(kern, int M, bool B) {\n"
+          "  extern __shared__ char smem[];\n"
+          "  if (threadIdx.x < params.n) params.o[threadIdx.x] = M + smem[0];\n"
+          "}\n"
+          "int main() { P p; kern<float, 3, true><<<1, 32, 64>>>(p); }\n")
+    assert "UNKNOWN-KERNEL" not in t.codes
+    n = t.norm()
+    assert "template <typename T, int M, bool B>" in n
+    assert re.search(r"void kern\(__grid_constant__ const P params, const sycl::nd_item<1>& item, "
+                     r"cu2sycl::smem_chunk\* dyn_smem\)", n)
+    assert "kern<float, 3, true>(p, item, &dyn_smem_acc[0]);" in n

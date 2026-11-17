@@ -10,6 +10,12 @@
 #include <sycl/sycl.hpp>
 #include <cstdint>
 
+// __grid_constant__ (CUDA 11.7+): a const kernel parameter that may be used by
+// address without a copy.  SYCL kernel arguments are already by-value constants.
+#ifndef __grid_constant__
+#define __grid_constant__
+#endif
+
 inline float __int_as_float(int x) { return sycl::bit_cast<float>(x); }
 inline float __uint_as_float(unsigned int x) { return sycl::bit_cast<float>(x); }
 inline int __float_as_int(float x) { return sycl::bit_cast<int>(x); }
