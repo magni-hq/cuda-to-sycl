@@ -234,3 +234,20 @@ def test_f21_f17_hr_last_error_virtual_and_mapped_host_memory():
           " float *a, *da; cudaHostGetDevicePointer((void **)&da, a, 0); }\n")
     assert "int e = cu2sycl::get_last_error(); int f = cu2sycl::peek_at_last_error();" in t.text
     assert "DEVICE-VIRTUAL" in t.codes and "HOST-MAPPED" in t.codes
+
+
+def test_sb_headers_from_include_dirs_are_translated(tmp_path):
+    import subprocess
+    import sys
+    from pathlib import Path
+    app, shared, out = tmp_path / "app", tmp_path / "shared", tmp_path / "out"
+    app.mkdir()
+    shared.mkdir()
+    (shared / "common.cuh").write_text("#pragma once\n__device__ __forceinline__ int lane_id() { return threadIdx.x & 31; }\n")
+    (app / "main.cu").write_text('#include "common.cuh"\n__global__ void k(int *o) { o[threadIdx.x] = lane_id(); }\n')
+    root = Path(__file__).resolve().parents[1]
+    r = subprocess.run([sys.executable, "-m", "cu2sycl", str(app), "-I", str(shared), "-o", str(out), "-q"],
+                       env={"PYTHONPATH": str(root / "src"), "SYSTEMROOT": "C:\Windows"}, capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    assert "lane_id(const sycl::nd_item<1>& item)" in (out / "common.hpp").read_text()
+    assert '#include "common.hpp"' in (out / "main.cpp").read_text()

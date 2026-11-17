@@ -35,10 +35,41 @@ def _collect(inputs: list[str]) -> tuple[Path, list[Path]]:
     return root, files
 
 
+_INCLUDE = __import__("re").compile(r'^[ \t]*#[ \t]*include[ \t]*"([^"]+)"', __import__("re").M)
+
+
+def _with_include_dirs(files: list[Path], dirs: list[Path]) -> list[Path]:
+    """Add the headers that the files include (transitively) from the -I
+    directories: they are part of the program and get translated too."""
+    seen = {f.resolve() for f in files}
+    out = list(files)
+    todo = list(files)
+    while todo:
+        f = todo.pop()
+        try:
+            text = f.read_text(encoding="utf-8-sig", errors="surrogateescape")
+        except OSError:
+            continue
+        for inc in _INCLUDE.findall(text):
+            if (f.parent / inc).is_file():
+                continue
+            for d in dirs:
+                c = (d / inc)
+                if c.is_file() and c.suffix.lower() in CUDA_EXTS | CXX_EXTS and c.resolve() not in seen:
+                    seen.add(c.resolve())
+                    out.append(c)
+                    todo.append(c)
+                    break
+    return out
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="cu2sycl", description="Translate CUDA sources to SYCL 2020.")
     ap.add_argument("inputs", nargs="+", help=".cu/.cuh files or directories")
     ap.add_argument("-o", "--out", default="sycl_out", help="output directory (default: sycl_out)")
+    ap.add_argument("-I", "--include-dir", action="append", default=[], metavar="DIR",
+                    help="include directory of the CUDA build: headers the inputs include from it are "
+                         "translated too and written next to the output (repeatable)")
     ap.add_argument("--stdout", action="store_true", help="print the translation of a single file")
     ap.add_argument("--index-type", choices=["faithful", "native"], default="faithful",
                     help="faithful: thread indices are 32-bit unsigned like CUDA; native: size_t")
@@ -74,6 +105,8 @@ def main(argv: list[str] | None = None) -> int:
                    eventless=not a.plain_launch, unroll=not a.no_unroll, ldg=not a.no_ldg, inline=not a.no_inline, fmad=not a.no_fmad,
                    cuda_arch=a.cuda_arch)
     root, files = _collect(a.inputs)
+    if a.include_dir:
+        files = _with_include_dirs(files, [Path(d) for d in a.include_dir])
     t0 = time.perf_counter()
     sources = {str(p): p.read_text(encoding="utf-8-sig", errors="surrogateescape") for p in files}
     results, diags = translate_sources(sources, opts)

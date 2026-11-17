@@ -158,6 +158,10 @@ def cmd_translate(a) -> None:
         if out.exists():
             shutil.rmtree(out)
         extra = ["--warp", "fast", "--index-type", "native"] if getattr(a, "fast", False) else []
+        # the CUDA build's -I directories (sibling programs' headers) are part of the program
+        for flag in b["cuda_flags"]:
+            if flag.startswith("-I") and len(flag) > 2:
+                extra += ["-I", str((src / flag[2:]).resolve())]
         r = subprocess.run([sys.executable, "-m", "cu2sycl", str(src), "-o", str(out), "-q",
                             "--report", str(WORK / f"{b['name']}.report.json"), *extra],
                            env=env, capture_output=True, text=True, timeout=120)
