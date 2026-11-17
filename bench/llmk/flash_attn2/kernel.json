@@ -1,21 +1,61 @@
 {
  "sources": [
-  {"repo": "flash-attention", "glob": ["csrc/flash_attn/src/*.h", "csrc/flash_attn/src/*.cuh",
-                                      "csrc/flash_attn/src/flash_fwd_hdim128_fp16_causal_sm80.cu",
-                                      "csrc/flash_attn/src/flash_fwd_hdim128_fp16_sm80.cu",
-                                      "csrc/flash_attn/src/flash_fwd_split_hdim128_fp16_sm80.cu",
-                                      "csrc/flash_attn/src/flash_fwd_split_align_hdim128_fp16_sm80.cu"],
-   "dest_dir": ".", "strip_prefix": "csrc"},
-  {"repo": "cutlass", "glob": ["include/cute/**/*.hpp", "include/cutlass/**/*.h", "include/cutlass/**/*.hpp"],
-   "dest_dir": "cutlass_include", "strip_prefix": "include"},
-  {"repo": "pytorch", "glob": ["aten/src/ATen/cuda/PhiloxCudaState.h", "aten/src/ATen/cuda/detail/UnpackRaw.cuh",
-                               "aten/src/ATen/cuda/detail/PhiloxCudaStateRaw.cuh"],
-   "dest_dir": ".", "strip_prefix": "aten/src"}
+  {
+   "repo": "flash-attention",
+   "glob": [
+    "csrc/flash_attn/src/*.h",
+    "csrc/flash_attn/src/*.cuh",
+    "csrc/flash_attn/src/flash_fwd_hdim128_fp16_causal_sm80.cu",
+    "csrc/flash_attn/src/flash_fwd_hdim128_fp16_sm80.cu",
+    "csrc/flash_attn/src/flash_fwd_split_hdim128_fp16_sm80.cu",
+    "csrc/flash_attn/src/flash_fwd_split_align_hdim128_fp16_sm80.cu"
+   ],
+   "dest_dir": ".",
+   "strip_prefix": "csrc"
+  },
+  {
+   "repo": "cutlass",
+   "glob": [
+    "include/cute/**/*.hpp",
+    "include/cutlass/**/*.h",
+    "include/cutlass/**/*.hpp"
+   ],
+   "dest_dir": "cutlass_include",
+   "strip_prefix": "include"
+  },
+  {
+   "repo": "pytorch",
+   "glob": [
+    "aten/src/ATen/cuda/PhiloxCudaState.h",
+    "aten/src/ATen/cuda/detail/UnpackRaw.cuh",
+    "aten/src/ATen/cuda/detail/PhiloxCudaStateRaw.cuh"
+   ],
+   "dest_dir": ".",
+   "strip_prefix": "aten/src"
+  }
  ],
- "includes": [".", "flash_attn/src", "cutlass_include"],
- "nvcc_flags": ["--expt-relaxed-constexpr", "--expt-extended-lambda", "--use_fast_math",
-                "-U__CUDA_NO_HALF_OPERATORS__", "-U__CUDA_NO_HALF_CONVERSIONS__",
-                "-U__CUDA_NO_HALF2_OPERATORS__", "-U__CUDA_NO_BFLOAT16_CONVERSIONS__"],
- "sycl_flags": ["-ffast-math"],
- "_note": "nvcc flags as in flash-attention setup.py:357-367 (--use_fast_math); the SYCL build gets DPC++'s equivalent -ffast-math"
+ "includes": [
+  ".",
+  "flash_attn/src",
+  "cutlass_include"
+ ],
+ "nvcc_flags": [
+  "--expt-relaxed-constexpr",
+  "--expt-extended-lambda",
+  "--use_fast_math",
+  "-U__CUDA_NO_HALF_OPERATORS__",
+  "-U__CUDA_NO_HALF_CONVERSIONS__",
+  "-U__CUDA_NO_HALF2_OPERATORS__",
+  "-U__CUDA_NO_BFLOAT16_CONVERSIONS__"
+ ],
+ "sycl_flags": [
+  "-ffast-math"
+ ],
+ "_note": "nvcc flags as in flash-attention setup.py:357-367 (--use_fast_math); the SYCL build gets DPC++'s equivalent -ffast-math",
+ "units": [
+  "flash_attn/src/flash_fwd_hdim128_fp16_causal_sm80.cu",
+  "flash_attn/src/flash_fwd_hdim128_fp16_sm80.cu",
+  "flash_attn/src/flash_fwd_split_hdim128_fp16_sm80.cu",
+  "flash_attn/src/flash_fwd_split_align_hdim128_fp16_sm80.cu"
+ ]
 }

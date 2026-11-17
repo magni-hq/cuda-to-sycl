@@ -58,7 +58,7 @@ def _tar(root: pathlib.Path, paths: list[str]) -> bytes:
     return buf.getvalue()
 
 
-@app.function(cpu=8.0, memory=32768, timeout=3600, volumes={"/bins": VOL})
+@app.function(cpu=16.0, memory=65536, timeout=3600, volumes={"/bins": VOL})
 def build(src_tgz: bytes, jobs: list[dict]) -> dict:
     import shutil
     import subprocess
@@ -120,7 +120,7 @@ def run(names: list[str], rounds: int, timeout_s: int = 300) -> dict:
     return out
 
 
-@app.function(cpu=8.0, memory=32768, timeout=3600, volumes={"/bins": VOL})
+@app.function(cpu=16.0, memory=65536, timeout=3600, volumes={"/bins": VOL})
 def shell(src_tgz: bytes, cmd: str) -> str:
     import subprocess
     import tempfile

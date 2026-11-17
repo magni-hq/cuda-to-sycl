@@ -197,11 +197,23 @@ def build_commands(k: dict) -> dict[str, str]:
     ldf = " ".join(k.get("ldflags", []))
     nv = " ".join(k.get("nvcc_flags", []))
     sy = " ".join(k.get("sycl_flags", []))
-    return {
-        "cuda": f"cd {n}-cuda && nvcc -O3 -std=c++17 -w -arch=sm_$CU2SYCL_SM -lineinfo {nv} {inc} {defs} main.cu -o main {ldf}",
-        "cu2sycl": f"cd {n}-cu2sycl && $CU2SYCL_SYCLCXX $SYCL_CUDA_FLAGS -O3 -std=c++17 -w -Iinclude {sy} {inc} {defs} "
-                   f"main.cpp -o main {ldf}",
-    }
+    nvcc = f"nvcc -O3 -std=c++17 -w -arch=sm_$CU2SYCL_SM -lineinfo {nv} {inc} {defs}"
+    sycl = f"$CU2SYCL_SYCLCXX $SYCL_CUDA_FLAGS -O3 -std=c++17 -w -Iinclude {sy} {inc} {defs}"
+    units = k.get("units", [])
+    if not units:
+        return {"cuda": f"cd {n}-cuda && {nvcc} main.cu -o main {ldf}",
+                "cu2sycl": f"cd {n}-cu2sycl && {sycl} main.cpp -o main {ldf}"}
+    # separately compiled translation units (as upstream builds them), in parallel, then linked
+
+    def par(compiler, srcs, ext):
+        objs = [f"u{i}.o" for i in range(len(srcs))]
+        jobs = " ".join(f"( {compiler} -c {s} -o {o} || echo FAIL > {o}.fail ) &" for s, o in zip(srcs, objs))
+        return f"{{ {jobs} wait; }} && ! ls *.o.fail >/dev/null 2>&1 && {compiler.split()[0]} " + \
+               ("" if ext == "cu" else "$SYCL_CUDA_FLAGS ") + f"{' '.join(objs)} -o main {ldf}"
+    cu = ["main.cu", *units]
+    cpp = [re.sub(r"\.cu$", ".cpp", s) for s in cu]
+    return {"cuda": f"cd {n}-cuda && rm -f *.o *.o.fail && " + par(nvcc, cu, "cu"),
+            "cu2sycl": f"cd {n}-cu2sycl && rm -f *.o *.o.fail && " + par(sycl, cpp, "cpp")}
 
 
 LINE_RE = re.compile(r"^LLMK case=(\S+) us=([\d.eE+-]+|nan|inf) err=(\S+) ok=(\d)(?: stream_us=([\d.eE+-]+))?")
