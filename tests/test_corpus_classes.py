@@ -162,3 +162,20 @@ def test_cg1_cg2_thread_block_parameters_grid_group_thread_group():
     assert "int sum(const cg::thread_block<1> &cta, int v)" in code
     assert "cg::grid_group grid = cg::this_grid(item);" in code
     assert "unsigned rankOf(cg::thread_group g)" in code
+
+
+def test_ld_f13_g9_g12_g13_launch_forms_and_symbols():
+    t = T("__global__ void k(int *o) { o[blockIdx.y * 64 + blockIdx.x * blockDim.x + threadIdx.x] += 1; }\n"
+          "__global__ void s(float c, float *o) { o[threadIdx.x] = c; }\n"
+          "struct Cfg { dim3 grid, block; };\nstruct Pot { float rc = 3.f; void run(float *d) { s<<<1, 4>>>(rc * rc, d); } };\n"
+          "struct Term { int a; float w; };\n__constant__ Term terms[] = {{1, 0.5f}, {2, 1.5f}};\n"
+          "namespace ns { __constant__ float coef[2] = {1.5f, 2.5f}; __global__ void kc(float *o) { o[0] = coef[1] + terms[0].w; } }\n"
+          "int main() { int *d; float *e; dim3 block(32), grid(2, 4); k<<<dim3(grid), dim3(block)>>>(d);\n"
+          " dim3 const g2(2, 4); k<<<g2, block>>>(d); Cfg c{dim3(2), dim3(8)}; auto blk = c.block; k<<<c.grid, blk>>>(d);\n"
+          " ns::kc<<<1, 1>>>(e); }\n")
+    code = code_only(t.text)
+    assert "const dim3 grid_ = grid;" in code and "const dim3 block_ = block;" in code
+    assert "sycl::range<3>(1, 1, blk)" not in code and "blk.x" in code
+    assert "auto c_arg = rc * rc;" in code
+    assert "cu2sycl::symbol<Term[2]> terms" in code
+    assert "auto* coef_ptr = ns::coef.ptr();" in code

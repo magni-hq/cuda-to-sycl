@@ -150,6 +150,22 @@ def _balanced_outer(s: str) -> bool:
 VT_SUFFIX = "__cu2sycl_vt"
 
 
+def _top_level_split(text: str) -> list[str]:
+    out, depth, cur = [], 0, ""
+    for ch in text:
+        if ch in "({[":
+            depth += 1
+        elif ch in ")}]":
+            depth -= 1
+        if ch == "," and depth == 0:
+            out.append(cur)
+            cur = ""
+        else:
+            cur += ch
+    out.append(cur)
+    return out
+
+
 def subst_words(text: str, mapping: dict[str, str]) -> str:
     if not mapping:
         return text
@@ -493,6 +509,15 @@ class FileTranslator:
             return f"{const}{ty} (&{name}){''.join('[' + d + ']' for d in dims)}"
         return f"{const}{ty}& {name}"
 
+    def _sym_ref(self, g, ctx: Ctx) -> str:
+        """A symbol as named at a launch: qualified unless the launching function
+        is in the same namespace ('ns::coef' from main, 'coef' inside ns)."""
+        q = getattr(g, "qual", "")
+        if not q:
+            return g.name
+        fq = getattr(ctx.fn, "qualname", "") or ""
+        return g.name if fq.startswith(q) else f"{q}{g.name}"
+
     def _vt_dependent(self, imp: Implicit) -> bool:
         """Do the arguments of a variable-template symbol use template
         parameters of the function that names it?"""
@@ -547,7 +572,14 @@ class FileTranslator:
             return
         parts = []
         for x in same:
-            t = x.type_text + "".join(f"[{d}]" for d in x.dims)
+            dims = list(x.dims)
+            if dims and dims[0].strip() == "" and x.init is not None:
+                # '__constant__ T a[] = {..}': the size comes from the initializer
+                iv = x.init.strip()
+                if iv.startswith("{") and iv.endswith("}"):
+                    n = len([e for e in _top_level_split(iv[1:-1]) if e.strip()])
+                    dims[0] = str(n)
+            t = x.type_text + "".join(f"[{d}]" for d in dims)
             if x.space == "managed":
                 self.diags.warn(f, a, "MANAGED-GLOBAL",
                                 f"__managed__ variable '{x.name}' is mapped to a device symbol; host access needs explicit copies")
@@ -1292,6 +1324,8 @@ class FileTranslator:
                 if prev in ("*", "&") and f.t(p - 2) == "," and nxt in (",", ";", "=", "["):
                     names.add(f.t(p))  # 'float *a, *b;'
                     continue
+                if prev in ("*", "&") and (f.t(p - 2) == f.t(p) or f.t(p - 2) in names):
+                    continue  # 'rc * rc', 'n * w': a product of known names, not 'T *x'
                 if prev in ("*", "&") and (f.t(p - 2) in ("=", "(", ",", "return", "+", "-", ")", "]")
                                            or f.kind(p - 2) is K.NUMBER or nxt == ")"
                                            or not (f.is_ident(p - 3) or f.t(p - 3) in (
@@ -1734,6 +1768,12 @@ class FileTranslator:
                 a, b = ln.cfg[i]
                 cls = proj.launch_dims(ln, i)
                 toks = [f.t(x) for x in range(a, b)]
+                if toks and toks[0] == "dim3" and f.t(a + 1) in ("(", "{") and f.close_of(a + 1) == b - 1 \
+                        and len(f.split_commas(a + 2, b - 1)) == 1 and (
+                            cls != 1 or (b - a == 4 and proj.dim3_at(ln, f.t(a + 2)))):
+                    # 'dim3(grid)' around a dim3 value: the value itself
+                    hoist.append(f"const dim3 {var} = {r(a + 2, b - 1)};")
+                    return [f"{var}.x", f"{var}.y", f"{var}.z"]
                 if toks and toks[0] == "dim3" and f.t(a + 1) in ("(", "{") and f.close_of(a + 1) == b - 1:
                     parts = [r(x, y) for x, y in f.split_commas(a + 2, b - 1)]
                     if any(f.t(x) == "(" and f.is_ident(x - 1) for x in range(a + 2, b - 1)) and D > 1:
@@ -1855,7 +1895,7 @@ class FileTranslator:
                     pn = imp.param_name(kname)
                     nm = f"{pn}_ptr"
                     if imp.targs is None:
-                        hoist.append(f"auto* {nm} = {imp.sym.name}.ptr();")
+                        hoist.append(f"auto* {nm} = {self._sym_ref(imp.sym, ctx)}.ptr();")
                     elif not self._vt_dependent(imp):
                         hoist.append(f"auto* {nm} = {imp.sym.name}<{', '.join(imp.targs)}>.ptr();")
                     else:

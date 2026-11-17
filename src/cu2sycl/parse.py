@@ -128,6 +128,7 @@ class GlobalVar:
     # parameters of the template header and the first token after it
     tparams: list[TemplateParam] = field(default_factory=list)
     spec_start: int | None = None
+    qual: str = ""           # enclosing namespaces ('ns::')
 
     def loc(self) -> str:
         return f"{self.file.path.name}:{self.file.line_of(self.decl[0])}"
@@ -494,7 +495,7 @@ def _decl(f: SourceFile, u: Unit, a: int, end: int, body, in_class: bool, qual: 
             continue                       # explicit specialization 'template <> T v<int>'
         u.globals.append(GlobalVar(f, name, space, (a, end), type_text, dims, init,
                                    "extern" in names, "static" in names,
-                                   tparams, spec_start if tparams else None))
+                                   tparams, spec_start if tparams else None, qual))
 
 
 def _names(f: SourceFile, a: int, b: int) -> set[str]:

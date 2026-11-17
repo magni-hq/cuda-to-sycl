@@ -477,7 +477,13 @@ class Project:
         if toks[0] in ("dim3", "cu2sycl::dim3") and len(toks) > 1 and toks[1] in ("(", "{"):
             close = f.close_of(a + 1)
             if close == b - 1:
-                return max(1, len(f.split_commas(a + 2, close)))
+                parts = f.split_commas(a + 2, close)
+                if len(parts) == 1:
+                    # 'dim3(grid)' around a dim3: the inner expression decides
+                    inner = Launch(ln.file, ln.func, ln.callee, ln.callee_range, ln.targs, [parts[0]], ln.args,
+                                   ln.stmt, ln.is_stmt)
+                    return self.launch_dims(inner, 0)
+                return max(1, len(parts))
             return 3
         if "dim3" in toks:
             return 3
@@ -515,7 +521,9 @@ class Project:
                         depth += (c == "{") - (c == "}")
                         i += 1
                     body = t[m.end():i]
-                    s |= set(re.findall(r"\bdim3\s+([A-Za-z_]\w*)\s*[;=,{]", body))
+                    for decl in re.findall(r"\bdim3\s+([^;]*);", body):    # 'dim3 grid, block;'
+                        decl = re.sub(r"\([^)]*\)|\{[^}]*\}|=[^,]*", "", decl)
+                        s |= set(re.findall(r"(?:^|,)\s*([A-Za-z_]\w*)", decl))
             self._dim3_members_cache = s
         return s
 
@@ -542,15 +550,20 @@ class Project:
                 continue
             # 'auto g = dim3(..)' / 'auto g{dim3(..)}' declare a dim3 too
             found = prev == "dim3" or (prev == "auto" and f.t(q + 1) in ("=", "{") and (
-                f.t(q + 2) == "dim3" or (f.t(q + 2) == "cu2sycl" and f.t(q + 4) == "dim3")))
+                f.t(q + 2) == "dim3" or (f.t(q + 2) == "cu2sycl" and f.t(q + 4) == "dim3")
+                or f.t(q + 3) in (".", "->")))
         return True if found is None else found
 
     def _dim3_names(self, f: SourceFile) -> set[str]:
         s = self.dim3_names.get(f)
         if s is None:
             s = set()
+            members = self._dim3_members()
             for p in range(len(f.sig) - 1):
-                if f.t(p) == "dim3" and f.is_ident(p + 1):
+                if f.t(p) == "dim3" and f.t(p + 1) in ("const", "volatile") and f.is_ident(p + 2) and \
+                        f.t(p + 2) not in ("const", "volatile", "&"):
+                    s.add(f.t(p + 2))                     # 'dim3 const g(..)'
+                elif f.t(p) == "dim3" and f.is_ident(p + 1):
                     q = p + 1
                     s.add(f.t(q))
                     # 'dim3 a(..), b(..);'
@@ -582,6 +595,12 @@ class Project:
                         r += 1
                     if f.t(r) == "dim3" or (f.t(r) == "cu2sycl" and f.t(r + 1) == "::" and f.t(r + 2) == "dim3"):
                         s.add(f.t(p + 1))
+                    else:
+                        e = r
+                        while f.is_ident(e) and f.t(e + 1) in (".", "->"):
+                            e += 2
+                        if e > r and f.is_ident(e) and f.t(e) in members and f.t(e + 1) in (";", "}", ","):
+                            s.add(f.t(p + 1))
             self.dim3_names[f] = s
         return s
 

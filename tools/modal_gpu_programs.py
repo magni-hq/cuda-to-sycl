@@ -48,7 +48,7 @@ def run(tgz: bytes, names: list[str]) -> dict:
     def build(n):
         out = {}
         for v, cmd in (("sycl", f"{sy} {n}.cpp -o {n}.sycl"),
-                       ("cuda", f"nvcc -O2 -std=c++17 -w -arch=sm_{SM} {n}.cu -o {n}.cuda")):
+                       ("cuda", f"nvcc -O2 -std=c++17 -w -arch=sm_{SM} {n}.cu -o {n}.cuda -lcublas")):
             r = subprocess.run(cmd, shell=True, cwd=w, capture_output=True, text=True)
             out[v] = r.returncode, (r.stdout + r.stderr)[-3000:]
         return n, out
@@ -63,8 +63,11 @@ def run(tgz: bytes, names: list[str]) -> dict:
             if rc:
                 res[n][v] = {"build_rc": rc, "log": log}
                 continue
-            r = subprocess.run([f"./{n}.{v}"], cwd=w, capture_output=True, text=True, timeout=300)
-            res[n][v] = {"rc": r.returncode, "out": (r.stdout + r.stderr)[-2000:]}
+            try:
+                r = subprocess.run([f"./{n}.{v}"], cwd=w, capture_output=True, text=True, timeout=120)
+                res[n][v] = {"rc": r.returncode, "out": (r.stdout + r.stderr)[-2000:]}
+            except subprocess.TimeoutExpired:
+                res[n][v] = {"rc": "timeout", "out": "timed out after 120 s"}
     return res
 
 
