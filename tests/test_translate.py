@@ -2817,11 +2817,17 @@ def test_function_qualifier_macro_on_device_variable_is_not_part_of_its_type():
 
 
 def test_conditionally_declared_device_symbol_is_passed_under_its_condition():
-    # CUTLASS synclog: the symbol exists only with ENABLE_LOG, as do the kernel's uses
+    # CUTLASS synclog: the symbol exists only with ENABLE_LOG, as do the kernel's uses:
+    # those uses make no implicit parameter
     src = ("#ifndef LOG_H\n#define LOG_H\n#if defined(ENABLE_LOG)\n__device__ unsigned *log_buf;\n#endif\n"
            "__global__ void k(float *o) {\n#if defined(ENABLE_LOG)\n  if (log_buf) log_buf[0] = 1;\n#endif\n"
            "  o[threadIdx.x] = 1.f;\n}\nvoid run(float *o) { k<<<1, 32>>>(o); }\n#endif\n")
-    out = T(src, name="log.cu").text
+    t = T(src, name="log.cu")
+    run0 = t.text[t.text.find("void run"):]
+    assert "log_buf_ptr" not in run0 and "k(o, item);" in run0, run0
+    assert "COND-SYMBOL" in t.codes
+    # a use outside the condition still passes it, under the declaration's condition
+    out = T(src.replace("#if defined(ENABLE_LOG)\n  if (log_buf)", "#if 1\n  if (log_buf)"), name="log.cu").text
     run = out[out.find("void run"):]
     assert re.search(r"#if \(\(defined \( ENABLE_LOG \)\)\)\s*\n\s*auto\* log_buf_ptr = log_buf\.ptr\(\);", run), run
     assert "std::add_pointer_t<unsigned*> log_buf_ptr = nullptr;" in run

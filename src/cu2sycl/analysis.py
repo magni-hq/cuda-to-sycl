@@ -344,6 +344,8 @@ class Project:
             elif s in params and f.t(p + 1) == "(" and "operator()" in self.device_names:
                 ff.calls.add("operator()")            # functor parameter 'op(x)' 
             elif s in self.globals and s not in locals_ and f.t(p + 1) != "(" and not self.globals[s].is_const_value:
+                if self._under_own_condition(self.globals[s], f, p):
+                    continue                          # see _under_own_condition
                 if self.globals[s].tparams and f.t(p + 1) == "<":
                     end = f.skip_angles(p + 1)       # 'v<T>': one implicit per instantiation
                     ff.syms.add(f"{s}<{f.compact(p + 2, end - 1)}>")
@@ -917,6 +919,42 @@ class Project:
                         out.add(f.t(q))
             cache[key] = out
         return cache[key]
+
+    _COMPILER_MACROS = frozenset({"__NVCC__", "__CUDA__", "__clang__", "__CUDACC__", "__CUDA_ARCH__",
+                                  "__GNUC__", "_MSC_VER", "__HIPCC__"})
+
+    def _under_own_condition(self, g: GlobalVar, f: SourceFile, p: int) -> bool:
+        """A use of a device symbol that exists only under a feature macro
+        ('#if defined(CUTLASS_ENABLE_SYNCLOG)' / 'CUTLASS_DEVICE uint32_t*
+        synclog_buf;'), sitting under the same macro.  Such uses (debug logging
+        compiled in on request) make no implicit symbol parameter: with the
+        macro off they are not compiled, and the parameter would have to be
+        threaded through every caller, including calls the analysis cannot
+        rewrite (functions passed as values).  With the macro on, the device
+        code names the symbol directly and the build reports it."""
+        cache = self.__dict__.setdefault("_cond_cache", {})
+        key = id(g)
+        if key not in cache:
+            dc = g.file.pp_condition(g.decl[0]) if g.decl else None
+            macros = set(re.findall(r"defined\s*\(\s*([A-Za-z_]\w*)\s*\)", dc or "")) - self._COMPILER_MACROS
+            # only positive feature tests ('!defined(X)' would mean "unless X")
+            if dc and any(re.search(r"!\s*\(?\s*defined\s*\(\s*" + m + r"\b", dc) for m in macros):
+                macros = set()
+            cache[key] = macros
+        macros = cache[key]
+        if not macros:
+            return False
+        uc = f.pp_condition(p) or ""
+        if not all(re.search(r"(?<!!)(?<!!\()\s*defined\s*\(\s*" + m + r"\s*\)", uc) for m in macros):
+            return False
+        noted = self.__dict__.setdefault("_cond_noted", set())
+        if g.name not in noted:
+            noted.add(g.name)
+            self.diags.note(g.file, g.decl[0], "COND-SYMBOL",
+                            f"device symbol '{g.name}' exists only with {', '.join(sorted(macros))} defined; its uses "
+                            "under that condition get no implicit parameter (the translation targets the build "
+                            "without it)")
+        return True
 
     def member_only(self, name: str) -> bool:
         """Every device definition of `name` is a class member function, so a
