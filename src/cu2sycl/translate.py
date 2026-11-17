@@ -768,6 +768,7 @@ class FileTranslator:
             skip.append((a, b))
         if self.opts.unroll:
             self._unroll_register_loops(fn)
+            self._unroll_strided_loops(fn)
             self._unroll_runtime_loops(fn)
         p = lb + 1
         init = fn.init_list()
@@ -941,6 +942,95 @@ class FileTranslator:
                 self._unrolled.add(p)
 
     _RUNTIME_UNROLL = 4
+    _STRIDED_UNROLL = 2
+    _STRIDED_MAX_BODY = 400
+
+    def _unroll_strided_loops(self, fn: Function) -> None:
+        """'for (int v = a; v < n; v += s)' with a run-time stride s: LLVM cannot
+        compute its trip count, so it never unrolls it, while nvcc unrolls such
+        block loops (ggml's mul_mat_vec_q: 2x).  The loop is rewritten with an
+        explicit trip count, which LLVM can runtime-unroll, and gets
+        '#pragma unroll 2'.  Only medium bodies (an inner '#pragma unroll' loop
+        or a call into device code, at most _STRIDED_MAX_BODY tokens) that leave
+        v, n and s alone and have no break / return / goto; plain grid-stride
+        loops are left to the compiler.  Same iterations as CUDA: none when
+        a >= n; when s <= 0 and a < n the original never ends, and neither does
+        this one (cu2sycl::trip_count is INT_MAX then)."""
+        f = self.f
+        lb, rb = fn.body
+        for p in range(lb + 1, rb):
+            if f.t(p) != "for" or f.t(p + 1) != "(" or p in getattr(self, "_unrolled", ()):
+                continue
+            gap = f.text[f.tok(p - 1).end:f.tok(p).start]
+            if "\n" not in gap or re.search(r"^[ \t]*#[ \t]*pragma", gap, re.M):
+                continue
+            lp, rp = p + 1, f.close_of(p + 1)
+            semis = [x for x in range(lp + 1, rp) if f.t(x) == ";" and not f.in_brackets(x, lp + 1, rp)]
+            if len(semis) != 2:
+                continue
+            # 'int v = a'
+            if f.t(lp + 1) != "int" or not f.is_ident(lp + 2) or f.t(lp + 3) != "=":
+                continue
+            var = f.t(lp + 2)
+            a_rng = (lp + 4, semis[0])
+            # 'v < n'
+            c0 = semis[0] + 1
+            if f.t(c0) != var or f.t(c0 + 1) != "<":
+                continue
+            n_rng = (c0 + 2, semis[1])
+            # 'v += s'
+            s0 = semis[1] + 1
+            if f.t(s0) != var or f.t(s0 + 1) != "+=":
+                continue
+            s_rng = (s0 + 2, rp)
+            consts = getattr(self, "_loop_consts", set())
+
+            def const_rng(r):
+                return all(f.kind(x) is K.NUMBER or f.t(x) in ("+", "-", "*", "/", "(", ")", "<<", ">>") or
+                           (f.is_ident(x) and (f.t(x).isupper() or f.t(x) in self.proj.int_consts
+                                               or f.t(x) in consts))
+                           for x in range(*r))
+            const_stride = const_rng(s_rng)
+            if const_stride and const_rng(n_rng) and const_rng(a_rng):
+                continue                              # constant trip count: LLVM unrolls it fully
+            rngs = (a_rng, n_rng, s_rng)
+            bad = {"=", "+=", "-=", "*=", "/=", "++", "--", ",", "?", "[", "new", "delete"}
+            if any(r[0] >= r[1] or any(f.t(x) in bad for x in range(*r)) for r in rngs):
+                continue
+            if any(f.t(x) == "(" and f.is_ident(x - 1) and f.t(x - 1) in self.proj.device_names
+                   for r in rngs for x in range(*r)):
+                continue                              # a call into user code in a bound
+            body_a = rp + 1
+            if f.t(body_a) != "{":
+                continue
+            body_b = f.close_of(body_a) + 1
+            if body_b - body_a > self._STRIDED_MAX_BODY:
+                continue
+            body = [f.t(x) for x in range(body_a, body_b)]
+            if {"break", "return", "goto", "while", "do", "asm", "__syncthreads", "__syncwarp"} & set(body):
+                continue                              # (a barrier loop: shared-memory phases, little ILP)
+            # nothing the trip count depends on may change in the body
+            names = {f.t(x) for r in rngs for x in range(*r) if f.is_ident(x)} | {var}
+            assign = ("=", "+=", "-=", "*=", "/=", "%=", "<<=", ">>=", "&=", "|=", "^=", "++", "--")
+            if any(f.t(x) in names and (f.t(x + 1) in assign or f.t(x - 1) in ("++", "--", "&"))
+                   for x in range(body_a, body_b)):
+                continue
+            body_text = f.text[f.tok(body_a).start:f.tok(body_b - 1).end]
+            medium = re.search(r"^[ \t]*#[ \t]*pragma[ \t]+unroll", body_text, re.M) or any(
+                f.t(x) in self.proj.device_names and f.t(x + 1) in ("(", "<") for x in range(body_a, body_b))
+            if not medium:
+                continue
+            indent = gap[gap.rfind("\n") + 1:]
+            self.rw.insert_before(p, f"#pragma unroll {self._STRIDED_UNROLL}\n" + indent)
+            self.__dict__.setdefault("_unrolled", set()).add(p)
+            if const_stride:
+                continue                              # countable already: the pragma is enough
+            k = len(getattr(self, "_strided", ()))
+            self.__dict__.setdefault("_strided", set()).add(p)
+            t, n = f"c2s_t{k}_", f"c2s_n{k}_"
+            self.rw.replace(lp, rp + 1, lambda r, a_rng=a_rng, n_rng=n_rng, s_rng=s_rng, var=var, t=t, n=n:
+                            f"(int {t} = 0, {n} = cu2sycl::trip_count({r(*a_rng)}, {r(*n_rng)}, {r(*s_rng)}), "
+                            f"{var} = {r(*a_rng)}; {t} < {n}; ++{t}, {var} += {r(*s_rng)})")
 
     def _unroll_runtime_loops(self, fn: Function) -> None:
         """nvcc runtime-unrolls small innermost counted loops with a run-time trip

@@ -454,6 +454,30 @@ def test_alias_defined_only_for_old_cuda_is_not_expanded():
     assert "const cublasComputeType_t ct = CUBLAS_COMPUTE_32F;" in k
 
 
+def test_strided_block_loop_gets_trip_count_and_unroll():
+    # ggml mmvq: 'for (kbx = tid / k; kbx < blocks; kbx += blocks_per_iter)' over a
+    # device call: LLVM cannot count it, nvcc unrolls it 2x
+    t = T("__device__ int dot(const int *x, int k) { return x[k]; }\n"
+          "__global__ void mv(const int *x, float *o, int nb, int per_iter) {\n  float acc = 0;\n"
+          "  for (int kb = threadIdx.x / 2; kb < nb; kb += per_iter) {\n    acc += dot(x, kb);\n  }\n"
+          "  for (int i = blockIdx.x*blockDim.x + threadIdx.x; i < nb; i += blockDim.x*gridDim.x) { o[i] = acc; }\n"
+          "  for (int j = 0; j < nb; j += per_iter) { per_iter = dot(x, j); }\n"
+          "  for (int j = 0; j < nb; j += per_iter) { if (dot(x, j)) break; }\n}\n")
+    assert t.text.count("#pragma unroll 2") == 1
+    assert ("for (int c2s_t0_ = 0, c2s_n0_ = cu2sycl::trip_count(unsigned(item.get_local_id(0)) / 2, nb, per_iter), "
+            "kb = unsigned(item.get_local_id(0)) / 2; c2s_t0_ < c2s_n0_; ++c2s_t0_, kb += per_iter)") in t.text
+    assert "for (int i = " in t.text          # plain grid-stride loop: untouched
+    # constexpr stride (the real mmvq): countable, so only the pragma; a barrier loop: nothing
+    t = T("__device__ int dot(const int *x, int k) { return x[k]; }\n"
+          "template <int nw> __global__ void mv(const int *x, float *o, int nb) {\n"
+          "  constexpr int per_iter = 2 * nw * 32;\n  float acc = 0;\n"
+          "  for (int kb = threadIdx.x / 2; kb < nb; kb += per_iter) {\n    acc += dot(x, kb);\n  }\n"
+          "  for (int kb = threadIdx.x; kb < nb; kb += per_iter) {\n    acc += dot(x, kb); __syncthreads();\n  }\n"
+          "  o[threadIdx.x] = acc; }\n"
+          "void h(const int *x, float *o) { mv<4><<<1, 128>>>(x, o, 100); }\n")
+    assert t.text.count("#pragma unroll 2") == 1 and "trip_count" not in t.text
+
+
 def test_use_fast_math_maps_float_math_to_intrinsics():
     src = ("__global__ void k(float *y, double *d) {\n"
            "  y[0] = expf(y[1]) + powf(y[2], 0.5f) + std::sqrt(y[3]) + sqrtf(y[4]) + logf(y[5]);\n"

@@ -1866,6 +1866,15 @@ struct warp_item {
   sycl::sub_group get_sub_group() const { return it.get_sub_group(); }
 };
 
+/// Trip count of 'for (int v = a; v < n; v += s)' (the translator's counted
+/// form of strided loops, which LLVM can unroll): 0 when a >= n; when s <= 0
+/// the original loop never ends, and INT_MAX keeps it that way.
+inline int trip_count(int a, int n, int s) {
+  if (a >= n) return 0;
+  if (s <= 0) return 0x7fffffff;
+  return (int)(((long long)n - a + s - 1) / s);
+}
+
 /// nd_range for warp_item kernels: CUDA's grid of `groups` blocks, each block
 /// of `local` threads flattened into the last (fastest) dimension
 template <int D>
