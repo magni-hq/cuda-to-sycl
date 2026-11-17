@@ -79,3 +79,10 @@ def test_f3_f6_f7_cuda_only_math_and_int_intrinsics():
         assert f"cu2sycl::{f}(" in code, f
     assert "+ y1f(o[5]) +" in code and "sycl::min(" in code
     assert "(*(u + 5))" in code and "(*(u + 6) = (u[7]))" in code
+
+
+def test_ldg_skips_parenthesised_address_and_bool():
+    t = T("__global__ void k(const float *__restrict__ A, const bool *__restrict__ t, float *o) {\n"
+          " int i = threadIdx.x; o[1] = *(&(A[i])); o[0] = A[i] + t[i]; }\n")
+    code = code_only(t.text)
+    assert "&(A[i])" in code and "cu2sycl::ldg(&A[i]) + t[i]" in code

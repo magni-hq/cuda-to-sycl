@@ -886,7 +886,14 @@ inline void memset(sycl::queue *q, void *p, int v, std::size_t n) { memset(strea
 template <class T>
 inline T ldg(const T *p) {
 #if defined(SYCL_EXT_ONEAPI_CUDA_TEX_CACHE_READ)
-  if constexpr (std::is_arithmetic_v<T>)
+  using U = std::remove_cv_t<T>;
+  if constexpr (std::is_same_v<U, long> || std::is_same_v<U, unsigned long>) {
+    using L = std::conditional_t<std::is_signed_v<U>, long long, unsigned long long>;
+    if constexpr (sizeof(U) == sizeof(L))
+      return static_cast<T>(sycl::ext::oneapi::experimental::cuda::ldg(reinterpret_cast<const L *>(p)));
+    else
+      return *p;
+  } else if constexpr (std::is_arithmetic_v<U> && !std::is_same_v<U, bool>)
     return sycl::ext::oneapi::experimental::cuda::ldg(p);
   else
 #endif

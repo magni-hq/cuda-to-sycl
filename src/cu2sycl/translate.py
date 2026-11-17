@@ -189,7 +189,7 @@ class Ctx:
     ldg_params: set[str] = field(default_factory=set)   # kernel 'const T* __restrict__' params
 
 
-_LDG_TYPES = {"float", "double", "int", "unsigned", "char", "short", "long", "signed", "bool",
+_LDG_TYPES = {"float", "double", "int", "unsigned", "char", "short", "long", "signed",
               "int8_t", "uint8_t", "int16_t", "uint16_t", "int32_t", "uint32_t", "int64_t", "uint64_t",
               "size_t", "uint"}
 
@@ -598,6 +598,17 @@ class FileTranslator:
                 continue
             p = self._device_token(ctx, p)
 
+    def _lvalue_context(self, p: int) -> bool:
+        """Is the expression starting at token p the operand of '&', 'sizeof',
+        'decltype' or 'alignof', possibly through parentheses ('&(a[i])')?"""
+        f = self.f
+        q = p - 1
+        while f.t(q) == "(":
+            if f.t(q - 1) in ("sizeof", "decltype", "alignof"):
+                return True
+            q -= 1
+        return f.t(q) == "&" and q < p - 1 or f.t(q) in ("sizeof", "alignof")
+
     def _ldg_params(self, fn: Function) -> set[str]:
         """Kernel parameters 'const T *__restrict__ p' (T arithmetic): nvcc reads
         them through the read-only data cache (ld.global.nc).  DPC++ cannot: the
@@ -849,7 +860,7 @@ class FileTranslator:
         if not f.is_ident(p):
             return p + 1
         if s in ctx.ldg_params and f.t(p + 1) == "[" and f.t(p - 1) not in (".", "->", "::", "&") \
-                and not (f.t(p - 1) == "(" and f.t(p - 2) in ("sizeof", "decltype", "alignof")):
+                and not self._lvalue_context(p):
             close = f.close_of(p + 1)
             if f.t(close + 1) not in ("[", ".", "->", "(") and f.t(close + 1) not in _ASSIGN:
                 # a read (the pointee is const): through the read-only data cache, as nvcc does
