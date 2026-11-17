@@ -231,6 +231,12 @@ inline constexpr bool word_shuffle = !std::is_arithmetic_v<T> && sizeof(T) % 4 =
                                      std::is_trivially_copyable_v<T>;
 template <bool UP, class SG, class T>
 CU2SYCL_CUB_INLINE T shift1(const SG &sg, const T &v, unsigned d) {
+#if defined(__SYCL_DEVICE_ONLY__) && defined(__NVPTX__)
+  // one shfl.sync.up/down (the lanes shifted in from outside the warp are
+  // unspecified in SYCL; every caller masks them)
+  if constexpr (std::is_same_v<SG, sycl::sub_group> && cu2sycl::warp_detail::shfl_words<T>)
+    return cu2sycl::warp_detail::shfl<UP ? cu2sycl::warp_detail::up : cu2sycl::warp_detail::down>(v, (int)d, UP ? 0 : 0x1f);
+#endif
   if constexpr (UP) return sycl::shift_group_right(sg, v, d);
   else return sycl::shift_group_left(sg, v, d);
 }
@@ -509,10 +515,21 @@ class BlockReduce {
         const int w = (int)sg.get_group_linear_id();
         const int nw = (int)sg.get_group_linear_range();
         const int msz = (int)sg.get_max_local_range()[0];
-        const T incl = detail::warp_inclusive(sg, in, op);
-        int m = num_valid - w * msz;  // valid lanes in this warp
+        int m = num_valid - w * msz;  // valid lanes in this warp (uniform in the warp)
         m = m < 0 ? 0 : (m > n ? n : m);
-        if (lane == m - 1) ts_->buf[w] = incl;
+        if (m == n && (n & (n - 1)) == 0) {
+          // a full warp: CUB's shift-down reduction (lane order kept for
+          // non-commutative operators); lane 0 holds the warp's partial
+          T v = in;
+#pragma unroll
+          for (int off = 1; off < 32; off <<= 1)
+            if (off < n) v = op(v, detail::shift<false>(sg, v, (unsigned)off));
+          for (int off = 32; off < n; off <<= 1) v = op(v, detail::shift<false>(sg, v, (unsigned)off));
+          if (lane == 0) ts_->buf[w] = v;
+        } else {
+          const T incl = detail::warp_inclusive(sg, in, op);
+          if (lane == m - 1) ts_->buf[w] = incl;
+        }
         sycl::group_barrier(g);
         int vw = (num_valid + msz - 1) / msz;  // warps with valid lanes
         vw = vw > nw ? nw : vw;
