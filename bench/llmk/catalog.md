@@ -44,6 +44,24 @@ techniques a kernel adds to the benchmark.
 | 24 | `sglang_jit`: RMSNorm / RoPE / activation JIT kernels | SGLang `python/sglang/kernels/jit/csrc/elementwise/` | header-only, vector types | ✓ | P3 |
 | 25 | `unit_ptx`: from-scratch PTX semantics probe (not an upstream kernel) | this repo | mma f16/bf16/s8, ldmatrix (+trans), cp.async zfill, prmt/lop3/shfl | ✓ | test |
 
+### Status
+
+All in-scope kernels have a driver in `bench/llmk/` and pass on both builds, with these exceptions.
+
+- **Not driven:**
+  - `trtllm_misc`: no driver yet. Its techniques (`__nv_bfloat162`, fp8, per-token int8 quant) are
+    exercised by `vllm_quant` and `vllm_moe`; vLLM's topk_softmax is itself taken from TensorRT-LLM.
+  - `sglang_jit`: these kernels are compiled at run time through TVM-FFI/DLPack and need C++20.
+    SGLang's ahead-of-time attention and sampling kernels come from FlashInfer, which is driven
+    (`flashinfer_decode`, `flashinfer_prefill`, `flashinfer_misc`).
+- **`ft_mmha` bf16 with rotary:** at the pinned commit FasterTransformer's bf16
+  `write_smem_transpose` overloads are empty, so NeoX rotary on bf16 fails the reference in the nvcc
+  build as well; bf16 is driven without rotary, fp16 with and without.
+- **Marlin with large M:** the multi-slice (`par > 1`) cases fail the CPU-reference check in the nvcc
+  build as well as the translation. They are excluded from the comparison; the small-M cases run.
+
+Per-case results and the cases still below 0.95× CUDA are in [`bench/results/llmk.md`](../results/llmk.md).
+
 ## Covered by other sessions (results by reference)
 
 | kernels | where |

@@ -129,6 +129,7 @@ class Project:
         self.device_allocs: set[str] = set()
         self.device_setters: set[str] = {"cudaSetDevice"}   # functions that may switch devices
         self.ref_params: dict[str, set[int]] = {}
+        self.ref_plain: set[tuple[str, int]] = set()   # staged params whose struct has no arrays
         self.device_copyable: set[str] = set()
         self.int_consts: dict[str, int] = {}
         self.uses_streams = True

@@ -129,3 +129,22 @@ __global__ void k(const float4 *g, float4 *o) {
     assert "#include <cuda_pipeline.h>" not in out
     assert "__pipeline_memcpy_async(&s[" in out
     assert "cu2sycl::cvta_generic_to_shared(&s[" in out
+
+
+def test_missing_operand_comma_is_inserted():
+    # nvcc accepts adjacent operands without a comma; clang needs it
+    src = r'''
+__device__ float add2(unsigned x, unsigned y, float z) {
+  float r;
+  asm volatile("add.f32 %0, %3, %3;" : "=f"(r) : "r"(x) "r"(y), "f"(z));
+  return r;
+}
+__device__ void nop(int a) { asm volatile("" :: "r"(a) "r"(a + 1)); }
+__global__ void k(float *out) { nop(1); out[threadIdx.x] = add2(1u, 2u, 3.f); }
+'''
+    out = _code(T(src))
+    assert '"r"(x), "r"(y), "f"(z)' in out or '"r"(x),"r"(y), "f"(z)' in out, out
+    assert '"r"(a),' in out and '"r"(a + 1)' in out, out
+    # the template string and well-formed operand lists are untouched
+    assert '"add.f32 %0, %3, %3;"' in out
+    assert out.count('"f"(z)') == 1 and '"f"(z),' not in out
