@@ -93,6 +93,9 @@ SHIM_HEADERS = {
     "cublasLt.h": "cublas.hpp",
     "cub/cub.cuh": "cub.hpp",
     "cuda/iterator": "cub.hpp",
+    "cuda/functional": "cccl.hpp",
+    "cuda/cmath": "cccl.hpp",
+    "cuda/type_traits": "cccl.hpp",
 }
 # CUB block-level collectives (cu2sycl/cub.hpp).  They need the work-group, so
 # the translator passes the item as an extra trailing constructor argument.
@@ -101,6 +104,8 @@ CUB_BLOCK_CLASSES = {"BlockScan", "BlockReduce", "BlockLoad", "BlockStore"}
 # Include-path prefixes whose headers all map to one shim ('<cub/block/block_scan.cuh>').
 SHIM_PREFIXES = {
     "cub/": "cub.hpp",
+    # libcu++ / CCCL: cuda::std::* is the C++ standard library, cuda::maximum etc.
+    "cuda/std/": "cccl.hpp",
 }
 
 
@@ -121,6 +126,8 @@ CUDA_INCLUDES = {
     "device_functions.h", "cuda_device_runtime_api.h", "vector_types.h", "vector_functions.h",
     "math_functions.h", "sm_20_atomic_functions.h", "sm_60_atomic_functions.h",
     "driver_types.h", "cooperative_groups.h", "cuda_profiler_api.h", "helper_math.h",
+    # inline-PTX support and its companions live in the runtime (cu2sycl/ptx.hpp)
+    "cuda_pipeline.h", "cuda_pipeline_primitives.h", "sm_32_intrinsics.h", "sm_61_intrinsics.h",
 }
 
 # warp-level primitives (need the sub-group).  value: (fast spelling, faithful helper,

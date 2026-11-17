@@ -12,6 +12,8 @@ from .lexer import K
 from .macros import DEFINE, defined_names, expand_project
 from .parse import Function, GlobalVar, Launch, SharedDecl, TYPE_KEYWORDS, Unit, parse
 from .source import Rewriter, SourceFile
+from . import inline_asm
+from .inline_asm import ASM_KEYWORDS
 from .launch_ex import lower_launch_ex
 from .wrappers import inline_launch_wrappers
 from .typeinfer import MATH_D, MATH_F, Ty, TypeEnv, _norm_base, float_literal
@@ -717,6 +719,11 @@ class FileTranslator:
             return p + 1
         if not f.is_ident(p):
             return p + 1
+        if s in ASM_KEYWORDS and f.t(p - 1) not in (".", "->", "::"):
+            q = inline_asm.asm_paren(f, p)
+            if q is not None:
+                inline_asm.guard(rw, f, p, q)
+                return q + 1                         # operand expressions are translated as usual
         ct = getattr(proj, "fnptr_calls", {}).get((f, p)) if ctx.fn is not None else None
         if ct is not None and proj.implicit_of(ct.node):     # call through a device function pointer
             extra = ", ".join(self._imp_arg(ctx.fn, i) for i in proj.implicit_of(ct.node))
@@ -1784,9 +1791,10 @@ class FileTranslator:
                 elif re.match(r"#\s*(if|ifdef|ifndef|elif)\b", st) and \
                         re.search(r"\b(CUDA_VERSION|CUDART_VERSION|__CUDACC_VER_MAJOR__|__CUDACC_VER_MINOR__)\b", st):
                     self.diags.warn(self.f, -1, "VERSION-GUARD",
-                                    f"'{st.strip()}' tests the CUDA version, which is not defined in the SYCL "
-                                    "build (it evaluates as 0 or undefined): the pre-CUDA-version branch is kept; "
-                                    "check that it does not rely on CUDA-only builtins")
+                                    f"'{st.strip()}' tests the CUDA version: CUDART_VERSION and CUDA_VERSION are "
+                                    "12000 in the SYCL build (cu2sycl/runtime.hpp, override with -D), "
+                                    "__CUDACC_VER_* are undefined; check that the selected branch does not rely "
+                                    "on CUDA-only builtins")
                 elif re.match(r"#\s*define\b", st):
                     full = fold_pow_text(self._macro(full))
                     full, used = _arch_value_uses(full)
