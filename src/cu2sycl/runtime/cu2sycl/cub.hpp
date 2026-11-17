@@ -10,7 +10,8 @@
 //   cub::BlockReduce<T, BLOCK_DIM_X, ...>   Sum / Reduce (optionally num_valid)
 //   cub::WarpReduce<T, LOGICAL_WARP_THREADS>   Sum / Reduce (optionally valid_items)
 //   cub::BlockLoad<T, BLOCK_DIM_X, ITEMS, ALG> / cub::BlockStore<...>
-//       all algorithms; *_TRANSPOSE variants stage through TempStorage so the
+//       all algorithms; *_TRANSPOSE variants stage through TempStorage (WARP_TRANSPOSE
+//       per warp with a sub-group barrier, as in CUB) so the
 //       global accesses stay coalesced, the others access memory directly.
 //   CUB's collectives need the work-group: the cu2sycl translator passes the
 //   kernel's item as an extra trailing constructor argument
@@ -615,7 +616,29 @@ class BlockLoad {
   void load(InIt in, T (&items)[ITEMS_PER_THREAD], int valid, const T *oob) {
     const int tid = (int)g_.tid();
     constexpr int N = ITEMS_PER_THREAD;
-    if constexpr (TRANSPOSE) {
+    if constexpr (ALGORITHM == BLOCK_LOAD_WARP_TRANSPOSE) {
+      // CUB: each warp reads its own segment warp-striped (coalesced) and
+      // transposes it to blocked through its slice of TempStorage; only a
+      // sub-group barrier, no block barrier
+      g_.with_item([&](const auto &it) CU2SYCL_CUB_INLINE {
+        const auto sg = it.get_sub_group();
+        const int lane = (int)sg.get_local_linear_id(), n = (int)sg.get_local_linear_range();
+        const int base = (int)sg.get_group_linear_id() * (int)sg.get_max_local_range()[0] * N;
+#pragma unroll
+        for (int i = 0; i < N; ++i) {
+          const int e = base + i * n + lane;
+          if (e < valid) ts_->buf[e] = in[e];
+        }
+        sycl::group_barrier(sg);
+#pragma unroll
+        for (int i = 0; i < N; ++i) {
+          const int e = base + lane * N + i;
+          if (e < valid) items[i] = ts_->buf[e];
+          else if (oob) items[i] = *oob;
+        }
+        return 0;
+      });
+    } else if constexpr (TRANSPOSE) {
       for (int i = 0; i < N; ++i) {  // coalesced striped read
         const int e = i * BLOCK_THREADS + tid;
         if (e < valid) ts_->buf[e] = in[e];
@@ -670,7 +693,22 @@ class BlockStore {
   void store(OutIt out, T (&items)[ITEMS_PER_THREAD], int valid) {
     const int tid = (int)g_.tid();
     constexpr int N = ITEMS_PER_THREAD;
-    if constexpr (TRANSPOSE) {
+    if constexpr (ALGORITHM == BLOCK_STORE_WARP_TRANSPOSE) {
+      g_.with_item([&](const auto &it) CU2SYCL_CUB_INLINE {  // per-warp transpose, as in CUB
+        const auto sg = it.get_sub_group();
+        const int lane = (int)sg.get_local_linear_id(), n = (int)sg.get_local_linear_range();
+        const int base = (int)sg.get_group_linear_id() * (int)sg.get_max_local_range()[0] * N;
+#pragma unroll
+        for (int i = 0; i < N; ++i) ts_->buf[base + lane * N + i] = items[i];
+        sycl::group_barrier(sg);
+#pragma unroll
+        for (int i = 0; i < N; ++i) {
+          const int e = base + i * n + lane;
+          if (e < valid) out[e] = ts_->buf[e];
+        }
+        return 0;
+      });
+    } else if constexpr (TRANSPOSE) {
       for (int i = 0; i < N; ++i) ts_->buf[tid * N + i] = items[i];
       g_.barrier();
       for (int i = 0; i < N; ++i) {  // coalesced striped write
