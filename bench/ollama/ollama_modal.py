@@ -381,6 +381,7 @@ def build_cu2sycl(defines: str = "", base_defines: str = ""):
 # run: ollama serve with each backend in one GPU container
 
 ANSWER_PROMPT = "Why is the sky blue? Answer in two sentences."
+LONG_PROMPT = "Write a detailed, multi-paragraph essay on the history of the printing press."
 PROMPT_EVAL_TEXT = " ".join(
     f"Section {i}. The river carried silt from the mountains to the delta, where farmers planted rice, "
     f"traders built warehouses, and engineers measured the tides every morning." for i in range(1, 25))
@@ -438,6 +439,11 @@ def run_remote(variants: list[str], reps: int, num_predict: int) -> dict:
                     g = s.api("/api/generate", {"model": OLLAMA_MODEL, "prompt": ANSWER_PROMPT, "stream": False,
                                                 "options": opts})
                     r["answer"].append({"response": g.get("response"), **_rates(g)})
+                r["long"] = []  # eval rate over a long greedy generation (the answer above is ~24 tokens)
+                for i in range(reps):
+                    g = s.api("/api/generate", {"model": OLLAMA_MODEL, "prompt": LONG_PROMPT, "stream": False,
+                                                "options": {**opts, "num_predict": 256}})
+                    r["long"].append({"response": g.get("response"), **_rates(g)})
                 r["prompt_eval"] = []
                 for i in range(reps):  # distinct first token per rep: no prompt-cache reuse
                     g = s.api("/api/generate", {"model": OLLAMA_MODEL, "stream": False,
@@ -477,15 +483,19 @@ def run(variants: str = "cuda,cuda-matched,cu2sycl", reps: int = 3, num_predict:
             print("\n".join(r.get("log", [])[-40:]))
             summary["variants"][v] = {"error": r.get("exception") or "missing", "log": r.get("log", [])[-40:]}
             continue
-        ev = [a["eval_tps"] for a in r["answer"] if a.get("eval_tps")]
+        ev = [a["eval_tps"] for a in r["long"] if a.get("eval_tps")]
+        sev = [a["eval_tps"] for a in r["answer"] if a.get("eval_tps")]
         pe = [a["prompt_eval_tps"] for a in r["prompt_eval"] if a.get("prompt_eval_tps")]
         ps = r["ps"].get("models", [{}])[0]
         s = {"eval_tps_median": statistics.median(ev) if ev else None, "eval_tps": ev,
+             "eval_tokens_long": [a.get("eval_count") for a in r["long"]],
+             "short_answer_eval_tps": sev,
              "prompt_eval_tps_median": statistics.median(pe) if pe else None, "prompt_eval_tps": pe,
              "prompt_eval_tokens": r["prompt_eval"][0].get("prompt_eval_count"),
              "eval_tokens": r["answer"][0].get("eval_count"),
              "size": ps.get("size"), "size_vram": ps.get("size_vram"), "load_s": r.get("load_s"),
              "answer": r["answer"][0]["response"], "chat": r["chat"]["content"],
+             "long_text_head": (r["long"][0]["response"] or "")[:400],
              "answers_identical_across_reps": len({a["response"] for a in r["answer"]}) == 1,
              "inference_compute": [ln for ln in r["log"] if "inference compute" in ln][:4]}
         summary["variants"][v] = s

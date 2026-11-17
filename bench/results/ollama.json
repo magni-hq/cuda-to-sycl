@@ -1,0 +1,119 @@
+{
+ "gpu": "NVIDIA L4, 610.57.04",
+ "ollama_tag": "v0.40.16",
+ "ollama_commit": "d63b702609c4300a2ca07be2bdb0adb9834725e5",
+ "llama_cpp_tag": "b12177",
+ "llama_cpp_commit": "6c01da6278ab6c69ed67d9124806b50d2b299ba7",
+ "model": "qwen2.5:0.5b",
+ "arch_list": "720,890",
+ "variants": {
+  "cuda": {
+   "eval_tps_median": 296.4239232632569,
+   "eval_tps": [
+    296.90040615047747,
+    296.4239232632569,
+    293.248413480263
+   ],
+   "eval_tokens_long": [
+    256,
+    256,
+    256
+   ],
+   "short_answer_eval_tps": [
+    295.0686649372364,
+    316.06395027260515,
+    310.6997216648327
+   ],
+   "prompt_eval_tps_median": 25636.497424576897,
+   "prompt_eval_tps": [
+    25636.497424576897,
+    24650.4782928624,
+    30519.639791162972
+   ],
+   "prompt_eval_tokens": 871,
+   "eval_tokens": 24,
+   "size": 483645193,
+   "size_vram": 483645193,
+   "load_s": 5.4,
+   "answer": "The sky appears blue because it is composed of various colors of light that scatter and reflect off the Earth's surface.",
+   "chat": "The capital of France is Paris.",
+   "long_text_head": "The printing press, a revolutionary invention that revolutionized the world of books and information, has a rich and complex history that spans centuries. The invention of the printing press was a culmination of many factors, including the development of movable type printing, the invention of the printing press itself, and the rise of the printing industry. The printing press was not just a tool ",
+   "answers_identical_across_reps": true,
+   "inference_compute": [
+    "time=2026-11-17T00:57:33.106Z level=INFO source=types.go:32 msg=\"inference compute\" id=0 filter_id=0 library=CUDA compute=8.9 name=CUDA0 description=\"NVIDIA L4\" libdirs=ollama,cuda_v12 driver=13.3 pci_id=0000:80:02.0 type=discrete total=\"22.1 GiB\" available=\"21.9 GiB\""
+   ]
+  },
+  "cuda-matched": {
+   "eval_tps_median": 250.08841016062317,
+   "eval_tps": [
+    250.08841016062317,
+    255.66124884528,
+    239.56264843994185
+   ],
+   "eval_tokens_long": [
+    256,
+    256,
+    256
+   ],
+   "short_answer_eval_tps": [
+    263.89285949904337,
+    246.39139272734738,
+    258.961134249768
+   ],
+   "prompt_eval_tps_median": 29878.906384000547,
+   "prompt_eval_tps": [
+    26360.38980691241,
+    29878.906384000547,
+    30309.35727459373
+   ],
+   "prompt_eval_tokens": 871,
+   "eval_tokens": 24,
+   "size": 483645193,
+   "size_vram": 483645193,
+   "load_s": 5.0,
+   "answer": "The sky appears blue because it is composed of various colors of light that scatter and reflect off the Earth's surface.",
+   "chat": "The capital of France is Paris.",
+   "long_text_head": "The printing press, a revolutionary invention that revolutionized the world of books and information, has a rich and complex history that spans centuries. The invention of the printing press was a culmination of many factors, including the development of movable type printing, the invention of the printing press itself, and the rise of the printing industry. The printing press was not just a tool ",
+   "answers_identical_across_reps": true,
+   "inference_compute": [
+    "time=2026-11-17T00:57:42.891Z level=INFO source=types.go:32 msg=\"inference compute\" id=0 filter_id=0 library=CUDA compute=8.9 name=CUDA0 description=\"NVIDIA L4\" libdirs=ollama,cuda_v12 driver=13.3 pci_id=0000:80:02.0 type=discrete total=\"22.1 GiB\" available=\"21.9 GiB\""
+   ]
+  },
+  "cu2sycl": {
+   "eval_tps_median": 228.00467409581896,
+   "eval_tps": [
+    231.15938168477265,
+    225.92567751227588,
+    228.00467409581896
+   ],
+   "eval_tokens_long": [
+    256,
+    256,
+    256
+   ],
+   "short_answer_eval_tps": [
+    246.91104000987644,
+    240.7125090267191,
+    235.9348426609518
+   ],
+   "prompt_eval_tps_median": 3349.677928467178,
+   "prompt_eval_tps": [
+    3178.7509078235225,
+    3349.677928467178,
+    3364.9091358635183
+   ],
+   "prompt_eval_tokens": 871,
+   "eval_tokens": 24,
+   "size": 483645193,
+   "size_vram": 483645193,
+   "load_s": 5.2,
+   "answer": "The sky appears blue because it is composed of various colors of light that scatter and reflect off the Earth's surface.",
+   "chat": "The capital of France is Paris.",
+   "long_text_head": "The printing press, a revolutionary invention that revolutionized the world of books and information, has a rich and complex history that spans centuries. The invention of the printing press was a culmination of many factors, including the development of movable type printing, the invention of the printing press itself, and the rise of the printing industry. The printing press was not a single inv",
+   "answers_identical_across_reps": true,
+   "inference_compute": [
+    "time=2026-11-17T00:57:53.290Z level=INFO source=types.go:32 msg=\"inference compute\" id=0 filter_id=0 library=CUDA compute=8.9 name=CUDA0 description=\"NVIDIA L4\" libdirs=ollama,cuda_v12 driver=13.3 pci_id=0000:80:02.0 type=discrete total=\"22.1 GiB\" available=\"21.9 GiB\""
+   ]
+  }
+ }
+}
