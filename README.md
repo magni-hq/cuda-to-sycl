@@ -202,6 +202,41 @@ variants pass:
 Summary: [bench/results/hecbench_gpus.md](bench/results/hecbench_gpus.md). Rerun with
 `python bench/hecbench/hec.py gpus --gpus L4,A10G,A100`.
 
+### Against Intel SYCLomatic
+
+The same 183 programs were also migrated with Intel SYCLomatic (`c2s` 20260928,
+default options plus the Makefile's `-I`/`-D` flags). Its output was built with no
+edits, using the same DPC++ and flags plus the dpct helper headers. All four variants
+ran in the same L4 containers, best of 2 rounds:
+
+| | passes | speed vs CUDA (141 where all four pass): geomean | median |
+|---|---|---|---|
+| CUDA (nvcc) | 167/183 | 1.00× | 1.00× |
+| HeCBench native SYCL port | 159/183 | 0.848× | 0.999× |
+| SYCLomatic (c2s, unedited) | 147/183 | 0.871× | 0.998× |
+| **cu2sycl** | **167/183** | **1.005×** | **0.997×** |
+
+* **Typical programs.** On the 146 programs both pass, cu2sycl and SYCLomatic are
+  within ±3% on 104. cu2sycl is faster on 29 and slower on 13. The median ratio is
+  1.000×.
+* **The outliers.** The geomean (1.149× in cu2sycl's favour) comes from a few
+  programs where SYCLomatic's output, like the hand-written port, is far behind CUDA:
+  `ring`, `jacobi`, `axpby`, `stddev`. SYCLomatic's biggest wins are `ecdh` and `rfs`,
+  at about 1.6× faster.
+* **Failures.** cu2sycl passes 21 programs that SYCLomatic fails:
+  * 14 SYCLomatic outputs don't compile. c2s exits 0 but leaves `__nv_atomic_*`,
+    `cooperative_groups` and newer runtime APIs untranslated.
+  * 4 time out.
+  * 3 give wrong results or abort.
+
+  SYCLomatic passes one program cu2sycl fails, `storeKVCache`. There the CUDA program
+  itself ends in a CUDA error, and SYCLomatic reproduces its exit code.
+* **Warnings.** c2s emitted 4926 `DPCT1xxx` warnings across 150 programs. These are
+  places where it asks for manual review.
+* **Not yet measured.** This comparison has not been run on the sealed hold-out set.
+
+Details: [bench/results/hecbench_syclomatic.md](bench/results/hecbench_syclomatic.md).
+
 Full per-program table: [bench/results/hecbench.md](bench/results/hecbench.md).
 How to rerun it: [bench/README.md](bench/README.md#hecbench-translated-vs-hand-written-sycl).
 

@@ -14,6 +14,7 @@ import io
 import json
 import os
 import pathlib
+import shutil
 import sys
 import tarfile
 
@@ -25,13 +26,19 @@ SM = {"L4": "89", "A10G": "86", "T4": "75", "A100": "80", "A100-80GB": "80", "H1
 BINROOT = "/bins" if GPU == "L4" else f"/bins/{GPU}"
 TAG = "" if GPU == "L4" else "_" + GPU.replace("-", "_")
 DPCPP_URL = "https://github.com/intel/llvm/releases/download/v7.2.0/sycl_linux.tar.gz"
+C2S_URL = "https://github.com/oneapi-src/SYCLomatic/releases/download/20260928/linux_release.tgz"
 
 image = (
     modal.Image.from_registry("nvidia/cuda:12.9.1-devel-ubuntu24.04", add_python="3.12")
     .apt_install("curl", "ca-certificates", "build-essential", "libzstd1", "zlib1g")
     .run_commands(f"mkdir -p /opt/dpcpp && curl -fsSL {DPCPP_URL} | tar -xz -C /opt/dpcpp")
+    .run_commands(f"mkdir -p /opt/syclomatic && curl -fsSL {C2S_URL} | tar -xz -C /opt/syclomatic",
+                  "/opt/syclomatic/bin/c2s --version")
     .env({
-        "PATH": "/opt/dpcpp/bin:/usr/local/cuda/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+        "PATH": "/opt/dpcpp/bin:/opt/syclomatic/bin:/usr/local/cuda/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+        "CU2SYCL_C2S": "/opt/syclomatic/bin/c2s",
+        "CU2SYCL_CUDA_INC": "/usr/local/cuda/include",
+        "DPCT_INC": "/opt/syclomatic/include",
         "LD_LIBRARY_PATH": "/opt/dpcpp/lib:/usr/local/cuda/lib64",
         "CU2SYCL_SYCLCXX": "/opt/dpcpp/bin/clang++",
         "CU2SYCL_SM": SM,
@@ -57,7 +64,8 @@ def _tar(root: pathlib.Path, paths: list[str]) -> bytes:
     return buf.getvalue()
 
 
-VOL = modal.Volume.from_name("cu2sycl-hecbench-bins", create_if_missing=True)
+VOL = modal.Volume.from_name(os.environ.get("CU2SYCL_HEC_VOLUME", "cu2sycl-hecbench-bins"), create_if_missing=True)
+VARIANTS = ["cuda", "sycl", "cu2sycl", "syclomatic"]
 
 
 @app.function(cpu=8.0, memory=16384, timeout=3600, volumes={"/bins": VOL})
@@ -84,15 +92,18 @@ def build(src_tgz: bytes, jobs: list[dict]) -> dict:
         if rc == 0 and (work / d / "main").exists():
             dst.mkdir(parents=True)
             shutil.copy2(work / d / "main", dst / "main")
-        return d, rc, log[-6000:]
+        # keep SYCLomatic's migrated sources (unmodified) for inspection
+        c2s_out = pathlib.Path("/tmp/c2s_out") / j["name"]
+        files = _tar(c2s_out, sorted(x.name for x in c2s_out.iterdir()))             if j["variant"] == "syclomatic" and c2s_out.is_dir() else b""
+        return d, rc, log[-6000:], files
 
     with ThreadPoolExecutor(8) as ex:
         res = list(ex.map(one, jobs))
     VOL.commit()
-    return {d: {"rc": rc, "log": log} for d, rc, log in res}
+    return {d: {"rc": rc, "log": log, "files": files} for d, rc, log, files in res}
 
 
-@app.function(gpu=GPU, cpu=4.0, memory=16384, timeout=1800, volumes={"/bins": VOL}, max_containers=8)
+@app.function(gpu=GPU, cpu=4.0, memory=16384, timeout=3600, volumes={"/bins": VOL}, max_containers=8)
 def run(src_tgz: bytes, b: dict, rounds: int, variants: list[str] | None = None) -> dict:
     """Run one benchmark's variants back to back (rounds interleaved)."""
     import shutil
@@ -109,6 +120,9 @@ def run(src_tgz: bytes, b: dict, rounds: int, variants: list[str] | None = None)
     for v in variants:
         src = pathlib.Path(BINROOT) / f"{b['name']}-{v}" / "main"
         if src.exists():
+            if v == "syclomatic":  # same working-directory files as the CUDA program
+                shutil.copytree(work / f"{b['name']}-cuda", work / f"{b['name']}-{v}", dirs_exist_ok=True,
+                                ignore=shutil.ignore_patterns("main"))
             (work / f"{b['name']}-{v}").mkdir(exist_ok=True)
             shutil.copy2(src, work / f"{b['name']}-{v}" / "main")
     def gpu_temp() -> int:
@@ -150,7 +164,7 @@ def run(src_tgz: bytes, b: dict, rounds: int, variants: list[str] | None = None)
     base_temp = gpu_temp()
     # The native port runs last in round 1: a killed (timed-out) process leaves
     # its queued kernels running on the GPU, which would slow whatever follows.
-    order = [v for v in ("cuda", "cu2sycl", "sycl") if v in variants]
+    order = [v for v in ("cuda", "cu2sycl", "syclomatic", "sycl") if v in variants]
     present = [v for v in order if (work / f"{b['name']}-{v}" / "main").exists()]
     for rnd in range(rounds):
         long_ = any(x["wall"] > 30 for xs in res.values() for x in xs)
@@ -215,19 +229,21 @@ def _bench_tgz(stage: pathlib.Path, b: dict) -> bytes:
 
 @app.local_entrypoint()
 def main(only: str = "", shards: int = 6, rounds: int = 2, build_only: bool = False, variants: str = "",
-         skip_build: bool = False, run_variants: str = ""):
+         skip_build: bool = False, run_variants: str = "", results: str = ""):
+    """--results NAME writes bench/results/NAME.json (default hecbench[_GPU]).
+    Variants: cuda, sycl, cu2sycl, syclomatic (default: all four)."""
     here = pathlib.Path(__file__).resolve().parent
     sys.path.insert(0, str(here))
     import hec  # noqa: E402
 
     suite_doc = json.loads(hec.SUITE.read_text())
-    results_path = hec.RESULTS.with_name(f"hecbench{TAG}.json")
+    results_path = hec.RESULTS.with_name(f"{results or 'hecbench' + TAG}.json")
     suite = suite_doc["benchmarks"]
     if only:
         keep = set(only.split(","))
         suite = [b for b in suite if b["name"] in keep]
     stage = hec.STAGE
-    want = set(variants.split(",")) if variants else {"cuda", "sycl", "cu2sycl"}
+    want = set(variants.split(",")) if variants else set(VARIANTS)
     logs_path = hec.WORK / f"modal_build{TAG}.json"
     logs = json.loads(logs_path.read_text()) if logs_path.exists() else {}
     if not skip_build:
@@ -236,7 +252,19 @@ def main(only: str = "", shards: int = 6, rounds: int = 2, build_only: bool = Fa
         jobs = [{"name": b["name"], "variant": v, "cmd": c}
                 for b in suite for v, c in hec.build_commands(b, "gpu").items() if v in want]
         shards = max(1, min(shards, len(jobs)))
+        c2s_dir = hec.WORK / "c2s_out"
         for r in build.map([src_tgz] * shards, [jobs[i::shards] for i in range(shards)]):
+            for d, x in r.items():
+                files = x.pop("files", b"")
+                if d.endswith("-syclomatic"):
+                    x["c2s"] = hec.c2s_stats(x["log"])
+                    dst = c2s_dir / d[: -len("-syclomatic")]
+                    if dst.exists():
+                        shutil.rmtree(dst)
+                    if files:  # local Python may predate tarfile's extraction filters
+                        with tarfile.open(fileobj=io.BytesIO(files), mode="r:gz") as t:
+                            t.extractall(dst, members=[m for m in t.getmembers() if m.isfile() and
+                                                       ".." not in m.name and not m.name.startswith("/")])
             logs.update(r)
         logs_path.write_text(json.dumps(logs, indent=1), encoding="utf-8")
         for v in sorted(want):
@@ -250,7 +278,7 @@ def main(only: str = "", shards: int = 6, rounds: int = 2, build_only: bool = Fa
     runs = {}
     hosts = {}
     gpu = "?"
-    rv = run_variants.split(",") if run_variants else ["cuda", "sycl", "cu2sycl"]
+    rv = run_variants.split(",") if run_variants else [v for v in VARIANTS if v in want]
     for r in run.map([_bench_tgz(stage, b) for b in suite], suite, [rounds] * len(suite),
                      [rv] * len(suite), return_exceptions=True):
         if isinstance(r, Exception):
@@ -272,6 +300,8 @@ def main(only: str = "", shards: int = 6, rounds: int = 2, build_only: bool = Fa
             lg = logs.get(f"{b['name']}-{v}", {"rc": None, "log": ""})
             rr = runs.get(b["name"], {}).get(v, [])
             ent = {"built": lg["rc"] == 0, "build_log": "" if lg["rc"] == 0 else lg["log"][-3000:]}
+            if v == "syclomatic":
+                ent["c2s"] = lg.get("c2s")
             if rr:
                 ent["passed"] = all(hec.passed(x["out"], x["rc"]) for x in rr)
                 ent["rc"] = [x["rc"] for x in rr]
@@ -292,5 +322,8 @@ def main(only: str = "", shards: int = 6, rounds: int = 2, build_only: bool = Fa
            "benchmarks": [rows[n] for n in sorted(rows) if n in names]}
     results_path.write_text(json.dumps(res, indent=1) + "\n", encoding="utf-8", newline="\n")
     print(f"wrote {results_path}")
-    sys.argv = ["hec.py", "report", "--input", str(results_path), "--output", str(results_path.with_suffix(".md"))]
+    if "syclomatic" in rv:
+        sys.argv = ["hec.py", "c2s-report", "--input", str(results_path), "--output", str(results_path.with_suffix(".md"))]
+    else:
+        sys.argv = ["hec.py", "report", "--input", str(results_path), "--output", str(results_path.with_suffix(".md"))]
     hec.main()
