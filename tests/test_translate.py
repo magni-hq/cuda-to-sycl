@@ -2710,3 +2710,25 @@ def test_alias_of_an_alias_macro_is_expanded():
     code = code_only(t.text)
     assert "MAYBE_HD" not in code and " HD " not in code
     assert "twice(float x)" in code
+
+
+def test_class_template_header_closing_with_shift_token():
+    # the header's last '>' is part of a '>>' token: still a class definition
+    src = ("#include <type_traits>\n"
+           "template <typename T, typename = std::enable_if_t<std::is_same_v<T, float>>>\n"
+           "struct msf {\n  __device__ static float val() { return 1.f; }\n};\n"
+           "__global__ void k(float *o) { o[0] = msf<float>::val(); }\n")
+    out = code_only(T(src).text)
+    assert "cu2sycl::symbol" not in out
+    assert "struct msf {" in out and "msf<float>::val()" in out
+
+
+def test_alias_macro_inside_another_macro_body_is_spelled_out():
+    # the alias's #define is removed, so a macro that stays must not refer to it
+    src = ("#define HD __forceinline__ __host__ __device__\n"
+           "#define BINOP(NAME, OP) HD inline int NAME(int a, int b) { return a OP b; }\n"
+           "BINOP(add, +)\n"
+           "__global__ void k(int *o) { o[threadIdx.x] = add(o[threadIdx.x], 1); }\n")
+    out = code_only(T(src).text)
+    assert not re.search(r"\bHD\b", out), out
+    assert "add(" in out
