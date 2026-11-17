@@ -14,6 +14,8 @@ unmodified llama.cpp and runs Qwen2.5-0.5B-Instruct q4_0 on an NVIDIA L4:
 | Perplexity, WikiText-2 test, 40 × 512-token chunks | 15.919 ± 0.467 | 15.876 ± 0.466 |
 | `llama-bench` tg128 (tokens/s) | 374 | 334 (0.89x) |
 | `llama-bench` pp512 (tokens/s) | 32,044 | 3,860 (0.12x) |
+| `test-backend-ops -b CUDA0`, all ops | 20,539 / 20,539 pass | 20,485 / 20,485 pass, 0 failures |
+| Ollama v0.40.16, qwen2.5:0.5b Q4_K_M, eval tokens/s (same build options) | 250 | 228 (0.91x) |
 
 Generation is close to CUDA speed. Prompt processing is slower because the
 translation is pinned to sm_72, so ggml's tensor-core kernels are off, and
@@ -410,12 +412,12 @@ GPU validation of the translated backend on the L4 (`ggml_modal.py::diag_ops`,
 `test-backend-ops -b CUDA0`, one op per process): RMS_NORM, NORM, ROPE,
 SOFT_MAX, GET_ROWS, SET_ROWS, CPY, CONT, FLASH_ATTN_EXT (4,366 cases), ARGSORT,
 TOP_K, SUM_ROWS, ARGMAX, SCALE, MUL, SUB, DIV, the GLU and unary families,
-CONCAT, PAD, REPEAT, IM2COL, UPSCALE and CLAMP pass with 0 failures. Three
-issues remain open:
-- ADD and MUL_MAT_ID complete their cases but crash on teardown, because
-  `cublasDestroy` waits on an already-destroyed stream.
-- MUL_MAT aborts on a cuBLAS-shim GEMM kernel lookup (`named symbol not found`).
-- Model runs exit with the same teardown crash after finishing.
+CONCAT, PAD, REPEAT, IM2COL, UPSCALE and CLAMP pass with 0 failures. After the
+`cublasDestroy` teardown fix and building with `-fsycl-id-queries-range=size_t`,
+the complete `test-backend-ops` run passes: 20,485 / 20,485 cases, 0 failures.
+The CUDA baseline supports 54 more cases, which need the tensor-core paths that
+the sm_72 translation leaves out. Ollama v0.40.16 also runs on the translated
+backend (`bench/ollama/README.md`).
 
 ## Files
 
