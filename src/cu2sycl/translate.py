@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from types import SimpleNamespace
 
-from .analysis import GROUP_FUNCS, WARP_FUNCS, Implicit, Options, Project, global_scope, qualifier, resolved
+from .analysis import CG_FUNCS, GROUP_FUNCS, WARP_FUNCS, Implicit, Options, Project, global_scope, qualifier, resolved
 from .diagnostics import Diagnostics
 from .lexer import K
 from .macros import DEFINE, defined_names, expand_project
@@ -617,12 +617,14 @@ class FileTranslator:
         if self.opts.unroll:
             self._unroll_register_loops(fn)
         p = lb + 1
-        if fn.name in proj.op_item and self._uses_device_state(lb, rb):
-            # see Project.op_item: the operator obtains what it needs itself
-            if self._uses_device_state(lb, rb, index_only=True):
+        if fn.name in proj.op_item:
+            # see Project.op_item: the function obtains what it needs itself
+            # (the whole nd_item from the free query, whose dimensionality the
+            # analysis made that of every kernel reaching it, or its sub-group)
+            if self._needs_nd_item(fn):
                 D = proj.dims.get(fn.name, 3)
-                self.rw.insert_after(lb, f" const auto {ctx.item} = sycl::ext::oneapi::this_work_item::get_nd_item<{D}>();")
-            else:
+                self.rw.insert_after(lb, f" const sycl::nd_item<{D}> {ctx.item} = cu2sycl::this_nd_item<{D}>();")
+            elif self._uses_device_state(lb, rb):
                 self.rw.insert_after(lb, f" const cu2sycl::sg_item {ctx.item}{{}};")
         init = fn.init_list()
         if init:                                     # constructor member-initializer list
@@ -639,6 +641,38 @@ class FileTranslator:
             if jumped:
                 continue
             p = self._device_token(ctx, p)
+
+    def _needs_nd_item(self, fn: Function) -> bool:
+        """Does this definition of a function that queries its item itself
+        (Project.op_item) need the whole nd_item: thread indices, barriers,
+        cooperative groups, CUB collectives, work-group local memory, macros
+        using those, or a call to a function taking the item as a parameter?
+        (Only such bodies get the query: a constexpr function must not.)"""
+        proj, f = self.proj, self.f
+        if fn.name not in proj.self_nd:
+            return False
+        lb, rb = fn.body
+        if any(sd.owner is fn for sd in self.unit.shared):
+            return True
+
+        def takes_item(n: str | None) -> bool:
+            return n is not None and any(i.kind == "item" for i in proj.implicit_of(n))
+
+        params = set(fn.param_names())
+        macros = getattr(proj, "builtin_macros", set())
+        for x in range(lb + 1, rb):
+            s = f.t(x)
+            if not f.is_ident(x):
+                continue
+            if s in INDEX_BUILTINS or s in GROUP_FUNCS or s in CG_FUNCS or s in macros:
+                return True
+            if proj.is_cub_block(f, x):
+                return True
+            if s != fn.name and (takes_item(s) or takes_item(proj.type_alias.get(s))):
+                return True
+            if s in params and f.t(x + 1) == "(" and takes_item("operator()"):
+                return True
+        return False
 
     def _uses_device_state(self, a: int, b: int, index_only: bool = False) -> bool:
         """Does the token range use thread-index / group (/ warp) builtins?"""
@@ -2656,7 +2690,7 @@ def _macro_facts(proj: Project) -> None:
         lb, rb = fn.body
         for p in range(lb + 1, rb):
             if f.t(p) in mac_builtin:
-                ff.uses_item = True
+                ff.uses_item = ff.uses_nd = True     # (translated with the 3-D 'item')
                 ff.dims_used = 3
                 if f.t(p) in mac_warp:
                     ff.uses_sg = True

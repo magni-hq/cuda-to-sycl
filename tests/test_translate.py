@@ -460,9 +460,53 @@ def test_device_function_without_builtins_unchanged():
     assert "k(o);" in t.text  # no nd_item needed at all
 
 
-def test_host_device_with_device_state_warns():
+def test_host_device_queries_item_itself():
+    # no implicit item parameter: host code calls it with its CUDA arguments
     t = T("__host__ __device__ int tid() { return threadIdx.x; }\n__global__ void k(int *o) { o[0] = tid(); }\n"
-          "void h(int *o) { k<<<1, 1>>>(o); }\n")
+          "void h(int *o) { k<<<1, 1>>>(o); int x = tid(); }\n")
+    assert "HD-IMPLICIT" not in t.codes
+    n = t.norm()
+    assert "int tid() { const sycl::nd_item<1> item = cu2sycl::this_nd_item<1>();" in t.text
+    assert "o[0] = tid();" in n and "int x = tid();" in n
+
+
+def test_host_device_item_via_callee_and_macro_qualifier():
+    t = T("#define HD __host__ __device__\n"
+          "__device__ int lane() { return threadIdx.x; }\n"
+          "HD int twice() { return 2 * lane(); }\n"
+          "__device__ int outer() { return twice() + 1; }\n"
+          "__global__ void k(int *o) { o[0] = outer(); }\nvoid h(int *o) { k<<<1, 1>>>(o); }\n")
+    n = t.norm()
+    assert "int lane(const sycl::nd_item<1>& item)" in n
+    assert "HD int twice() { const sycl::nd_item<1> item = cu2sycl::this_nd_item<1>(); return 2 * lane(item); }" in n
+    # the HD function does not spread the item to its callers
+    assert "int outer() { return twice() + 1; }" in n
+
+
+def test_host_device_item_free_unifies_kernel_dims():
+    # get_nd_item<D> must match the kernel: both kernels reaching 'tid' get D = 3
+    t = T("__host__ __device__ int tid() { return threadIdx.x + threadIdx.y; }\n"
+          "__global__ void k1(int *o) { o[0] = tid(); }\n"
+          "__global__ void k3(int *o) { o[blockIdx.z] = tid(); }\n"
+          "__global__ void other(int *o) { o[threadIdx.x] = 0; }\n"
+          "void h(int *o) { k1<<<1, 4>>>(o); k3<<<dim3(1, 1, 2), dim3(2, 2)>>>(o); other<<<1, 4>>>(o); }\n")
+    assert "cu2sycl::this_nd_item<3>()" in t.text
+    assert "sycl::nd_range<3>(sycl::range<3>(1, 1, 1) * sycl::range<3>(1, 1, 4)" in t.text   # k1
+    assert "void other(int *o, const sycl::nd_item<1>& item)" in t.text
+
+
+def test_host_device_without_device_state_untouched():
+    # same name, one overload uses the item: the other gets no query (it may be constexpr)
+    t = T("__host__ __device__ constexpr int pick(int a, int b) { return a > b ? a : b; }\n"
+          "__host__ __device__ float pick(float a) { return a + blockIdx.x; }\n"
+          "__global__ void k(float *o) { o[0] = pick(1.f) + pick(1, 2); }\nvoid h(float *o) { k<<<1, 1>>>(o); }\n")
+    assert "constexpr int pick(int a, int b) { return a > b ? a : b; }" in t.text
+    assert "float pick(float a) { const sycl::nd_item<1> item = cu2sycl::this_nd_item<1>();" in t.text
+
+
+def test_host_device_with_shared_memory_param_still_warns():
+    t = T("__device__ int table[4];\n__host__ __device__ int get(int i) { return table[i]; }\n"
+          "__global__ void k(int *o) { o[0] = get(threadIdx.x); }\nvoid h(int *o) { k<<<1, 1>>>(o); }\n")
     assert "HD-IMPLICIT" in t.codes
 
 
@@ -2212,7 +2256,7 @@ def test_qualifier_macros_mark_device_functions():
           "int main() { int *o; k<<<1, 64>>>(o); return 0; }\n")
     n = t.norm()
     assert "MY_DEV int lane(const sycl::nd_item<1>& item)" in n
-    assert "MY_HD bool first(const sycl::nd_item<1>& item)" in n
-    assert "lane(item) + (first(item) ? 100 : 0)" in n
+    assert "MY_HD bool first() { const sycl::nd_item<1> item = cu2sycl::this_nd_item<1>();" in n
+    assert "lane(item) + (first() ? 100 : 0)" in n
     assert "#define MY_DEV __attribute__((always_inline)) inline" in n
     assert "threadIdx" not in code_only(t.text).split("#else")[-1]

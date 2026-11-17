@@ -112,6 +112,7 @@ class FnFacts:
     fn: Function
     dims_used: int = 0
     uses_item: bool = False
+    uses_nd: bool = False      # uses the item for more than its sub-group (indices, barriers, ...)
     uses_sg: bool = False
     calls: set[str] = field(default_factory=set)
     shared: list[SharedDecl] = field(default_factory=list)
@@ -188,7 +189,8 @@ class Project:
         self.kernel_names = {n for n, fs in self.funcs.items() if any(f.is_kernel for f in fs)}
         self.facts: dict[str, FnFacts] = {}
         self.implicits: dict[str, list[Implicit]] = {}
-        self.op_item: set[str] = set()   # operators that query the item themselves
+        self.op_item: set[str] = set()   # functions that query the item themselves (no item parameter)
+        self.self_nd: set[str] = set()   # those of op_item that need the whole nd_item (not just the sub-group)
         self.dims: dict[str, int] = {}          # function name -> nd_item dimensionality
         self.sg_required: dict[str, bool] = {}  # function name -> needs sub-group size 32
         self.hoisted: set[str] = set()          # SharedDecl keys hoisted to local_accessor
@@ -245,7 +247,7 @@ class Project:
         # joins the item-taking call graph so it learns the launch's dimensions
         for p in range(fn.lparen + 1, fn.rparen):
             if f.t(p) in INDEX_BUILTINS and f.t(p - 1) not in (".", "->", "::"):
-                ff.uses_item = True
+                ff.uses_item = ff.uses_nd = True
                 if f.t(p + 1) == "." and f.t(p + 2) in COMPONENT:
                     ff.dims_used = max(ff.dims_used, COMPONENT[f.t(p + 2)] + 1)
         init = fn.init_list()
@@ -256,12 +258,12 @@ class Project:
             prev = f.t(p - 1)
             if s in CG_FUNCS and prev == "::":
                 if s in ("this_thread_block", "tiled_partition", "this_grid", "coalesced_threads"):
-                    ff.uses_item = True
+                    ff.uses_item = ff.uses_nd = True
                 if s in ("tiled_partition", "thread_block_tile", "coalesced_threads"):
                     ff.uses_sg = True
                 continue
             if self.is_cub_block(f, p):
-                ff.uses_item = True                   # CUB collectives take the item
+                ff.uses_item = ff.uses_nd = True      # CUB collectives take the item
                 continue
             if prev == "::" and f.t(p + 1) == "(" and s in self.device_names and qualifier(f, p) and \
                     any(d.qualname.endswith(f"{qualifier(f, p)}::{s}") for d in self.funcs.get(s, [])):
@@ -276,14 +278,14 @@ class Project:
             if prev in (".", "->", "::"):
                 continue
             if s in INDEX_BUILTINS and f.t(p + 1) == "." and f.t(p + 2) in COMPONENT:
-                ff.uses_item = True
+                ff.uses_item = ff.uses_nd = True
                 ff.dims_used = max(ff.dims_used, COMPONENT[f.t(p + 2)] + 1)
             elif s in INDEX_BUILTINS and f.t(p + 1) != "." and s not in locals_:
-                ff.uses_item = True                   # 'dim3 t = threadIdx'
+                ff.uses_item = ff.uses_nd = True      # 'dim3 t = threadIdx'
             elif s in GROUP_FUNCS:
-                ff.uses_item = True
+                ff.uses_item = ff.uses_nd = True
             elif s in CG_FUNCS:
-                ff.uses_item = True
+                ff.uses_item = ff.uses_nd = True
                 if s in ("tiled_partition", "thread_block_tile", "coalesced_threads"):
                     ff.uses_sg = True
             elif s in WARP_FUNCS or s == "warpSize":
@@ -365,7 +367,7 @@ class Project:
                     self.diags.note(owner.file, sd.stmt[0], "SHM-GROUPLOCAL",
                                     f"__shared__ '{sd.name}' allocated with group_local_memory because {why}")
                 # needs the group -> item
-                self.facts[owner.name].uses_item = True
+                self.facts[owner.name].uses_item = self.facts[owner.name].uses_nd = True
 
     def unit_paths(self) -> dict[Path, SourceFile]:
         """Resolved path -> project file."""
@@ -425,15 +427,20 @@ class Project:
             self.sg_required[name] = ff.uses_sg
         result = {n: list(v) for n, v in own.items()}
         op_free = {n for n in own if n.startswith("operator") and self._operator_without_item_param(n)}
+        hd_free = self._hd_item_free()
         changed = True
         while changed:
             changed = False
             for name, ff in self.facts.items():
                 keys = {i.key for i in result[name]}
                 for c in sorted(ff.calls):
-                    # op_free operators fetch the item / sub-group themselves (op_item),
-                    # but their callers' kernels still need 32-wide sub-groups
+                    # op_free operators and __host__ __device__ functions fetch the
+                    # item / sub-group themselves (op_item), so it does not spread
+                    # to their callers; their callers' kernels still need 32-wide
+                    # sub-groups.  (op_free operators pass on no other implicit either.)
                     for imp in ([] if c in op_free else result.get(c, [])):
+                        if imp.kind == "item" and c in hd_free:
+                            continue
                         if imp.key not in keys:
                             result[name].append(imp)
                             keys.add(imp.key)
@@ -447,20 +454,52 @@ class Project:
         # name here, so one warp-reducing functor would spread the item to every
         # functor.  Such operators (see _operator_without_item_param) get no item
         # parameter; one whose body uses warp operations queries its sub-group
-        # (or, for a non-call operator using indices, its item) itself.
+        # (or, using indices, its item) itself.  The same holds for __host__
+        # __device__ functions (see _hd_item_free).
         for name, lst in result.items():
-            if name in op_free:
+            if name in op_free or name in hd_free:
                 if any(i.kind == "item" for i in lst):
                     self.op_item.add(name)
                 lst[:] = [i for i in lst if i.kind != "item"]
+        # those that need the whole nd_item (indices, barriers, a callee taking
+        # it) rather than only their sub-group
+        for name in self.op_item:
+            ff = self.facts[name]
+            if ff.uses_nd or any(any(i.kind == "item" for i in result.get(c, [])) for c in ff.calls):
+                self.self_nd.add(name)
         for name, lst in result.items():
             lst.sort(key=lambda i: (order[i.kind], i.key))
             self.implicits[name] = lst
             for fn in self.funcs.get(name, []):            # (function-pointer type nodes have none)
                 if lst and fn.is_host_device:
+                    what = ", ".join(sorted({i.kind for i in lst}))
                     self.diags.warn(fn.file, fn.name_p, "HD-IMPLICIT",
-                                    f"__host__ __device__ function '{name}' uses device-only state; "
-                                    "the host overload will not compile")
+                                    f"__host__ __device__ function '{name}' uses device-only state "
+                                    f"({what}); the host overload will not compile")
+
+    def _hd_item_free(self) -> set[str]:
+        """Names whose functions get no implicit nd_item parameter because a
+        definition is __host__ __device__ (also via a qualifier macro): host
+        code and unanalysed callers call it with its CUDA arguments only, and in
+        large template libraries the name-based call graph would spread the
+        item from one such function to every same-named one and their callers.
+        The device pass obtains the item with SYCL's free-function query
+        instead (translate: cu2sycl::this_nd_item).  Names reached through a
+        function-pointer type keep the parameter (calls through the pointer
+        pass the type's implicits), as do functions whose default arguments
+        read index builtins (evaluated with the caller's item)."""
+        out: set[str] = set()
+        nodes = {n for n in self.facts if n not in self.funcs}     # function-pointer type nodes
+        for name, ff in self.facts.items():
+            defs = self.funcs.get(name, [])
+            if not any(d.is_host_device for d in defs) or any(d.is_kernel for d in defs):
+                continue
+            if ff.calls & nodes:
+                continue
+            if any(d.file.t(x) in INDEX_BUILTINS for d in defs for x in range(d.lparen + 1, d.rparen)):
+                continue
+            out.add(name)
+        return out
 
     # ------------------------------------------------------------------
     def launch_dims(self, ln: Launch, i: int) -> int:
@@ -698,12 +737,25 @@ class Project:
                 x = parent[x]
             return x
 
+        def takes_item(n: str) -> bool:
+            return any(i.kind == "item" for i in self.implicits.get(n, []))
+
         for name, ff in self.facts.items():
-            if not any(i.kind == "item" for i in self.implicits.get(name, [])):
+            if not takes_item(name) and name not in self.self_nd:
                 continue
             for c in ff.calls:
-                if c in parent and any(i.kind == "item" for i in self.implicits.get(c, [])):
+                if c in parent and takes_item(c):
                     parent[find(name)] = find(c)
+        # A function querying its nd_item itself (Project.self_nd) must name the
+        # dimensionality of every kernel it runs in (SYCL requires
+        # get_nd_item<D> to match the kernel): it joins the component of each
+        # kernel reaching it, which gives those kernels one common dimensionality.
+        if self.self_nd:
+            reach = self._kernels_reaching()
+            for name in self.self_nd:
+                for k in reach.get(name, ()):
+                    if k in parent and name in parent:
+                        parent[find(name)] = find(k)
         comp: dict[str, int] = {}
         for name in self.facts:
             r = find(name)
@@ -728,6 +780,14 @@ class Project:
             if self.dims[name] > 1 and comp_sg[find(name)] and not comp_b1.get(find(name), False) and \
                     any(i.kind == "item" for i in self.implicits.get(name, [])):
                 self.linear.add(name)
+        for name in sorted(self.self_nd):
+            r = find(name)
+            if self.dims.get(name, 1) > 1 and comp_sg[r] and not comp_b1.get(r, False):
+                for fn in self.funcs.get(name, [])[:1]:
+                    self.diags.warn(fn.file, fn.name_p, "HD-ITEM-LINEAR",
+                                    f"'{name}' queries its nd_item itself, but a kernel reaching it uses warp "
+                                    "operations with a multi-dimensional block and is launched linearised: "
+                                    "its thread indices there do not follow CUDA's")
         # kernels without device facts (empty bodies etc.)
         for k in self.kernel_names:
             self.dims.setdefault(k, 3 if not self.opts.nd1 else max(1, launch_need.get(k, 1)))
