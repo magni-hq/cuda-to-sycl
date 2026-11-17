@@ -1574,6 +1574,49 @@ def test_kernel_args_restrict_when_all_pointers_are_restrict():
     assert all("kernel_args_restrict" in ln for ln in lams)
 
 
+def test_ldg_through_walks_over_readonly_params():
+    # exllamav2 gemm shape: a local pointer walks a 'const T* __restrict__' parameter
+    # and is read through a vector cast; every read goes through the read-only cache
+    t = T("struct alignas(16) v4 { int x, y, z, w; };\n"
+          "__global__ void k(const unsigned * __restrict__ w, float * __restrict__ out, int n, int s) {\n"
+          "  const unsigned *p = w + threadIdx.x * 4;\n"
+          "  float acc = 0;\n"
+          "  for (int i = 0; i < n; ++i) {\n"
+          "    const v4 *p4 = (v4 *) p;\n"
+          "    v4 q = *p4;\n"
+          "    acc += q.x + q.w + p[1] + *(p + 2);\n"
+          "    p += s;\n"
+          "  }\n"
+          "  out[threadIdx.x] = acc;\n"
+          "}\n"
+          "void h(unsigned *w, float *o) { k<<<1, 32>>>(w, o, 4, 128); }\n")
+    n = code_only(t.text)
+    assert "v4 q = cu2sycl::ldg(p4);" in n
+    assert "cu2sycl::ldg(&p[1])" in n and "cu2sycl::ldg(p + 2)" in n
+    assert "p += s;" in n
+
+
+def test_ldg_walk_disqualified_by_other_uses():
+    # passed to a function, address taken, assigned from a plain pointer, cast to a
+    # writable pointer, or a param written through a cast: plain loads stay plain
+    t = T("__device__ float use(const float *q) { return q[0]; }\n"
+          "__global__ void a(const float * __restrict__ x, float * __restrict__ o) {\n"
+          "  const float *p = x + threadIdx.x; o[0] = *p + use(p); }\n"
+          "__global__ void b(const float * __restrict__ x, float * __restrict__ o) {\n"
+          "  const float *p = x + threadIdx.x; const float **pp = &p; o[0] = *p + **pp; }\n"
+          "__global__ void c(const float * __restrict__ x, const float *y, float * __restrict__ o) {\n"
+          "  const float *p = x; if (threadIdx.x) p = y; o[0] = *p; }\n"
+          "__global__ void d(const float * __restrict__ x, float * __restrict__ o) {\n"
+          "  float *w = (float *) x; w[threadIdx.x] = 1.f; const float *p = x + 1; o[0] = *p; }\n"
+          "__global__ void e(const float * __restrict__ x, float * __restrict__ o) {\n"
+          "  const float *p = threadIdx.x ? x : o; o[1] = *p; }\n"
+          "void h(float *x, float *o) { a<<<1, 32>>>(x, o); b<<<1, 32>>>(x, o); c<<<1, 32>>>(x, x, o);\n"
+          "  d<<<1, 32>>>(x, o); e<<<1, 32>>>(x, o); }\n")
+    n = code_only(t.text)
+    assert "cu2sycl::ldg(p)" not in n
+    assert "o[0] = *p" in n and "o[1] = *p" in n
+
+
 def test_kernel_args_restrict_needs_at_most_one_plain_pointer():
     # exllamav2 gemm shape: restrict inputs plus one plain 'const half* r_weights'
     t = T("__global__ void a(const int * __restrict__ w, const float * __restrict__ s, float * __restrict__ c,\n"
