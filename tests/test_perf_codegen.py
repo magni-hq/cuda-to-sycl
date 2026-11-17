@@ -25,3 +25,22 @@ def test_kernel_call_in_launch_lambda_is_force_inlined():
            "void run(float* o) { k<<<1, 32, 128>>>(o); }\n")
     t = T(src).text
     assert "[[clang::always_inline]] k(o, item, &dyn_smem_acc[0]);" in t
+
+
+def test_few_trip_loop_with_long_body_is_unrolled():
+    # nvcc fully unrolls a 4-trip loop even when its body is long; the
+    # per-thread byte array indexed by the induction variable then stays in
+    # registers.  A 32-trip loop with the same body is left alone.
+    body = "".join(f"    acc += a[{k}] * (float)(b[i * 4 + {k % 4}] >> {k % 8});\n" for k in range(22))
+    src = ("__global__ void k(const float* a, const unsigned char* g, float* o) {\n"
+           "  unsigned char b[16];\n"
+           "  for (int j = 0; j < 16; j++) b[j] = g[threadIdx.x * 16 + j];\n"
+           "  float acc = 0.f;\n"
+           "  for (int i = 0; i < 4; i++) {\n" + body + "  }\n"
+           "  for (int i = 0; i < 32; i++) {\n" + body + "  }\n"
+           "  o[threadIdx.x] = acc;\n"
+           "}\n"
+           "void run(const float* a, const unsigned char* g, float* o) { k<<<1, 32>>>(a, g, o); }\n")
+    t = T(src).text
+    assert "#pragma unroll\n  for (int i = 0; i < 4; i++)" in t
+    assert "#pragma unroll\n  for (int i = 0; i < 32; i++)" not in t
