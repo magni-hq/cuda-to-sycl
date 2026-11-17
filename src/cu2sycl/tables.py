@@ -96,6 +96,13 @@ SHIM_HEADERS = {
     "cuda/functional": "cccl.hpp",
     "cuda/cmath": "cccl.hpp",
     "cuda/type_traits": "cccl.hpp",
+    # cuRAND device API (curand_init/curand/curand_uniform/curand_normal on the
+    # XORWOW and Philox4x32-10 states); the host generator API is not provided
+    "curand_kernel.h": "curand.hpp",
+    "curand.h": "curand.hpp",
+    "curand_philox4x32_x.h": "curand.hpp",
+    "curand_uniform.h": "curand.hpp",
+    "curand_normal.h": "curand.hpp",
 }
 # CUB block-level collectives (cu2sycl/cub.hpp).  They need the work-group, so
 # the translator passes the item as an extra trailing constructor argument.
@@ -221,7 +228,7 @@ INTRINSICS = {
     "__fsub_rn": "(({0}) - ({1}))",
     "__dsub_rn": "(({0}) - ({1}))",
     "__uhadd": "sycl::hadd({0}, {1})",
-    "__hadd": "sycl::hadd({0}, {1})",
+    "__hadd": "cu2sycl::hadd({0}, {1})",  # int, or __half/__nv_bfloat16 (fp16.hpp)
     "__urhadd": "sycl::rhadd({0}, {1})",
     "__rhadd": "sycl::rhadd({0}, {1})",
     "__sad": "sycl::abs_diff({0}, {1}) + ({2})",

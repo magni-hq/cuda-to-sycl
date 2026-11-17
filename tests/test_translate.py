@@ -1575,6 +1575,31 @@ def test_shim_header_lookup():
     assert shim_header("cuda/iterator") == "cub.hpp"
     assert shim_header("iterator") is None
     assert shim_header("cuda_fp16.h") == "fp16.hpp"
+    assert shim_header("curand_kernel.h") == "curand.hpp"
+    assert shim_header("curand.h") == "curand.hpp"
+
+
+def test_curand_include_maps_to_runtime_header():
+    t = T("#include <curand_kernel.h>\n"
+          "__global__ void k(float *o) {\n"
+          "  curandStatePhilox4_32_10_t s;\n"
+          "  curand_init(1234, threadIdx.x, 0, &s);\n"
+          "  o[threadIdx.x] = curand_uniform(&s);\n"
+          "}\n")
+    assert '#include "cu2sycl/curand.hpp"' in t.text
+    assert "curand_kernel.h" not in t.text
+    assert "curand_uniform(&s)" in t.text
+
+
+def test_hadd_routes_through_overloaded_helper():
+    # __hadd is both CUDA's integer halving add and the __half/__nv_bfloat16 add
+    t = T("#include <cuda_fp16.h>\n"
+          "__global__ void k(int *i, __half *h) {\n"
+          "  i[0] = __hadd(i[1], i[2]);\n"
+          "  h[0] = __hadd(h[1], h[2]);\n"
+          "}\n")
+    assert t.text.count("cu2sycl::hadd(") == 2
+    assert "sycl::hadd(" not in t.text.replace("cu2sycl::hadd(", "")
 
 
 def test_cub_block_collectives_get_the_item():

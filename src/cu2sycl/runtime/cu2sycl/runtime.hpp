@@ -1176,9 +1176,19 @@ inline unsigned long long ptx_cas_b64(void *p, unsigned long long e, unsigned lo
 #define CU2SYCL_PTX_SCOPED_U32 CU2SYCL_PTX_SCOPED
 #endif
 
+// Types sycl::atomic_ref does not cover (__half, __nv_bfloat162, ...) specialize
+// this in their shim header with a static add<S, Sc>(T *, T).
+template <class T, class = void>
+struct custom_atomic {
+  static constexpr bool value = false;
+};
+
 template <sycl::access::address_space S = sycl::access::address_space::generic_space,
           sycl::memory_scope Sc = sycl::memory_scope::device, class T, class U>
 inline T atomic_add(T *p, U v) {
+  if constexpr (custom_atomic<std::remove_cv_t<T>>::value) {
+    return custom_atomic<std::remove_cv_t<T>>::template add<S, Sc>(p, static_cast<T>(v));
+  } else
 #if defined(__SYCL_DEVICE_ONLY__) && defined(__NVPTX__)
   if constexpr (std::is_same_v<std::remove_cv_t<T>, float>) {
     if constexpr (S == sycl::access::address_space::local_space)
@@ -1248,6 +1258,10 @@ inline unsigned int atomic_dec(unsigned int *p, unsigned int limit) {
   }
   return old;
 }
+
+// CUDA's integer __hadd (halving add); cu2sycl/fp16.hpp overloads it for the
+// 16-bit float types, whose __hadd is a plain addition.
+inline int hadd(int a, int b) { return sycl::hadd(a, b); }
 
 // --- warp (sub-group) operations with exact CUDA semantics -----------------
 // SYCL leaves out-of-range shifts unspecified; CUDA returns the caller's own
