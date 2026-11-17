@@ -53,7 +53,8 @@ class fast_mod_div {
   static constexpr bool fast = ::std::is_unsigned_v<T> && sizeof(T) <= 4;
   T d_;
   uint32_t mul_ = 0;
-  uint32_t shift_ = 0;
+  uint32_t shift_ = 0;   // l - 1 (0 for d = 1)
+  uint32_t shift1_ = 0;  // min(l, 1)
 
  public:
   fast_mod_div() = delete;
@@ -64,7 +65,8 @@ class fast_mod_div {
       while ((uint64_t(1) << l) < d) ++l;            // l = ceil(log2(d))
       // m = floor(2^32 * (2^l - d) / d) + 1, quotient = (mulhi(n, m) + n) >> l
       mul_ = static_cast<uint32_t>(((uint64_t(1) << 32) * ((uint64_t(1) << l) - d)) / d + 1);
-      shift_ = l;
+      shift1_ = l ? 1 : 0;
+      shift_ = l ? l - 1 : 0;
     }
   }
   operator T() const noexcept { return d_; }
@@ -72,9 +74,12 @@ class fast_mod_div {
   template <class L>
   friend ::std::common_type_t<L, T> operator/(L n, fast_mod_div f) noexcept {
     if constexpr (fast && ::std::is_unsigned_v<L> && sizeof(L) <= 4) {
+      // (mulhi + x) >> l without its 33-bit intermediate (Granlund-Montgomery):
+      // hi + ((x - hi) >> 1) fits in 32 bits (hi <= x), so the GPU does it in
+      // 32-bit registers instead of a 64-bit add and shift
       const uint32_t x = static_cast<uint32_t>(n);
       const uint32_t hi = static_cast<uint32_t>((uint64_t(x) * f.mul_) >> 32);
-      return static_cast<::std::common_type_t<L, T>>((uint64_t(hi) + x) >> f.shift_);
+      return static_cast<::std::common_type_t<L, T>>((hi + ((x - hi) >> f.shift1_)) >> f.shift_);
     } else {
       return n / f.d_;
     }

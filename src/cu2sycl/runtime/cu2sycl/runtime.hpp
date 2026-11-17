@@ -2096,11 +2096,32 @@ struct fast_div32 {
     return (hi + n) >> shift;
   }
 };
+namespace detail {
+/// On the CUDA backend a SYCL N-D work-group is a CUDA block (SYCL dimension
+/// D-1 is x), and its sub-groups are the hardware warps, formed from the
+/// linear thread id with x fastest exactly as in CUDA.  There the block is
+/// launched as is: the thread ids are the hardware %tid registers, which the
+/// compiler treats as opaque values, like nvcc.  (Rebuilding them from a
+/// flattened id instead let LLVM fold the divide chain into every address
+/// computation: FlashInfer's prefill kernels went from ~180 to 255 registers
+/// with spills.)  Other backends do not promise that sub-group layout, so
+/// they keep the flattened launch.
+inline bool native_warp_blocks() {
+#ifdef __SYCL_DEVICE_ONLY__
+  return false;
+#else
+  static const bool v = default_queue().get_device().get_backend() == sycl::backend::ext_oneapi_cuda;
+  return v;
+#endif
+}
+}  // namespace detail
 template <int D>
 struct warp_layout {
   sycl::range<D> lr, gr;
   fast_div32 ld[D];
-  warp_layout(const sycl::range<D> &local, const sycl::range<D> &groups) : lr(local), gr(groups) {
+  bool native = false;  // launched unflattened (CUDA backend): see native_warp_blocks
+  warp_layout(const sycl::range<D> &local, const sycl::range<D> &groups)
+      : lr(local), gr(groups), native(detail::native_warp_blocks()) {
     for (int d = 0; d < D; ++d) ld[d] = fast_div32((uint32_t)local[d]);
   }
 };
@@ -2114,6 +2135,18 @@ struct warp_item {
   /// and only the thread id is decomposed, with the layout's multiply-high
   /// divisors (the outermost id is the remaining quotient: no division for it)
   warp_item(const sycl::nd_item<D> &i, const warp_layout<D> &w) : it(i), lr(w.lr), gr(w.gr) {
+    for (int d = 0; d < D; ++d) grp[d] = i.get_group(d);
+#if defined(__SYCL_DEVICE_ONLY__) && defined(__NVPTX__)
+    // NVPTX code runs on the CUDA backend only, whose launches are unflattened
+    (void)w.native;
+    for (int d = 0; d < D; ++d) lid[d] = (uint32_t)i.get_local_id(d);
+    return;
+#else
+    if (w.native) {
+      for (int d = 0; d < D; ++d) lid[d] = (uint32_t)i.get_local_id(d);
+      return;
+    }
+#endif
     uint32_t a = (uint32_t)i.get_local_id(D - 1);  // < 1024
     for (int d = D - 1; d > 0; --d) {
       const uint32_t q = w.ld[d].div31(a);
@@ -2121,7 +2154,6 @@ struct warp_item {
       a = q;
     }
     lid[0] = a;
-    for (int d = 0; d < D; ++d) grp[d] = i.get_group(d);
   }
   warp_item(const sycl::nd_item<D> &i, const sycl::range<D> &local, const sycl::range<D> &groups)
       : it(i), lr(local), gr(groups) {
@@ -2169,6 +2201,7 @@ struct warp_item {
 /// of `local` threads flattened into the last (fastest) dimension
 template <int D>
 inline sycl::nd_range<D> warp_nd_range(const sycl::range<D> &groups, const sycl::range<D> &local) {
+  if (detail::native_warp_blocks()) return sycl::nd_range<D>(groups * local, local);
   sycl::range<D> g = groups, l = groups;
   for (int d = 0; d < D; ++d) l[d] = 1;
   l[D - 1] = local.size();

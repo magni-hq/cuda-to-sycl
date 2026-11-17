@@ -12,9 +12,9 @@ Ratio = CUDA time / cu2sycl time (>1 means the SYCL translation is faster). Devi
 | flash_attn2 | 0/7 | nan | nan |
 | flashinfer_decode | 7/7 | 1.010 | 0.957 |
 | flashinfer_misc | 13/13 | 0.970 | 0.883 |
-| flashinfer_prefill | 5/5 | 0.888 | 0.698 |
+| flashinfer_prefill | 5/5 | 0.950 | 0.884 |
 | ft_mmha | 7/7 | 0.975 | 0.889 |
-| mamba_scan | 4/4 | 0.975 | 0.943 |
+| mamba_scan | 4/4 | 1.004 | 0.954 |
 | marlin | 5/8 | 1.024 | 0.990 |
 | megatron_softmax | 7/7 | 0.984 | 0.913 |
 | unit_ptx | 8/8 | 1.001 | nan |
@@ -93,11 +93,11 @@ Ratio = CUDA time / cu2sycl time (>1 means the SYCL translation is faster). Devi
 | flashinfer_misc | top_p_sampling_f32_b1_v128256_p0.90 | ✓ | 29.51 | 33.21 | 0.889 | 31.76 | 36.14 | 0.879 |
 | flashinfer_misc | top_p_sampling_f32_b16_v128256_p0.90 | ✓ | 53.30 | 59.91 | 0.890 | 53.36 | 60.04 | 0.889 |
 | flashinfer_misc | top_p_sampling_f32_b16_v128256_p0.50 | ✓ | 122.11 | 138.32 | 0.883 | 122.11 | 138.53 | 0.881 |
-| flashinfer_prefill | single_prefill_f16_causal_q512_kv512 | ✓ | 43.08 | 61.70 | 0.698 | 42.71 | 55.63 | 0.768 |
-| flashinfer_prefill | single_prefill_f16_causal_q2048_kv2048 | ✓ | 601.43 | 637.29 | 0.944 | 502.02 | 539.31 | 0.931 |
-| flashinfer_prefill | single_prefill_f16_full_q512_kv512 | ✓ | 89.80 | 94.54 | 0.950 | 73.72 | 79.49 | 0.927 |
-| flashinfer_prefill | single_prefill_f16_causal_q128_kv2048 | ✓ | 83.61 | 88.68 | 0.943 | 68.43 | 73.47 | 0.931 |
-| flashinfer_prefill | single_prefill_bf16_causal_q2048_kv2048 | ✓ | 582.66 | 621.09 | 0.938 | 548.08 | 560.87 | 0.977 |
+| flashinfer_prefill | single_prefill_f16_causal_q512_kv512 | ✓ | 53.02 | 59.96 | 0.884 | 45.29 | 53.79 | 0.842 |
+| flashinfer_prefill | single_prefill_f16_causal_q2048_kv2048 | ✓ | 558.10 | 601.07 | 0.928 | 487.94 | 520.55 | 0.937 |
+| flashinfer_prefill | single_prefill_f16_full_q512_kv512 | ✓ | 89.84 | 88.48 | 1.015 | 74.00 | 76.63 | 0.966 |
+| flashinfer_prefill | single_prefill_f16_causal_q128_kv2048 | ✓ | 77.44 | 84.89 | 0.912 | 68.96 | 71.83 | 0.960 |
+| flashinfer_prefill | single_prefill_bf16_causal_q2048_kv2048 | ✓ | 572.16 | 562.50 | 1.017 | 522.49 | 515.95 | 1.013 |
 | ft_mmha | mmha_f16_b1_t16_rope | ✓ | 5.06 | 5.24 | 0.967 | 5.07 | 5.28 | 0.960 |
 | ft_mmha | mmha_f16_b1_t1024_rope | ✓ | 24.39 | 27.45 | 0.889 | 24.42 | 27.52 | 0.887 |
 | ft_mmha | mmha_f16_b1_t4096_rope | ✓ | 267.86 | 271.50 | 0.987 | 268.00 | 271.80 | 0.986 |
@@ -105,10 +105,10 @@ Ratio = CUDA time / cu2sycl time (>1 means the SYCL translation is faster). Devi
 | ft_mmha | mmha_f16_b16_t1024_rope | ✓ | 1053.70 | 1057.13 | 0.997 | 1055.74 | 1060.55 | 0.995 |
 | ft_mmha | mmha_f16_b16_t4096 | ✓ | 4121.60 | 4132.81 | 0.997 | 4125.70 | 4137.70 | 0.997 |
 | ft_mmha | mmha_bf16_b8_t2048 | ✓ | 1041.41 | 1045.90 | 0.996 | 1043.46 | 1048.83 | 0.995 |
-| mamba_scan | selective_scan_fwd_f16_b1_d5120_l512_n16_z_softplus | ✓ | 143.74 | 142.09 | 1.012 | 119.04 | 128.12 | 0.929 |
-| mamba_scan | selective_scan_fwd_f16_b1_d5120_l2048_n16_z_softplus | ✓ | 777.22 | 792.24 | 0.981 | 623.27 | 744.12 | 0.838 |
-| mamba_scan | selective_scan_fwd_f16_b8_d5120_l512_n16_z_softplus | ✓ | 1509.38 | 1600.59 | 0.943 | 1306.62 | 1202.15 | 1.087 |
-| mamba_scan | selective_scan_fwd_f16_b8_d5120_l2048_n16_z_softplus | ✓ | 6536.19 | 6759.28 | 0.967 | 7407.62 | 7386.23 | 1.003 |
+| mamba_scan | selective_scan_fwd_f16_b1_d5120_l512_n16_z_softplus | ✓ | 148.06 | 134.38 | 1.102 | 116.50 | 113.84 | 1.023 |
+| mamba_scan | selective_scan_fwd_f16_b1_d5120_l2048_n16_z_softplus | ✓ | 743.76 | 772.44 | 0.963 | 614.72 | 639.67 | 0.961 |
+| mamba_scan | selective_scan_fwd_f16_b8_d5120_l512_n16_z_softplus | ✓ | 1594.37 | 1589.23 | 1.003 | 1283.07 | 1162.23 | 1.104 |
+| mamba_scan | selective_scan_fwd_f16_b8_d5120_l2048_n16_z_softplus | ✓ | 6288.38 | 6593.75 | 0.954 | 7182.34 | 7079.10 | 1.015 |
 | marlin | marlin_g128_m1_k4096_n4096 | ✓ | 13.27 | 13.40 | 0.990 | 12.16 | 12.44 | 0.978 |
 | marlin | marlin_g128_m1_k4096_n14336 | ✓ | 40.45 | 40.49 | 0.999 | 33.79 | 34.64 | 0.976 |
 | marlin | marlin_g128_m16_k4096_n14336 | ✓ | 45.40 | 44.45 | 1.021 | 37.62 | 38.69 | 0.972 |
