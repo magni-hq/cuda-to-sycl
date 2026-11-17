@@ -144,7 +144,7 @@ Instructions for running the benchmarks are in [bench/README.md](bench/README.md
 
 [HeCBench](https://github.com/zjin-lcf/HeCBench) provides each of its benchmarks as
 separate hand-written CUDA and SYCL programs. Every self-contained pair was used:
-181 programs that need no CUDA libraries, input files or multiple GPUs. For each one:
+183 programs that need no CUDA libraries, input files or multiple GPUs. For each one:
 
 * the CUDA program was built with nvcc;
 * HeCBench's own SYCL port was built with DPC++;
@@ -152,17 +152,19 @@ separate hand-written CUDA and SYCL programs. Every self-contained pair was used
 
 and all three ran back to back on the same NVIDIA L4.
 
-| | builds | passes | speed vs CUDA (156 where all pass) | vs native SYCL |
+| | builds | passes | speed vs CUDA (158 where all pass) | vs native SYCL |
 |---|---|---|---|---|
-| CUDA (nvcc) | 180/181 | 166/181 | 1.00× | |
-| HeCBench native SYCL port | 176/181 | 157/181 | 0.901× | 1.00× |
-| **cu2sycl** (from the CUDA program) | **180/181** | **167/181** | **1.000×** | **1.110×** |
+| CUDA (nvcc) | 182/183 | 169/183 | 1.00× | |
+| HeCBench native SYCL port | 178/183 | 159/183 | 0.902× | 1.00× |
+| **cu2sycl** (from the CUDA program) | **183/183** | **169/183** | **1.004×** | **1.114×** |
 
-* **Parity with CUDA.** Over all 166 programs where both CUDA and cu2sycl pass, the
-  geomean is also 1.000×. No program that passes under CUDA or under the native port
-  fails under cu2sycl.
-* **Against the native port.** cu2sycl is faster on 32 programs, within ±3% on 102
-  and slower on 22. It passes 10 programs that the native port fails, including
+* **Parity with CUDA.** Over the 168 programs where both CUDA and cu2sycl pass, the
+  geomean is 1.004× and the median 0.999×; 136 are within ±10% of CUDA. No program
+  that passes under the native port fails under cu2sycl. One program passes under
+  CUDA only: `bn` runs for about 170 s under nvcc, and both SYCL builds hit the
+  harness's 240 s limit.
+* **Against the native port.** cu2sycl is faster on 36 programs, within ±3% on 101
+  and slower on 21. It passes 10 programs that the native port fails, including
   `atomicPerf`, `bh`, `marchingCubes`, `scatter` and `filter`.
 * **What closed the gap.** DPC++ is a good compiler, but a straight translation hits a
   few costs that nvcc doesn't have. cu2sycl handles each one:
@@ -172,20 +174,39 @@ and all three ran back to back on the same NVIDIA L4.
   * Native PTX for `float` atomic add, 64-bit CAS and `atomicInc`/`atomicDec`; DPC++
     7.2 makes these compare-exchange loops.
   * `#pragma unroll` on small constant loops over per-thread arrays, which nvcc
-    unrolls on its own.
+    unrolls on its own, and nvcc's factor of 4 on small run-time loops.
   * `pow` of literals folded at translation time.
+  * nvcc's defaults where DPC++ differs: inlined `__device__` functions, FMA
+    contraction, read-only-cache loads for `const __restrict__` kernel arguments,
+    correctly rounded `sqrtf`, `abs.f32` for `fabsf` and native `shfl.sync`.
+  * Constant-macro launch arguments kept as literals, so DPC++ can fold them.
 
   These take `jacobi` from 0.06× to 0.95× of CUDA, `scatter` from 0.06× to 0.99×,
   `axpby` from 0.07× to 0.83× and `geglu` from 0.81× to 1.00×. HeCBench's own
   `jacobi` and `axpby` ports stay at 0.07×, and its `scatter` port doesn't build.
-* **Remaining gaps.** 27 programs run below 0.9× of CUDA under cu2sycl. On 23 of
+* **Remaining gaps.** 19 programs run below 0.9× of CUDA under cu2sycl. On 14 of
   them the hand-written port is also below 0.95×, which points at DPC++ code
-  generation (for example, 16-byte struct copies split into 64-bit accesses). The
-  others are `nbnxm`, `keccaktreehash`, `chi2` and `zoom`. Run on its own, `zoom` is
-  at parity (2018 µs vs 2018 µs for zoom-in).
+  generation: 16-byte struct copies split into 64-bit accesses (`shmembench`),
+  launch overhead (`is`), local-memory arrays (`nqueen`), and loops that nvcc
+  unrolls further than LLVM (`bezier-surface`). The native port fails
+  `atomicIntrinsics`. Three vary between runs: `md5hash` measured 1.59× and
+  `quicksort` 0.95× in other runs of the same translation, and `merge` is noisy. On `chi2` the
+  kernel's PTX matches the hand port's, so the gap is in instruction scheduling.
 * **What is timed.** Ratios use each program's GPU timing lines. Timers that cover a
   program's own CPU reference code ("serial time", "CPU time", "host time") are left
   out, because they compare host compilers rather than GPU code.
+
+### Sealed hold-out set
+
+The translator was tuned on the suite above. As a check against overfitting, 47
+other HeCBench programs are kept sealed: only aggregates are reported, and the
+translator is not changed in response to individual results
+([bench/holdout/README.md](bench/holdout/README.md)). On the latest run, cu2sycl
+passes 44/47, CUDA 45/47 and the native port 43/47. Over the 43 programs where all
+three pass, cu2sycl runs at 0.942× of CUDA (median 0.984×) and the native port at
+0.943× (median 0.996×). The clean set leaves out the 3 programs whose defects led to
+translator changes. On it, cu2sycl passes 42/44 and runs at 0.939× of CUDA, against
+0.940× for the native port. Summary: [bench/results/holdout.md](bench/results/holdout.md).
 
 ### Across GPUs
 
@@ -229,8 +250,9 @@ ran in the same L4 containers, best of 2 rounds:
   * 4 time out.
   * 3 give wrong results or abort.
 
-  SYCLomatic passes one program cu2sycl fails, `storeKVCache`. There the CUDA program
-  itself ends in a CUDA error, and SYCLomatic reproduces its exit code.
+  SYCLomatic passes one program cu2sycl failed in that run, `storeKVCache`. There the
+  CUDA program itself ends in a CUDA error (out of memory) and SYCLomatic reproduces
+  its exit code. cu2sycl now reports the same error and exit code.
 * **Warnings.** c2s emitted 4926 `DPCT1xxx` warnings across 150 programs. These are
   places where it asks for manual review.
 * **Not yet measured.** This comparison has not been run on the sealed hold-out set.
@@ -243,13 +265,16 @@ How to rerun it: [bench/README.md](bench/README.md#hecbench-translated-vs-hand-w
 ## Tests
 
 ```bash
-python -m pytest -q            # 280 unit tests + 27 compile-and-run programs
+python -m pytest -q            # 400 unit tests + 54 compile-and-run programs
 ```
 
-The 27 programs in `tests/programs/` exercise semantics such as out-of-range
+The 54 programs in `tests/programs/` exercise semantics such as out-of-range
 shuffles, width-16 shuffles, warp lane order in 2-D/3-D blocks, unsigned index
 wraparound, aliased dynamic shared memory, `atomicInc` wraparound, streams and
-events. Each is translated, compiled with DPC++ and run on the SYCL CPU device.
+events, variable-template `__constant__` symbols and correctly rounded `sqrtf`.
+Each is translated, compiled with DPC++ and run on the SYCL CPU device.
+`python -m modal run tools/modal_gpu_programs.py` builds them for an NVIDIA GPU
+instead (DPC++ nvptx64, plus nvcc as a check of each test) and runs them there.
 The WSL toolchain is set up with `tools/setup_wsl.sh`; the program tests are
 skipped when that toolchain isn't present. `python -m modal run tools/modal_tests.py`
 runs the whole suite, program tests included, in a Modal CPU container with the
@@ -270,6 +295,5 @@ tools/              reproducible toolchain setup (DPC++, OpenCL CPU, SYCLomatic,
 
 The following are not supported: textures, dynamic parallelism, grid-wide
 cooperative groups, CUDA libraries (cuBLAS/thrust/CUB), inline PTX, the driver API,
-`__half` and fp8 arithmetic (fp8 conversions are supported), and `__constant__`
-variable templates. Warp masks are assumed to be full; a partial mask
+and `__half` and fp8 arithmetic (fp8 conversions are supported). Warp masks are assumed to be full; a partial mask
 produces a warning.
