@@ -8,7 +8,9 @@
     "csrc/flash_attn/src/flash_fwd_hdim128_fp16_causal_sm80.cu",
     "csrc/flash_attn/src/flash_fwd_hdim128_fp16_sm80.cu",
     "csrc/flash_attn/src/flash_fwd_split_hdim128_fp16_sm80.cu",
-    "csrc/flash_attn/src/flash_fwd_split_align_hdim128_fp16_sm80.cu"
+    "csrc/flash_attn/src/flash_fwd_split_align_hdim128_fp16_sm80.cu",
+    "csrc/flash_attn/src/flash_fwd_split_hdim128_fp16_causal_sm80.cu",
+    "csrc/flash_attn/src/flash_fwd_split_align_hdim128_fp16_causal_sm80.cu"
    ],
    "dest_dir": ".",
    "strip_prefix": "csrc"
@@ -56,7 +58,9 @@
   "flash_attn/src/flash_fwd_hdim128_fp16_causal_sm80.cu",
   "flash_attn/src/flash_fwd_hdim128_fp16_sm80.cu",
   "flash_attn/src/flash_fwd_split_hdim128_fp16_sm80.cu",
-  "flash_attn/src/flash_fwd_split_align_hdim128_fp16_sm80.cu"
+  "flash_attn/src/flash_fwd_split_align_hdim128_fp16_sm80.cu",
+  "flash_attn/src/flash_fwd_split_hdim128_fp16_causal_sm80.cu",
+  "flash_attn/src/flash_fwd_split_align_hdim128_fp16_causal_sm80.cu"
  ],
  "prune_unreachable": true
 }
