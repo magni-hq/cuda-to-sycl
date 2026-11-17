@@ -26,6 +26,8 @@ TYPE_MAP = {
         "HostMemoryAlreadyRegistered": 712, "HostMemoryNotRegistered": 713, "LaunchFailure": 719,
         "CooperativeLaunchTooLarge": 720, "NotSupported": 801, "StreamCaptureUnsupported": 900,
         "Unknown": 999}.items()},
+    "cudaComputeModeDefault": "0", "cudaComputeModeExclusive": "1",
+    "cudaComputeModeProhibited": "2", "cudaComputeModeExclusiveProcess": "3",
     "cudaStreamPerThread": "nullptr",   # the current device's default queue (in-order)
     "cudaStreamLegacy": "nullptr",
     "cudaFuncAttributes": "cu2sycl::func_attributes",
@@ -47,7 +49,7 @@ TYPE_MAP = {
     "cudaMemcpyDeviceToDevice": "cu2sycl::memcpy_device_to_device",
     "cudaMemcpyDefault": "cu2sycl::memcpy_default",
     "cudaStreamDefault": "0",
-    "cudaStreamNonBlocking": "0",
+    "cudaStreamNonBlocking": "1",
     "cudaEventDefault": "0",
     "cudaEventDisableTiming": "0",
     "cudaEventBlockingSync": "0",
@@ -127,6 +129,9 @@ SHIM_HEADERS = {
     "curand_philox4x32_x.h": "curand.hpp",
     "curand_uniform.h": "curand.hpp",
     "curand_normal.h": "curand.hpp",
+    "nvToolsExt.h": "nvtx.hpp",
+    "nvToolsExtCuda.h": "nvtx.hpp",
+    "nvToolsExtCudaRt.h": "nvtx.hpp",
 }
 # CUB block-level collectives (cu2sycl/cub.hpp).  They need the work-group, so
 # the translator passes the item as an extra trailing constructor argument.
@@ -139,6 +144,29 @@ SHIM_PREFIXES = {
     # libcu++ / CCCL: cuda::std::* is the C++ standard library, cuda::maximum etc.
     "cuda/std/": "cccl.hpp",
 }
+
+
+# CUDA libraries with no SYCL mapping in cu2sycl (include-path prefixes): the
+# include stays, and the translation reports it instead of leaving calls into
+# the library silently untranslated
+UNSUPPORTED_LIBS = {
+    "curand": "cuRAND", "cufft": "cuFFT", "cusolver": "cuSOLVER", "cusparse": "cuSPARSE",
+    "thrust/": "Thrust", "mma.h": "WMMA (nvcuda::wmma)", "cuda/barrier": "libcu++ cuda::barrier",
+    "cuda/pipeline": "libcu++ cuda::pipeline", "cuda/annotated_ptr": "libcu++ annotated_ptr",
+    "cudnn": "cuDNN", "nccl": "NCCL", "cutensor": "cuTENSOR", "nvrtc": "NVRTC", "npp": "NPP",
+    "nvjpeg": "nvJPEG", "cub/device/": "CUB device-wide algorithms", "cub/agent/": "CUB device-wide algorithms",
+    "cufile": "cuFile", "cudla": "cuDLA", "nvml": "NVML",
+}
+
+
+def unsupported_lib(path: str) -> str | None:
+    if shim_header(path):
+        return None                   # mapped by a runtime shim (e.g. cuRAND's device API)
+    base = path.split("/")[-1]
+    for pre, name in UNSUPPORTED_LIBS.items():
+        if path.startswith(pre) or ("/" not in pre and base.startswith(pre)):
+            return name
+    return None
 
 
 def shim_header(path: str) -> str | None:
@@ -215,7 +243,8 @@ INTRINSICS = {
     "__finitef": "cu2sycl::bits_isfinite((float)({0}))",
     "__finite": "cu2sycl::bits_isfinite((double)({0}))",
     "__frcp_rn": "(1.0f / ({0}))",
-    "__fsqrt_rn": "sycl::sqrt({0})",
+    "__fsqrt_rn": "cu2sycl::sqrt_rn(static_cast<float>({0}))",
+    "__fsqrt_approx": "sycl::native::sqrt({0})",
     "__fadd_rn": "(({0}) + ({1}))",
     "__fsub_rn": "(({0}) - ({1}))",
     "__fmul_rn": "(({0}) * ({1}))",
@@ -247,8 +276,8 @@ INTRINSICS = {
     "__umul24": "cu2sycl::umul24({0}, {1})",
     "__mul24": "cu2sycl::mul24({0}, {1})",
     "__brevll": "cu2sycl::brevll({0})",
-    "__frsqrt_rn": "sycl::rsqrt({0})",
-    "__fsqrt_rn": "sycl::sqrt({0})",
+    "__frsqrt_rn": "cu2sycl::frsqrt_rn(static_cast<float>({0}))",
+    "__fsqrt_rn": "cu2sycl::sqrt_rn(static_cast<float>({0}))",
     "__dsqrt_rn": "sycl::sqrt({0})",
     "__frcp_rn": "(1.0f / ({0}))",
     "__drcp_rn": "(1.0 / ({0}))",
@@ -273,6 +302,15 @@ INTRINSICS = {
     "sincos": "cu2sycl::sincos({0}, {1}, {2})",
 }
 
+# nvcc -use_fast_math (cu2sycl --use-fast-math): single-precision math
+# functions compile to their intrinsic versions, and -prec-sqrt=false makes
+# sqrtf approximate.  The intrinsics map to sycl::native::* below.
+FAST_MATH = {
+    "expf": "__expf", "exp10f": "__exp10f", "logf": "__logf", "log2f": "__log2f", "log10f": "__log10f",
+    "sinf": "__sinf", "cosf": "__cosf", "tanf": "__tanf", "sincosf": "__sincosf", "powf": "__powf",
+    "sqrtf": "__fsqrt_approx",
+}
+
 # SIMD-in-a-word intrinsics (__vsub4, __vcmpne4, ...): cu2sycl::<name without __>
 _SIMD_BINARY = ("vadd", "vsub", "vaddss", "vaddus", "vsubss", "vsubus", "vabsdiffs", "vabsdiffu",
                 "vavgu", "vavgs", "vhaddu", "vmaxs", "vmaxu", "vmins", "vminu", "vsads", "vsadu",
@@ -293,6 +331,31 @@ INTRINSICS.update({
     "__cvta_generic_to_shared": "cu2sycl::cvta_generic_to_shared({0})",
 })
 
+# Device-only CUDA functions with plain names (the program may define its own:
+# then they are left alone).  Same template format as INTRINSICS.
+DEVICE_FUNCS = {
+    "umin": "sycl::min(static_cast<unsigned>({0}), static_cast<unsigned>({1}))",
+    "umax": "sycl::max(static_cast<unsigned>({0}), static_cast<unsigned>({1}))",
+    "llmin": "sycl::min(static_cast<long long>({0}), static_cast<long long>({1}))",
+    "llmax": "sycl::max(static_cast<long long>({0}), static_cast<long long>({1}))",
+    "ullmin": "sycl::min(static_cast<unsigned long long>({0}), static_cast<unsigned long long>({1}))",
+    "ullmax": "sycl::max(static_cast<unsigned long long>({0}), static_cast<unsigned long long>({1}))",
+    "clock64": "cu2sycl::clock64()",
+    "clock": "static_cast<clock_t>(cu2sycl::clock32())",
+    # C library rounding conversions and nan(): DPC++'s device front end or ptxas
+    # rejects the library forms
+    "lrintf": "static_cast<long>(sycl::rint(static_cast<float>({0})))",
+    "llrintf": "static_cast<long long>(sycl::rint(static_cast<float>({0})))",
+    "lroundf": "static_cast<long>(sycl::round(static_cast<float>({0})))",
+    "llroundf": "static_cast<long long>(sycl::round(static_cast<float>({0})))",
+    "lrint": "static_cast<long>(sycl::rint(static_cast<double>({0})))",
+    "llrint": "static_cast<long long>(sycl::rint(static_cast<double>({0})))",
+    "lround": "static_cast<long>(sycl::round(static_cast<double>({0})))",
+    "llround": "static_cast<long long>(sycl::round(static_cast<double>({0})))",
+    "nanf": "((void)({0}), std::numeric_limits<float>::quiet_NaN())",
+    "nan": "((void)({0}), std::numeric_limits<double>::quiet_NaN())",
+}
+
 FENCES = {
     "__threadfence": "sycl::atomic_fence(sycl::memory_order::seq_cst, sycl::memory_scope::device)",
     "__threadfence_block": "sycl::atomic_fence(sycl::memory_order::seq_cst, sycl::memory_scope::work_group)",
@@ -302,7 +365,7 @@ FENCES = {
 # Host functions that are no-ops in SYCL (returning success).
 NOOP_APIS = {
     "cudaDeviceReset", "cudaDeviceSetCacheConfig", "cudaFuncSetCacheConfig",
-    "cudaDeviceSetSharedMemConfig", "cudaFuncSetAttribute", "cudaSetDeviceFlags",
+    "cudaDeviceSetSharedMemConfig", "cudaSetDeviceFlags", "cudaStreamAttachMemAsync", "cudaThreadExit",
     "cudaProfilerStart", "cudaProfilerStop", "cudaMemAdvise",
     "cudaDeviceSetLimit", "cudaFuncSetSharedMemConfig",
     "cudaThreadSetCacheConfig", "cudaCtxResetPersistingL2Cache",
@@ -310,4 +373,16 @@ NOOP_APIS = {
 # Device-side programmatic-dependent-launch calls: no-ops (in-order queues
 # already order a kernel after its predecessor).
 PDL_DEVICE_NOOPS = {"cudaGridDependencySynchronize", "cudaTriggerProgrammaticLaunchCompletion"}
-STATUS_APIS = {"cudaGetLastError": "0", "cudaPeekAtLastError": "0"}
+STATUS_APIS = {"cudaGetLastError": "cu2sycl::get_last_error()", "cudaPeekAtLastError": "cu2sycl::peek_at_last_error()"}
+
+INTRINSICS.update({
+    # cache-hinted loads and stores: the hint has no SYCL spelling, the access does
+    "__ldcg": "(*({0}))", "__ldca": "(*({0}))", "__ldcs": "(*({0}))", "__ldlu": "(*({0}))", "__ldcv": "(*({0}))",
+    "__stcg": "(*({0}) = ({1}))", "__stcs": "(*({0}) = ({1}))", "__stwb": "(*({0}) = ({1}))",
+    "__stwt": "(*({0}) = ({1}))",
+    "__funnelshift_l": "cu2sycl::funnelshift_l({0}, {1}, {2})", "__funnelshift_lc": "cu2sycl::funnelshift_lc({0}, {1}, {2})",
+    "__funnelshift_r": "cu2sycl::funnelshift_r({0}, {1}, {2})", "__funnelshift_rc": "cu2sycl::funnelshift_rc({0}, {1}, {2})",
+    "__fns": "cu2sycl::fns({0}, {1}, {2})",
+    "__signbitf": "int(sycl::signbit(static_cast<float>({0})))",
+    "__tanhf": "sycl::tanh(static_cast<float>({0}))",
+})

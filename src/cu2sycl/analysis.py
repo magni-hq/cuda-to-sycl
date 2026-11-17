@@ -41,7 +41,11 @@ class Options:
     comments: bool = True            # emit cu2sycl review comments inline
     eventless: bool = True           # launches/async copies via cu2sycl::launch etc. (no sycl::event)
     unroll: bool = True              # '#pragma unroll' on constant loops over per-thread arrays (nvcc-like)
+    ldg: bool = True                 # kernel 'const T* __restrict__' reads via the read-only cache (nvcc-like)
+    inline: bool = True              # always_inline for non-recursive __device__ functions (nvcc-like)
+    fmad: bool = True                # FMA contraction like nvcc --fmad=true
     cuda_arch: int = 800             # __CUDA_ARCH__ of device code (see translate.arch_prologue)
+    fast_math: bool = False          # nvcc -use_fast_math: expf/powf/... -> fast intrinsics
 
 
 @dataclass
@@ -50,6 +54,12 @@ class Implicit:
     key: str                       # unique key
     shared: SharedDecl | None = None
     sym: GlobalVar | None = None
+    # variable-template symbol 'v<A, B>': the argument texts as written in
+    # `owner`, the device function that names it; `pname` is the parameter
+    # name carrying it (unique per instantiation)
+    targs: list[str] | None = None
+    owner: str | None = None
+    pname: str | None = None
 
     def param_name(self, fn_qual: str) -> str:
         if self.kind == "item":
@@ -57,7 +67,7 @@ class Implicit:
         if self.kind == "dyn":
             return "dyn_smem"
         if self.kind == "sym":
-            return self.sym.name
+            return self.pname or self.sym.name
         sd = self.shared
         if sd.owner.qualname == fn_qual:
             return sd.name
@@ -107,6 +117,23 @@ def _ident(s: str) -> str:
     return re.sub(r"\W", "_", s)
 
 
+def _split_targs(text: str) -> list[str]:
+    """Split a template argument list at top-level commas."""
+    out, depth, cur = [], 0, ""
+    for ch in text:
+        if ch in "<([{":
+            depth += 1
+        elif ch in ">)]}":
+            depth -= 1
+        if ch == "," and depth == 0:
+            out.append(cur)
+            cur = ""
+        else:
+            cur += ch
+    out.append(cur)
+    return [x for x in out if x.strip()]
+
+
 @dataclass
 class FnFacts:
     fn: Function
@@ -132,6 +159,9 @@ class Project:
         self.ref_plain: set[tuple[str, int]] = set()   # staged params whose struct has no arrays
         self.device_copyable: set[str] = set()
         self.int_consts: dict[str, int] = {}
+        self.const_macros: set[str] = set()      # object-like macros for constant expressions
+        self.index_macros: dict[str, int] = {}   # macros reaching threadIdx etc. -> dimensions used
+        self.macro_syms: dict[str, set[str]] = {}  # macros naming device symbols -> those symbols
         self.uses_streams = True
         self.funcs: dict[str, list[Function]] = {}
         self.globals: dict[str, GlobalVar] = {}
@@ -279,11 +309,17 @@ class Project:
                 continue
             if prev in (".", "->", "::"):
                 continue
+            if s in self.macro_syms and s not in locals_:
+                ff.syms |= self.macro_syms[s] - locals_     # a macro that names a device symbol
             if s in INDEX_BUILTINS and f.t(p + 1) == "." and f.t(p + 2) in COMPONENT:
                 ff.uses_item = ff.uses_nd = True
                 ff.dims_used = max(ff.dims_used, COMPONENT[f.t(p + 2)] + 1)
             elif s in INDEX_BUILTINS and f.t(p + 1) != "." and s not in locals_:
                 ff.uses_item = ff.uses_nd = True      # 'dim3 t = threadIdx'
+            elif s in self.index_macros:
+                # 'IDX(i)' -> 'base + lane' -> 'threadIdx.x': thread indices a macro level down
+                ff.uses_item = True
+                ff.dims_used = 3       # macro bodies are translated for a 3-D nd_item
             elif s in GROUP_FUNCS:
                 ff.uses_item = ff.uses_nd = True
             elif s in CG_FUNCS:
@@ -306,7 +342,11 @@ class Project:
             elif s in params and f.t(p + 1) == "(" and "operator()" in self.device_names:
                 ff.calls.add("operator()")            # functor parameter 'op(x)' 
             elif s in self.globals and s not in locals_ and f.t(p + 1) != "(":
-                ff.syms.add(s)
+                if self.globals[s].tparams and f.t(p + 1) == "<":
+                    end = f.skip_angles(p + 1)       # 'v<T>': one implicit per instantiation
+                    ff.syms.add(f"{s}<{f.compact(p + 2, end - 1)}>")
+                else:
+                    ff.syms.add(s)
             elif s == fn.name and f.t(p + 1) == "(":
                 ff.calls.add(s)  # recursion – harmless
         for sd in self.shared:
@@ -414,6 +454,17 @@ class Project:
 
     def _propagate(self) -> None:
         own: dict[str, list[Implicit]] = {}
+        # parameter names for variable-template instantiations: the plain
+        # name when the template is used with one argument list, else mangled
+        insts: dict[str, set[str]] = {}
+        for ff in self.facts.values():
+            for s in ff.syms:
+                if "<" in s:
+                    insts.setdefault(s[:s.index("<")], set()).add(s)
+        vt_pnames: dict[str, str] = {}
+        for base, ss in insts.items():
+            for s in ss:
+                vt_pnames[s] = base if len(ss) == 1 else _ident(s.replace("<", "_").replace(">", "_"))
         for name, ff in self.facts.items():
             lst: list[Implicit] = []
             if ff.uses_item:
@@ -424,7 +475,13 @@ class Project:
             if ff.dyn:
                 lst.append(Implicit("dyn", "dyn"))
             for s in sorted(ff.syms):
-                lst.append(Implicit("sym", "sym:" + s, sym=self.globals[s]))
+                if "<" in s:
+                    base = s[:s.index("<")]
+                    args = [a.strip() for a in _split_targs(s[len(base) + 1:-1])]
+                    lst.append(Implicit("sym", "sym:" + s, sym=self.globals[base], targs=args,
+                                        owner=name, pname=vt_pnames[s]))
+                else:
+                    lst.append(Implicit("sym", "sym:" + s, sym=self.globals[s]))
             own[name] = lst
             self.sg_required[name] = ff.uses_sg
         result = {n: list(v) for n, v in own.items()}
@@ -516,7 +573,13 @@ class Project:
         if toks[0] in ("dim3", "cu2sycl::dim3") and len(toks) > 1 and toks[1] in ("(", "{"):
             close = f.close_of(a + 1)
             if close == b - 1:
-                return max(1, len(f.split_commas(a + 2, close)))
+                parts = f.split_commas(a + 2, close)
+                if len(parts) == 1:
+                    # 'dim3(grid)' around a dim3: the inner expression decides
+                    inner = Launch(ln.file, ln.func, ln.callee, ln.callee_range, ln.targs, [parts[0]], ln.args,
+                                   ln.stmt, ln.is_stmt)
+                    return self.launch_dims(inner, 0)
+                return max(1, len(parts))
             return 3
         if "dim3" in toks:
             return 3
@@ -554,7 +617,9 @@ class Project:
                         depth += (c == "{") - (c == "}")
                         i += 1
                     body = t[m.end():i]
-                    s |= set(re.findall(r"\bdim3\s+([A-Za-z_]\w*)\s*[;=,{]", body))
+                    for decl in re.findall(r"\bdim3\s+([^;]*);", body):    # 'dim3 grid, block;'
+                        decl = re.sub(r"\([^)]*\)|\{[^}]*\}|=[^,]*", "", decl)
+                        s |= set(re.findall(r"(?:^|,)\s*([A-Za-z_]\w*)", decl))
             self._dim3_members_cache = s
         return s
 
@@ -581,15 +646,20 @@ class Project:
                 continue
             # 'auto g = dim3(..)' / 'auto g{dim3(..)}' declare a dim3 too
             found = prev == "dim3" or (prev == "auto" and f.t(q + 1) in ("=", "{") and (
-                f.t(q + 2) == "dim3" or (f.t(q + 2) == "cu2sycl" and f.t(q + 4) == "dim3")))
+                f.t(q + 2) == "dim3" or (f.t(q + 2) == "cu2sycl" and f.t(q + 4) == "dim3")
+                or f.t(q + 3) in (".", "->")))
         return True if found is None else found
 
     def _dim3_names(self, f: SourceFile) -> set[str]:
         s = self.dim3_names.get(f)
         if s is None:
             s = set()
+            members = self._dim3_members()
             for p in range(len(f.sig) - 1):
-                if f.t(p) == "dim3" and f.is_ident(p + 1):
+                if f.t(p) == "dim3" and f.t(p + 1) in ("const", "volatile") and f.is_ident(p + 2) and \
+                        f.t(p + 2) not in ("const", "volatile", "&"):
+                    s.add(f.t(p + 2))                     # 'dim3 const g(..)'
+                elif f.t(p) == "dim3" and f.is_ident(p + 1):
                     q = p + 1
                     s.add(f.t(q))
                     # 'dim3 a(..), b(..);'
@@ -621,6 +691,12 @@ class Project:
                         r += 1
                     if f.t(r) == "dim3" or (f.t(r) == "cu2sycl" and f.t(r + 1) == "::" and f.t(r + 2) == "dim3"):
                         s.add(f.t(p + 1))
+                    else:
+                        e = r
+                        while f.is_ident(e) and f.t(e + 1) in (".", "->"):
+                            e += 2
+                        if e > r and f.is_ident(e) and f.t(e) in members and f.t(e + 1) in (";", "}", ","):
+                            s.add(f.t(p + 1))
             self.dim3_names[f] = s
         return s
 
@@ -785,16 +861,16 @@ class Project:
         for name in sorted(self.self_nd):
             r = find(name)
             if self.dims.get(name, 1) > 1 and comp_sg[r] and not comp_b1.get(r, False):
-                # its kernels are launched 1-D (warp_item rebuilds their N-D ids
-                # from launch ranges a free query cannot see): it queries the
-                # 1-D item they really run with
-                self.dims[name] = 1
+                # its kernels run with each block flattened into the last
+                # dimension (warp_item rebuilds the N-D thread ids from launch
+                # ranges a free query cannot see): the item it queries has
+                # CUDA's grid but a flattened block
                 for fn in self.funcs.get(name, [])[:1]:
                     self.diags.warn(fn.file, fn.name_p, "HD-ITEM-LINEAR",
                                     f"'{name}' queries its nd_item itself, but a kernel reaching it uses warp "
-                                    "operations with a multi-dimensional block and is launched linearised: there "
-                                    "it sees a 1-D block and grid (threadIdx.x is the linear thread index, "
-                                    "blockIdx.x the linear block index, .y/.z are 0)")
+                                    "operations with a multi-dimensional block and is launched with the block "
+                                    "flattened: there threadIdx.x is the linear thread index and threadIdx.y/.z "
+                                    "are 0 (blockIdx and gridDim are CUDA's)")
         # kernels without device facts (empty bodies etc.)
         for k in self.kernel_names:
             self.dims.setdefault(k, 3 if not self.opts.nd1 else max(1, launch_need.get(k, 1)))
@@ -847,7 +923,6 @@ class Project:
         defs = self.funcs.get(name, [])
         return bool(defs) and name in self.device_names and \
             all(d.in_class and d.is_device_code for d in defs)
-
 
     def member_call(self, name: str, via: str) -> bool:
         """A call 'obj.name(...)' / 'p->name(...)' reaches only member

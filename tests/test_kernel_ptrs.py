@@ -64,7 +64,7 @@ def test_launch_kernel_with_argument_array_and_dynamic_smem():
     code = code_only(t.text)
     assert "auto kernel = K_ptr_<T, 64>;" in code
     assert "cu2sycl::launch_kernel((void*)kernel, dim3(4), dim3(64), args, 256, st)" in code
-    assert "void K_ptr_(const __grid_constant__ P p, int s)" in code
+    assert "void K_ptr_(const P p, int s)" in code   # (__grid_constant__ is dropped before parsing)
     assert "(cfg_pl_.smem + 15) / 16" in code
     assert "UNSUPPORTED-API" not in t.codes and "UNKNOWN-KERNEL" not in t.codes
 
@@ -80,7 +80,9 @@ def test_pointer_in_nested_lambda_with_address_of():
           "    kernel<<<2, 32, 65536, st>>>(p); }(); } }();\n}\n")
     code = code_only(t.text)
     assert "auto kernel = &K_ptr_<4, kF>;" in code
-    assert "cu2sycl::launch_ptr(kernel, 2, 32, 65536, st, p);" in code
+    # an 'auto' alias of one kernel, never reassigned: the kernel itself is launched
+    assert "sycl::nd_range<1>(sycl::range<1>(2) * 32, sycl::range<1>(32))" in code
+    assert "K<4, kF>(p, item, &dyn_smem_acc[0]);" in code and "launch_ptr" not in code
     assert "UNKNOWN-KERNEL" not in t.codes
 
 

@@ -124,6 +124,11 @@ class GlobalVar:
     init: str | None
     is_extern: bool
     is_static: bool
+    # variable template ('template <typename T> __constant__ T c[N];'):
+    # parameters of the template header and the first token after it
+    tparams: list[TemplateParam] = field(default_factory=list)
+    spec_start: int | None = None
+    qual: str = ""           # enclosing namespaces ('ns::')
 
     def loc(self) -> str:
         return f"{self.file.path.name}:{self.file.line_of(self.decl[0])}"
@@ -144,6 +149,7 @@ class SharedDecl:
     # braces, and whether the tag was synthesized (type_text is the tag)
     class_def: tuple[int, int, int] | None = None
     anon_tag: bool = False
+    align: str | None = None  # alignas(..) / __align__(..) expression
 
     @property
     def key(self) -> str:
@@ -258,6 +264,13 @@ def _scan_scope(f: SourceFile, u: Unit, a: int, b: int, in_class: bool, qual: st
                 continue
             # 'struct S table[] = { ... }' is an aggregate initializer, not a class body
             kind = None if _has_init_eq(head) else _class_head(head)
+            if kind and f.t(p - 1) == ")" and (p - 1) in f.match:
+                # '__device__ struct pair_r compute(float x) {': an elaborated return
+                # type, not a class body
+                lp0 = f.match[p - 1]
+                if f.is_ident(lp0 - 1) and f.t(lp0 - 1) not in ("alignas", "__align__", "__attribute__",
+                                                                 "__declspec", "decltype"):
+                    kind = None
             if kind:
                 cname = _class_name(f, decl_start, p)
                 _scan_scope(f, u, p + 1, close, True, qual + (cname + "::" if cname else ""))
@@ -521,8 +534,22 @@ def _decl(f: SourceFile, u: Unit, a: int, end: int, body, in_class: bool, qual: 
         if gv is None:
             continue
         name, type_text, dims, init, _dt = gv
+        if f.t(spec_start - 1) == ">" and tparams == [] and spec_start > a:
+            continue                       # explicit specialization 'template <> T v<int>'
+        if dims and not dims[0].strip() and init and init.strip().startswith("{"):
+            # '__constant__ T a[] = {..}': the size comes from the initializer
+            body, depth, n, cur = init.strip()[1:-1], 0, 0, ""
+            for ch in body + ",":
+                depth += (ch in "({[") - (ch in ")}]")
+                if ch == "," and depth == 0:
+                    n += bool(cur.strip())
+                    cur = ""
+                else:
+                    cur += ch
+            dims = [str(n)] + list(dims[1:])
         u.globals.append(GlobalVar(f, name, space, (a, end), type_text, dims, init,
-                                   "extern" in names, "static" in names))
+                                   "extern" in names, "static" in names,
+                                   tparams, spec_start if tparams else None, qual))
 
 
 def _names(f: SourceFile, a: int, b: int) -> set[str]:
@@ -711,16 +738,17 @@ def _shared_decl(f: SourceFile, fn: Function, p: int) -> list[SharedDecl]:
             for sd in out:
                 sd.type_text = out[0].type_text
         return out
-    parts = f.split_commas(a, b)
+    parts = _decl_commas(f, a, b)
     for i, (x, y) in enumerate(parts):
         r = _parse_var(f, x, y, a)
         if r is None:
             continue
         name, type_text, dims, _init, dims_toks = r
         type_text = type_text.replace("volatile ", "").replace("volatile", "").strip()
+        align = _align_expr(f.text_of(a, b))
         type_text = _strip_align(type_text)
         out.append(SharedDecl(fn, name, type_text, dims, dims_toks, (a, b + 1), is_extern,
-                              is_volatile, multi=len(parts) > 1))
+                              is_volatile, multi=len(parts) > 1, align=align))
     return out
 
 
@@ -739,24 +767,52 @@ def _shared_class_def(f: SourceFile, a: int, b: int) -> tuple[int, int, int] | N
     return None
 
 
-def _strip_align(t: str) -> str:
-    """Drop '__align__(...)' / 'alignas(...)', whose argument may itself hold
-    parentheses ('__align__(sizeof(float))')."""
+def _decl_commas(f: SourceFile, a: int, b: int) -> list[tuple[int, int]]:
+    """Declarators of a declaration without initializers: every '<' after a
+    name opens template arguments ('std::aligned_storage<sizeof(W), 8>::type ws[32]')."""
+    parts, start, angle, p = [], a, 0, a
+    while p < b:
+        s = f.t(p)
+        if s in ("(", "[", "{") and p in f.match:
+            p = f.match[p] + 1
+            continue
+        if s == "<" and (f.is_ident(p - 1) or f.t(p - 1) == ">"):
+            angle += 1
+        elif s == ">" and angle:
+            angle -= 1
+        elif s == ">>" and angle:
+            angle = max(0, angle - 2)
+        elif s == "," and angle == 0:
+            parts.append((start, p))
+            start = p + 1
+        p += 1
+    parts.append((start, b))
+    return parts
+
+
+def _align_span(t: str):
     import re
-    while True:
-        m = re.search(r"\b(__align__|alignas)\s*\(", t)
-        if not m:
-            return t.strip()
-        depth, j = 0, m.end() - 1
-        while j < len(t):
-            depth += {"(": 1, ")": -1}.get(t[j], 0)
-            if depth == 0:
-                break
-            j += 1
-        k = j + 1
-        while k < len(t) and t[k] in " \t":
-            k += 1
-        t = t[:m.start()] + t[k:]
+    m = re.search(r"\b(__align__|alignas)\s*\(", t)
+    if not m:
+        return None
+    depth, i = 1, m.end()
+    while i < len(t) and depth:
+        depth += (t[i] == "(") - (t[i] == ")")
+        i += 1
+    return m.start(), m.end(), i
+
+
+def _align_expr(t: str) -> str | None:
+    sp = _align_span(t)
+    return t[sp[1]:sp[2] - 1].strip() if sp else None
+
+
+def _strip_align(t: str) -> str:
+    sp = _align_span(t)
+    while sp:
+        t = (t[:sp[0]] + t[sp[2]:]).strip()
+        sp = _align_span(t)
+    return t.strip()
 
 
 def _launch(f: SourceFile, fn: Function, p: int) -> Launch | None:

@@ -33,6 +33,7 @@
 //   cub::DeviceRadixSort::SortPairs / SortKeys (+ Descending, + DoubleBuffer)
 //   cub::DeviceSegmentedRadixSort::SortPairs / SortKeys (+ Descending)
 //   cub::DeviceSegmentedSort::SortPairs / SortKeys / StableSort* (+ Descending)
+//   cub::DeviceSelect::Flagged / If
 //   They return cudaError_t (int, 0 = success) and enqueue on the given stream
 //   (`sycl::queue *`, nullptr = default stream) without blocking the host.
 //   Sorts are stable LSD radix sorts (4-bit digits) on the order-preserving bit
@@ -40,7 +41,7 @@
 //   sorts use one work-group per segment.  sum reductions/scans of half/bf16
 //   accumulate in float.
 //
-// Not provided: DeviceTopK / DeviceSelect / DeviceHistogram, WarpScan,
+// Not provided: DeviceTopK / DeviceSelect::Unique / DevicePartition / DeviceHistogram, WarpScan,
 // BlockExchange, cuda::execution environments.  The CCCL version macros below
 // report CCCL 2.8, so ggml takes its pointer-offset path (no strided_iterator)
 // and does not use DeviceTopK.
@@ -321,7 +322,9 @@ class BlockScan {
   template <class Item>
   BlockScan(TempStorage &ts, const Item &it) : ts_(&ts), g_(it) {}
   template <class Item>
-  explicit BlockScan(const Item &it) : ts_(nullptr), g_(it) {}
+  // no TempStorage ('BlockScan<..>().X(..)'): work-group memory of its own
+  explicit BlockScan(const Item &it)
+      : ts_((TempStorage *)sycl::ext::oneapi::group_local_memory_for_overwrite<TempStorage>(it.get_group()).get()), g_(it) {}
 
   // -- scalar forms --------------------------------------------------------
   void InclusiveSum(T in, T &out) { T agg; scan<true>(in, out, Sum(), nullptr, agg, (NoCb *)nullptr); }
@@ -484,7 +487,9 @@ class BlockReduce {
   template <class Item>
   BlockReduce(TempStorage &ts, const Item &it) : ts_(&ts), g_(it) {}
   template <class Item>
-  explicit BlockReduce(const Item &it) : ts_(nullptr), g_(it) {}
+  // no TempStorage ('BlockReduce<..>().X(..)'): work-group memory of its own
+  explicit BlockReduce(const Item &it)
+      : ts_((TempStorage *)sycl::ext::oneapi::group_local_memory_for_overwrite<TempStorage>(it.get_group()).get()), g_(it) {}
 
   T Sum(T in) { return Reduce(in, cub::Sum()); }
   T Sum(T in, int num_valid) { return Reduce(in, cub::Sum(), num_valid); }
@@ -570,6 +575,19 @@ class BlockReduce {
  private:
   TempStorage *ts_;
   detail::group_ref g_;
+};
+
+// ---------------------------------------------------------------------------
+// Traits (KeyValuePair / ArgMax / ArgMin are defined above)
+// ---------------------------------------------------------------------------
+template <class T>
+struct Traits {
+  using UnsignedBits = std::conditional_t<sizeof(T) == 1, unsigned char,
+                       std::conditional_t<sizeof(T) == 2, unsigned short,
+                       std::conditional_t<sizeof(T) == 4, unsigned int, unsigned long long>>>;
+  static constexpr bool PRIMITIVE = std::is_arithmetic_v<T>;
+  static T Max() { return std::numeric_limits<T>::max(); }
+  static T Lowest() { return std::numeric_limits<T>::lowest(); }
 };
 
 // ---------------------------------------------------------------------------
@@ -678,7 +696,9 @@ class BlockLoad {
   template <class Item>
   BlockLoad(TempStorage &ts, const Item &it) : ts_(&ts), g_(it) {}
   template <class Item>
-  explicit BlockLoad(const Item &it) : ts_(nullptr), g_(it) {}
+  // no TempStorage ('BlockLoad<..>().X(..)'): work-group memory of its own
+  explicit BlockLoad(const Item &it)
+      : ts_((TempStorage *)sycl::ext::oneapi::group_local_memory_for_overwrite<TempStorage>(it.get_group()).get()), g_(it) {}
 
   template <class InIt>
   void Load(InIt in, T (&items)[ITEMS_PER_THREAD]) { load(in, items, BLOCK_THREADS * ITEMS_PER_THREAD, nullptr); }
@@ -757,7 +777,9 @@ class BlockStore {
   template <class Item>
   BlockStore(TempStorage &ts, const Item &it) : ts_(&ts), g_(it) {}
   template <class Item>
-  explicit BlockStore(const Item &it) : ts_(nullptr), g_(it) {}
+  // no TempStorage ('BlockStore<..>().X(..)'): work-group memory of its own
+  explicit BlockStore(const Item &it)
+      : ts_((TempStorage *)sycl::ext::oneapi::group_local_memory_for_overwrite<TempStorage>(it.get_group()).get()), g_(it) {}
 
   template <class OutIt>
   void Store(OutIt out, T (&items)[ITEMS_PER_THREAD]) { store(out, items, BLOCK_THREADS * ITEMS_PER_THREAD); }
@@ -1464,7 +1486,48 @@ int segmented_sort(void *temp, std::size_t &bytes, const K *kin, K *kout, const 
   });
 }
 
+/// Stable stream compaction (DeviceSelect): one work-group walks the input in
+/// chunks, an exclusive scan of the keep flags gives each kept item its slot.
+template <class InIt, class Keep, class OutIt, class NumSelT>
+int select(void *temp, std::size_t &bytes, InIt in, Keep keep, OutIt out, NumSelT *num_selected, long long n,
+           sycl::queue *stream) {
+  if (!temp) { bytes = 1; return 0; }
+  return guarded([&] {
+    sycl::queue &q = q_of(stream);
+    q.parallel_for(sycl::nd_range<1>(WG, WG), [=](sycl::nd_item<1> it) {
+      const auto g = it.get_group();
+      const long long lid = it.get_local_id(0);
+      long long base = 0;
+      for (long long c = 0; c < n; c += WG) {
+        const long long e = c + lid;
+        const bool k = e < n && keep(e);
+        const long long slot = sycl::exclusive_scan_over_group(g, (long long)k, sycl::plus<long long>());
+        if (k) out[base + slot] = in[e];
+        base += sycl::reduce_over_group(g, (long long)k, sycl::plus<long long>());
+      }
+      if (lid == 0) *num_selected = (NumSelT)base;
+    });
+  });
+}
+
 }  // namespace detail
+
+/// DeviceSelect::Flagged / If (stable, like CUB).  Unique and the partition
+/// variants are not provided.
+struct DeviceSelect {
+  template <class InIt, class FlagIt, class OutIt, class NumSelIt, class NumItemsT>
+  static int Flagged(void *t, std::size_t &b, InIt d_in, FlagIt d_flags, OutIt d_out, NumSelIt d_num_selected,
+                     NumItemsT num_items, sycl::queue *stream = nullptr) {
+    return detail::select(t, b, d_in, [=](long long e) { return (bool)d_flags[e]; }, d_out, &d_num_selected[0],
+                          (long long)num_items, stream);
+  }
+  template <class InIt, class OutIt, class NumSelIt, class NumItemsT, class Op>
+  static int If(void *t, std::size_t &b, InIt d_in, OutIt d_out, NumSelIt d_num_selected, NumItemsT num_items,
+                Op op, sycl::queue *stream = nullptr) {
+    return detail::select(t, b, d_in, [=](long long e) { return (bool)op(d_in[e]); }, d_out, &d_num_selected[0],
+                          (long long)num_items, stream);
+  }
+};
 
 struct DeviceReduce {
   template <class InIt, class OutIt, class NumItemsT>
