@@ -448,15 +448,21 @@ def build_translated(tgz: bytes, targets: list[str], extra_defines: list[str], v
     defines = [d for d in info["cuda_defines"] if not d.startswith(("GGML_USE_NCCL", "GGML_CUDA_USE_GRAPHS"))]
     defines += extra_defines
     t0 = time.time()
+    # ccache keyed on the translated sources + headers: a translator change that
+    # touches a few files rebuilds only those (/tmp/w is the same path every run)
+    cenv = {**os.environ, "CCACHE_DIR": f"{VOL}/ccache-sycl", "CCACHE_MAXSIZE": "12G", "CCACHE_COMPRESS": "1",
+            "CCACHE_BASEDIR": "/tmp/w", "CCACHE_SLOPPINESS": "time_macros,include_file_mtime,include_file_ctime"}
     rc, out = _sh(["cmake", "-S", str(work / "backend"), "-B", str(bld), "-G", "Ninja",
                    "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_CXX_COMPILER=clang++",
+                   "-DCMAKE_CXX_COMPILER_LAUNCHER=ccache",
                    f"-DCU2SYCL_OUT={work}/out", f"-DLLAMA_SRC={work}/llama", f"-DCU2SYCL_STUBS={work}/stubs",
                    f"-DGGML_BASE_LIB={VOL}/host/bin/libggml-base.so", f"-DSYCL_ARCH=sm_{SM}",
-                   "-DSYCL_EXTRA_FLAGS=-ferror-limit=0 -w " + sycl_flags, "-DGGML_CUDA_DEFINES=" + ";".join(defines)], log=log)
+                   "-DSYCL_EXTRA_FLAGS=-ferror-limit=0 -w " + sycl_flags, "-DGGML_CUDA_DEFINES=" + ";".join(defines)],
+                  env=cenv, log=log)
     res = {"cmake_rc": rc, "cmake_log": out[-3000:], "defines": defines, "targets": {}}
     if rc == 0:
         for t in targets:
-            rc, out = _sh(["ninja", "-C", str(bld), "-k", "0", "-j32", t], log=log, timeout=6600)
+            rc, out = _sh(["ninja", "-C", str(bld), "-k", "0", "-j32", t], env=cenv, log=log, timeout=6600)
             r = {"rc": rc, **_parse_build_log(out), "log_tail": out[-3000:]}
             so = bld / f"lib{t}.so"
             if rc == 0 and so.exists():
