@@ -129,6 +129,14 @@ T apply(const T &a, const T &b) {
 // ---------------------------------------------------------------------------
 // The work-group of the calling kernel, from the item the translator passes.
 // ---------------------------------------------------------------------------
+// The kind dispatch below must constant-fold after inlining: if LLVM keeps
+// these as calls (it does for the 6-way switch), the item and the lambda
+// captures go through a local-memory stack frame on every collective.
+#define CU2SYCL_CUB_INLINE __attribute__((always_inline))
+// The block-level collectives below are per-thread wrappers (CUB marks them
+// __forceinline__): inline all of them, so the collective's state stays in
+// registers and the group dispatch folds away.
+#pragma clang attribute push(__attribute__((always_inline)), apply_to = function)
 struct group_ref {
   const void *it = nullptr;
   int kind = 0;  // 1..3: sycl::nd_item<D>; 4..6: cu2sycl::warp_item<D - 3>
@@ -139,7 +147,7 @@ struct group_ref {
   group_ref(const cu2sycl::warp_item<D> &i) : it(&i), kind(3 + D) {}
 
   template <class F>
-  auto with_group(F &&f) const {
+  CU2SYCL_CUB_INLINE auto with_group(F &&f) const {
     switch (kind) {
       case 2: return f(static_cast<const sycl::nd_item<2> *>(it)->get_group());
       case 3: return f(static_cast<const sycl::nd_item<3> *>(it)->get_group());
@@ -149,11 +157,23 @@ struct group_ref {
       default: return f(static_cast<const sycl::nd_item<1> *>(it)->get_group());
     }
   }
-  void barrier() const {
-    with_group([](const auto &g) { sycl::group_barrier(g); return 0; });
+  /// f(item): the nd_item / warp_item itself (for its sub-group)
+  template <class F>
+  CU2SYCL_CUB_INLINE auto with_item(F &&f) const {
+    switch (kind) {
+      case 2: return f(*static_cast<const sycl::nd_item<2> *>(it));
+      case 3: return f(*static_cast<const sycl::nd_item<3> *>(it));
+      case 4: return f(*static_cast<const cu2sycl::warp_item<1> *>(it));
+      case 5: return f(*static_cast<const cu2sycl::warp_item<2> *>(it));
+      case 6: return f(*static_cast<const cu2sycl::warp_item<3> *>(it));
+      default: return f(*static_cast<const sycl::nd_item<1> *>(it));
+    }
   }
-  unsigned tid() const {
-    return with_group([](const auto &g) { return (unsigned)g.get_local_linear_id(); });
+  CU2SYCL_CUB_INLINE void barrier() const {
+    with_group([](const auto &g) CU2SYCL_CUB_INLINE { sycl::group_barrier(g); return 0; });
+  }
+  CU2SYCL_CUB_INLINE unsigned tid() const {
+    return with_group([](const auto &g) CU2SYCL_CUB_INLINE { return (unsigned)g.get_local_linear_id(); });
   }
 };
 
@@ -207,7 +227,7 @@ class BlockScan {
     constexpr detail::op_kind K = detail::kind_of_t<Op, T>();
     if constexpr (detail::group_native<Op, T>) {
       auto sop = detail::sycl_op<T, K>();
-      g_.with_group([&](const auto &g) {
+      g_.with_group([&](const auto &g) CU2SYCL_CUB_INLINE {
         T incl = sycl::inclusive_scan_over_group(g, in, sop);
         aggregate = sycl::group_broadcast(g, incl, BLOCK_THREADS - 1);
         if constexpr (INCL) {
@@ -302,9 +322,31 @@ class BlockReduce {
   T Reduce(T in, Op op, int num_valid) {
     constexpr detail::op_kind K = detail::kind_of_t<Op, T>();
     if constexpr (detail::group_native<Op, T>) {
-      return g_.with_group([&](const auto &g) {
+      if (ts_ == nullptr) {
+        return g_.with_group([&](const auto &g) CU2SYCL_CUB_INLINE {
+          const T v = (int)g.get_local_linear_id() < num_valid ? in : detail::identity<T, K>();
+          return sycl::reduce_over_group(g, v, detail::sycl_op<T, K>());
+        });
+      }
+      // CUB's BLOCK_REDUCE_WARP_REDUCTIONS with the caller's TempStorage:
+      // shuffle-reduce within each warp, one partial per warp, a single
+      // barrier, then every warp reduces the partials (one shared load per
+      // lane + shuffles), so all threads get the result.  (sycl::reduce_over_group
+      // on the work-group takes two barrier rounds on NVPTX.)
+      return g_.with_item([&](const auto &it) CU2SYCL_CUB_INLINE {
+        const auto g = it.get_group();
+        const auto sg = it.get_sub_group();
+        const auto op_ = detail::sycl_op<T, K>();
         const T v = (int)g.get_local_linear_id() < num_valid ? in : detail::identity<T, K>();
-        return sycl::reduce_over_group(g, v, detail::sycl_op<T, K>());
+        const T w = sycl::reduce_over_group(sg, v, op_);
+        const int nw = (int)sg.get_group_linear_range();
+        const int lane = (int)sg.get_local_linear_id();
+        if (lane == 0) ts_->buf[sg.get_group_linear_id()] = w;
+        sycl::group_barrier(g);
+        const int width = (int)sg.get_local_linear_range();
+        T p = lane < nw ? ts_->buf[lane] : detail::identity<T, K>();
+        for (int i = lane + width; i < nw; i += width) p = op_(p, ts_->buf[i]);
+        return sycl::reduce_over_group(sg, p, op_);
       });
     } else {
       const unsigned tid = g_.tid();
@@ -449,6 +491,7 @@ class BlockStore {
     }
   }
 };
+#pragma clang attribute pop
 
 // ---------------------------------------------------------------------------
 // iterators

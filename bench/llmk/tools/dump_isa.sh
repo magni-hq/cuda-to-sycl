@@ -9,12 +9,17 @@ N=$1; shift
 OUT=isa/$N; mkdir -p "$OUT"
 (cd "$N-cuda" && nvcc -O3 -std=c++17 -w -arch=sm_$CU2SYCL_SM -lineinfo -I. "$@" -ptx main.cu -o "../$OUT/cuda.ptx" &&
  nvcc -O3 -std=c++17 -w -arch=sm_$CU2SYCL_SM -I. "$@" -cubin main.cu -o "../$OUT/cuda.cubin" -Xptxas -v 2> "../$OUT/cuda.ptxas.txt")
+cuobjdump -sass "$OUT/cuda.cubin" > "$OUT/cuda.sass" 2>/dev/null
 (cd "$N-cu2sycl" && mkdir -p tmp && $CU2SYCL_SYCLCXX $SYCL_CUDA_FLAGS -O3 -std=c++17 -w -Iinclude -I. ${SYCL_EXTRA:-} \
-   -save-temps=obj -o tmp/main main.cpp >/dev/null 2>&1; cp "$(ls -S tmp/*.s 2>/dev/null | grep -i -E 'nvptx|sm_' | head -1)" "../$OUT/cu2sycl.ptx" 2>/dev/null ||
-   cp "$(grep -l '.target sm_' tmp/* 2>/dev/null | head -1)" "../$OUT/cu2sycl.ptx")
-ptxas -arch=sm_$CU2SYCL_SM -v "$OUT/cu2sycl.ptx" -o "$OUT/cu2sycl.cubin" 2> "$OUT/cu2sycl.ptxas.txt"
-for v in cuda cu2sycl; do
-  cuobjdump -sass "$OUT/$v.cubin" > "$OUT/$v.sass" 2>/dev/null || nvdisasm "$OUT/$v.cubin" > "$OUT/$v.sass"
+   -save-temps=obj -o tmp/main main.cpp >/dev/null 2>&1)
+# the device PTX: every nvptx .s with kernel entries (DPC++ may emit several modules)
+: > "$OUT/cu2sycl.ptx"; : > "$OUT/cu2sycl.sass"; : > "$OUT/cu2sycl.ptxas.txt"
+i=0
+for s in $(grep -l '\.entry ' "$N-cu2sycl"/tmp/*nvptx*.s 2>/dev/null); do
+  cat "$s" >> "$OUT/cu2sycl.ptx"; cp "$s" "$OUT/cu2sycl.$i.ptx"
+  ptxas -arch=sm_$CU2SYCL_SM -v "$s" -o "$OUT/cu2sycl.$i.cubin" 2>> "$OUT/cu2sycl.ptxas.txt"
+  cuobjdump -sass "$OUT/cu2sycl.$i.cubin" >> "$OUT/cu2sycl.sass" 2>/dev/null
+  i=$((i + 1))
 done
 echo "== ptxas (cuda)"; grep -E "Compiling|Used|spill" "$OUT/cuda.ptxas.txt" | sed 's/^ptxas info *: //' | paste - - - | cut -c1-300
 echo "== ptxas (cu2sycl)"; grep -E "Compiling|Used|spill" "$OUT/cu2sycl.ptxas.txt" | sed 's/^ptxas info *: //' | paste - - - | cut -c1-300
