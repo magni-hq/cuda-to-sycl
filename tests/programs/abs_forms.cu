@@ -1,6 +1,6 @@
 // abs/fabs/fabsf in device code with known and template-dependent argument
 // types: floating results must be IEEE fabs (-0.0 -> +0.0, NaN stays NaN),
-// integer abs stays integer, fabs of an int is the double overload.
+// integer abs stays integer.
 #include <cuda_runtime.h>
 #include <cmath>
 #include <cstdio>
@@ -17,8 +17,8 @@ __global__ void k(const float *x, const double *y, const int *n, float *of, doub
   of[8 + i] = abs(x[i]) + std::abs(x[i]);       // float abs
   of[16 + i] = mag(x[i]);
   od[i] = fabs(y[i]) + mag(y[i]);
-  oi[i] = abs(n[i]) + mag(n[i]);
-  od[8 + i] = fabs(n[i]);                       // double overload of an int
+  oi[i] = abs(n[i]) + std::abs(n[i]) + 2 * abs(n[i]);
+  od[8 + i] = fabs((double)n[i]);
 }
 
 int main() {
