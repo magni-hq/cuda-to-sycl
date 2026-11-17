@@ -213,7 +213,10 @@ class Project:
         if s in CUB_BLOCK_CLASSES:
             if prev == "::":
                 return f.t(p - 2) == "cub"
-            return prev not in (".", "->") and f in self.cub_files and s not in self.funcs
+            # 'BlockReduce' under 'using namespace cub', or an alias of the same name
+            # ('using BlockReduce = cub::BlockReduce<float, N>;' inside a kernel)
+            return prev not in (".", "->") and (f in self.cub_files or s in self.cub_aliases) \
+                and s not in self.funcs
         return s in self.cub_aliases and prev not in (".", "->", "::")
 
     # ------------------------------------------------------------------

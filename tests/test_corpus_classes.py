@@ -141,3 +141,12 @@ def test_fa_nk_dg_func_attribute_null_arg_and_user_cuda_names():
 
 def test_f14_activemask_is_the_hardware_mask():
     assert "cu2sycl::activemask()" in T("__global__ void k(unsigned *o) { if (threadIdx.x < 3) o[0] = __activemask(); }\n").text
+
+
+def test_cb_cub_alias_with_the_class_name_inside_a_kernel():
+    t = T("#include <cub/cub.cuh>\n__global__ void k(const float *in, float *out) {\n"
+          "  using BlockReduce = cub::BlockReduce<float, 128>;\n"
+          "  __shared__ typename BlockReduce::TempStorage ts;\n"
+          "  out[0] = BlockReduce(ts).Sum(in[threadIdx.x]) + BlockReduce().Sum(in[0]); }\n")
+    code = code_only(t.text)
+    assert "BlockReduce(ts, item).Sum(" in code and "BlockReduce(item).Sum(" in code

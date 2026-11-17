@@ -174,7 +174,9 @@ class BlockScan {
   template <class Item>
   BlockScan(TempStorage &ts, const Item &it) : ts_(&ts), g_(it) {}
   template <class Item>
-  explicit BlockScan(const Item &it) : ts_(nullptr), g_(it) {}
+  // no TempStorage ('BlockScan<..>().X(..)'): work-group memory of its own
+  explicit BlockScan(const Item &it)
+      : ts_((TempStorage *)sycl::ext::oneapi::group_local_memory_for_overwrite<TempStorage>(it.get_group()).get()), g_(it) {}
 
   // -- scalar forms --------------------------------------------------------
   void InclusiveSum(T in, T &out) { T agg; scan<true>(in, out, Sum(), nullptr, agg); }
@@ -287,7 +289,9 @@ class BlockReduce {
   template <class Item>
   BlockReduce(TempStorage &ts, const Item &it) : ts_(&ts), g_(it) {}
   template <class Item>
-  explicit BlockReduce(const Item &it) : ts_(nullptr), g_(it) {}
+  // no TempStorage ('BlockReduce<..>().X(..)'): work-group memory of its own
+  explicit BlockReduce(const Item &it)
+      : ts_((TempStorage *)sycl::ext::oneapi::group_local_memory_for_overwrite<TempStorage>(it.get_group()).get()), g_(it) {}
 
   T Sum(T in) { return Reduce(in, cub::Sum()); }
   T Sum(T in, int num_valid) { return Reduce(in, cub::Sum(), num_valid); }
@@ -307,15 +311,16 @@ class BlockReduce {
         return sycl::reduce_over_group(g, v, detail::sycl_op<T, K>());
       });
     } else {
+      TempStorage *ts = ts_;
       const unsigned tid = g_.tid();
-      ts_->buf[tid] = in;
+      ts->buf[tid] = in;
       g_.barrier();
       const int n = num_valid < BLOCK_THREADS ? num_valid : BLOCK_THREADS;
       for (int s = 1; s < n; s *= 2) {  // pairwise tree, order preserving
-        if ((int)tid % (2 * s) == 0 && (int)tid + s < n) ts_->buf[tid] = op(ts_->buf[tid], ts_->buf[tid + s]);
+        if ((int)tid % (2 * s) == 0 && (int)tid + s < n) ts->buf[tid] = op(ts->buf[tid], ts->buf[tid + s]);
         g_.barrier();
       }
-      const T r = ts_->buf[0];
+      const T r = ts->buf[0];
       g_.barrier();
       return r;
     }
@@ -357,7 +362,9 @@ class BlockLoad {
   template <class Item>
   BlockLoad(TempStorage &ts, const Item &it) : ts_(&ts), g_(it) {}
   template <class Item>
-  explicit BlockLoad(const Item &it) : ts_(nullptr), g_(it) {}
+  // no TempStorage ('BlockLoad<..>().X(..)'): work-group memory of its own
+  explicit BlockLoad(const Item &it)
+      : ts_((TempStorage *)sycl::ext::oneapi::group_local_memory_for_overwrite<TempStorage>(it.get_group()).get()), g_(it) {}
 
   template <class InIt>
   void Load(InIt in, T (&items)[ITEMS_PER_THREAD]) { load(in, items, BLOCK_THREADS * ITEMS_PER_THREAD, nullptr); }
@@ -414,7 +421,9 @@ class BlockStore {
   template <class Item>
   BlockStore(TempStorage &ts, const Item &it) : ts_(&ts), g_(it) {}
   template <class Item>
-  explicit BlockStore(const Item &it) : ts_(nullptr), g_(it) {}
+  // no TempStorage ('BlockStore<..>().X(..)'): work-group memory of its own
+  explicit BlockStore(const Item &it)
+      : ts_((TempStorage *)sycl::ext::oneapi::group_local_memory_for_overwrite<TempStorage>(it.get_group()).get()), g_(it) {}
 
   template <class OutIt>
   void Store(OutIt out, T (&items)[ITEMS_PER_THREAD]) { store(out, items, BLOCK_THREADS * ITEMS_PER_THREAD); }
