@@ -1,0 +1,14 @@
+{
+ "sources": [
+  {"repo": "apex", "path": "csrc/megatron/scaled_masked_softmax.h", "dest": "apex/csrc/megatron/scaled_masked_softmax.h",
+   "strip": {"drop_includes": ["c10/"], "cut_from": "^int get_batch_per_block\\("}},
+  {"repo": "apex", "path": "csrc/megatron/scaled_upper_triang_masked_softmax.h",
+   "dest": "apex/csrc/megatron/scaled_upper_triang_masked_softmax.h",
+   "strip": {"drop_includes": ["c10/"], "cut_from": "^template <typename input_t, typename output_t, typename acc_t>\\s*$"}},
+  {"repo": "pytorch", "glob": ["torch/headeronly/**/*.h"], "dest_dir": "."},
+  {"repo": "pytorch", "path": "torch/headeronly/macros/cmake_macros.h.in", "dest": "torch/headeronly/macros/cmake_macros.h",
+   "configure": {}}
+ ],
+ "includes": ["."],
+ "nvcc_flags": ["--expt-relaxed-constexpr"]
+}

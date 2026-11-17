@@ -1,0 +1,14 @@
+{
+ "sources": [
+  {"repo": "vllm-0.10.2", "path": "csrc/attention/attention_kernels.cuh", "dest": "vllm/csrc/attention/attention_kernels.cuh",
+   "strip": {"drop_includes": ["torch/", "ATen/", "c10/"]}},
+  {"repo": "vllm-0.10.2", "glob": ["csrc/attention/attention_dtypes.h", "csrc/attention/attention_generic.cuh",
+                                   "csrc/attention/attention_utils.cuh", "csrc/attention/dtype_bfloat16.cuh",
+                                   "csrc/attention/dtype_float16.cuh", "csrc/attention/dtype_float32.cuh",
+                                   "csrc/attention/dtype_fp8.cuh", "csrc/cuda_compat.h",
+                                   "csrc/quantization/fp8/nvidia/quant_utils.cuh"], "dest_dir": "vllm"}
+ ],
+ "includes": ["."],
+ "defines": ["-DENABLE_FP8"],
+ "nvcc_flags": ["--expt-relaxed-constexpr", "--expt-extended-lambda"]
+}

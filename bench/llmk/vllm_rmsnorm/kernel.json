@@ -1,0 +1,13 @@
+{
+ "sources": [
+  {"repo": "vllm", "path": "csrc/layernorm_kernels.cu", "dest": "vllm/csrc/layernorm_kernels.cu",
+   "strip": {"drop_includes": ["torch_utils.h"], "cut_from": "^void rms_norm\\("}},
+  {"repo": "vllm", "glob": ["csrc/cub_helpers.h", "csrc/core/utils.hpp", "csrc/type_convert.cuh", "csrc/dispatch_utils.h",
+                            "csrc/quantization/vectorization.cuh", "csrc/quantization/vectorization_utils.cuh"]},
+  {"repo": "pytorch", "glob": ["torch/headeronly/**/*.h"], "dest_dir": "."},
+  {"repo": "pytorch", "path": "torch/headeronly/macros/cmake_macros.h.in", "dest": "torch/headeronly/macros/cmake_macros.h",
+   "configure": {}}
+ ],
+ "includes": ["."],
+ "nvcc_flags": ["--expt-relaxed-constexpr", "--expt-extended-lambda"]
+}

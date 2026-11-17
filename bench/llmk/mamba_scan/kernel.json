@@ -1,0 +1,15 @@
+{
+ "sources": [
+  {"repo": "mamba", "path": "csrc/selective_scan/selective_scan_fwd_kernel.cuh",
+   "dest": "mamba/csrc/selective_scan/selective_scan_fwd_kernel.cuh", "strip": {"drop_includes": ["c10/"]}},
+  {"repo": "mamba", "path": "csrc/selective_scan/selective_scan_common.h",
+   "dest": "mamba/csrc/selective_scan/selective_scan_common.h", "strip": {"drop_includes": ["c10/"]}},
+  {"repo": "mamba", "glob": ["csrc/selective_scan/selective_scan.h", "csrc/selective_scan/static_switch.h"]},
+  {"repo": "pytorch", "glob": ["torch/headeronly/**/*.h"], "dest_dir": "."},
+  {"repo": "pytorch", "path": "torch/headeronly/macros/cmake_macros.h.in", "dest": "torch/headeronly/macros/cmake_macros.h",
+   "configure": {}}
+ ],
+ "includes": ["."],
+ "nvcc_flags": ["--expt-relaxed-constexpr"],
+ "ldflags": ["-lpthread"]
+}

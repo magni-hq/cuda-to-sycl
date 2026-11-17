@@ -1,0 +1,636 @@
+{
+ "gpu": "NVIDIA L4, 620.70.06",
+ "rounds": 2,
+ "kernels": [
+  {
+   "name": "awq_gemv",
+   "cuda": {
+    "built": true,
+    "cases": {
+     "awq_gemv_m1_k4096_n4096": {
+      "us": 9.329,
+      "ok": true,
+      "err": "0.00214",
+      "rounds": 2
+     },
+     "awq_gemv_m1_k4096_n14336": {
+      "us": 27.547,
+      "ok": true,
+      "err": "0.00232",
+      "rounds": 2
+     },
+     "awq_gemv_m1_k14336_n4096": {
+      "us": 26.462,
+      "ok": true,
+      "err": "0.0076",
+      "rounds": 2
+     },
+     "awq_gemv_m4_k4096_n4096": {
+      "us": 15.771,
+      "ok": true,
+      "err": "0.00259",
+      "rounds": 2
+     },
+     "awq_gemv_m4_k4096_n14336": {
+      "us": 50.483,
+      "ok": true,
+      "err": "0.00303",
+      "rounds": 2
+     },
+     "awq_gemv_m4_k14336_n4096": {
+      "us": 53.083,
+      "ok": true,
+      "err": "0.00817",
+      "rounds": 2
+     }
+    },
+    "rc": [
+     0,
+     0
+    ],
+    "status": "ok",
+    "output": "LLMK case=awq_gemv_m1_k4096_n4096 us=9.379 err=0.00214 ok=1\nLLMK case=awq_gemv_m1_k4096_n14336 us=27.547 err=0.00232 ok=1\nLLMK case=awq_gemv_m1_k14336_n4096 us=26.462 err=0.0076 ok=1\nLLMK case=awq_gemv_m4_k4096_n4096 us=15.771 err=0.00259 ok=1\nLLMK case=awq_gemv_m4_k4096_n14336 us=50.544 err=0.00303 ok=1\nLLMK case=awq_gemv_m4_k14336_n4096 us=53.580 err=0.00817 ok=1\nLLMK_DONE fails=0\n"
+   },
+   "cu2sycl": {
+    "built": false,
+    "status": "build failed",
+    "build_log": "emv/gemv_cuda.cpp:42:\n./llm-awq/awq/kernels/csrc/quantization_new/gemv/../dequantize.hpp:131:45: error: no viable overloaded '='\n  131 |     reinterpret_cast<__nv_bfloat162*>(h)[2] = __hsub2(reinterpret_cast<__nv_bfloat162*>(h)[2], reinterpret_cast<const __nv_bfloat162&>(BF16_TOP_MAGIC_NUM));\n      |     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ ^ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\ninclude/cu2sycl/fp16.hpp:31:31: note: candidate function (the implicit copy assignment operator) not viable: no known conversion from 'pair2<sycl::half>' to 'const pair2<sycl::ext::oneapi::bfloat16>' for 1st argument\n   31 | struct alignas(2 * sizeof(T)) pair2 {\n      |                               ^~~~~\ninclude/cu2sycl/fp16.hpp:31:31: note: candidate function (the implicit move assignment operator) not viable: no known conversion from 'pair2<sycl::half>' to 'pair2<sycl::ext::oneapi::bfloat16>' for 1st argument\n   31 | struct alignas(2 * sizeof(T)) pair2 {\n      |                               ^~~~~\nIn file included from main.cpp:38:\nIn file included from ./llm-awq/awq/kernels/csrc/quantization_new/gemv/gemv_cuda.cpp:42:\n./llm-awq/awq/kernels/csrc/quantization_new/gemv/../dequantize.hpp:132:47: error: no matching function for call to '__hsub2'\n  132 |     reinterpret_cast<__nv_bfloat162*>(h)[3] = __hsub2(reinterpret_cast<__nv_bfloat162*>(h)[3], reinterpret_cast<const __nv_bfloat162&>(BF16_TOP_MAGIC_NUM));\n      |                                               ^~~~~~~\ninclude/cu2sycl/fp16.hpp:168:16: note: candidate function not viable: no known conversion from 'pair2<__nv_bfloat16>' to 'pair2<sycl::half>' for 1st argument\n  168 | inline __half2 __hsub2(__half2 a, __half2 b) { return a - b; }\n      |                ^       ~~~~~~~~~\nIn file included from main.cpp:38:\nIn file included from ./llm-awq/awq/kernels/csrc/quantization_new/gemv/gemv_cuda.cpp:42:\n./llm-awq/awq/kernels/csrc/quantization_new/gemv/../dequantize.hpp:132:45: error: no viable overloaded '='\n  132 |     reinterpret_cast<__nv_bfloat162*>(h)[3] = __hsub2(reinterpret_cast<__nv_bfloat162*>(h)[3], reinterpret_cast<const __nv_bfloat162&>(BF16_TOP_MAGIC_NUM));\n      |     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ ^ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\ninclude/cu2sycl/fp16.hpp:31:31: note: candidate function (the implicit copy assignment operator) not viable: no known conversion from 'pair2<sycl::half>' to 'const pair2<sycl::ext::oneapi::bfloat16>' for 1st argument\n   31 | struct alignas(2 * sizeof(T)) pair2 {\n      |                               ^~~~~\ninclude/cu2sycl/fp16.hpp:31:31: note: candidate function (the implicit move assignment operator) not viable: no known conversion from 'pair2<sycl::half>' to 'pair2<sycl::ext::oneapi::bfloat16>' for 1st argument\n   31 | struct alignas(2 * sizeof(T)) pair2 {\n      |                               ^~~~~\n8 errors generated.\n"
+   }
+  },
+  {
+   "name": "marlin",
+   "cuda": {
+    "built": false,
+    "status": "build failed",
+    "build_log": "s>(const int4 *, const int4 *, int4 *, const int4 *, int, int, int, int *) [with threads=256, thread_m_blocks=3, thread_n_blocks=16, thread_k_blocks=4, stages=4, group_blocks=8]\" at line 808\n\nmarlin/marlin/marlin_cuda_kernel.cu(229): error: calling a constexpr __host__ function(\"ceildiv\") from a __global__ function(\"Marlin\") is not allowed. The experimental flag '--expt-relaxed-constexpr' can be used to allow this.\n      iters = (group_blocks / thread_k_blocks) * ceildiv(iters, (group_blocks / thread_k_blocks));\n                                                 ^\n          detected during instantiation of \"void Marlin<threads,thread_m_blocks,thread_n_blocks,thread_k_blocks,stages,group_blocks>(const int4 *, const int4 *, int4 *, const int4 *, int, int, int, int *) [with threads=256, thread_m_blocks=4, thread_n_blocks=16, thread_k_blocks=4, stages=4, group_blocks=-1]\" at line 809\n\nmarlin/marlin/marlin_cuda_kernel.cu(611): error: calling a constexpr __host__ function(\"ceildiv\") from a __device__ function(\"operator()\") is not allowed. The experimental flag '--expt-relaxed-constexpr' can be used to allow this.\n      for (int i = 0; i < ceildiv(16 * thread_m_blocks, threads / (2 * thread_n_blocks)); i++) {\n                          ^\n          detected during instantiation of \"void Marlin<threads,thread_m_blocks,thread_n_blocks,thread_k_blocks,stages,group_blocks>(const int4 *, const int4 *, int4 *, const int4 *, int, int, int, int *) [with threads=256, thread_m_blocks=4, thread_n_blocks=16, thread_k_blocks=4, stages=4, group_blocks=-1]\" at line 809\n\nmarlin/marlin/marlin_cuda_kernel.cu(229): error: calling a constexpr __host__ function(\"ceildiv\") from a __global__ function(\"Marlin\") is not allowed. The experimental flag '--expt-relaxed-constexpr' can be used to allow this.\n      iters = (group_blocks / thread_k_blocks) * ceildiv(iters, (group_blocks / thread_k_blocks));\n                                                 ^\n          detected during instantiation of \"void Marlin<threads,thread_m_blocks,thread_n_blocks,thread_k_blocks,stages,group_blocks>(const int4 *, const int4 *, int4 *, const int4 *, int, int, int, int *) [with threads=256, thread_m_blocks=4, thread_n_blocks=16, thread_k_blocks=4, stages=4, group_blocks=8]\" at line 810\n\nmarlin/marlin/marlin_cuda_kernel.cu(611): error: calling a constexpr __host__ function(\"ceildiv\") from a __device__ function(\"operator()\") is not allowed. The experimental flag '--expt-relaxed-constexpr' can be used to allow this.\n      for (int i = 0; i < ceildiv(16 * thread_m_blocks, threads / (2 * thread_n_blocks)); i++) {\n                          ^\n          detected during instantiation of \"void Marlin<threads,thread_m_blocks,thread_n_blocks,thread_k_blocks,stages,group_blocks>(const int4 *, const int4 *, int4 *, const int4 *, int, int, int, int *) [with threads=256, thread_m_blocks=4, thread_n_blocks=16, thread_k_blocks=4, stages=4, group_blocks=8]\" at line 810\n\n24 errors detected in the compilation of \"main.cu\".\n"
+   },
+   "cu2sycl": {
+    "built": true,
+    "cases": {
+     "marlin_g128_m1_k4096_n4096": {
+      "us": 1698.806,
+      "ok": true,
+      "err": "0.00097",
+      "rounds": 2
+     },
+     "marlin_g128_m1_k4096_n14336": {
+      "us": 1724.426,
+      "ok": true,
+      "err": "0.000836",
+      "rounds": 2
+     },
+     "marlin_g128_m16_k4096_n14336": {
+      "us": 1728.516,
+      "ok": true,
+      "err": "0.000997",
+      "rounds": 2
+     },
+     "marlin_g128_m16_k14336_n4096": {
+      "us": 1724.365,
+      "ok": true,
+      "err": "0.00209",
+      "rounds": 2
+     },
+     "marlin_pc_m16_k4096_n4096": {
+      "us": 1701.904,
+      "ok": true,
+      "err": "0.00228",
+      "rounds": 2
+     },
+     "marlin_g128_m512_k4096_n14336": {
+      "us": 2603.028,
+      "ok": true,
+      "err": "0.000984",
+      "rounds": 2
+     },
+     "marlin_g128_m1024_k4096_n4096": {
+      "us": 2106.202,
+      "ok": true,
+      "err": "0.000766",
+      "rounds": 2
+     },
+     "marlin_g128_m1024_k14336_n4096": {
+      "us": 3717.041,
+      "ok": true,
+      "err": "0.00159",
+      "rounds": 2
+     }
+    },
+    "rc": [
+     0,
+     0
+    ],
+    "status": "ok",
+    "output": "LLMK case=marlin_g128_m1_k4096_n4096 us=1713.150 err=0.00097 ok=1\nLLMK case=marlin_g128_m1_k4096_n14336 us=1730.591 err=0.000836 ok=1\nLLMK case=marlin_g128_m16_k4096_n14336 us=1736.694 err=0.000997 ok=1\nLLMK case=marlin_g128_m16_k14336_n4096 us=1733.643 err=0.00209 ok=1\nLLMK case=marlin_pc_m16_k4096_n4096 us=1705.933 err=0.00228 ok=1\nLLMK case=marlin_g128_m512_k4096_n14336 us=2624.512 err=0.000984 ok=1\nLLMK case=marlin_g128_m1024_k4096_n4096 us=2119.629 err=0.000766 ok=1\nLLMK case=marlin_g128_m1024_k14336_n4096 us=3717.041 err=0.00159 ok=1\nLLMK_DONE fails=0\n"
+   }
+  },
+  {
+   "name": "unit_ptx",
+   "cuda": {
+    "built": true,
+    "cases": {
+     "mma_m16n8k16_f16": {
+      "us": 0.0,
+      "ok": true,
+      "err": "4.77e-07",
+      "rounds": 2
+     },
+     "mma_m16n8k16_bf16": {
+      "us": 0.0,
+      "ok": true,
+      "err": "2.38e-07",
+      "rounds": 2
+     },
+     "mma_m16n8k32_s8": {
+      "us": 0.0,
+      "ok": true,
+      "err": "0",
+      "rounds": 2
+     },
+     "ldmatrix_x4": {
+      "us": 0.0,
+      "ok": true,
+      "err": "0",
+      "rounds": 2
+     },
+     "ldmatrix_x4_trans": {
+      "us": 0.0,
+      "ok": true,
+      "err": "0",
+      "rounds": 2
+     },
+     "pipeline_memcpy_async_zfill": {
+      "us": 0.0,
+      "ok": true,
+      "err": "0",
+      "rounds": 2
+     },
+     "prmt_lop3_shfl_laneid": {
+      "us": 0.0,
+      "ok": true,
+      "err": "0",
+      "rounds": 2
+     },
+     "mma_throughput": {
+      "us": 516.437,
+      "ok": true,
+      "err": "0",
+      "rounds": 2
+     }
+    },
+    "rc": [
+     0,
+     0
+    ],
+    "status": "ok",
+    "output": "LLMK case=mma_m16n8k16_f16 us=0.000 err=4.77e-07 ok=1\nLLMK case=mma_m16n8k16_bf16 us=0.000 err=2.38e-07 ok=1\nLLMK case=mma_m16n8k32_s8 us=0.000 err=0 ok=1\nLLMK case=ldmatrix_x4 us=0.000 err=0 ok=1\nLLMK case=ldmatrix_x4_trans us=0.000 err=0 ok=1\nLLMK case=pipeline_memcpy_async_zfill us=0.000 err=0 ok=1\nLLMK case=prmt_lop3_shfl_laneid us=0.000 err=0 ok=1\nmma throughput 120.6 TFLOP/s\nLLMK case=mma_throughput us=516.437 err=0 ok=1\nLLMK_DONE fails=0\n"
+   },
+   "cu2sycl": {
+    "built": true,
+    "cases": {
+     "mma_m16n8k16_f16": {
+      "us": 0.0,
+      "ok": true,
+      "err": "4.77e-07",
+      "rounds": 2
+     },
+     "mma_m16n8k16_bf16": {
+      "us": 0.0,
+      "ok": true,
+      "err": "2.38e-07",
+      "rounds": 2
+     },
+     "mma_m16n8k32_s8": {
+      "us": 0.0,
+      "ok": true,
+      "err": "0",
+      "rounds": 2
+     },
+     "ldmatrix_x4": {
+      "us": 0.0,
+      "ok": true,
+      "err": "0",
+      "rounds": 2
+     },
+     "ldmatrix_x4_trans": {
+      "us": 0.0,
+      "ok": true,
+      "err": "0",
+      "rounds": 2
+     },
+     "pipeline_memcpy_async_zfill": {
+      "us": 0.0,
+      "ok": true,
+      "err": "0",
+      "rounds": 2
+     },
+     "prmt_lop3_shfl_laneid": {
+      "us": 0.0,
+      "ok": true,
+      "err": "0",
+      "rounds": 2
+     },
+     "mma_throughput": {
+      "us": 518.144,
+      "ok": true,
+      "err": "0",
+      "rounds": 2
+     }
+    },
+    "rc": [
+     0,
+     0
+    ],
+    "status": "ok",
+    "output": "LLMK case=mma_m16n8k16_f16 us=0.000 err=4.77e-07 ok=1\nLLMK case=mma_m16n8k16_bf16 us=0.000 err=2.38e-07 ok=1\nLLMK case=mma_m16n8k32_s8 us=0.000 err=0 ok=1\nLLMK case=ldmatrix_x4 us=0.000 err=0 ok=1\nLLMK case=ldmatrix_x4_trans us=0.000 err=0 ok=1\nLLMK case=pipeline_memcpy_async_zfill us=0.000 err=0 ok=1\nLLMK case=prmt_lop3_shfl_laneid us=0.000 err=0 ok=1\nmma throughput 120.2 TFLOP/s\nLLMK case=mma_throughput us=518.144 err=0 ok=1\nLLMK_DONE fails=0\n"
+   }
+  },
+  {
+   "name": "vllm_awq",
+   "cuda": {
+    "built": true,
+    "cases": {
+     "awq_gemm_m1_k4096_n4096": {
+      "us": 16.896,
+      "ok": true,
+      "err": "0.000731",
+      "rounds": 2
+     },
+     "awq_gemm_m1_k4096_n14336": {
+      "us": 46.461,
+      "ok": true,
+      "err": "0.000917",
+      "rounds": 2
+     },
+     "awq_gemm_m1_k14336_n4096": {
+      "us": 57.133,
+      "ok": true,
+      "err": "0.00168",
+      "rounds": 2
+     },
+     "awq_gemm_m16_k4096_n4096": {
+      "us": 22.896,
+      "ok": true,
+      "err": "0.00111",
+      "rounds": 2
+     },
+     "awq_gemm_m16_k4096_n14336": {
+      "us": 61.92,
+      "ok": true,
+      "err": "0.00104",
+      "rounds": 2
+     },
+     "awq_gemm_m16_k14336_n4096": {
+      "us": 70.524,
+      "ok": true,
+      "err": "0.00179",
+      "rounds": 2
+     },
+     "awq_dequantize_k4096_n4096": {
+      "us": 130.799,
+      "ok": true,
+      "err": "1.53e-05",
+      "rounds": 2
+     },
+     "awq_dequantize_k4096_n14336": {
+      "us": 650.581,
+      "ok": true,
+      "err": "1.53e-05",
+      "rounds": 2
+     }
+    },
+    "rc": [
+     0,
+     0
+    ],
+    "status": "ok",
+    "output": "LLMK case=awq_gemm_m1_k4096_n4096 us=16.896 err=0.000731 ok=1\nLLMK case=awq_gemm_m1_k4096_n14336 us=46.461 err=0.000917 ok=1\nLLMK case=awq_gemm_m1_k14336_n4096 us=57.254 err=0.00168 ok=1\nLLMK case=awq_gemm_m16_k4096_n4096 us=23.298 err=0.00111 ok=1\nLLMK case=awq_gemm_m16_k4096_n14336 us=61.920 err=0.00104 ok=1\nLLMK case=awq_gemm_m16_k14336_n4096 us=73.034 err=0.00179 ok=1\nLLMK case=awq_dequantize_k4096_n4096 us=130.799 err=1.53e-05 ok=1\nLLMK case=awq_dequantize_k4096_n14336 us=654.027 err=1.53e-05 ok=1\nLLMK_DONE fails=0\n"
+   },
+   "cu2sycl": {
+    "built": true,
+    "cases": {
+     "awq_gemm_m1_k4096_n4096": {
+      "us": 16.87,
+      "ok": true,
+      "err": "0.000731",
+      "rounds": 2
+     },
+     "awq_gemm_m1_k4096_n14336": {
+      "us": 43.963,
+      "ok": true,
+      "err": "0.000917",
+      "rounds": 2
+     },
+     "awq_gemm_m1_k14336_n4096": {
+      "us": 54.903,
+      "ok": true,
+      "err": "0.00168",
+      "rounds": 2
+     },
+     "awq_gemm_m16_k4096_n4096": {
+      "us": 23.906,
+      "ok": true,
+      "err": "0.00111",
+      "rounds": 2
+     },
+     "awq_gemm_m16_k4096_n14336": {
+      "us": 62.299,
+      "ok": true,
+      "err": "0.00104",
+      "rounds": 2
+     },
+     "awq_gemm_m16_k14336_n4096": {
+      "us": 64.884,
+      "ok": true,
+      "err": "0.00179",
+      "rounds": 2
+     },
+     "awq_dequantize_k4096_n4096": {
+      "us": 142.973,
+      "ok": true,
+      "err": "1.53e-05",
+      "rounds": 2
+     },
+     "awq_dequantize_k4096_n14336": {
+      "us": 650.228,
+      "ok": true,
+      "err": "1.53e-05",
+      "rounds": 2
+     }
+    },
+    "rc": [
+     0,
+     0
+    ],
+    "status": "ok",
+    "output": "LLMK case=awq_gemm_m1_k4096_n4096 us=17.312 err=0.000731 ok=1\nLLMK case=awq_gemm_m1_k4096_n14336 us=43.984 err=0.000917 ok=1\nLLMK case=awq_gemm_m1_k14336_n4096 us=54.905 err=0.00168 ok=1\nLLMK case=awq_gemm_m16_k4096_n4096 us=23.906 err=0.00111 ok=1\nLLMK case=awq_gemm_m16_k4096_n14336 us=62.331 err=0.00104 ok=1\nLLMK case=awq_gemm_m16_k14336_n4096 us=66.663 err=0.00179 ok=1\nLLMK case=awq_dequantize_k4096_n4096 us=142.973 err=1.53e-05 ok=1\nLLMK case=awq_dequantize_k4096_n14336 us=650.228 err=1.53e-05 ok=1\nLLMK_DONE fails=0\n"
+   }
+  },
+  {
+   "name": "vllm_gptq",
+   "cuda": {
+    "built": true,
+    "cases": {
+     "gptq_gemm_m1_k4096_n4096": {
+      "us": 9.488,
+      "ok": true,
+      "err": "0.00275",
+      "rounds": 2
+     },
+     "gptq_gemm_m1_k4096_n14336": {
+      "us": 23.562,
+      "ok": true,
+      "err": "0.00343",
+      "rounds": 2
+     },
+     "gptq_gemm_m1_k14336_n4096": {
+      "us": 23.902,
+      "ok": true,
+      "err": "0.00888",
+      "rounds": 2
+     },
+     "gptq_gemm_m16_k4096_n4096": {
+      "us": 50.982,
+      "ok": true,
+      "err": "0.00458",
+      "rounds": 2
+     },
+     "gptq_gemm_m16_k4096_n14336": {
+      "us": 167.778,
+      "ok": true,
+      "err": "0.00417",
+      "rounds": 2
+     },
+     "gptq_gemm_m16_k14336_n4096": {
+      "us": 152.34,
+      "ok": true,
+      "err": "0.0137",
+      "rounds": 2
+     },
+     "gptq_gemm_m50_k4096_n4096": {
+      "us": 157.696,
+      "ok": true,
+      "err": "0.00402",
+      "rounds": 2
+     },
+     "gptq_reconstruct_exllama_k4096_n14336": {
+      "us": 628.395,
+      "ok": true,
+      "err": "1.53e-05",
+      "rounds": 2
+     },
+     "gptq_shuffle_k4096_n14336": {
+      "us": 85.17,
+      "ok": true,
+      "err": "0",
+      "rounds": 2
+     }
+    },
+    "rc": [
+     0,
+     0
+    ],
+    "status": "ok",
+    "output": "LLMK case=gptq_gemm_m1_k4096_n4096 us=9.488 err=0.00275 ok=1\nLLMK case=gptq_gemm_m1_k4096_n14336 us=26.234 err=0.00343 ok=1\nLLMK case=gptq_gemm_m1_k14336_n4096 us=23.902 err=0.00888 ok=1\nLLMK case=gptq_gemm_m16_k4096_n4096 us=52.467 err=0.00458 ok=1\nLLMK case=gptq_gemm_m16_k4096_n14336 us=167.778 err=0.00417 ok=1\nLLMK case=gptq_gemm_m16_k14336_n4096 us=152.340 err=0.0137 ok=1\nLLMK case=gptq_gemm_m50_k4096_n4096 us=157.696 err=0.00402 ok=1\nLLMK case=gptq_reconstruct_exllama_k4096_n14336 us=628.395 err=1.53e-05 ok=1\nLLMK case=gptq_shuffle_k4096_n14336 us=85.170 err=0 ok=1\nLLMK_DONE fails=0\n"
+   },
+   "cu2sycl": {
+    "built": false,
+    "status": "build failed",
+    "build_log": "lf_gptq_8bit_kernel' does not match required type 'void (const sycl::detail::half_impl::half *, const unsigned int *, const unsigned int *, const sycl::detail::half_impl::half *, sycl::detail::half_impl::half *, int, int, int, int, bool)'\n  628 |   SELECT_KERNEL(3);\n      |   ^~~~~~~~~~~~~~~~\n./vllm/csrc/quantization/gptq/q_gemm.cpp:619:26: note: expanded from macro 'SELECT_KERNEL'\n  619 |     if (bit == 8) return gemm_half_q_half_gptq_8bit_kernel<true, M_COUNT>; \\\n      |                          ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\n./vllm/csrc/quantization/gptq/q_gemm.cpp:496:6: note: candidate template ignored: could not match 'void (const half *__restrict, const uint32_t *__restrict, const uint32_t *__restrict, const half *__restrict, half *__restrict, const int, const int, const int, const int, const bool, const sycl::nd_item<3> &)' (aka 'void (const detail::half_impl::half *__restrict, const unsigned int *__restrict, const unsigned int *__restrict, const detail::half_impl::half *__restrict, detail::half_impl::half *__restrict, const int, const int, const int, const int, const bool, const sycl::nd_item<3> &)') against 'void (const sycl::detail::half_impl::half *, const unsigned int *, const unsigned int *, const sycl::detail::half_impl::half *, sycl::detail::half_impl::half *, int, int, int, int, bool)'\n  496 | void gemm_half_q_half_gptq_8bit_kernel(\n      |      ^\n./vllm/csrc/quantization/gptq/q_gemm.cpp:631:3: error: address of overloaded function 'gemm_half_q_half_gptq_2bit_kernel' does not match required type 'void (const sycl::detail::half_impl::half *, const unsigned int *, const unsigned int *, const sycl::detail::half_impl::half *, sycl::detail::half_impl::half *, int, int, int, int, bool)'\n  631 |   SELECT_KERNEL(4);\n      |   ^~~~~~~~~~~~~~~~\n./vllm/csrc/quantization/gptq/q_gemm.cpp:616:26: note: expanded from macro 'SELECT_KERNEL'\n  616 |     if (bit == 2) return gemm_half_q_half_gptq_2bit_kernel<true, M_COUNT>; \\\n      |                          ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\n./vllm/csrc/quantization/gptq/q_gemm.cpp:263:6: note: candidate template ignored: could not match 'void (const half *__restrict, const uint32_t *__restrict, const uint32_t *__restrict, const half *__restrict, half *__restrict, const int, const int, const int, const int, const bool, const sycl::nd_item<3> &)' (aka 'void (const detail::half_impl::half *__restrict, const unsigned int *__restrict, const unsigned int *__restrict, const detail::half_impl::half *__restrict, detail::half_impl::half *__restrict, const int, const int, const int, const int, const bool, const sycl::nd_item<3> &)') against 'void (const sycl::detail::half_impl::half *, const unsigned int *, const unsigned int *, const sycl::detail::half_impl::half *, sycl::detail::half_impl::half *, int, int, int, int, bool)'\n  263 | void gemm_half_q_half_gptq_2bit_kernel(\n      |      ^\nfatal error: too many errors emitted, stopping now [-ferror-limit=]\n20 errors generated.\n"
+   }
+  },
+  {
+   "name": "vllm_rmsnorm",
+   "cuda": {
+    "built": true,
+    "cases": {
+     "rms_norm_f16_t1_h4096": {
+      "us": 2.452,
+      "ok": true,
+      "err": "0.000973",
+      "rounds": 2
+     },
+     "rms_norm_f16_t16_h4096": {
+      "us": 2.509,
+      "ok": true,
+      "err": "0.000977",
+      "rounds": 2
+     },
+     "rms_norm_f16_t512_h4096": {
+      "us": 7.234,
+      "ok": true,
+      "err": "0.000977",
+      "rounds": 2
+     },
+     "rms_norm_f16_t4096_h4096": {
+      "us": 264.923,
+      "ok": true,
+      "err": "0.000977",
+      "rounds": 2
+     },
+     "rms_norm_bf16_t1_h4096": {
+      "us": 2.463,
+      "ok": true,
+      "err": "0.00776",
+      "rounds": 2
+     },
+     "rms_norm_bf16_t512_h4096": {
+      "us": 7.209,
+      "ok": true,
+      "err": "0.00781",
+      "rounds": 2
+     },
+     "fused_add_rms_norm_f16_t1_h4096": {
+      "us": 2.842,
+      "ok": true,
+      "err": "0.000976",
+      "rounds": 2
+     },
+     "fused_add_rms_norm_f16_t16_h4096": {
+      "us": 2.826,
+      "ok": true,
+      "err": "0.000976",
+      "rounds": 2
+     },
+     "fused_add_rms_norm_f16_t512_h4096": {
+      "us": 10.465,
+      "ok": true,
+      "err": "0.000977",
+      "rounds": 2
+     },
+     "fused_add_rms_norm_f16_t4096_h4096": {
+      "us": 570.027,
+      "ok": true,
+      "err": "0.000977",
+      "rounds": 2
+     },
+     "fused_add_rms_norm_bf16_t16_h4096": {
+      "us": 2.719,
+      "ok": true,
+      "err": "0.00781",
+      "rounds": 2
+     },
+     "fused_add_rms_norm_bf16_t4096_h4096": {
+      "us": 570.027,
+      "ok": true,
+      "err": "0.00781",
+      "rounds": 2
+     },
+     "qk_norm_bf16_t16_h32x128": {
+      "us": 2.668,
+      "ok": true,
+      "err": "0.00781",
+      "rounds": 2
+     },
+     "qk_norm_bf16_t2048_h32x128": {
+      "us": 54.471,
+      "ok": true,
+      "err": "0.00781",
+      "rounds": 2
+     }
+    },
+    "rc": [
+     0,
+     0
+    ],
+    "status": "ok",
+    "output": "LLMK case=rms_norm_f16_t1_h4096 us=2.452 err=0.000973 ok=1\nLLMK case=rms_norm_f16_t16_h4096 us=2.509 err=0.000977 ok=1\nLLMK case=rms_norm_f16_t512_h4096 us=7.234 err=0.000977 ok=1\nLLMK case=rms_norm_f16_t4096_h4096 us=264.923 err=0.000977 ok=1\nLLMK case=rms_norm_bf16_t1_h4096 us=2.463 err=0.00776 ok=1\nLLMK case=rms_norm_bf16_t512_h4096 us=7.209 err=0.00781 ok=1\nLLMK case=fused_add_rms_norm_f16_t1_h4096 us=2.842 err=0.000976 ok=1\nLLMK case=fused_add_rms_norm_f16_t16_h4096 us=2.826 err=0.000976 ok=1\nLLMK case=fused_add_rms_norm_f16_t512_h4096 us=10.465 err=0.000977 ok=1\nLLMK case=fused_add_rms_norm_f16_t4096_h4096 us=570.027 err=0.000977 ok=1\nLLMK case=fused_add_rms_norm_bf16_t16_h4096 us=2.719 err=0.00781 ok=1\nLLMK case=fused_add_rms_norm_bf16_t4096_h4096 us=570.027 err=0.00781 ok=1\nLLMK case=qk_norm_bf16_t16_h32x128 us=2.668 err=0.00781 ok=1\nLLMK case=qk_norm_bf16_t2048_h32x128 us=54.500 err=0.00781 ok=1\nLLMK_DONE fails=0\n"
+   },
+   "cu2sycl": {
+    "built": true,
+    "cases": {
+     "rms_norm_f16_t1_h4096": {
+      "us": 2.97,
+      "ok": true,
+      "err": "0.000973",
+      "rounds": 2
+     },
+     "rms_norm_f16_t16_h4096": {
+      "us": 3.057,
+      "ok": true,
+      "err": "0.000977",
+      "rounds": 2
+     },
+     "rms_norm_f16_t512_h4096": {
+      "us": 12.611,
+      "ok": true,
+      "err": "0.000977",
+      "rounds": 2
+     },
+     "rms_norm_f16_t4096_h4096": {
+      "us": 277.067,
+      "ok": true,
+      "err": "0.000977",
+      "rounds": 2
+     },
+     "rms_norm_bf16_t1_h4096": {
+      "us": 3.077,
+      "ok": true,
+      "err": "0.00776",
+      "rounds": 2
+     },
+     "rms_norm_bf16_t512_h4096": {
+      "us": 12.727,
+      "ok": true,
+      "err": "0.00781",
+      "rounds": 2
+     },
+     "fused_add_rms_norm_f16_t1_h4096": {
+      "us": 3.932,
+      "ok": true,
+      "err": "0.000976",
+      "rounds": 2
+     },
+     "fused_add_rms_norm_f16_t16_h4096": {
+      "us": 3.825,
+      "ok": true,
+      "err": "0.000976",
+      "rounds": 2
+     },
+     "fused_add_rms_norm_f16_t512_h4096": {
+      "us": 16.237,
+      "ok": true,
+      "err": "0.000977",
+      "rounds": 2
+     },
+     "fused_add_rms_norm_f16_t4096_h4096": {
+      "us": 564.229,
+      "ok": true,
+      "err": "0.000977",
+      "rounds": 2
+     },
+     "fused_add_rms_norm_bf16_t16_h4096": {
+      "us": 3.835,
+      "ok": true,
+      "err": "0.00781",
+      "rounds": 2
+     },
+     "fused_add_rms_norm_bf16_t4096_h4096": {
+      "us": 562.175,
+      "ok": true,
+      "err": "0.00781",
+      "rounds": 2
+     },
+     "qk_norm_bf16_t16_h32x128": {
+      "us": 3.17,
+      "ok": true,
+      "err": "0.00781",
+      "rounds": 2
+     },
+     "qk_norm_bf16_t2048_h32x128": {
+      "us": 94.153,
+      "ok": true,
+      "err": "0.00781",
+      "rounds": 2
+     }
+    },
+    "rc": [
+     0,
+     0
+    ],
+    "status": "ok",
+    "output": "LLMK case=rms_norm_f16_t1_h4096 us=3.005 err=0.000973 ok=1\nLLMK case=rms_norm_f16_t16_h4096 us=3.062 err=0.000977 ok=1\nLLMK case=rms_norm_f16_t512_h4096 us=12.627 err=0.000977 ok=1\nLLMK case=rms_norm_f16_t4096_h4096 us=277.067 err=0.000977 ok=1\nLLMK case=rms_norm_bf16_t1_h4096 us=3.205 err=0.00776 ok=1\nLLMK case=rms_norm_bf16_t512_h4096 us=12.734 err=0.00781 ok=1\nLLMK case=fused_add_rms_norm_f16_t1_h4096 us=4.060 err=0.000976 ok=1\nLLMK case=fused_add_rms_norm_f16_t16_h4096 us=3.825 err=0.000976 ok=1\nLLMK case=fused_add_rms_norm_f16_t512_h4096 us=16.237 err=0.000977 ok=1\nLLMK case=fused_add_rms_norm_f16_t4096_h4096 us=564.229 err=0.000977 ok=1\nLLMK case=fused_add_rms_norm_bf16_t16_h4096 us=4.014 err=0.00781 ok=1\nLLMK case=fused_add_rms_norm_bf16_t4096_h4096 us=562.175 err=0.00781 ok=1\nLLMK case=qk_norm_bf16_t16_h32x128 us=3.215 err=0.00781 ok=1\nLLMK case=qk_norm_bf16_t2048_h32x128 us=94.153 err=0.00781 ok=1\nLLMK_DONE fails=0\n"
+   }
+  }
+ ]
+}

@@ -1,0 +1,146 @@
+{
+ "vllm": {
+  "url": "https://github.com/vllm-project/vllm",
+  "commit": "444a9f5b39ea25e9b1e864cb4802589d518994a5",
+  "date": "2026-11-17",
+  "license": "Apache-2.0"
+ },
+ "vllm-0.10.2": {
+  "url": "https://github.com/vllm-project/vllm (tag v0.10.2)",
+  "commit": "01efc7ef781391e744ed08c3292817a773d654e6",
+  "date": "2025-10-07",
+  "license": "Apache-2.0"
+ },
+ "pytorch": {
+  "url": "https://github.com/pytorch/pytorch (torch/headeronly only)",
+  "commit": "653ca8997b2516d3fbcadd0e7f99c654998ee573",
+  "date": "2026-11-17",
+  "license": "BSD-3-Clause"
+ },
+ "marlin": {
+  "url": "https://github.com/IST-DASLab/marlin",
+  "commit": "1f25790bdd49fba53106164a24666dade68d7c90",
+  "date": "2024-09-04",
+  "license": "Apache-2.0"
+ },
+ "bitsandbytes": {
+  "url": "https://github.com/bitsandbytes-foundation/bitsandbytes",
+  "commit": "a616886cacf86701514f0cb1d6be760f967481c0",
+  "date": "2026-10-27",
+  "license": "MIT"
+ },
+ "exllamav2": {
+  "url": "https://github.com/turboderp-org/exllamav2",
+  "commit": "7dc12af3a81f34ac3f27cd7602ed539b638933ca",
+  "date": "2026-03-04",
+  "license": "MIT"
+ },
+ "flash-attention": {
+  "url": "https://github.com/Dao-AILab/flash-attention",
+  "commit": "90995bc437509e82313dc364f92b4ea68ef30fee",
+  "date": "2026-11-16",
+  "license": "BSD-3-Clause"
+ },
+ "flashinfer": {
+  "url": "https://github.com/flashinfer-ai/flashinfer",
+  "commit": "f50ab181f2804b470a94e6d5ef083d1ab9d16341",
+  "date": "2026-11-16",
+  "license": "Apache-2.0"
+ },
+ "llm-awq": {
+  "url": "https://github.com/mit-han-lab/llm-awq",
+  "commit": "d6e797a42b9ef7778de8ee2352116e0f48a78d61",
+  "date": "2025-07-17",
+  "license": "MIT"
+ },
+ "apex": {
+  "url": "https://github.com/NVIDIA/apex",
+  "commit": "575968bc1f9127ccd61003a681472a83af4ff1a1",
+  "date": "2026-09-28",
+  "license": "BSD-3-Clause"
+ },
+ "causal-conv1d": {
+  "url": "https://github.com/Dao-AILab/causal-conv1d",
+  "commit": "cd81f0413cad2fc1e6f17e785ac39f59aae690cd",
+  "date": "2026-08-20",
+  "license": "BSD-3-Clause"
+ },
+ "mamba": {
+  "url": "https://github.com/state-spaces/mamba",
+  "commit": "e9594ce1c732d97440f0332fdc43170a2294dbfa",
+  "date": "2026-07-23",
+  "license": "Apache-2.0"
+ },
+ "llm.c": {
+  "url": "https://github.com/karpathy/llm.c",
+  "commit": "f1e2ace651495b74ae22d45d1723443fd00ecd3a",
+  "date": "2025-05-10",
+  "license": "MIT"
+ },
+ "cutlass": {
+  "url": "https://github.com/NVIDIA/cutlass",
+  "commit": "b2f249acd20392beeb16f5e5a31f4f1a4e38b3bd",
+  "date": "2026-11-06",
+  "license": "BSD-3-Clause"
+ },
+ "TensorRT-LLM": {
+  "url": "https://github.com/NVIDIA/TensorRT-LLM",
+  "commit": "3705333da21ba7bef9c33768d856a9a35c9a312f",
+  "date": "2026-11-16",
+  "license": "Apache-2.0"
+ },
+ "FasterTransformer": {
+  "url": "https://github.com/NVIDIA/FasterTransformer",
+  "commit": "df4a7534860137e060e18d2ebf019906120ea204",
+  "date": "2023-10-19",
+  "license": "Apache-2.0"
+ },
+ "xformers": {
+  "url": "https://github.com/facebookresearch/xformers",
+  "commit": "eedaeaf50ac5ae9e30f0b995e8f6d215ea719ac7",
+  "date": "2026-11-13",
+  "license": "BSD-3-Clause"
+ },
+ "sglang": {
+  "url": "https://github.com/sgl-project/sglang",
+  "commit": "d08d15985b731db38824d7297b37cf1265e030b1",
+  "date": "2026-11-16",
+  "license": "Apache-2.0"
+ },
+ "AutoGPTQ": {
+  "url": "https://github.com/AutoGPTQ/AutoGPTQ",
+  "commit": "9f7d37072917ab3a7545835f23e808294a542153",
+  "date": "2025-04-11",
+  "license": "MIT"
+ },
+ "Megatron-LM": {
+  "url": "https://github.com/NVIDIA/Megatron-LM",
+  "commit": "e6e222b00226c09998432590e3cb76641f90561b",
+  "date": "2026-11-16",
+  "license": "BSD-3-Clause (NVIDIA)"
+ },
+ "DeepGEMM": {
+  "url": "https://github.com/deepseek-ai/DeepGEMM",
+  "commit": "5081f8513af57e61696de4f4f04b0e707ffb503e",
+  "date": "2026-10-20",
+  "license": "MIT"
+ },
+ "ThunderKittens": {
+  "url": "https://github.com/HazyResearch/ThunderKittens",
+  "commit": "67845f5fa48d05343dbbc1ba1403f11061f08d2d",
+  "date": "2026-09-12",
+  "license": "MIT"
+ },
+ "Medusa": {
+  "url": "https://github.com/FasterDecoding/Medusa",
+  "commit": "e2a5d20c048a9b0a4092e6933c34313687422518",
+  "date": "2024-04-18",
+  "license": "Apache-2.0"
+ },
+ "EAGLE": {
+  "url": "https://github.com/SafeAILab/EAGLE",
+  "commit": "cb7e0841fe0c206c6ed74a197ad5e2a1f13f5a2b",
+  "date": "2026-02-19",
+  "license": "Apache-2.0"
+ }
+}

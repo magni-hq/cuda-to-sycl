@@ -1,0 +1,15 @@
+{
+ "sources": [
+  {"repo": "flashinfer", "glob": [
+   "include/flashinfer/norm.cuh", "include/flashinfer/pos_enc.cuh", "include/flashinfer/sampling.cuh",
+   "include/flashinfer/trtllm/common/cudaTypeUtils.cuh", "include/flashinfer/trtllm/common/cudaBf16Fallbacks.cuh",
+   "include/flashinfer/trtllm/common/cudaBf16Wrapper.h", "include/flashinfer/trtllm/common/cudaFp8Utils.h",
+   "include/flashinfer/trtllm/common/cudaUtils.h", "include/flashinfer/trtllm/common/reduceKernelUtils.cuh",
+   "include/flashinfer/topk.cuh", "include/flashinfer/topk_common.cuh", "include/flashinfer/allocator.h",
+   "include/flashinfer/exception.h", "include/flashinfer/fastdiv.cuh", "include/flashinfer/layout.cuh",
+   "include/flashinfer/math.cuh", "include/flashinfer/page.cuh", "include/flashinfer/utils.cuh",
+   "include/flashinfer/vec_dtypes.cuh"]}
+ ],
+ "includes": [".", "flashinfer/include"],
+ "nvcc_flags": ["--expt-relaxed-constexpr", "--expt-extended-lambda"]
+}
