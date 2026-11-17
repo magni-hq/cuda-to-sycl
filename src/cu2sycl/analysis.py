@@ -44,6 +44,7 @@ class Options:
     inline: bool = True              # always_inline for non-recursive __device__ functions (nvcc-like)
     fmad: bool = True                # FMA contraction like nvcc --fmad=true
     cuda_arch: int = 800             # __CUDA_ARCH__ of device code (see translate.arch_prologue)
+    fast_math: bool = False          # nvcc -use_fast_math: expf/powf/... -> fast intrinsics
 
 
 @dataclass
@@ -271,7 +272,8 @@ class Project:
             if prev == "::" and global_scope(f, p) and f.t(p + 1) == "(" and s in self.device_names:
                 ff.calls.add(s)                       # '::helper(...)'
                 continue
-            if prev in (".", "->", "::") and f.t(p + 1) == "(" and self.member_only(s):
+            if f.t(p + 1) == "(" and (prev == "::" and self.member_only(s) or
+                                      prev in (".", "->") and self.has_member(s)):
                 ff.calls.add(s)                       # 'obj.member(...)', 'Alias::member(...)'
                 continue
             if prev in (".", "->", "::"):
@@ -782,6 +784,14 @@ class Project:
                         out.add(f.t(q))
             cache[key] = out
         return cache[key]
+
+    def has_member(self, name: str) -> bool:
+        """Some device definition of `name` is a class member function: a call
+        through an object ('t.store(...)') reaches a member, and implicit
+        parameters are given to every definition of a name, so it needs them
+        even when a free function of the same name exists."""
+        return name in self.device_names and \
+            any(d.in_class and d.is_device_code for d in self.funcs.get(name, []))
 
     def member_only(self, name: str) -> bool:
         """Every device definition of `name` is a class member function, so a

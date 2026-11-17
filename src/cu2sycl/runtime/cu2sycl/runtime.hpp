@@ -22,6 +22,16 @@
 #pragma once
 
 #include <sycl/sycl.hpp>
+#include "ptx.hpp"
+// DPC++ leaves SYCL_EXTERNAL undefined under -fno-sycl-rdc (no cross-TU device
+// calls); the libdevice (__nv_*) declarations here only need device linkage
+#ifndef SYCL_EXTERNAL
+#ifdef __SYCL_DEVICE_ONLY__
+#define SYCL_EXTERNAL __attribute__((sycl_device))
+#else
+#define SYCL_EXTERNAL
+#endif
+#endif
 #if __has_include(<sycl/ext/oneapi/experimental/cuda/builtins.hpp>)
 #include <sycl/ext/oneapi/experimental/cuda/builtins.hpp>
 #endif
@@ -187,14 +197,17 @@ inline sycl::queue &legacy(sycl::queue &dq) {
 inline sycl::queue &stream(sycl::queue *s) {
   if (!s) return legacy(default_queue());
   auto &dq = default_queue();
-  if (s != &dq && !dq.ext_oneapi_empty()) {
-    bool blocking;
-    {
-      std::lock_guard<std::mutex> g(detail::state::get().mu);
-      blocking = detail::is_blocking(s);
-    }
-    if (blocking && s->get_device() == dq.get_device()) s->ext_oneapi_submit_barrier({dq.ext_oneapi_submit_barrier()});
+  if (s == &dq) return *s;
+  bool blocking;
+  {
+    std::lock_guard<std::mutex> g(detail::state::get().mu);
+    blocking = detail::is_blocking(s);
   }
+  // ext_oneapi_empty() is a driver query (every native stream of the queue):
+  // only blocking streams need it, so a launch on a cudaStreamNonBlocking
+  // stream (ggml's) costs no extra driver calls
+  if (blocking && s->get_device() == dq.get_device() && !dq.ext_oneapi_empty())
+    s->ext_oneapi_submit_barrier({dq.ext_oneapi_submit_barrier()});
   return *s;
 }
 
@@ -1805,13 +1818,16 @@ inline unsigned int ballot(sycl::sub_group sg, bool p) {
 // exactly CUDA warps.  The interface mirrors sycl::nd_item<D>.
 template <int D>
 struct warp_item {
-  sycl::nd_item<1> it;
+  sycl::nd_item<D> it;
   sycl::range<D> lr, gr;
   sycl::id<D> lid, grp;
-  warp_item(const sycl::nd_item<1> &i, const sycl::range<D> &local, const sycl::range<D> &groups)
+  /// i: an item of warp_nd_range(groups, local): the CUDA grid shape with the
+  /// block flattened into the last dimension, so block ids are hardware ids
+  /// and only the thread id is decomposed
+  warp_item(const sycl::nd_item<D> &i, const sycl::range<D> &local, const sycl::range<D> &groups)
       : it(i), lr(local), gr(groups) {
     // 32-bit decomposition: 64-bit division is emulated on GPUs
-    unsigned a = (unsigned)i.get_local_linear_id();
+    unsigned a = (unsigned)i.get_local_id(D - 1);
     if (lr.size() == lr[D - 1]) {  // 1-D block (the common case): no division
       for (int d = 0; d < D - 1; ++d) lid[d] = 0;
       lid[D - 1] = a;
@@ -1821,33 +1837,45 @@ struct warp_item {
         a /= (unsigned)lr[d];
       }
     }
-    std::size_t b = i.get_group_linear_id();
-    if (b <= 0xffffffffu) {
-      unsigned b32 = (unsigned)b;
-      for (int d = D - 1; d >= 0; --d) {
-        grp[d] = b32 % (unsigned)gr[d];
-        b32 /= (unsigned)gr[d];
-      }
-    } else {
-      for (int d = D - 1; d >= 0; --d) {
-        grp[d] = b % gr[d];
-        b /= gr[d];
-      }
-    }
+    for (int d = 0; d < D; ++d) grp[d] = i.get_group(d);
   }
   std::size_t get_local_id(int d) const { return lid[d]; }
   sycl::id<D> get_local_id() const { return lid; }
   std::size_t get_group(int d) const { return grp[d]; }
-  sycl::group<1> get_group() const { return it.get_group(); }
+  sycl::group<D> get_group() const { return it.get_group(); }
   sycl::id<D> get_group_id() const { return grp; }
   std::size_t get_local_range(int d) const { return lr[d]; }
   sycl::range<D> get_local_range() const { return lr; }
   std::size_t get_group_range(int d) const { return gr[d]; }
   std::size_t get_global_id(int d) const { return grp[d] * lr[d] + lid[d]; }
   std::size_t get_global_range(int d) const { return gr[d] * lr[d]; }
+  sycl::range<D> get_global_range() const { return gr * lr; }
+  sycl::range<D> get_group_range() const { return gr; }
+  // linear ids in the CUDA shape (row-major, last dimension = x fastest)
+  std::size_t get_global_linear_id() const {
+    std::size_t r = 0;
+    for (int d = 0; d < D; ++d) r = r * get_global_range(d) + get_global_id(d);
+    return r;
+  }
+  std::size_t get_group_linear_id() const {
+    std::size_t r = 0;
+    for (int d = 0; d < D; ++d) r = r * gr[d] + grp[d];
+    return r;
+  }
   std::size_t get_local_linear_id() const { return it.get_local_linear_id(); }
   sycl::sub_group get_sub_group() const { return it.get_sub_group(); }
 };
+
+/// nd_range for warp_item kernels: CUDA's grid of `groups` blocks, each block
+/// of `local` threads flattened into the last (fastest) dimension
+template <int D>
+inline sycl::nd_range<D> warp_nd_range(const sycl::range<D> &groups, const sycl::range<D> &local) {
+  sycl::range<D> g = groups, l = groups;
+  for (int d = 0; d < D; ++d) l[d] = 1;
+  l[D - 1] = local.size();
+  g[D - 1] *= local.size();
+  return sycl::nd_range<D>(g, l);
+}
 
 // --- cooperative groups (thread_block / thread_block_tile) ------------------
 namespace cg {
@@ -2114,29 +2142,50 @@ CU2SYCL_SIMD_ALL(4, 8, 0xff)
 #undef CU2SYCL_SIMD_ALL
 #undef CU2SYCL_SIMD
 
-// __dp4a / __dp2a_lo / __dp2a_hi: byte (and halfword) dot products with accumulate
+// __cvta_generic_to_shared: see ptx.hpp (cu2sycl::cvta_generic_to_shared).
+
+// __dp4a / __dp2a_lo / __dp2a_hi: byte (and halfword) dot products with accumulate.
+// On NVPTX (sm_61+) they are the dp4a/dp2a instructions; elsewhere a byte loop.
 inline int dp4a(int a, int b, int c) {
+#if CU2SYCL_PTX_DP4A
+  return ptx::dp4a(a, b, c);
+#endif
   for (int i = 0; i < 4; ++i) c += detail::simd_lane<8, true>((unsigned int)a, i) * detail::simd_lane<8, true>((unsigned int)b, i);
   return c;
 }
 inline unsigned int dp4a(unsigned int a, unsigned int b, unsigned int c) {
+#if CU2SYCL_PTX_DP4A
+  return ptx::dp4a(a, b, c);
+#endif
   for (int i = 0; i < 4; ++i)
     c += (unsigned int)(detail::simd_lane<8, false>(a, i) * detail::simd_lane<8, false>(b, i));
   return c;
 }
-inline int dp2a_lo(int a, int b, int c) {   // a: two 16-bit lanes, b: low two bytes
+inline int dp2a_lo(int a, int b, int c) {
+#if CU2SYCL_PTX_DP4A
+  return ptx::dp2a_lo(a, b, c);
+#endif   // a: two 16-bit lanes, b: low two bytes
   for (int i = 0; i < 2; ++i) c += detail::simd_lane<16, true>((unsigned int)a, i) * detail::simd_lane<8, true>((unsigned int)b, i);
   return c;
 }
-inline int dp2a_hi(int a, int b, int c) {   // a: two 16-bit lanes, b: high two bytes
+inline int dp2a_hi(int a, int b, int c) {
+#if CU2SYCL_PTX_DP4A
+  return ptx::dp2a_hi(a, b, c);
+#endif   // a: two 16-bit lanes, b: high two bytes
   for (int i = 0; i < 2; ++i) c += detail::simd_lane<16, true>((unsigned int)a, i) * detail::simd_lane<8, true>((unsigned int)b, i + 2);
   return c;
 }
 inline unsigned int dp2a_lo(unsigned int a, unsigned int b, unsigned int c) {
+#if CU2SYCL_PTX_DP4A
+  return ptx::dp2a_lo(a, b, c);
+#endif
   for (int i = 0; i < 2; ++i) c += (unsigned int)(detail::simd_lane<16, false>(a, i) * detail::simd_lane<8, false>(b, i));
   return c;
 }
 inline unsigned int dp2a_hi(unsigned int a, unsigned int b, unsigned int c) {
+#if CU2SYCL_PTX_DP4A
+  return ptx::dp2a_hi(a, b, c);
+#endif
   for (int i = 0; i < 2; ++i) c += (unsigned int)(detail::simd_lane<16, false>(a, i) * detail::simd_lane<8, false>(b, i + 2));
   return c;
 }

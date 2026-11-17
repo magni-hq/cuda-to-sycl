@@ -11,6 +11,16 @@
 #include <limits>
 #include <type_traits>
 
+// DPC++ leaves SYCL_EXTERNAL undefined under -fno-sycl-rdc (no cross-TU device
+// calls).  The __nv_* libdevice declarations below only need device linkage.
+#ifndef SYCL_EXTERNAL
+#ifdef __SYCL_DEVICE_ONLY__
+#define SYCL_EXTERNAL __attribute__((sycl_device))
+#else
+#define SYCL_EXTERNAL
+#endif
+#endif
+
 namespace cu2sycl {
 namespace nvd {
 enum mode { rn, rz, ru, rd };

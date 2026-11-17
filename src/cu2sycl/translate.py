@@ -22,7 +22,7 @@ NVMATH = {**_NVMATH, **DEVICE_FUNCS}
 from .tables import unsupported_lib  # noqa: E402
 from .internal_names import name_anonymous_shared, rename_internal, reserve_names  # noqa: E402
 from .tables import (ATOMIC_SCOPES, ATOMICS, COMPONENT, CUDA_INCLUDES, DEFAULT_STREAMS, FENCES,
-                     INDEX_BUILTINS, INTRINSICS, LEGACY_SHUFFLES, NOOP_APIS, NV_ATOMICS, SHUFFLES, STATUS_APIS,
+                     FAST_MATH, INDEX_BUILTINS, INTRINSICS, LEGACY_SHUFFLES, NOOP_APIS, NV_ATOMICS, SHUFFLES, STATUS_APIS,
                      PDL_DEVICE_NOOPS, TYPE_MAP, shim_header)
 
 # APIs with no SYCL counterpart that are only reached on paths ggml-style code
@@ -382,7 +382,9 @@ class FileTranslator:
                 else:
                     rw.replace(p, c + 1, "")
                     self._eat_space_after(c)
-            elif s in ("__forceinline__", "__inline__"):
+            elif s == "__forceinline__":
+                rw.replace(p, p + 1, f"{ALWAYS_INLINE} inline")
+            elif s == "__inline__":
                 rw.replace(p, p + 1, "inline")
             else:
                 rw.replace(p, p + 1, "")
@@ -398,9 +400,15 @@ class FileTranslator:
         not recursive, not __noinline__, not SYCL_EXTERNAL across files."""
         if fn.is_kernel or "__device__" not in fn.qual_names or "__noinline__" in fn.qual_names:
             return False
-        if fn.name in getattr(self.proj, "externals", ()) or not self.f.is_ident(fn.name_p):
+        # operator() included: ggml_cuda_unroll<N>{}(lambda) out of line keeps
+        # the lambda's by-reference captures (tile arrays, the item) in memory
+        if fn.name in getattr(self.proj, "externals", ()) or not (
+                self.f.is_ident(fn.name_p) or self.f.t(fn.name_p) == "operator"):
             return False
-        return not self._recursive(fn)
+        # by name, unroll<n>::operator() calling unroll<n - 1>{}(...) looks
+        # recursive; it is a different instantiation (and LLVM leaves a truly
+        # recursive call alone), so templates and members are not vetoed
+        return not self._recursive(fn) or bool(fn.tparams) or fn.in_class
 
     def _calls_itself(self, fn: Function) -> bool:
         """A direct call to itself: its name with its own argument count, and no
@@ -1172,7 +1180,8 @@ class FileTranslator:
                 (f.t(p - 1) == "::" and qualifier(f, p) and
                  any(d.qualname.endswith(f"{qualifier(f, p)}::{s}") for d in proj.funcs.get(s, [])))
                 or (global_scope(f, p) and s in proj.device_names)
-                or (f.t(p - 1) in (".", "->", "::") and proj.member_only(s))):
+                or (f.t(p - 1) == "::" and proj.member_only(s))
+                or (f.t(p - 1) in (".", "->") and proj.has_member(s))):
             # 'ns::helper(...)', '::helper(...)', 'obj.member(...)', 'Alias::member(...)'
             cp = call_parts(f, p)
             if cp and ctx.fn is not None and proj.implicit_of(s):
@@ -1279,6 +1288,12 @@ class FileTranslator:
         if s in FENCES:
             rw.replace(p, rp + 1, FENCES[s])
             return rp + 1
+        if self.opts.fast_math and s in FAST_MATH and f.t(p - 1) not in (".", "->") and \
+                (f.t(p - 1) != "::" or f.t(p - 2) == "std"):
+            # nvcc -use_fast_math: these become their intrinsic versions
+            if f.t(p - 1) == "::":
+                rw.replace(p - 2, p, "")
+            s = FAST_MATH[s]
         if s in NVMATH and not s.startswith("__") and (s in proj.device_names or s in proj.user_macros):
             pass                                  # the program's own 'j0' / 'normcdf'
         elif s in NVMATH and f.t(p - 1) != "::" and len(args) == NVMATH[s].count("{") - NVMATH[s].count("{{"):
@@ -2138,7 +2153,7 @@ class FileTranslator:
                 if linear:
                     hoist.append(f"const sycl::range<{D}> groups_ = {rg};")
                     hoist.append(f"const sycl::range<{D}> wg_ = {rb_};")
-                    nd = "sycl::nd_range<1>(groups_.size() * wg_.size(), wg_.size())"
+                    nd = "cu2sycl::warp_nd_range(groups_, wg_)"
                 else:
                     nd = f"sycl::nd_range<{D}>({rg} * {rb_}, {rb_})"
             # --- shared memory ------------------------------------------
@@ -2231,6 +2246,11 @@ class FileTranslator:
             if ln.targs is not None:
                 callee += "<" + ", ".join(t.strip() for t in ln.targs) + ">"
             attr = f" [[sycl::reqd_sub_group_size({sg})]]" if sg else ""
+            if kdef is not None and _all_pointer_params_restrict(kdef):
+                # CUDA promises the pointers do not alias; captured into the
+                # lambda they lose __restrict__, and with it read-only
+                # (ld.global.nc) loads and free scheduling around stores
+                attr += " [[intel::kernel_args_restrict]]"
             call = f"{callee}({', '.join(kargs)});"
             for j in reversed(range(len(packs))):
                 call = f"std::apply([&](auto... p{j}_) {{ {call} }}, pk{j}_);"
@@ -2247,7 +2267,7 @@ class FileTranslator:
                     lines.append(f"{ind2}cgh.parallel_for(")
                 lines.append(f"{inner}{nd},")
                 if linear:
-                    lines.append(f"{inner}[=](sycl::nd_item<1> it_){attr} {{")
+                    lines.append(f"{inner}[=](sycl::nd_item<{D}> it_){attr} {{")
                     lines.append(f"{inner}    const cu2sycl::warp_item<{D}> {lam_item}(it_, wg_, groups_);")
                 else:
                     lines.append(f"{inner}[=](sycl::nd_item<{D}> {lam_item}){attr} {{")
@@ -2258,7 +2278,7 @@ class FileTranslator:
                 lines = [f"cu2sycl::launch({q}," if self.opts.eventless else f"{q}.parallel_for("]
                 lines.append(f"{ind2}{nd},")
                 if linear:
-                    lines.append(f"{ind2}[=](sycl::nd_item<1> it_){attr} {{")
+                    lines.append(f"{ind2}[=](sycl::nd_item<{D}> it_){attr} {{")
                     lines.append(f"{ind2}    const cu2sycl::warp_item<{D}> {lam_item}(it_, wg_, groups_);")
                 else:
                     lines.append(f"{ind2}[=](sycl::nd_item<{D}> {lam_item}){attr} {{")
@@ -2514,6 +2534,34 @@ def _arch_value_uses(full: str) -> tuple[str, bool]:
     return "\n".join(out), used
 
 
+ALWAYS_INLINE = "__attribute__((always_inline))"
+
+
+def _all_pointer_params_restrict(fn) -> bool:
+    """Every parameter of kernel `fn` that is a pointer is __restrict__, and
+    there is at least one; a parameter of template-parameter type (maybe a
+    pointer) makes the answer no."""
+    f = fn.file
+    tnames = {tp.name for tp in fn.tparams}
+    n_ptr = 0
+    for a, b in fn.param_ranges():
+        toks = [f.t(x) for x in range(a, b)]
+        depth = 0
+        ptr = False
+        for t in toks:
+            if t in ("<", "(", "["):
+                depth += 1
+            elif t in (">", ")", "]"):
+                depth -= 1
+            elif t == "*" and depth == 0:
+                ptr = True
+        if ptr:
+            if not {"__restrict__", "__restrict", "restrict"} & set(toks):
+                return False
+            n_ptr += 1
+        elif any(t in tnames for t in toks[:2]) and "&" not in toks:
+            return False
+    return n_ptr > 0
 STRAY_QUALS = {"__host__", "__device__", "__global__", "__forceinline__", "__inline__", "__noinline__",
                "__align__", "__launch_bounds__", "__cluster_dims__", "__maxnreg__"}
 

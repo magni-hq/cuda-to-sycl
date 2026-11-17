@@ -44,7 +44,7 @@ image = (
 app = modal.App("cu2sycl-ggml", image=image)
 
 HERE = pathlib.Path(__file__).resolve().parent
-WORK = HERE / "_work"
+WORK = pathlib.Path(os.environ["CU2SYCL_GGML_WORK"]).resolve() if os.environ.get("CU2SYCL_GGML_WORK") else HERE / "_work"
 KERNEL_OUT = {"rms_norm": "f32", "softmax": "f32", "rope": "f32", "dequant_q4_0": "f32", "quantize_q8_1": "q8_1"}
 
 
@@ -430,8 +430,9 @@ def _parse_build_log(text: str) -> dict:
             "errors_by_file": dict(per_file.most_common(80)), "link_errors": link_errors}
 
 
-@app.function(image=build_image, cpu=16.0, memory=32768, timeout=3600, volumes={VOL: vol})
-def build_translated(tgz: bytes, targets: list[str], extra_defines: list[str], variant: str = "cu2sycl") -> dict:
+@app.function(image=build_image, cpu=32.0, memory=65536, timeout=7200, volumes={VOL: vol})
+def build_translated(tgz: bytes, targets: list[str], extra_defines: list[str], variant: str = "cu2sycl",
+                     sycl_flags: str = "") -> dict:
     """DPC++ build of the translated ggml-cuda (and the probe) against the
     host build's libggml-base.so; ninja -k 0 so every failing TU is reported."""
     import shutil
@@ -451,11 +452,11 @@ def build_translated(tgz: bytes, targets: list[str], extra_defines: list[str], v
                    "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_CXX_COMPILER=clang++",
                    f"-DCU2SYCL_OUT={work}/out", f"-DLLAMA_SRC={work}/llama", f"-DCU2SYCL_STUBS={work}/stubs",
                    f"-DGGML_BASE_LIB={VOL}/host/bin/libggml-base.so", f"-DSYCL_ARCH=sm_{SM}",
-                   "-DSYCL_EXTRA_FLAGS=-ferror-limit=0 -w", "-DGGML_CUDA_DEFINES=" + ";".join(defines)], log=log)
+                   "-DSYCL_EXTRA_FLAGS=-ferror-limit=0 -w " + sycl_flags, "-DGGML_CUDA_DEFINES=" + ";".join(defines)], log=log)
     res = {"cmake_rc": rc, "cmake_log": out[-3000:], "defines": defines, "targets": {}}
     if rc == 0:
         for t in targets:
-            rc, out = _sh(["ninja", "-C", str(bld), "-k", "0", "-j16", t], log=log, timeout=3000)
+            rc, out = _sh(["ninja", "-C", str(bld), "-k", "0", "-j32", t], log=log, timeout=6600)
             r = {"rc": rc, **_parse_build_log(out), "log_tail": out[-3000:]}
             so = bld / f"lib{t}.so"
             if rc == 0 and so.exists():
@@ -586,14 +587,15 @@ def build_host():
 
 @app.local_entrypoint()
 def build_cu2sycl(targets: str = "ggml-cu2sycl-probe,ggml-cuda", defines: str = "", tag: str = "",
-                  variant: str = "cu2sycl"):
+                  variant: str = "cu2sycl", sycl_flags: str = ""):
     """defines: extra -D's for the translated TUs, comma separated (e.g. CUDART_VERSION=12000).
     variant: the Volume directory backends/<variant> the module is staged in."""
     llama = pathlib.Path(os.environ.get("LLAMA_CPP", "../llamacpp-src/llama.cpp"))
     items = [(WORK / "ggml-sycl-out", "out"), (WORK / "stubs", "stubs"), (HERE / "backend", "backend"),
              (llama / "ggml/include", "llama/ggml/include")]
     items += [(p, f"llama/ggml/src/{p.name}") for p in (llama / "ggml/src").glob("*.h")]
-    res = build_translated.remote(_tar(items), targets.split(","), [d for d in defines.split(",") if d], variant)
+    res = build_translated.remote(_tar(items), targets.split(","), [d for d in defines.split(",") if d], variant,
+                                 sycl_flags)
     (WORK / f"backend_cu2sycl{'_' + tag if tag else ''}.json").write_text(json.dumps(res, indent=1),
                                                                         encoding="utf-8")
     print(f"cmake rc={res['cmake_rc']} objects={res.get('n_objects')} in {res['seconds']} s")
@@ -776,7 +778,7 @@ def diag_cmd(cmd: str, variant: str = "cu2sycl", env: str = ""):
 
 
 @app.function(gpu=GPU, cpu=8.0, memory=16384, timeout=1800)
-def gpu_programs_run(src_tgz: bytes, names: list[str]) -> dict:
+def gpu_programs_run(src_tgz: bytes, names: list[str], flags: str = "") -> dict:
     import subprocess
     import tempfile
     from concurrent.futures import ThreadPoolExecutor
@@ -785,7 +787,7 @@ def gpu_programs_run(src_tgz: bytes, names: list[str]) -> dict:
     _untar(src_tgz, work)
 
     def build(n):
-        r = subprocess.run(["bash", "-c", f"clang++ {SYCL_CUDA} -O2 -std=c++17 -I{n}/include -o {n}.bin "
+        r = subprocess.run(["bash", "-c", f"clang++ {SYCL_CUDA} {flags} -O2 -std=c++17 -I{n}/include -o {n}.bin "
                                           f"{n}/{n}.cpp"], cwd=work, capture_output=True, timeout=1200)
         return n, r.returncode, (r.stdout + r.stderr).decode(errors="replace")[-3000:]
 
@@ -796,8 +798,16 @@ def gpu_programs_run(src_tgz: bytes, names: list[str]) -> dict:
         if rc:
             res[n] = {"build_rc": rc, "log": log}
             continue
-        r = subprocess.run([str(work / f"{n}.bin")], cwd=work, capture_output=True, timeout=600)
-        res[n] = {"build_rc": 0, "rc": r.returncode, "out": (r.stdout + r.stderr).decode(errors="replace")[-2000:]}
+        img = work / f"img_{n}"
+        img.mkdir()
+        r = subprocess.run([str(work / f"{n}.bin")], cwd=img, capture_output=True, timeout=600,
+                           env={**os.environ, "SYCL_DUMP_IMAGES": "1"})
+        sass = subprocess.run("for f in *.bin; do cuobjdump -sass $f; done", shell=True, cwd=img,
+                              capture_output=True, text=True).stdout
+        res[n] = {"build_rc": 0, "rc": r.returncode, "out": (r.stdout + r.stderr).decode(errors="replace")[-2000:],
+                  "ldg": sass.count("LDG.E"), "ldg_constant": sass.count("CONSTANT"),
+                  "mufu": sass.count("MUFU"), "ftz": sass.count(".FTZ"), "ffma": sass.count("FFMA"),
+                  "sass_lines": sass.count("/*0")}
     return res
 
 
@@ -817,9 +827,24 @@ def gpu_programs(names: str = "fp16_half2_ops,fp16_basic,warp_grid3d_block1d,war
     res = gpu_programs_run.remote(_tar(items), names.split(","))
     for n, r in res.items():
         ok = r.get("rc") == 0 and "OK" in r.get("out", "")
-        print(f"{n:24s} {'OK' if ok else 'FAIL'}  build_rc={r['build_rc']} rc={r.get('rc')}")
+        print(f"{n:24s} {'OK' if ok else 'FAIL'}  build_rc={r['build_rc']} rc={r.get('rc')} "
+              f"LDG={r.get('ldg')} LDG.CONSTANT={r.get('ldg_constant')}")
         if not ok:
             print(r.get("log") or r.get("out"))
+
+
+@app.local_entrypoint()
+def gpu_sycl(dirs: str, flags: str = ""):
+    """Build and run already-translated programs: each dir holds <name>.cpp
+    (plus include/), e.g. hand-edited A/B variants of a translation."""
+    items = [(pathlib.Path(d), pathlib.Path(d).name) for d in dirs.split(",")]
+    res = gpu_programs_run.remote(_tar(items), [n for _, n in items], flags)
+    for n, r in res.items():
+        print(f"{n:24s} build_rc={r['build_rc']} rc={r.get('rc')} LDG={r.get('ldg')} "
+              f"LDG.CONSTANT={r.get('ldg_constant')} MUFU={r.get('mufu')} FTZ={r.get('ftz')} "
+              f"FFMA={r.get('ffma')} SASS={r.get('sass_lines')}  {r.get('out', '').strip()[-200:]}")
+        if r["build_rc"]:
+            print(r["log"])
 
 
 # ---------------------------------------------------------------------------

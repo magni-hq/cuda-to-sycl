@@ -1,58 +1,962 @@
 {
- "llama_cpp_commit": "c7518dbec59281c430ca5278ab4e60eadbc88b13",
- "gpu": "NVIDIA L4, 610.57.04",
+ "gpu": "NVIDIA L4, 620.70.06",
  "model": {
   "name": "qwen2.5-0.5b-instruct-q4_0.gguf",
   "url": "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/9217f5db79a29953eb74d5343926648285ec7e67/qwen2.5-0.5b-instruct-q4_0.gguf",
   "sha256": "7671c0c304e6ce5a7fc577bcb12aba01e2c155cc2efd29b2213c95b18edaf6ed"
  },
- "translated_backend": {
-  "test_backend_ops": {
-   "passed": 20485,
-   "total": 20485,
-   "fail": 0,
-   "unsupported": 7126,
-   "seconds": 209
-  },
-  "llama_bench": [
-   {
-    "n_prompt": 512,
-    "n_gen": 0,
-    "avg_ts": 3596.501395,
-    "stddev_ts": 36.303309,
-    "flash_attn": -1,
-    "backends": "CUDA",
-    "gpu_info": "NVIDIA L4",
-    "model_type": "qwen2 1B Q4_0",
-    "build_commit": "unknown"
-   },
-   {
-    "n_prompt": 0,
-    "n_gen": 128,
-    "avg_ts": 320.390953,
-    "stddev_ts": 2.422269,
-    "flash_attn": -1,
-    "backends": "CUDA",
-    "gpu_info": "NVIDIA L4",
-    "model_type": "qwen2 1B Q4_0",
-    "build_commit": "unknown"
+ "ops": "",
+ "variants": {
+  "sm89h": {
+   "test_backend_ops": {
+    "rc": 0,
+    "seconds": 187,
+    "passed": 20539,
+    "total": 20539,
+    "backend_ok": true,
+    "ok": 20539,
+    "fail": 0,
+    "unsupported": 7072,
+    "per_op": {
+     "ABS": {
+      "ok": 12,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "ACC": {
+      "ok": 4,
+      "fail": 0,
+      "unsupported": 2,
+      "skipped": 0
+     },
+     "ADD": {
+      "ok": 167,
+      "fail": 0,
+      "unsupported": 6,
+      "skipped": 0
+     },
+     "ADD_ADD": {
+      "ok": 12,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "ADD_GELU_MUL": {
+      "ok": 1,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "ADD_ID": {
+      "ok": 36,
+      "fail": 0,
+      "unsupported": 36,
+      "skipped": 0
+     },
+     "ADD_RMS_NORM": {
+      "ok": 25,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "ADD_SIGMOID_MUL": {
+      "ok": 10,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "ADD_SILU_MUL": {
+      "ok": 10,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "ADD_SOFTPLUS_MUL": {
+      "ok": 10,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "ARANGE": {
+      "ok": 10,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "ARGMAX": {
+      "ok": 7,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "ARGSORT": {
+      "ok": 98,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "CEIL": {
+      "ok": 18,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "CLAMP": {
+      "ok": 8,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "COL2IM_1D": {
+      "ok": 33,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "CONCAT": {
+      "ok": 221,
+      "fail": 0,
+      "unsupported": 15,
+      "skipped": 0
+     },
+     "CONT": {
+      "ok": 91,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "CONV_1D_DW": {
+      "ok": 9,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "CONV_2D": {
+      "ok": 2006,
+      "fail": 0,
+      "unsupported": 1138,
+      "skipped": 0
+     },
+     "CONV_2D_DW": {
+      "ok": 8,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "CONV_3D": {
+      "ok": 292,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "CONV_TRANSPOSE_1D": {
+      "ok": 116,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "CONV_TRANSPOSE_2D": {
+      "ok": 8,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "COS": {
+      "ok": 6,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "COUNT_EQUAL": {
+      "ok": 4,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "CPY": {
+      "ok": 285,
+      "fail": 0,
+      "unsupported": 357,
+      "skipped": 0
+     },
+     "CROSS_ENTROPY_LOSS": {
+      "ok": 2,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "CROSS_ENTROPY_LOSS_BACK": {
+      "ok": 2,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "CUMSUM": {
+      "ok": 15,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "DIAG": {
+      "ok": 3,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "DIV": {
+      "ok": 142,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "DSV4_HC_COMB": {
+      "ok": 11,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "DSV4_HC_POST": {
+      "ok": 11,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "DSV4_HC_PRE": {
+      "ok": 18,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "DUP": {
+      "ok": 10,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "ELU": {
+      "ok": 12,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "EXP": {
+      "ok": 12,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "EXPM1": {
+      "ok": 12,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "FILL": {
+      "ok": 7,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "FLASH_ATTN_EXT": {
+      "ok": 4426,
+      "fail": 0,
+      "unsupported": 1345,
+      "skipped": 0
+     },
+     "FLOOR": {
+      "ok": 18,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "GATED_DELTA_NET": {
+      "ok": 43,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "GATED_DELTA_NET_CACHE_FUSION": {
+      "ok": 5,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "GATED_LINEAR_ATTN": {
+      "ok": 4,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "GEGLU": {
+      "ok": 36,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "GEGLU_ERF": {
+      "ok": 36,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "GEGLU_QUICK": {
+      "ok": 36,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "GELU": {
+      "ok": 12,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "GELU_ERF": {
+      "ok": 12,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "GELU_MUL": {
+      "ok": 39,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "GELU_QUICK": {
+      "ok": 12,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "GET_ROWS": {
+      "ok": 227,
+      "fail": 0,
+      "unsupported": 24,
+      "skipped": 0
+     },
+     "GET_ROWS_BACK": {
+      "ok": 4,
+      "fail": 0,
+      "unsupported": 58,
+      "skipped": 0
+     },
+     "GROUP_NORM": {
+      "ok": 3,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "GROUP_NORM_MUL_ADD": {
+      "ok": 2,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "HARDSIGMOID": {
+      "ok": 12,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "HARDSWISH": {
+      "ok": 12,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "IM2COL": {
+      "ok": 113,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "IM2COL_3D": {
+      "ok": 1027,
+      "fail": 0,
+      "unsupported": 1024,
+      "skipped": 0
+     },
+     "L2_NORM": {
+      "ok": 21,
+      "fail": 0,
+      "unsupported": 10,
+      "skipped": 0
+     },
+     "L2_NORM_BATCH": {
+      "ok": 30,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "LEAKY_RELU": {
+      "ok": 7,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "LIGHTNING_INDEXER": {
+      "ok": 192,
+      "fail": 0,
+      "unsupported": 18,
+      "skipped": 0
+     },
+     "LOG": {
+      "ok": 6,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "MEAN": {
+      "ok": 17,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "MOE_REDUCE": {
+      "ok": 6,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "MUL": {
+      "ok": 143,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "MUL_MAT": {
+      "ok": 2688,
+      "fail": 0,
+      "unsupported": 521,
+      "skipped": 0
+     },
+     "MUL_MAT_ADD": {
+      "ok": 168,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "MUL_MAT_FUSION": {
+      "ok": 1601,
+      "fail": 0,
+      "unsupported": 168,
+      "skipped": 0
+     },
+     "MUL_MAT_FUSION_W4A8": {
+      "ok": 6,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "MUL_MAT_HADAMARD": {
+      "ok": 32,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "MUL_MAT_ID": {
+      "ok": 1042,
+      "fail": 0,
+      "unsupported": 193,
+      "skipped": 0
+     },
+     "MUL_MAT_ID_FUSION": {
+      "ok": 13,
+      "fail": 0,
+      "unsupported": 1,
+      "skipped": 0
+     },
+     "MUL_MAT_ID_SHARED": {
+      "ok": 12,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "MUL_MAT_ID_W4A4": {
+      "ok": 3,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "MUL_MAT_ID_W4A8": {
+      "ok": 3,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "MUL_MAT_PREC_SRC1_BF16": {
+      "ok": 6,
+      "fail": 0,
+      "unsupported": 12,
+      "skipped": 0
+     },
+     "MUL_MAT_PREC_SRC1_BF16_SRC0": {
+      "ok": 6,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "MUL_MAT_PREC_SRC1_F32": {
+      "ok": 0,
+      "fail": 0,
+      "unsupported": 12,
+      "skipped": 0
+     },
+     "MUL_MAT_W4A4": {
+      "ok": 3,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "MUL_MAT_W4A8": {
+      "ok": 5,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "NEG": {
+      "ok": 12,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "NORM": {
+      "ok": 51,
+      "fail": 0,
+      "unsupported": 10,
+      "skipped": 0
+     },
+     "NORM_MUL_ADD": {
+      "ok": 20,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "NORM_SCALE": {
+      "ok": 10,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "OPT_STEP_ADAMW": {
+      "ok": 1,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "OPT_STEP_SGD": {
+      "ok": 1,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "OUT_PROD": {
+      "ok": 71,
+      "fail": 0,
+      "unsupported": 1472,
+      "skipped": 0
+     },
+     "PAD": {
+      "ok": 37,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "PAD_REFLECT_1D": {
+      "ok": 7,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "POOL_1D": {
+      "ok": 216,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "POOL_2D": {
+      "ok": 144,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "REGLU": {
+      "ok": 36,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "RELU": {
+      "ok": 12,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "RELU_MUL": {
+      "ok": 39,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "RELU_SQR": {
+      "ok": 4,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "REPEAT": {
+      "ok": 12,
+      "fail": 0,
+      "unsupported": 6,
+      "skipped": 0
+     },
+     "REPEAT_BACK": {
+      "ok": 10,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "RMS_NORM": {
+      "ok": 121,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "RMS_NORM_BACK": {
+      "ok": 10,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "RMS_NORM_MUL_ADD": {
+      "ok": 113,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "RMS_NORM_MUL_ROPE": {
+      "ok": 281,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "RMS_NORM_SCALE": {
+      "ok": 10,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "ROLL": {
+      "ok": 2,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "ROPE": {
+      "ok": 490,
+      "fail": 0,
+      "unsupported": 20,
+      "skipped": 0
+     },
+     "ROPE_BACK": {
+      "ok": 424,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "ROPE_SET_ROWS": {
+      "ok": 77,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "ROUND": {
+      "ok": 18,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "RWKV_WKV6": {
+      "ok": 4,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "RWKV_WKV7": {
+      "ok": 5,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "SCALE": {
+      "ok": 11,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "SET": {
+      "ok": 12,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "SET_ROWS": {
+      "ok": 179,
+      "fail": 0,
+      "unsupported": 588,
+      "skipped": 0
+     },
+     "SGN": {
+      "ok": 12,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "SIGMOID": {
+      "ok": 12,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "SIGMOID_MUL": {
+      "ok": 39,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "SILU": {
+      "ok": 12,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "SILU_BACK": {
+      "ok": 1,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "SILU_MUL": {
+      "ok": 39,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "SIN": {
+      "ok": 6,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "SNAKE_FUSE": {
+      "ok": 24,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "SOFTCAP": {
+      "ok": 1,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "SOFTPLUS": {
+      "ok": 12,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "SOFTPLUS_MUL": {
+      "ok": 39,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "SOFT_MAX": {
+      "ok": 214,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "SOFT_MAX_BACK": {
+      "ok": 24,
+      "fail": 0,
+      "unsupported": 24,
+      "skipped": 0
+     },
+     "SOLVE_TRI": {
+      "ok": 26,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "SQR": {
+      "ok": 6,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "SQRT": {
+      "ok": 6,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "SSM_CONV": {
+      "ok": 60,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "SSM_CONV_BIAS_SILU": {
+      "ok": 120,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "SSM_SCAN": {
+      "ok": 17,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "SSM_SCAN_CACHE_FUSION": {
+      "ok": 9,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "SSM_SCAN_ROLLBACK": {
+      "ok": 2,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "STEP": {
+      "ok": 12,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "SUB": {
+      "ok": 142,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "SUM": {
+      "ok": 10,
+      "fail": 0,
+      "unsupported": 2,
+      "skipped": 0
+     },
+     "SUM_ROWS": {
+      "ok": 11,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "SWIGLU": {
+      "ok": 36,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "SWIGLU_CLAMP": {
+      "ok": 8,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "SWIGLU_OAI": {
+      "ok": 8,
+      "fail": 0,
+      "unsupported": 8,
+      "skipped": 0
+     },
+     "TANH": {
+      "ok": 12,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "TIMESTEP_EMBEDDING": {
+      "ok": 4,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "TOPK_MOE": {
+      "ok": 692,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "TOPK_QSA": {
+      "ok": 4,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "TOP_K": {
+      "ok": 534,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "TOP_K_MASK": {
+      "ok": 38,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "TRI": {
+      "ok": 8,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "TRUNC": {
+      "ok": 18,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "UPSCALE": {
+      "ok": 24,
+      "fail": 0,
+      "unsupported": 0,
+      "skipped": 0
+     },
+     "XIELU": {
+      "ok": 4,
+      "fail": 0,
+      "unsupported": 2,
+      "skipped": 0
+     }
+    },
+    "fails": [],
+    "head": "Testing 2 devices\n\nBackend 1/2: CUDA0\n  Device description: NVIDIA L4\n  Device memory: 22614 MB (22421 MB free)\n\n  GELU(type=f32,ne_a=[128,2,2,2],v=0): \u001b[1;32mOK\u001b[0m\n  ABS(type=f16,ne_a=[128,2,2,2],v=0): \u001b[1;32mOK\u001b[0m\n  GELU(type=f32,ne_a=[5,7,11,13],v=0): \u001b[1;32mOK\u001b[0m\n  GELU_QUICK(type=f32,ne_a=[128,2,2,2],v=0): \u001b[1;32mOK\u001b[0m\n  GELU_QUICK(type=f32,ne_a=[5,7,11,13],v=0): \u001b[1;32mOK\u001b[0m\n  GELU_ERF(type=bf16,ne_a=[128,2,2,2],v=0): \u001b[1;32mOK\u001b[0m\n  SILU(type=f32,ne_a=[128,2,2,2],v=0): \u001b[1;32mOK\u001b[0m\n  GEGLU_QUICK(type=f32,ne_a=[128,2,2,2],v=1,swapped=1): \u001b[1;32mOK\u001b[0m\n  SILU(type=f32,ne_a=[5,7,11,13],v=0): \u001b[1;32mOK\u001b[0m\n  HARDSWISH(type=f32,ne_a=[128,2,2,2],v=0): \u001b[1;32mOK\u001b[0m\n  GEGLU_QUICK(type=f32,ne_a=[5,7,11,13],v=1,swapped=1): \u001b[1;32mOK\u001b[0m\n  HARDSWISH(type=f32,ne_a=[5,7,11,13],v=0): \u001b[1;32mOK\u001b[0m\n  GEGLU_QUICK(type=f32,ne_a=[128,2,2,2],v=1,split): \u001b[1;32mOK\u001b[0m\n  HARDSIGMOID(type=f32,ne_a=[128,2,2,2],v=0): \u001b[1;32mOK\u001b[0m\n  HARDSIGMOID(type=f32,ne_a=[5,7,11,13],v=0): \u001b[1;32mOK\u001b[0m\n  ABS(type=f16,ne_a=[5,7,11,13],v=0): \u001b[1;32mOK\u001b[0m\n  GEGLU_QUICK(type=f32,ne_a=[5,7,11,13],v=1,split): \u001b[1;32mOK\u001b[0m\n  EXP(type=f32,ne_a=[128,2,2,2],v=0): \u001b[1;32mOK\u001b[0m\n  GELU_ERF(type=bf16,ne_a=[5,7,11,13],v=0): \u001b[1;32mOK\u001b[0m\n  SILU_MUL(type=f16,ne=[128,2,2,2],swap=1,layout=halves,tail=): \u001b[1;32mOK\u001b[0m\n  EXP(type=f32,ne_a=[5,7,11,13],v=0): \u001b[1;32mOK\u001b[0m\n  SWIGLU(type=f16,ne_a=[128,2,2,2],v=0,split): \u001b[1;32mOK\u001b[0m\n  SIGMOID_MUL(type=bf16,ne=[128,2,2,2],swap=1,layout=packed,tail=): \u001b[1;32mOK\u001b[0m\n  EX",
+    "tail": ",logit_softcap=0.000000,prec=f32,type_K=f16,type_V=f16,permute=[0,1,2,3],kv_view=1,v_is_view_of_k=0,n_kv_max=0,q_head_padding=0,mask_heads=1): \u001b[1;32mOK\u001b[0m\n  FLASH_ATTN_EXT(hsk=256,hsv=256,nh=4,nr23=[4,1],kv=4096,nb=512,mask=1,sinks=0,max_bias=0.000000,logit_softcap=0.000000,prec=f32,type_K=f16,type_V=f16,permute=[0,1,2,3],kv_view=1,v_is_view_of_k=0,n_kv_max=0,q_head_padding=0,mask_heads=1): \u001b[1;32mOK\u001b[0m\n  FLASH_ATTN_EXT(hsk=256,hsv=256,nh=2,nr23=[12,1],kv=4096,nb=512,mask=1,sinks=0,max_bias=0.000000,logit_softcap=0.000000,prec=f32,type_K=f16,type_V=f16,permute=[0,1,2,3],kv_view=1,v_is_view_of_k=0,n_kv_max=0,q_head_padding=0,mask_heads=1): \u001b[1;32mOK\u001b[0m\n  FLASH_ATTN_EXT(hsk=64,hsv=64,nh=4,nr23=[1,1],kv=512,nb=75,mask=1,sinks=0,max_bias=0.000000,logit_softcap=0.000000,prec=f32,type_K=q8_0,type_V=q8_0,permute=[0,2,1,3],kv_view=0,v_is_view_of_k=0,n_kv_max=0,q_head_padding=0,mask_heads=1): \u001b[1;32mOK\u001b[0m\n  20539/20539 tests passed\n  Backend CUDA0: \u001b[1;32mOK\u001b[0m\nBackend 2/2: CPU\n  Skipping\n2/2 backends passed\n\u001b[1;32mOK\u001b[0m\nggml_cuda_init: found 1 CUDA devices (Total VRAM: 22614 MiB):\n  Device 0: NVIDIA L4, compute capability 8.9, VMM: no, VRAM: 22614 MiB\nload_backend: loaded CUDA backend from /tmp/run/be-sm89h/libggml-cuda.so\nload_backend: loaded CPU backend from /tmp/run/bin/libggml-cpu.so\nggml_cuda_flash_attn_ext_vec: no FlashAttention vector kernel compiled for K/V types q5_1-q5_1, converting K and V to f16 instead (slow). Add \"q5_1-q5_1\" to GGML_CUDA_FA_QUANTS to compile it.\n"
    }
-  ]
- },
- "cuda_baseline_same_session_earlier": {
-  "test_backend_ops_all_ops": {
-   "passed": 20539,
-   "total": 20539,
-   "unsupported": 7072
-  },
-  "llama_bench": {
-   "pp512": 32044.5,
-   "tg128": 374.3
   }
  },
- "perplexity_wikitext2_40x512": {
-  "cuda": "15.9190 +/- 0.46733",
-  "cu2sycl": "15.8756 +/- 0.46564"
- },
- "notes": "translated with --cuda-arch 720 (no tensor-core paths); built with -fsycl-id-queries-range=size_t"
+ "probe": {
+  "rc": 0,
+  "lines": [
+   "cu2sycl-probe: OK device='NVIDIA L4' backend=cuda sub_group=32 (expect 32) ggml_type_name(q4_0)=q4_0",
+   "load_backend: loaded CU2SYCL-PROBE backend from /vol/backends/probe/libggml-cu2sycl-probe.so"
+  ],
+  "tbo": {
+   "passed": 167,
+   "total": 167,
+   "backend_ok": true,
+   "ok": 167,
+   "fail": 0,
+   "unsupported": 6,
+   "fails": []
+  }
+ }
 }

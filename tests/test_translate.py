@@ -437,6 +437,35 @@ def test_dynamic_shared_without_size_warns():
     assert "DYN-SMEM-SIZE" in t.codes
 
 
+def test_alias_defined_only_for_old_cuda_is_not_expanded():
+    # ggml vendors/cuda.h: the compat aliases exist only before CUDA 11.2
+    t = T("#if CUDART_VERSION < 11020\n#define cublasComputeType_t cudaDataType_t\n#endif\n"
+          "#define gpuMemcpy cudaMemcpy\n"
+          "struct S { static const cublasComputeType_t ct; };\n"
+          "void f(void *d, const void *s) { gpuMemcpy(d, s, 4, cudaMemcpyDeviceToDevice); }\n")
+    assert "static const cublasComputeType_t ct;" in t.text
+    assert "gpuMemcpy(" not in t.text.split("cudaMemcpyDeviceToDevice")[0].split("void f")[1]
+    # vendors/musa.h renames the same CUDA name unconditionally (only included for MUSA builds)
+    res, _ = translate_sources({
+        "musa.h": "#pragma once\n#define cublasComputeType_t cudaDataType_t\n#define CUBLAS_COMPUTE_32F CUDA_R_32F\n",
+        "k.cu": "#include <cublas_v2.h>\nstruct S { static inline const cublasComputeType_t ct = CUBLAS_COMPUTE_32F; };\n",
+    }, Options())
+    k = next(r.text for r in res if r.path.name == "k.cu")
+    assert "const cublasComputeType_t ct = CUBLAS_COMPUTE_32F;" in k
+
+
+def test_use_fast_math_maps_float_math_to_intrinsics():
+    src = ("__global__ void k(float *y, double *d) {\n"
+           "  y[0] = expf(y[1]) + powf(y[2], 0.5f) + std::sqrt(y[3]) + sqrtf(y[4]) + logf(y[5]);\n"
+           "  d[0] = exp(d[1]); }\n")
+    fast = translate_sources({"k.cu": src}, Options(fast_math=True))[0][0].text
+    assert "sycl::native::exp(y[1])" in fast and "sycl::native::powr(y[2], 0.5f)" in fast
+    assert "sycl::native::sqrt(y[4])" in fast and "sycl::native::log(y[5])" in fast
+    assert "std::sqrt(y[3])" in fast and "exp(d[1])" in fast        # double / overloaded: unchanged
+    plain = translate_sources({"k.cu": src}, Options())[0][0].text
+    assert "sycl::exp(y[1])" in plain and "native" not in plain
+
+
 def test_shared_kernel_launched_from_other_tu_uses_group_local():
     res, diags = translate_sources({
         "k.cu": "__global__ void k(float *o) { __shared__ float t[8]; t[0] = 1; o[0] = t[0]; }\n",
@@ -1345,6 +1374,53 @@ def test_simd_word_intrinsics():
     assert "__v" not in t.text and "__trap" not in t.text
 
 
+def test_kernel_args_restrict_when_all_pointers_are_restrict():
+    t = T("__global__ void a(const float * __restrict__ x, float * __restrict__ y, int n) { y[n] = x[n]; }\n"
+          "__global__ void b(const float * __restrict__ x, float *y, int n) { y[n] = x[n]; }\n"
+          "template <typename T> __global__ void c(T x, float * __restrict__ y) { y[0] = x[0]; }\n"
+          "void h(float *x, float *y) { a<<<1, 32>>>(x, y, 1); b<<<1, 32>>>(x, y, 1); c<<<1, 32>>>(x, y); }\n")
+    lams = [ln for ln in t.text.splitlines() if "[=](" in ln]
+    assert len(lams) == 3
+    assert "kernel_args_restrict" in lams[0]
+    assert "kernel_args_restrict" not in lams[1] and "kernel_args_restrict" not in lams[2]
+
+
+def test_higher_order_device_helper_is_always_inline():
+    # ggml common.cuh ggml_cuda_unroll: a plain __device__ member template that
+    # calls the lambda it is given
+    t = T("template <int n> struct unroll {\n"
+          "  template <typename Func, typename... Args>\n"
+          "  __device__ void operator()(const Func & f, Args... args) const {\n"
+          "    f(n - 1, args...); unroll<n - 1>{}(f, args...); }\n};\n"
+          "template <> struct unroll<1> {\n"
+          "  template <typename Func, typename... Args>\n"
+          "  __device__ void operator()(const Func & f, Args... args) const { f(0, args...); }\n};\n"
+          "template <typename T> __device__ T twice(T x) { return x + x; }\n"
+          "__global__ void k(float *y) { float a[4];\n"
+          "  unroll<4>{}([&](int i) { a[i] = y[i]; }); y[threadIdx.x] = twice(a[0]); }\n")
+    # name-recursive (unroll<n> calls unroll<n - 1>) but a template member: still inlined
+    assert t.text.count("__attribute__((always_inline)) void operator()") == 2
+
+
+def test_forceinline_is_always_inline():
+    # nvcc always inlines __forceinline__; without the attribute DPC++ may keep
+    # ggml's big MMQ helpers out of line and their tile arrays on the stack
+    t = T("static __device__ __forceinline__ int f(int x) { return x + 1; }\n"
+          "__device__ inline __forceinline__ int g(int x) { return f(x); }\n"
+          "__device__ __inline__ int h(int x) { return g(x); }\n"
+          "__global__ void k(int *y) { y[0] = h(y[1]); }\n")
+    assert "static __attribute__((always_inline)) inline int f(int x)" in t.text
+    assert "__attribute__((always_inline)) inline int g(int x)" in t.text
+    assert "__forceinline__" not in t.text and "__inline__" not in t.text
+
+
+def test_cvta_generic_to_shared():
+    t = T("__global__ void k(unsigned *o) {\n  __shared__ int s[32];\n"
+          "  o[0] = (unsigned) __cvta_generic_to_shared(s + 1);\n}\n")
+    assert "cu2sycl::cvta_generic_to_shared(s + 1)" in t.text
+    assert "__cvta" not in t.text
+
+
 def test_error_string_by_name_and_driver_basics():
     t = T("#define CHECK_GEN(e, ok, fn) do { if ((e) != (ok)) puts(fn(e)); } while (0)\n"
           "#define CHECK(e) CHECK_GEN(e, cudaSuccess, cudaGetErrorString)\n"
@@ -1374,6 +1450,29 @@ def test_implicit_item_through_member_calls():
           "__global__ void k(int *y) { tile<8> t; y[threadIdx.x] = use(t); }\n")
     assert "t.get_i(0, item) + tile_C::get_i(1, item) + T::get_i(2, item)" in t.text
     assert "use(t, item)" in t.text
+
+
+def test_member_call_named_like_a_free_function_gets_item():
+    # ggml gated-delta-net-mma.cu: a free store(m, x, r, c) reads threadIdx, so
+    # every 'store' takes the item, including matrix::store called as m.store()
+    # (also from a local lambda)
+    t = T("struct matrix { float v[64];\n"
+          "  __device__ void store(int r, float x) { v[r] = x; } };\n"
+          "__device__ void store(matrix &m, float x) { m.v[threadIdx.x] = x; }\n"
+          "__global__ void k(float *y) { matrix m; store(m, y[0]);\n"
+          "  auto f = [&]() { m.store(1, y[1]); }; f(); y[2] = m.v[0]; }\n")
+    assert "m.store(1, y[1], item)" in t.text
+    assert "store(m, y[0], item)" in t.text
+
+
+def test_hash_space_pragma_unroll_is_kept_single():
+    # ggml conv2d.cu writes '#    pragma unroll'; no second pragma is added
+    t = T("__global__ void k(float *y) { float a[4];\n"
+          "  for (int i = 0; i < 4; ++i) a[i] = y[i];\n"
+          "#    pragma unroll\n"
+          "  for (int i = 0; i < 4; ++i) y[i] = a[i] * 2;\n}\n")
+    assert t.text.count("#pragma unroll") == 1
+    assert t.text.count("pragma unroll") == 2
 
 
 def test_shared_with_attribute_is_hoisted():
