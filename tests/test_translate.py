@@ -856,6 +856,15 @@ def test_launch_global_variable_arg_is_hoisted():
     assert "auto n_arg = g_n;" in t.text and "k(n_arg" in t.text
 
 
+def test_launch_constant_macro_args_stay_literal():
+    # constant macros reach the kernel as literals (foldable), other names are hoisted
+    t = T("#define MOD 17\n#define TWO_MOD (2 * MOD + 1u)\n#define CALL f()\nint f();\nint g_n = 4;\n"
+          "__global__ void k(int a, unsigned b, int c, int d) { }\n"
+          "void h() { k<<<1, 1>>>(MOD, TWO_MOD, CALL, g_n); }\n")
+    assert "k(MOD, TWO_MOD, c_arg, d_arg" in t.text
+    assert "auto c_arg = CALL;" in t.text and "auto d_arg = g_n;" in t.text
+
+
 def test_launch_config_with_call_hoisted_for_multi_dim():
     t = T("__global__ void k(int *o) { o[threadIdx.y] = 0; }\nint f();\nvoid h(int *o) { k<<<dim3(f(), 2), dim3(8, 8)>>>(o); }\n")
     assert "const dim3 grid_(f(), 2);" in t.text

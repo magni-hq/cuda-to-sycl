@@ -1776,7 +1776,10 @@ class FileTranslator:
             if k in (K.NUMBER, K.STRING, K.CHAR):
                 return False
             if f.is_ident(a):
-                return f.t(a) not in locals_ and f.t(a) not in ("true", "false", "nullptr")
+                # an object-like macro for a constant ('#define M 17') stays in the
+                # kernel call, where DPC++ can fold it as nvcc folds a literal argument
+                return f.t(a) not in locals_ and f.t(a) not in ("true", "false", "nullptr") \
+                    and f.t(a) not in self.proj.const_macros
         if f.t(b - 1) == "...":
             return False  # pack expansion: cannot be bound to one variable
         for x in range(a, b):
@@ -2075,6 +2078,7 @@ def translate_sources(sources: dict[str, str], opts: Options | None = None,
     _device_allocs(proj)
     _device_setters(proj)
     _int_consts(proj, sources)
+    proj.const_macros = _const_macros(sources)
     _device_copyable(proj)
     _kernel_ptrs(proj)
     _ref_params(proj, sources)
@@ -2160,6 +2164,55 @@ def _int_consts(proj: Project, sources: dict[str, str]) -> None:
             name, val = (m.group(1), m.group(2)) if m.group(1) else (m.group(3), m.group(4))
             out[name] = int(val)
     proj.int_consts = out
+
+
+_CONST_TOKEN = re.compile(r"\s*(?:0[xX][0-9a-fA-F]+[uUlL]*|(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?[uUlLfF]*"
+                          r"|'(?:[^'\\]|\\.)+'|[-+*/%()<>&|^~!?:]|<<|>>|[A-Za-z_]\w*)")
+
+
+def _const_macros(sources: dict[str, str]) -> set[str]:
+    """Object-like macros whose every definition is a constant expression of
+    literals, operators, arithmetic type names and other such macros."""
+    from .macros import DEFINE
+    defs: dict[str, list[str | None]] = {}
+    for t in sources.values():
+        for m in DEFINE.finditer(t):
+            body = None if m.group(2) is not None else re.sub(r"/\*.*?\*/|//.*", "", m.group(3)).strip()
+            defs.setdefault(m.group(1), []).append(body)
+    types = {"int", "unsigned", "signed", "long", "short", "char", "float", "double", "bool", "size_t"}
+
+    def idents(body: str) -> set[str] | None:
+        out, pos = set(), 0
+        while pos < len(body):
+            m = _CONST_TOKEN.match(body, pos)
+            if not m or m.end() == pos:
+                return None if body[pos:].strip() else out
+            tok = m.group(0).strip()
+            if tok and (tok[0].isalpha() or tok[0] == "_"):
+                out.add(tok)
+            pos = m.end()
+        return out
+
+    deps: dict[str, set[str]] = {}
+    for name, bodies in defs.items():
+        need: set[str] = set()
+        for b in bodies:
+            ids = idents(b) if b else None
+            if ids is None:
+                need = None
+                break
+            need |= ids - types
+        if need is not None:
+            deps[name] = need
+    ok = set(deps)
+    changed = True
+    while changed:
+        changed = False
+        for name in list(ok):
+            if not deps[name] <= ok:
+                ok.discard(name)
+                changed = True
+    return ok
 
 
 def _device_allocs(proj: Project) -> None:

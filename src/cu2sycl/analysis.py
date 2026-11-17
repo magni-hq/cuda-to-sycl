@@ -153,6 +153,7 @@ class Project:
         self.kernel_ptrs: dict[str, list[str]] = {}
         self.device_copyable: set[str] = set()
         self.int_consts: dict[str, int] = {}
+        self.const_macros: set[str] = set()      # object-like macros for constant expressions
         self.ptr_kernels: set[str] = set()
         self.uses_streams = True
         self.funcs: dict[str, list[Function]] = {}
