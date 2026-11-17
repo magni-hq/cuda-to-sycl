@@ -544,6 +544,16 @@ class FileTranslator:
         fq = getattr(ctx.fn, "qualname", "") or ""
         return g.name if fq.startswith(q) else f"{q}{g.name}"
 
+    def _param_type(self, fn, i: int) -> str | None:
+        """The type of parameter i when it is a single name ('T v' -> 'T')."""
+        params = fn.param_ranges()
+        if i >= len(params):
+            return None
+        f = fn.file
+        a, b = params[i]
+        toks = [f.t(x) for x in range(a, b) if f.t(x) not in ("const", "volatile", "&")]
+        return toks[0] if len(toks) == 2 and f.is_ident(a) else None
+
     def _nonconst_syms(self) -> set[str]:
         cache = getattr(self.proj, "_nonconst_syms_cache", None)
         if cache is None:
@@ -2013,6 +2023,10 @@ class FileTranslator:
                     # large by-value structs are slow kernel arguments in DPC++: pass a
                     # device copy instead (small ones pass through unchanged)
                     nm = arg_name(i)
+                    ptype = self._param_type(kdef, i) if kdef else None
+                    if ptype in tmap:
+                        # 'scale<float><<<..>>>(d, n, 1.5)': the parameter is a float
+                        txt = f"static_cast<{tmap[ptype]}>({txt})"
                     hoist.append(f"auto {nm} = cu2sycl::stage({q}, {txt});")
                     kargs.append(f"cu2sycl::unstage({nm})")
                 elif self._needs_hoist(a, b2, locals_):
@@ -2448,6 +2462,7 @@ def translate_sources(sources: dict[str, str], opts: Options | None = None,
     _device_setters(proj)
     _int_consts(proj, sources)
     proj.const_macros = _const_macros(sources)
+    proj.index_macros = _index_macros(sources)
     _device_copyable(proj)
     _kernel_ptrs(proj)
     _ref_params(proj, sources)
@@ -2582,6 +2597,31 @@ def _const_macros(sources: dict[str, str]) -> set[str]:
                 ok.discard(name)
                 changed = True
     return ok
+
+
+def _index_macros(sources: dict[str, str]) -> dict[str, int]:
+    """Macros whose expansion (transitively) uses threadIdx / blockIdx /
+    blockDim / gridDim: name -> number of dimensions they touch."""
+    from .macros import DEFINE
+    bodies: dict[str, str] = {}
+    for t in sources.values():
+        for m in DEFINE.finditer(t):
+            bodies[m.group(1)] = bodies.get(m.group(1), "") + " " + m.group(3)
+    direct: dict[str, int] = {}
+    pat = re.compile(r"\b(?:threadIdx|blockIdx|blockDim|gridDim)\s*\.\s*([xyz])\b")
+    for n, b in bodies.items():
+        comps = pat.findall(b)
+        if comps:
+            direct[n] = max(COMPONENT[c] + 1 for c in comps)
+    changed = True
+    while changed:
+        changed = False
+        for n, b in bodies.items():
+            d = max((direct[w] for w in re.findall(r"[A-Za-z_]\w*", b) if w in direct and w != n), default=0)
+            if d > direct.get(n, 0):
+                direct[n] = d
+                changed = True
+    return direct
 
 
 def _device_allocs(proj: Project) -> None:

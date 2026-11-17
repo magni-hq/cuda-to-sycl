@@ -157,6 +157,7 @@ class Project:
         self.device_copyable: set[str] = set()
         self.int_consts: dict[str, int] = {}
         self.const_macros: set[str] = set()      # object-like macros for constant expressions
+        self.index_macros: dict[str, int] = {}   # macros reaching threadIdx etc. -> dimensions used
         self.ptr_kernels: set[str] = set()
         self.uses_streams = True
         self.funcs: dict[str, list[Function]] = {}
@@ -277,6 +278,10 @@ class Project:
             if s in INDEX_BUILTINS and f.t(p + 1) == "." and f.t(p + 2) in COMPONENT:
                 ff.uses_item = True
                 ff.dims_used = max(ff.dims_used, COMPONENT[f.t(p + 2)] + 1)
+            elif s in self.index_macros:
+                # 'IDX(i)' -> 'base + lane' -> 'threadIdx.x': thread indices a macro level down
+                ff.uses_item = True
+                ff.dims_used = 3       # macro bodies are translated for a 3-D nd_item
             elif s in GROUP_FUNCS:
                 ff.uses_item = True
             elif s in CG_FUNCS:

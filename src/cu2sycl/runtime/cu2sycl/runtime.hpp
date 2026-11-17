@@ -396,6 +396,16 @@ inline device_prop device_properties(int dev = -1) {
   }
   p.l2CacheSize = (int)d.get_info<sycl::info::device::global_mem_cache_size>();
   p.maxThreadsPerMultiProcessor = p.maxThreadsPerBlock;
+  {
+    // per-SM limits of NVIDIA architectures (CUDA programming guide, compute
+    // capabilities table) where the device reports its compute capability
+    int ma = 0, mi = 0;
+    if (detail::nvidia_cc(d, ma, mi)) {
+      const int cc = ma * 10 + mi;
+      p.maxThreadsPerMultiProcessor = cc == 75 ? 1024 : (cc == 86 || cc == 87 || cc == 89) ? 1536 : 2048;
+      p.maxBlocksPerMultiProcessor = cc == 75 ? 16 : (cc == 86 || cc == 87) ? 16 : cc == 89 ? 24 : 32;
+    }
+  }
   p.concurrentKernels = 1;
   p.unifiedAddressing = 1;
   p.managedMemory = d.has(sycl::aspect::usm_shared_allocations);
@@ -408,7 +418,7 @@ inline device_prop device_properties(int dev = -1) {
   p.regsPerMultiprocessor = 65536;
   // cooperative (grid-synchronizing) launches are not translated
   p.cooperativeLaunch = 0;
-  p.maxBlocksPerMultiProcessor = 32;
+  if (!p.maxBlocksPerMultiProcessor) p.maxBlocksPerMultiProcessor = 32;
   const bool gpu = d.is_gpu();
   p.canUseHostPointerForRegisteredMem = !gpu || d.has(sycl::aspect::usm_system_allocations);
   p.pageableMemoryAccess = d.has(sycl::aspect::usm_system_allocations);
@@ -1277,6 +1287,17 @@ inline int mem_pool_get_attribute(cudaMemPool_t p, int attr, void *v) {
 
 // sqrtf / sqrt(float) / __fsqrt_rn: CUDA rounds to nearest (IEEE); DPC++
 // emits sqrt.approx.f32 for sycl::sqrt(float) on NVIDIA.
+#if defined(__SYCL_DEVICE_ONLY__) && defined(__NVPTX__)
+extern "C" SYCL_EXTERNAL float __nv_frsqrt_rn(float);
+#endif
+/// __frsqrt_rn: 1/sqrt(x) rounded to nearest (libdevice on NVIDIA)
+inline float frsqrt_rn(float x) {
+#if defined(__SYCL_DEVICE_ONLY__) && defined(__NVPTX__)
+  return __nv_frsqrt_rn(x);
+#else
+  return (float)(1.0 / sycl::sqrt((double)x));
+#endif
+}
 inline float sqrt_rn(float x) {
 #if defined(__SYCL_DEVICE_ONLY__) && defined(__NVPTX__)
   float r;

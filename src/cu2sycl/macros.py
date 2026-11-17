@@ -83,8 +83,29 @@ def aliases(sources: dict[str, str]) -> dict[str, Macro]:
 
 
 def _uses_intrinsics(body: str) -> bool:
+    """An expression macro around a device intrinsic ('#define LDG(a, n) __ldg(a + n)');
+    macros with statements or definitions are translated in place instead."""
     from .tables import INTRINSICS
+    if "{" in body or ";" in body:
+        return False
     return any(w in INTRINSICS for w in re.findall(r"\b__\w+", body))
+
+
+_ALL_DEFS: dict[str, list[tuple[bool, str]]] = {}
+_DECL_USES: set[str] = set()       # macros used as 'NAME(..) name(' (inside a declarator)
+
+
+def bounds_macros(macros: dict[str, Macro]) -> set[str]:
+    """'void LAUNCH_BOUNDS(128, 1) k(..)': function-like macros that are empty or
+    a __launch_bounds__ in every definition (a debug PRINT(..) that is printf
+    in another #if branch is not one)."""
+    out = set()
+    for n, m in macros.items():
+        defs = _ALL_DEFS.get(n, [(m.params is not None, m.body)])
+        if all(fl and (not b.strip() or re.fullmatch(r"__launch_bounds__\s*\(.*\)", b.strip(), re.S))
+               for fl, b in defs) and n in _DECL_USES:
+            out.add(n)
+    return out
 
 
 def to_expand(macros: dict[str, Macro]) -> set[str]:
@@ -92,10 +113,7 @@ def to_expand(macros: dict[str, Macro]) -> set[str]:
     # function-like macros around device intrinsics ('#define LDG(a, n) __ldg(a + n)'):
     # the intrinsic's translation depends on the use site
     sel |= {n for n, m in macros.items() if m.params is not None and _uses_intrinsics(m.body)}
-    # 'void LAUNCH_BOUNDS(128, 1) k(..)': a function-like macro between the return
-    # type and the kernel name, empty or a __launch_bounds__
-    sel |= {n for n, m in macros.items() if m.params is not None and
-            (not m.body.strip() or re.fullmatch(r"__launch_bounds__\s*\(.*\)", m.body.strip(), re.S))}
+    sel |= bounds_macros(macros)
     # 'blockIdx.c' where c is a macro parameter: the component is only known at the use
     sel |= {n for n, m in macros.items()
             if m.params and any(c in m.params for c in _COMPONENT.findall(m.body))}
@@ -210,6 +228,13 @@ def expand_project(sources: dict[str, str]) -> tuple[dict[str, str], set[str]]:
     """Expand launch/builtin macros at their use sites; drop their #defines.
     Returns (new sources, expanded macro names)."""
     macros = collect(sources)
+    _ALL_DEFS.clear()
+    for text in sources.values():
+        for m in DEFINE.finditer(text):
+            _ALL_DEFS.setdefault(m.group(1), []).append((m.group(2) is not None, re.sub(r"\\\r?\n", " ", m.group(3))))
+    _DECL_USES.clear()
+    for text in sources.values():
+        _DECL_USES.update(re.findall(r"\b([A-Za-z_]\w*)\s*\([^()]*\)\s*[A-Za-z_]\w*\s*\(", text))
     al = aliases(sources)
     macros.update(al)
     sel = to_expand(macros) | set(al)

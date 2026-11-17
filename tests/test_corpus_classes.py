@@ -285,3 +285,17 @@ def test_shared_alignas_and_nonconst_pointer_into_constant():
     code = code_only(t.text)
     assert "struct alignas(alignof(float4)) cu2sycl_aligned_s { float v[2][32]; };" in code
     assert "unsigned int (&c_Table)[2][4]" in code and "const float (&coef)[4]" in code
+
+
+def test_mi_rp_index_macros_and_staged_template_args():
+    t = T("__global__ void k(int *o) {\n#define base (blockIdx.x * blockDim.x)\n#define IDX(i) (base + threadIdx.x + (i))\n"
+          "  o[IDX(0)] = 2 * IDX(0);\n#undef IDX\n#undef base\n}\n"
+          "template <typename T> __global__ void scale(T *d, int n, T v) { d[threadIdx.x] *= v; }\n"
+          "void h(int *o, float *d) { k<<<2, 32>>>(o); scale<float><<<1, 32>>>(d, 32, 1.5); }\n")
+    code = code_only(t.text)
+    assert "void k(int *o, const sycl::nd_item<3>& item)" in code
+    assert "static_cast<float>(1.5)" in code or "scale<float>(d, 32, 1.5, item)" in code
+
+
+def test_frsqrt_rn_is_correctly_rounded():
+    assert "cu2sycl::frsqrt_rn(static_cast<float>(x[0]))" in T("__global__ void k(float *x) { x[1] = __frsqrt_rn(x[0]); }\n").text

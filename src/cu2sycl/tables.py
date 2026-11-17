@@ -230,7 +230,7 @@ INTRINSICS = {
     "__umul24": "cu2sycl::umul24({0}, {1})",
     "__mul24": "cu2sycl::mul24({0}, {1})",
     "__brevll": "cu2sycl::brevll({0})",
-    "__frsqrt_rn": "sycl::rsqrt({0})",
+    "__frsqrt_rn": "cu2sycl::frsqrt_rn(static_cast<float>({0}))",
     "__fsqrt_rn": "cu2sycl::sqrt_rn(static_cast<float>({0}))",
     "__dsqrt_rn": "sycl::sqrt({0})",
     "__frcp_rn": "(1.0f / ({0}))",
