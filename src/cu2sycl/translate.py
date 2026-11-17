@@ -386,6 +386,13 @@ class FileTranslator:
                                         f"inline void {fn.name}({orig}) {{}}")
         if not fn.is_device_code:
             return
+        # 'const cg::thread_block &cta' parameters: the runtime's thread_block is
+        # a template over the item's dimensionality
+        for x in range(fn.lparen + 1, fn.rparen):
+            if f.t(x) == "thread_block" and f.t(x - 1) == "::" and f.t(x + 1) != "<":
+                d = self.proj.dims.get(fn.name, 3)
+                lin = fn.name in self.proj.linear
+                rw.replace(x, x + 1, f"thread_block<{d}, cu2sycl::warp_item<{d}>>" if lin else f"thread_block<{d}>")
         imps = self.proj.implicit_of(fn.name)
         if not imps:
             return
@@ -894,8 +901,11 @@ class FileTranslator:
             rw.insert_before(p + 2, ctx.item)
             return p + 3
         if s in ("this_grid", "grid_group") and f.t(p - 1) == "::":
-            self.diags.warn(f, p, "COOP-GRID", f"cooperative_groups::{s} has no SYCL 2020 equivalent; "
-                            "grid-wide sync() traps at run time")
+            self.diags.warn(f, p, "COOP-GRID", f"cooperative_groups::{s}: thread_rank()/size() work, but "
+                            "grid-wide sync() has no SYCL 2020 equivalent and traps at run time")
+            if s == "this_grid" and f.t(p + 1) == "(" and f.t(p + 2) == ")":
+                rw.insert_before(p + 2, ctx.item)
+                return p + 3
             return p + 1
         if f.t(p + 1) == "(" and s in proj.implicits and (
                 (f.t(p - 1) == "::" and qualifier(f, p) and

@@ -1637,6 +1637,17 @@ namespace cg {
 /// cudaDevAttrCooperativeLaunch = 0 and cudaLaunchCooperativeKernel fails with
 /// cudaErrorNotSupported, so well-behaved callers never reach it.
 struct grid_group {
+  unsigned long long rank_ = 0, size_ = 0, block_ = 0, blocks_ = 0;
+  grid_group() = default;
+  template <class Item>
+  explicit grid_group(const Item &it)
+      : rank_(it.get_global_linear_id()), size_(it.get_global_range().size()),
+        block_(it.get_group_linear_id()), blocks_(it.get_group_range().size()) {}
+  unsigned long long thread_rank() const { return rank_; }
+  unsigned long long size() const { return size_; }
+  unsigned long long num_threads() const { return size_; }
+  unsigned long long block_rank() const { return block_; }
+  unsigned long long num_blocks() const { return blocks_; }
   void sync() const {
 #ifdef __SYCL_DEVICE_ONLY__
     __builtin_trap();
@@ -1647,6 +1658,8 @@ struct grid_group {
   bool is_valid() const { return false; }
 };
 inline grid_group this_grid() { return {}; }
+template <class Item>
+inline grid_group this_grid(const Item &it) { return grid_group(it); }
 
 template <int D, class Item = sycl::nd_item<D>>
 struct thread_block {
@@ -1701,6 +1714,29 @@ struct thread_block_tile {
     else return ballot(p) == ((1u << N) - 1u);
   }
 };
+/// cg::thread_group: any group above, its type erased (rank, size and sync)
+struct thread_group {
+  unsigned rank_ = 0, size_ = 0;
+  int kind_ = 0;   // 1..3: a work-group of that SYCL dimensionality; 0: the sub-group
+  template <int D, class I>
+  thread_group(const thread_block<D, I> &b)
+      : rank_(b.thread_rank()), size_(b.size()), kind_(std::is_same_v<I, sycl::nd_item<D>> ? D : 1) {}
+  template <unsigned N>
+  thread_group(const thread_block_tile<N> &t) : rank_(t.thread_rank()), size_(N), kind_(0) {}
+  unsigned thread_rank() const { return rank_; }
+  unsigned size() const { return size_; }
+  unsigned num_threads() const { return size_; }
+  void sync() const {
+    namespace wi = sycl::ext::oneapi::this_work_item;
+    switch (kind_) {
+      case 1: sycl::group_barrier(wi::get_work_group<1>()); break;
+      case 2: sycl::group_barrier(wi::get_work_group<2>()); break;
+      case 3: sycl::group_barrier(wi::get_work_group<3>()); break;
+      default: sycl::group_barrier(wi::get_sub_group()); break;
+    }
+  }
+};
+
 template <unsigned N, int D, class I>
 inline thread_block_tile<N> tiled_partition(const thread_block<D, I> &b) {
   static_assert(N <= 32 && (N & (N - 1)) == 0, "tile size must be a power of two <= 32");

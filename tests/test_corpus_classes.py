@@ -150,3 +150,15 @@ def test_cb_cub_alias_with_the_class_name_inside_a_kernel():
           "  out[0] = BlockReduce(ts).Sum(in[threadIdx.x]) + BlockReduce().Sum(in[0]); }\n")
     code = code_only(t.text)
     assert "BlockReduce(ts, item).Sum(" in code and "BlockReduce(item).Sum(" in code
+
+
+def test_cg1_cg2_thread_block_parameters_grid_group_thread_group():
+    t = T("#include <cooperative_groups.h>\nnamespace cg = cooperative_groups;\n"
+          "__device__ int sum(const cg::thread_block &cta, int v) { cg::sync(cta); return v + cta.thread_rank(); }\n"
+          "__device__ unsigned rankOf(cg::thread_group g) { return g.thread_rank(); }\n"
+          "__global__ void k(unsigned long long *o) { cg::grid_group grid = cg::this_grid();\n"
+          " o[0] = grid.thread_rank() + sum(cg::this_thread_block(), 1) + rankOf(cg::this_thread_block()); }\n")
+    code = code_only(t.text)
+    assert "int sum(const cg::thread_block<1> &cta, int v)" in code
+    assert "cg::grid_group grid = cg::this_grid(item);" in code
+    assert "unsigned rankOf(cg::thread_group g)" in code
