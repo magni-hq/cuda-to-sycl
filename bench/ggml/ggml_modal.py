@@ -771,6 +771,58 @@ def diag_cmd(cmd: str, variant: str = "cu2sycl", env: str = ""):
 
 
 # ---------------------------------------------------------------------------
+# tests/programs/*.cu translated and run on the GPU (NVPTX), for runtime paths
+# the CPU test suite cannot reach (tensor cores, native half2, sub-group layout)
+
+
+@app.function(gpu=GPU, cpu=8.0, memory=16384, timeout=1800)
+def gpu_programs_run(src_tgz: bytes, names: list[str]) -> dict:
+    import subprocess
+    import tempfile
+    from concurrent.futures import ThreadPoolExecutor
+
+    work = pathlib.Path(tempfile.mkdtemp())
+    _untar(src_tgz, work)
+
+    def build(n):
+        r = subprocess.run(["bash", "-c", f"clang++ {SYCL_CUDA} -O2 -std=c++17 -I{n}/include -o {n}.bin "
+                                          f"{n}/{n}.cpp"], cwd=work, capture_output=True, timeout=1200)
+        return n, r.returncode, (r.stdout + r.stderr).decode(errors="replace")[-3000:]
+
+    res = {}
+    with ThreadPoolExecutor(8) as ex:
+        built = list(ex.map(build, names))
+    for n, rc, log in built:
+        if rc:
+            res[n] = {"build_rc": rc, "log": log}
+            continue
+        r = subprocess.run([str(work / f"{n}.bin")], cwd=work, capture_output=True, timeout=600)
+        res[n] = {"build_rc": 0, "rc": r.returncode, "out": (r.stdout + r.stderr).decode(errors="replace")[-2000:]}
+    return res
+
+
+@app.local_entrypoint()
+def gpu_programs(names: str = "fp16_half2_ops,fp16_basic,warp_grid3d_block1d,warp_2d_3d,cublas_gemm"):
+    import subprocess
+    import tempfile
+
+    root = HERE.parents[1]
+    tmp = pathlib.Path(tempfile.mkdtemp())
+    items = []
+    for n in names.split(","):
+        subprocess.run([sys.executable, "-m", "cu2sycl", str(root / "tests" / "programs" / f"{n}.cu"),
+                        "-o", str(tmp / n), "-q"], check=True, cwd=root,
+                       env={**os.environ, "PYTHONPATH": str(root / "src")})
+        items.append((tmp / n, n))
+    res = gpu_programs_run.remote(_tar(items), names.split(","))
+    for n, r in res.items():
+        ok = r.get("rc") == 0 and "OK" in r.get("out", "")
+        print(f"{n:24s} {'OK' if ok else 'FAIL'}  build_rc={r['build_rc']} rc={r.get('rc')}")
+        if not ok:
+            print(r.get("log") or r.get("out"))
+
+
+# ---------------------------------------------------------------------------
 # prefill/decode performance: llama-bench per backend variant in one L4
 # container, optionally with an nsys per-kernel summary of pp512 and tg128
 
