@@ -177,7 +177,7 @@ def test_ld_f13_g9_g12_g13_launch_forms_and_symbols():
     assert "const dim3 grid_ = grid;" in code and "const dim3 block_ = block;" in code
     assert "sycl::range<3>(1, 1, blk)" not in code and "blk.x" in code
     assert "auto c_arg = rc * rc;" in code
-    assert "cu2sycl::symbol<Term[2]> terms" in code and "const Term (&terms)[2]" in code
+    assert "cu2sycl::symbol<Term[2]> terms" in code and "Term (&terms)[2]" in code
     assert "auto* coef_ptr = ns::coef.ptr();" in code
 
 
@@ -284,7 +284,7 @@ def test_shared_alignas_and_nonconst_pointer_into_constant():
           " unsigned int *base = &c_Table[threadIdx.x][0]; s[0][threadIdx.x] = coef[0]; o[0] = base[0] + s[0][0]; }\n")
     code = code_only(t.text)
     assert "struct alignas(alignof(float4)) cu2sycl_aligned_s { float v[2][32]; };" in code
-    assert "unsigned int (&c_Table)[2][4]" in code and "const float (&coef)[4]" in code
+    assert "unsigned int (&c_Table)[2][4]" in code and "float (&coef)[4]" in code
 
 
 def test_mi_rp_index_macros_and_staged_template_args():
@@ -299,3 +299,20 @@ def test_mi_rp_index_macros_and_staged_template_args():
 
 def test_frsqrt_rn_is_correctly_rounded():
     assert "cu2sycl::frsqrt_rn(static_cast<float>(x[0]))" in T("__global__ void k(float *x) { x[1] = __frsqrt_rn(x[0]); }\n").text
+
+
+def test_suites_s02_s03_s07_s09_s13_s15():
+    from cu2sycl import translate_sources
+    res, d = translate_sources({"kernel.cu": "__global__ void k(int *d) { d[0] = 1; }\n",
+                                "kernel.cpp": "int cpu_part(int x) { return x + 1; }\n",
+                                "notes.h": "From: someone\nit's not C\n"})
+    outs = {str(r.out_path).replace("\\\\", "/") for r in res}
+    assert "kernel.cu.cpp" in outs and "kernel.cpp" in outs and "notes.h" in outs
+    assert "NOT-CXX" in [x.code for x in d.items]
+    t = T("__constant__ float cc[8];\n__device__ int nearest(float *c) { return (int)c[0]; }\n"
+          "__global__ void k(int *d, float *pc, bool ro) { d[threadIdx.x] = nearest(ro ? cc : pc); }\n"
+          "int main() { int *d; float *pc; k << < 1, 32 >> > (d, pc, true); cudaMemPrefetchAsync(d, 4, 0, (cudaStream_t)1);\n"
+          " cudaThreadExit(); }\n")
+    code = code_only(t.text)
+    assert "float (&cc)[8]" in code and "const float (&cc)" not in code
+    assert "cu2sycl::launch(q," in code and "q.prefetch(d, 4)" in code and "cudaThreadExit" not in code

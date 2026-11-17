@@ -17,6 +17,15 @@ CXX_EXTS = {".h", ".hpp", ".hh", ".cpp", ".cc", ".cxx", ".inl"}
 RUNTIME_DIR = Path(__file__).parent / "runtime"
 
 
+def _c_uses_cuda(p: Path) -> bool:
+    """A C source that calls the CUDA runtime (Rodinia, Parboil): translated, as C++."""
+    try:
+        t = p.read_text(encoding="utf-8-sig", errors="surrogateescape")
+    except OSError:
+        return False
+    return __import__("re").search(r"\bcuda[A-Z]\w*\s*\(|cuda_runtime|<cuda\.h>", t) is not None
+
+
 def _collect(inputs: list[str]) -> tuple[Path, list[Path]]:
     files: list[Path] = []
     roots: list[Path] = []
@@ -24,7 +33,8 @@ def _collect(inputs: list[str]) -> tuple[Path, list[Path]]:
         p = Path(s)
         if p.is_dir():
             roots.append(p)
-            files += sorted(x for x in p.rglob("*") if x.suffix.lower() in CUDA_EXTS | CXX_EXTS)
+            files += sorted(x for x in p.rglob("*") if x.suffix.lower() in CUDA_EXTS | CXX_EXTS
+                            or (x.suffix.lower() == ".c" and _c_uses_cuda(x)))
         elif p.is_file():
             roots.append(p.parent)
             files.append(p)

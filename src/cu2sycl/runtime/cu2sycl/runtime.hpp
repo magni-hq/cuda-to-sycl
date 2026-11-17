@@ -73,6 +73,10 @@
 #define __VECTOR_TYPES_H__
 #endif
 
+// nvcc accepts narrowing in braced initialisation ('uchar4 v = {s.x, s.y, ..}'
+// with ushort fields) with a warning; clang makes it an error by default
+#pragma clang diagnostic ignored "-Wc++11-narrowing"
+
 namespace cu2sycl {
 
 // ---------------------------------------------------------------------------
@@ -318,6 +322,27 @@ struct device_prop {
   char luid[8];
   unsigned int luidDeviceNodeMask;
   struct { char bytes[16]; } uuid;
+  // texture / surface limits (CUDA's values for current GPUs; textures
+  // themselves are not translated)
+  std::size_t textureAlignment = 512, texturePitchAlignment = 32, surfaceAlignment = 512;
+  int maxTexture1D = 131072, maxTexture1DMipmap = 32768, maxTexture1DLinear = 268435456;
+  int maxTexture2D[2] = {131072, 65536}, maxTexture2DMipmap[2] = {32768, 32768};
+  int maxTexture2DLinear[3] = {131072, 65000, 2097120}, maxTexture2DGather[2] = {32768, 32768};
+  int maxTexture3D[3] = {16384, 16384, 16384}, maxTexture3DAlt[3] = {8192, 8192, 32768};
+  int maxTextureCubemap = 32768, maxTexture1DLayered[2] = {32768, 2048};
+  int maxTexture2DLayered[3] = {32768, 32768, 2048}, maxTextureCubemapLayered[2] = {32768, 2046};
+  int maxSurface1D = 32768, maxSurface2D[2] = {131072, 65536}, maxSurface3D[3] = {16384, 16384, 16384};
+  int maxSurface1DLayered[2] = {32768, 2048}, maxSurface2DLayered[3] = {32768, 32768, 2048};
+  int maxSurfaceCubemap = 32768, maxSurfaceCubemapLayered[2] = {32768, 2046};
+  int singleToDoublePrecisionPerfRatio = 32;
+  int pageableMemoryAccessUsesHostPageTables = 0;
+  int accessPolicyMaxWindowSize = 0;
+  int hostRegisterSupported = 1, sparseCudaArraySupported = 0, hostRegisterReadOnlySupported = 0;
+  int timelineSemaphoreInteropSupported = 0, gpuDirectRDMASupported = 0;
+  unsigned int gpuDirectRDMAFlushWritesOptions = 0;
+  int gpuDirectRDMAWritesOrdering = 0;
+  unsigned int memoryPoolSupportedHandleTypes = 0;
+  int deferredMappingCudaArraySupported = 0, ipcEventSupported = 0;
 };
 
 namespace detail {

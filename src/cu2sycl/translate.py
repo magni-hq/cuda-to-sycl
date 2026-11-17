@@ -7,8 +7,8 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from .analysis import GROUP_FUNCS, WARP_FUNCS, Implicit, Options, Project, global_scope, qualifier, resolved
-from .diagnostics import Diagnostics
-from .lexer import K
+from .diagnostics import Diag, Diagnostics
+from .lexer import K, LexError, tokenize
 from .macros import DEFINE, defined_names, expand_project
 from .parse import Function, GlobalVar, Launch, SharedDecl, TYPE_KEYWORDS, Unit, parse
 from .source import Rewriter, SourceFile
@@ -49,13 +49,35 @@ LOCAL_AS = "sycl::access::address_space::local_space"
 GENERIC_AS = "sycl::access::address_space::generic_space"
 
 
+# sources whose plain output name is taken by another input ('kernel.cu' next to
+# a CPU 'kernel.cpp', Chai's layout): their translation keeps the old suffix,
+# 'kernel.cu.cpp'
+_KEEP_SUFFIX: set[str] = set()
+
+
+def _out_key(path: Path) -> str:
+    return str(path).replace("\\", "/").lower()
+
+
 def out_name(path: Path) -> Path:
     suf = path.suffix.lower()
-    if suf == ".cu":
-        return path.with_suffix(".cpp")
-    if suf == ".cuh":
-        return path.with_suffix(".hpp")
-    return path
+    new = {".cu": ".cpp", ".cuh": ".hpp", ".c": ".cpp"}.get(suf)
+    if new is None:
+        return path
+    if _out_key(path) in _KEEP_SUFFIX:
+        return path.with_name(path.name + new)
+    return path.with_suffix(new)
+
+
+def plan_out_names(paths) -> None:
+    """Record the sources whose translated name would collide with another input."""
+    _KEEP_SUFFIX.clear()
+    keys = {_out_key(Path(p)) for p in paths}
+    for p in paths:
+        p = Path(p)
+        new = {".cu": ".cpp", ".cuh": ".hpp", ".c": ".cpp"}.get(p.suffix.lower())
+        if new and _out_key(p.with_suffix(new)) in keys:
+            _KEEP_SUFFIX.add(_out_key(p))
 
 
 # ---------------------------------------------------------------------------
@@ -164,6 +186,17 @@ def _dead_sycl_guard(line: str) -> str:
     line = re.sub(r"defined\s+(SYCL_LANGUAGE_VERSION|CL_SYCL_LANGUAGE_VERSION|__SYCL_DEVICE_ONLY__|SYCL_EXTERNAL)\b",
                   "0", line)
     return _SYCL_GUARD.sub("0", line)
+
+
+_SPACED_LAUNCH = re.compile(r"<<\s+<(?!<)([^;<>]*?)>>\s+>(\s*\()")
+
+
+def normalize_launch_chevrons(sources: dict[str, str]) -> dict[str, str]:
+    """'k << < grid, block >> > (args)' (accepted by nvcc) -> 'k<<<grid, block>>>(args)'."""
+    out = {}
+    for path, text in sources.items():
+        out[path] = _SPACED_LAUNCH.sub(lambda m: f"<<<{m.group(1)}>>>{m.group(2)}", text) if "<< <" in text else text
+    return out
 
 
 def _top_level_split(text: str) -> list[str]:
@@ -525,7 +558,9 @@ class FileTranslator:
         g = imp.sym
         # __constant__ is read-only, unless the program takes a non-const pointer
         # into it (CUDA allows 'unsigned *base = &c_Table[i][0];')
-        const = "const " if g.space == "constant" and g.name not in self._nonconst_syms() else ""
+        # CUDA's __constant__ arrays are not const-qualified objects: they decay to
+        # 'float *' ('cond ? c_table : ptr', 'unsigned *base = &c_Table[i][0]')
+        const = ""
         name = imp.param_name(fn.qualname)
         ty, dims = g.type_text, g.dims
         if imp.targs is not None:                     # variable template: substitute its arguments
@@ -1508,7 +1543,8 @@ class FileTranslator:
         if rng is None:
             return self._q(ctx), True
         txt = f.compact(*rng)
-        if txt in DEFAULT_STREAMS:
+        if txt in DEFAULT_STREAMS or re.fullmatch(r"\(\s*cudaStream_t\s*\)\s*(0x)?[012]", txt):
+            # (cudaStream_t)1 / 2 are cudaStreamLegacy / cudaStreamPerThread
             return self._q(ctx), True
         return f"cu2sycl::stream({f.text_of(*rng)})", False
 
@@ -2216,7 +2252,10 @@ class FileTranslator:
                         i = j + 1
                         continue
                     if m.group(1) == '"' and (hdr.endswith(".cuh") or hdr.endswith(".cu")):
-                        new = str(out_name(Path(hdr))).replace("\\", "/")
+                        tgt = Path(hdr)
+                        if _out_key(self.f.path.parent / hdr) in _KEEP_SUFFIX:
+                            tgt = Path(hdr + (".hpp" if hdr.endswith(".cuh") else ".cpp"))
+                        new = str(out_name(tgt) if tgt.suffix in (".cu", ".cuh") else tgt).replace("\\", "/")
                         full = full.replace(hdr, new, 1)
                 elif re.match(r"#\s*(if|ifdef|ifndef|elif)\b", st) and _SYCL_GUARD.search(st):
                     # the CUDA source's own SYCL branches are dead under nvcc; keep them dead
@@ -2449,6 +2488,17 @@ def translate_sources(sources: dict[str, str], opts: Options | None = None,
                       diags: Diagnostics | None = None) -> tuple[list[Result], Diagnostics]:
     opts = opts or Options()
     diags = diags or Diagnostics()
+    plan_out_names(list(sources))
+    # a file that is not C/C++ (a vendored e-mail under a .h name) is passed through
+    unlexable: dict[str, str] = {}
+    for path, text in list(sources.items()):
+        try:
+            tokenize(text)
+        except LexError as e:
+            unlexable[path] = text
+            del sources[path]
+            diags.items.append(Diag("warning", "NOT-CXX", str(path), 0, f"not translated: {e}"))
+    sources = normalize_launch_chevrons(sources)
     sources = lower_launch_ex(sources, diags)
     sources = inline_launch_wrappers(sources, diags)
     sources, expanded = expand_project(sources)
@@ -2477,6 +2527,8 @@ def translate_sources(sources: dict[str, str], opts: Options | None = None,
         if opts.comments:
             text = _inline_comments(text, u.file, diags)
         results.append(Result(u.file.path, out_name(u.file.path), text))
+    for path, text in unlexable.items():
+        results.append(Result(Path(path), Path(path), text))
     return results, diags
 
 

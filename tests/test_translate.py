@@ -693,9 +693,9 @@ def test_constant_and_device_symbols():
     assert "cu2sycl::symbol<int> scale{3};" in t.text
     assert "cu2sycl::symbol<unsigned> counter;" in t.text
     assert "cu2sycl::symbol<int[2][3]> tab;" in t.text
-    assert "float w(int i, const float (&coef)[4], const int& scale)" in t.text
+    assert "float w(int i, float (&coef)[4], int& scale)" in t.text
     sig = kernel_sig(t.text, "k")
-    for p in ("const float (&coef)[4]", "const int& scale", "unsigned& counter", "int (&tab)[2][3]"):
+    for p in ("float (&coef)[4]", "int& scale", "unsigned& counter", "int (&tab)[2][3]"):
         assert p in sig
     assert "auto* coef_ptr = coef.ptr();" in t.text and "*coef_ptr" in t.text
     assert "cu2sycl::atomic_add(&counter, 1u);" in t.text
@@ -722,10 +722,10 @@ def test_variable_template_symbols():
     code = code_only(t.text)
     assert "template <typename T> cu2sycl::symbol<T[N]> mask;" in code
     # one parameter per instantiation, template arguments dropped in device code
-    assert "const T (&mask_T_)[N]" in kernel_sig(code, "k")
+    assert "T (&mask_T_)[N]" in kernel_sig(code, "k")
     assert "in[0] * mask_T_[" in code and "mask<T>[" not in code.split("cu2sycl_vt_t")[0]
     sig_m = kernel_sig(code, "m")
-    assert "const float (&mask_float_)[N]" in sig_m and "const int (&mask_int_)[N]" in sig_m
+    assert "float (&mask_float_)[N]" in sig_m and "int (&mask_int_)[N]" in sig_m
     assert "auto* mask_float__ptr = mask<float>.ptr();" in code
     # deduced and explicit launches resolve 'mask<T>' like the kernel call does
     assert "static auto* mask_T__ptr() { return mask<T>.ptr(); }" in code
