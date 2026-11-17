@@ -834,9 +834,10 @@ def _json_obj(text: str):
         return None
 
 
-@app.function(image=profile_image, gpu=GPU, cpu=8.0, memory=32768, timeout=3600,
+@app.function(image=profile_image, gpu=GPU, cpu=8.0, memory=32768, timeout=5400,
               volumes={VOL: vol})
-def perf_run(variants: list[str], reps: int, nsys: bool, ppl_chunks: int, ops: str) -> dict:
+def perf_run(variants: list[str], reps: int, nsys: bool, ppl_chunks: int, ops: str,
+             checked: list[str] | None = None) -> dict:
     import re
     import shutil
     import time
@@ -870,7 +871,7 @@ def perf_run(variants: list[str], reps: int, nsys: bool, ppl_chunks: int, ops: s
         cwd.mkdir()
         shutil.copy2(so, cwd)
         r = out["variants"][v] = {}
-        if ops:
+        if ops and (not checked or v in checked):
             rc, txt = _sh([str(binp / "test-backend-ops"), "-b", "CUDA0", "-o", ops], cwd=cwd, env=env, timeout=2400)
             r["test_backend_ops"] = {"rc": rc, **{k: x for k, x in _parse_tbo(txt).items() if k != "per_op"},
                                      "tail": txt[-800:]}
@@ -904,10 +905,11 @@ def perf_run(variants: list[str], reps: int, nsys: bool, ppl_chunks: int, ops: s
 
 @app.local_entrypoint()
 def perf(variants: str = "cuda,cu2sycl", reps: int = 5, nsys: bool = True, ppl_chunks: int = 0, ops: str = "",
-         tag: str = ""):
+         tag: str = "", checked: str = ""):
     """llama-bench pp512/tg128 per variant (same container), nsys kernel summaries,
-    optional llama-perplexity on ppl_chunks WikiText-2 chunks and a test-backend-ops -o filter."""
-    res = perf_run.remote(variants.split(","), reps, nsys, ppl_chunks, ops)
+    optional llama-perplexity on ppl_chunks WikiText-2 chunks and a test-backend-ops -o filter
+    (run on the `checked` variants, default all)."""
+    res = perf_run.remote(variants.split(","), reps, nsys, ppl_chunks, ops, [c for c in checked.split(",") if c])
     WORK.mkdir(exist_ok=True)
     (WORK / f"perf{'_' + tag if tag else ''}.json").write_text(json.dumps(res, indent=1), encoding="utf-8")
     print(res["gpu"], res["nsys"])
