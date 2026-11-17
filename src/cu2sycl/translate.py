@@ -1291,11 +1291,12 @@ class FileTranslator:
             cp = call_parts(f, p)
             if cp and len(cp[2]) == 2:
                 lp, rp, (a0, a1) = cp
-                rw.replace(p, rp + 1, lambda r: f"(*({r(*a1)}) = cu2sycl::error_string({r(*a0)}), 0)")
+                fn = "error_name" if s == "cuGetErrorName" else "error_string"
+                rw.replace(p, rp + 1, lambda r, fn=fn: f"(*({r(*a1)}) = cu2sycl::{fn}({r(*a0)}), 0)")
                 return lp
         if s in ("cudaGetErrorString", "cudaGetErrorName") and f.t(p + 1) != "(" and f.t(p - 1) != "::":
             # passed by name, e.g. CUDA_CHECK_GEN(err, cudaSuccess, cudaGetErrorString)
-            rw.replace(p, p + 1, "cu2sycl::error_string")
+            rw.replace(p, p + 1, "cu2sycl::error_name" if s == "cudaGetErrorName" else "cu2sycl::error_string")
             return p + 1
         if s.startswith("cuda") and f.t(p + 1) == "(":
             cp = call_parts(f, p)
@@ -1382,7 +1383,8 @@ class FileTranslator:
             # itself (its registers / static shared memory) is not inspected
             return (lambda r: f"cu2sycl::occupancy_max_active_blocks({A(r, 0)}, {A(r, 2)}, {A(r, 3)})"), True
         if name == "cudaGetErrorString" or name == "cudaGetErrorName":
-            return (lambda r: f"cu2sycl::error_string({A(r, 0)})"), False
+            fn = "error_name" if name == "cudaGetErrorName" else "error_string"
+            return (lambda r, fn=fn: f"cu2sycl::{fn}({A(r, 0)})"), False
         if name in ("cudaMalloc", "cudaMallocManaged", "cudaMallocHost", "cudaHostAlloc", "cudaMallocAsync") and n >= 2:
             # cu2sycl::malloc_*(T**, bytes, queue) returns cudaErrorMemoryAllocation
             # (2) when the allocation fails, like CUDA

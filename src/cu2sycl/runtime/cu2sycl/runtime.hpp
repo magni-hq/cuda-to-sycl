@@ -419,7 +419,55 @@ inline int occupancy_max_active_blocks(int *n, int block_size, std::size_t dyn_s
 // ---------------------------------------------------------------------------
 // Errors (SYCL reports errors through exceptions; status codes are always 0)
 // ---------------------------------------------------------------------------
-inline const char *error_string(int e) { return e == 0 ? "no error" : "cu2sycl error"; }
+// cudaGetErrorString / cudaGetErrorName for the status codes cu2sycl maps
+// (tables.py), with CUDA's wording: programs print these when a call fails.
+namespace detail {
+struct error_info {
+  int code;
+  const char *name, *text;
+};
+inline const error_info *find_error(int e) {
+  static const error_info tab[] = {
+      {0, "cudaSuccess", "no error"},
+      {1, "cudaErrorInvalidValue", "invalid argument"},
+      {2, "cudaErrorMemoryAllocation", "out of memory"},
+      {3, "cudaErrorInitializationError", "initialization error"},
+      {4, "cudaErrorCudartUnloading", "driver shutting down"},
+      {9, "cudaErrorInvalidConfiguration", "invalid configuration argument"},
+      {13, "cudaErrorInvalidSymbol", "invalid device symbol"},
+      {17, "cudaErrorInvalidDevicePointer", "invalid device pointer"},
+      {21, "cudaErrorInvalidMemcpyDirection", "invalid copy direction for memcpy"},
+      {35, "cudaErrorInsufficientDriver", "CUDA driver version is insufficient for CUDA runtime version"},
+      {100, "cudaErrorNoDevice", "no CUDA-capable device is detected"},
+      {101, "cudaErrorInvalidDevice", "invalid device ordinal"},
+      {400, "cudaErrorInvalidResourceHandle", "invalid resource handle"},
+      {600, "cudaErrorNotReady", "device not ready"},
+      {700, "cudaErrorIllegalAddress", "an illegal memory access was encountered"},
+      {701, "cudaErrorLaunchOutOfResources", "too many resources requested for launch"},
+      {702, "cudaErrorLaunchTimeout", "the launch timed out and was terminated"},
+      {704, "cudaErrorPeerAccessAlreadyEnabled", "peer access is already enabled"},
+      {705, "cudaErrorPeerAccessNotEnabled", "peer access has not been enabled"},
+      {712, "cudaErrorHostMemoryAlreadyRegistered", "part or all of the requested memory range is already mapped"},
+      {713, "cudaErrorHostMemoryNotRegistered", "pointer does not correspond to a registered memory region"},
+      {719, "cudaErrorLaunchFailure", "unspecified launch failure"},
+      {720, "cudaErrorCooperativeLaunchTooLarge", "too many blocks in cooperative launch"},
+      {801, "cudaErrorNotSupported", "operation not supported"},
+      {900, "cudaErrorStreamCaptureUnsupported", "operation not permitted when stream is capturing"},
+      {999, "cudaErrorUnknown", "unknown error"},
+  };
+  for (const auto &x : tab)
+    if (x.code == e) return &x;
+  return nullptr;
+}
+}  // namespace detail
+inline const char *error_string(int e) {
+  const auto *x = detail::find_error(e);
+  return x ? x->text : "unrecognized error code";
+}
+inline const char *error_name(int e) {
+  const auto *x = detail::find_error(e);
+  return x ? x->name : "unrecognized error code";
+}
 
 enum mem_location_type { mem_location_invalid = 0, mem_location_device = 1, mem_location_host = 2 };
 struct mem_location {   // cudaMemLocation (prefetch / advise targets)

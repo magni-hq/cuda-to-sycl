@@ -1329,7 +1329,7 @@ def test_error_string_by_name_and_driver_basics():
           "const char *g(cudaError_t e) { return cudaGetErrorName(e); }\n")
     assert "CHECK_GEN(e, 0, cu2sycl::error_string)" in t.text
     assert "int f(int d) { return d ? 0 : 0; }" in t.text
-    assert "cu2sycl::error_string(e)" in t.text
+    assert "cu2sycl::error_name(e)" in t.text                 # cudaGetErrorName: the enum name
 
 
 def test_occupancy_estimate():
