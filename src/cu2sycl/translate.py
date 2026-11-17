@@ -290,7 +290,9 @@ class FileTranslator:
                 else:
                     rw.replace(p, c + 1, "")
                     self._eat_space_after(c)
-            elif s in ("__forceinline__", "__inline__"):
+            elif s == "__forceinline__":
+                rw.replace(p, p + 1, f"{ALWAYS_INLINE} inline")
+            elif s == "__inline__":
                 rw.replace(p, p + 1, "inline")
             else:
                 rw.replace(p, p + 1, "")
@@ -308,7 +310,12 @@ class FileTranslator:
             if s in ("__launch_bounds__", "__cluster_dims__", "__maxnreg__") and f.t(q + 1) == "(":
                 rw.replace(q, f.close_of(q + 1) + 1, "")
                 self._eat_space_after(f.close_of(q + 1))
-            elif s in ("__forceinline__", "__inline__"):
+            elif s == "__forceinline__":
+                # nvcc always inlines these; DPC++ may not, and a non-inlined
+                # helper keeps arrays passed to it by pointer on the stack
+                has_inline = "inline" in {f.t(x) for x in range(fn.spec_start, fn.name_p)}
+                rw.replace(q, q + 1, ALWAYS_INLINE if has_inline else f"{ALWAYS_INLINE} inline")
+            elif s == "__inline__":
                 has_inline = "inline" in {f.t(x) for x in range(fn.spec_start, fn.name_p)}
                 rw.replace(q, q + 1, "" if has_inline else "inline")
                 if has_inline:
@@ -1912,6 +1919,7 @@ def _arch_value_uses(full: str) -> tuple[str, bool]:
     return "\n".join(out), used
 
 
+ALWAYS_INLINE = "__attribute__((always_inline))"
 STRAY_QUALS = {"__host__", "__device__", "__global__", "__forceinline__", "__inline__", "__noinline__",
                "__align__", "__launch_bounds__", "__cluster_dims__", "__maxnreg__"}
 
