@@ -246,6 +246,7 @@ INTRINSICS.update({
     "__dp2a_hi": "cu2sycl::dp2a_hi({0}, {1}, {2})",
     "__trap": "cu2sycl::trap()",
     "__nanosleep": "cu2sycl::nanosleep({0})",
+    "__cvta_generic_to_shared": "cu2sycl::cvta_generic_to_shared({0})",
 })
 
 FENCES = {

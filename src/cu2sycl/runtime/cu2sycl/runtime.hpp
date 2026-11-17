@@ -22,6 +22,7 @@
 #pragma once
 
 #include <sycl/sycl.hpp>
+#include "ptx.hpp"
 #if __has_include(<sycl/ext/oneapi/experimental/cuda/builtins.hpp>)
 #include <sycl/ext/oneapi/experimental/cuda/builtins.hpp>
 #endif
@@ -1562,29 +1563,50 @@ CU2SYCL_SIMD_ALL(4, 8, 0xff)
 #undef CU2SYCL_SIMD_ALL
 #undef CU2SYCL_SIMD
 
-// __dp4a / __dp2a_lo / __dp2a_hi: byte (and halfword) dot products with accumulate
+// __cvta_generic_to_shared: see ptx.hpp (cu2sycl::cvta_generic_to_shared).
+
+// __dp4a / __dp2a_lo / __dp2a_hi: byte (and halfword) dot products with accumulate.
+// On NVPTX (sm_61+) they are the dp4a/dp2a instructions; elsewhere a byte loop.
 inline int dp4a(int a, int b, int c) {
+#if CU2SYCL_PTX_DP4A
+  return ptx::dp4a(a, b, c);
+#endif
   for (int i = 0; i < 4; ++i) c += detail::simd_lane<8, true>((unsigned int)a, i) * detail::simd_lane<8, true>((unsigned int)b, i);
   return c;
 }
 inline unsigned int dp4a(unsigned int a, unsigned int b, unsigned int c) {
+#if CU2SYCL_PTX_DP4A
+  return ptx::dp4a(a, b, c);
+#endif
   for (int i = 0; i < 4; ++i)
     c += (unsigned int)(detail::simd_lane<8, false>(a, i) * detail::simd_lane<8, false>(b, i));
   return c;
 }
-inline int dp2a_lo(int a, int b, int c) {   // a: two 16-bit lanes, b: low two bytes
+inline int dp2a_lo(int a, int b, int c) {
+#if CU2SYCL_PTX_DP4A
+  return ptx::dp2a_lo(a, b, c);
+#endif   // a: two 16-bit lanes, b: low two bytes
   for (int i = 0; i < 2; ++i) c += detail::simd_lane<16, true>((unsigned int)a, i) * detail::simd_lane<8, true>((unsigned int)b, i);
   return c;
 }
-inline int dp2a_hi(int a, int b, int c) {   // a: two 16-bit lanes, b: high two bytes
+inline int dp2a_hi(int a, int b, int c) {
+#if CU2SYCL_PTX_DP4A
+  return ptx::dp2a_hi(a, b, c);
+#endif   // a: two 16-bit lanes, b: high two bytes
   for (int i = 0; i < 2; ++i) c += detail::simd_lane<16, true>((unsigned int)a, i) * detail::simd_lane<8, true>((unsigned int)b, i + 2);
   return c;
 }
 inline unsigned int dp2a_lo(unsigned int a, unsigned int b, unsigned int c) {
+#if CU2SYCL_PTX_DP4A
+  return ptx::dp2a_lo(a, b, c);
+#endif
   for (int i = 0; i < 2; ++i) c += (unsigned int)(detail::simd_lane<16, false>(a, i) * detail::simd_lane<8, false>(b, i));
   return c;
 }
 inline unsigned int dp2a_hi(unsigned int a, unsigned int b, unsigned int c) {
+#if CU2SYCL_PTX_DP4A
+  return ptx::dp2a_hi(a, b, c);
+#endif
   for (int i = 0; i < 2; ++i) c += (unsigned int)(detail::simd_lane<16, false>(a, i) * detail::simd_lane<8, false>(b, i + 2));
   return c;
 }
