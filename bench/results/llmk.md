@@ -1,4 +1,4 @@
-# LLM kernels through cu2sycl (NVIDIA L4, 610.57.04)
+# LLM kernels through cu2sycl (NVIDIA L4, 620.70.06)
 
 Ratio = CUDA time / cu2sycl time (>1 means the SYCL translation is faster). Device time: a batch of launches enqueued behind a busy kernel, so the GPU runs them back to back (host submission excluded, as with CUDA graphs); stream time: the same batch on an idle GPU (includes per-launch host submission). Median of 25 batches per case; variants run back to back in one container, order alternating per round (best round kept). Pass = the cu2sycl result matches the driver's CPU reference; '(CUDA ✗)' marks cases where the nvcc build itself fails that check.
 
@@ -9,7 +9,7 @@ Ratio = CUDA time / cu2sycl time (>1 means the SYCL translation is faster). Devi
 | bnb_4bit | 8/8 | 0.980 | 0.882 |
 | causal_conv1d | 8/8 | 0.988 | 0.882 |
 | exllamav2_qgemm | 4/4 | 0.963 | 0.906 |
-| flash_attn2 | 7/7 | 0.750 | 0.494 |
+| flash_attn2 | 7/7 | 0.948 | 0.781 |
 | flashinfer_decode | 7/7 | 0.993 | 0.947 |
 | flashinfer_misc | 13/13 | 0.956 | 0.881 |
 | flashinfer_prefill | 5/5 | 0.981 | 0.898 |
@@ -66,13 +66,13 @@ Ratio = CUDA time / cu2sycl time (>1 means the SYCL translation is faster). Devi
 | exllamav2_qgemm | gptq_q4_gemm_g128_m1_n14336_k4096 | ✓ | 27.20 | 25.47 | 1.068 | 24.06 | 25.41 | 0.947 |
 | exllamav2_qgemm | gptq_q4_gemm_g128_m16_n4096_k4096 | ✓ | 55.96 | 59.16 | 0.946 | 46.53 | 48.95 | 0.951 |
 | exllamav2_qgemm | gptq_q4_gemm_g128_m16_n14336_k4096 | ✓ | 183.14 | 194.65 | 0.941 | 150.29 | 171.95 | 0.874 |
-| flash_attn2 | prefill_causal_b1_q2048_k2048_splits1 | ✓ | 615.42 | 784.73 | 0.784 | 504.15 | 620.54 | 0.812 |
-| flash_attn2 | prefill_causal_b4_q512_k512_splits1 | ✓ | 179.99 | 310.01 | 0.581 | 149.50 | 237.43 | 0.630 |
-| flash_attn2 | prefill_causal_b1_q4096_k4096_splits1 | ✓ | 2478.08 | 2778.08 | 0.892 | 2541.57 | 2861.08 | 0.888 |
-| flash_attn2 | prefill_b1_q2048_k2048_splits1 | ✓ | 1023.49 | 1197.02 | 0.855 | 860.16 | 1025.02 | 0.839 |
-| flash_attn2 | decode_b1_q1_k4096_splits11 | ✓ | 27.11 | 54.87 | 0.494 | 26.80 | 55.05 | 0.487 |
-| flash_attn2 | decode_b8_q1_k2048_splits8 | ✓ | 282.04 | 315.71 | 0.893 | 281.16 | 307.54 | 0.914 |
-| flash_attn2 | decode_b16_q1_k4096_splits1 | ✓ | 1161.22 | 1330.08 | 0.873 | 1154.05 | 1301.27 | 0.887 |
+| flash_attn2 | prefill_causal_b1_q2048_k2048_splits1 | ✓ | 628.05 | 647.51 | 0.970 | 507.90 | 523.26 | 0.971 |
+| flash_attn2 | prefill_causal_b4_q512_k512_splits1 | ✓ | 153.51 | 196.60 | 0.781 | 149.90 | 159.04 | 0.943 |
+| flash_attn2 | prefill_causal_b1_q4096_k4096_splits1 | ✓ | 2450.43 | 2560.06 | 0.957 | 2625.54 | 2630.62 | 0.998 |
+| flash_attn2 | prefill_b1_q2048_k2048_splits1 | ✓ | 1068.03 | 1050.60 | 1.017 | 873.98 | 861.70 | 1.014 |
+| flash_attn2 | decode_b1_q1_k4096_splits11 | ✓ | 27.52 | 29.32 | 0.939 | 27.04 | 28.67 | 0.943 |
+| flash_attn2 | decode_b8_q1_k2048_splits8 | ✓ | 281.75 | 282.75 | 0.996 | 280.72 | 281.88 | 0.996 |
+| flash_attn2 | decode_b16_q1_k4096_splits1 | ✓ | 1158.18 | 1163.58 | 0.995 | 1128.45 | 1146.00 | 0.985 |
 | flashinfer_decode | single_decode_f16_kv512 | ✓ | 14.98 | 14.61 | 1.026 | 15.04 | 14.66 | 1.026 |
 | flashinfer_decode | single_decode_f16_kv4096 | ✓ | 24.76 | 24.45 | 1.013 | 24.16 | 23.44 | 1.031 |
 | flashinfer_decode | batch_paged_decode_f16_b1_kv512 | ✓ | 11.05 | 11.00 | 1.004 | 11.07 | 11.03 | 1.004 |

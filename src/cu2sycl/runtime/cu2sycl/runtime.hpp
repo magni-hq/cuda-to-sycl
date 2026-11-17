@@ -1153,15 +1153,20 @@ inline void vassign(L &dst, const V *p) {
 // ---------------------------------------------------------------------------
 
 /// CUDA's min/max accept mixed argument types (usual arithmetic conversions).
+/// On floating-point values they are fminf/fmaxf (math_functions.hpp): a NaN
+/// operand yields the other one, and the GPU does it in one instruction
+/// (FMNMX), where a compare-and-select needs two and keeps the NaN.
 template <class A, class B>
 inline auto min(A a, B b) -> std::common_type_t<A, B> {
   using C = std::common_type_t<A, B>;
-  return C(a) < C(b) ? C(a) : C(b);
+  if constexpr (std::is_same_v<C, float> || std::is_same_v<C, double>) return sycl::fmin(C(a), C(b));
+  else return C(a) < C(b) ? C(a) : C(b);
 }
 template <class A, class B>
 inline auto max(A a, B b) -> std::common_type_t<A, B> {
   using C = std::common_type_t<A, B>;
-  return C(a) < C(b) ? C(b) : C(a);
+  if constexpr (std::is_same_v<C, float> || std::is_same_v<C, double>) return sycl::fmax(C(a), C(b));
+  else return C(a) < C(b) ? C(b) : C(a);
 }
 
 // 'long' atomics are routed through 'long long' (same width on LP64): some
@@ -2019,9 +2024,12 @@ CU2SYCL_MINMAX(long)
 CU2SYCL_MINMAX(unsigned long)
 CU2SYCL_MINMAX(long long)
 CU2SYCL_MINMAX(unsigned long long)
-CU2SYCL_MINMAX(float)
-CU2SYCL_MINMAX(double)
 #undef CU2SYCL_MINMAX
+// floating point: fminf/fmaxf, as CUDA's (NaN-ignoring, one FMNMX instruction)
+inline float min(float a, float b) { return sycl::fmin(a, b); }
+inline float max(float a, float b) { return sycl::fmax(a, b); }
+inline double min(double a, double b) { return sycl::fmin(a, b); }
+inline double max(double a, double b) { return sycl::fmax(a, b); }
 #endif
 
 // CUDA spells these in the global namespace.

@@ -52,9 +52,10 @@
  ],
  "sycl_flags": [
   "-ffast-math",
-  "-fno-finite-math-only"
+  "-fno-finite-math-only",
+  "-fgpu-flush-denormals-to-zero"
  ],
- "_note": "nvcc flags as in flash-attention setup.py:357-367 (--use_fast_math); the SYCL build gets DPC++'s -ffast-math, minus the finite-math assumption nvcc's flag does not make (the softmax tests max == -INFINITY for fully masked causal rows)",
+ "_note": "nvcc flags as in flash-attention setup.py:357-367 (--use_fast_math); the SYCL build gets DPC++'s -ffast-math, minus the finite-math assumption nvcc's flag does not make (the softmax tests max == -INFINITY for fully masked causal rows), plus the flush-to-zero that --use_fast_math implies (--ftz=true: ex2.approx.ftz, as nvcc emits)",
  "units": [
   "flash_attn/src/flash_fwd_hdim128_fp16_causal_sm80.cu",
   "flash_attn/src/flash_fwd_hdim128_fp16_sm80.cu",

@@ -415,6 +415,16 @@ class FileTranslator:
         f, rw = self.f, self.rw
         if fn.name in getattr(self.proj, "externals", ()) and not fn.tparams:
             self._sycl_external(fn.spec_start)
+        # nvcc inlines __device__ functions into their kernels (NVVM's inliner
+        # practically always does); LLVM's cost model gives up on big ones, and
+        # a real call then passes every by-reference argument through the
+        # stack: a by-value kernel struct is copied byte by byte into local
+        # memory in each thread and read back from there (FlashAttention's
+        # 466-byte Flash_fwd_params).  Device-only definitions are therefore
+        # always inlined, as nvcc would; __noinline__ keeps a call.
+        force_inline = bool(fn.body) and "__device__" in fn.qual_names \
+            and not fn.qual_names & {"__host__", "__global__", "__noinline__", "__forceinline__"} \
+            and fn.name not in getattr(self.proj, "externals", ())
         for q in fn.quals:
             s = f.t(q)
             if s in ("__launch_bounds__", "__cluster_dims__", "__maxnreg__") and f.t(q + 1) == "(":
@@ -430,6 +440,9 @@ class FileTranslator:
                 rw.replace(q, q + 1, "" if has_inline else "inline")
                 if has_inline:
                     self._eat_space_after(q)
+            elif force_inline:
+                rw.replace(q, q + 1, ALWAYS_INLINE)    # once: in place of the first qualifier
+                force_inline = False
             else:
                 rw.replace(q, q + 1, "")
                 self._eat_space_after(q)
@@ -2415,7 +2428,12 @@ class FileTranslator:
     def _include_lines(self) -> list[str]:
         lines = ["#include <sycl/sycl.hpp>"]
         p = self.proj
-        if {"min", "max"} & (set(p.funcs) | p.user_macros) or                 any(n in ("min", "max") for u in p.units for n, _ in u.plain_protos):
+        # CUDA's global overloads clash only with global ones of the project
+        # (or macros); a namespaced template max (cute::max) coexists with
+        # them in CUDA, where 'max(float, float)' still means fmaxf
+        if {"min", "max"} & p.user_macros or \
+                any(fn.qualname == n and not fn.in_class for n in ("min", "max") for fn in p.funcs.get(n, ())) or \
+                any(n in ("min", "max") for u in p.units for n, _ in u.plain_protos):
             lines.append("#define CU2SYCL_NO_GLOBAL_MINMAX")
         lines.append('#include "cu2sycl/runtime.hpp"')
         return lines
