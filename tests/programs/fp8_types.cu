@@ -24,7 +24,8 @@ __global__ void fp8_kernel(unsigned *r, float *fr, float qnan) {
   r[i++] = __nv_cvt_fp8_to_halfraw(0xFF, __NV_E4M3).x;   // NaN      -> 0x7FFF
   r[i++] = __nv_cvt_fp8_to_halfraw(0x80, __NV_E4M3).x;   // -0       -> 0x8000
   r[i++] = __nv_cvt_fp8_to_halfraw(0x7C, __NV_E5M2).x;   // inf      -> 0x7C00
-  r[i++] = __nv_cvt_fp8_to_halfraw(0x7F, __NV_E5M2).x;   // NaN      -> 0x7F00
+  r[i++] = __nv_cvt_fp8_to_halfraw(0x7F, __NV_E5M2).x;   // NaN      -> 0x7FFF (canonical, as sm_89 cvt)
+  r[i++] = __nv_cvt_fp8_to_halfraw(0xFE, __NV_E5M2).x;   // -NaN     -> 0x7FFF
   __half2_raw h2 = __nv_cvt_fp8x2_to_halfraw2(0xC038, __NV_E4M3);
   r[i++] = h2.x | (unsigned)h2.y << 16;                  // {1, -2}  -> 0xC0003C00
   // saturating class constructors
@@ -85,7 +86,7 @@ __global__ void fp8_kernel(unsigned *r, float *fr, float qnan) {
 }
 
 int main() {
-  const unsigned want[] = {0x3C00, 0xBC00, 0x1800, 0x2300, 0x5F00, 0x7FFF, 0x8000, 0x7C00, 0x7F00, 0xC0003C00u,
+  const unsigned want[] = {0x3C00, 0xBC00, 0x1800, 0x2300, 0x5F00, 0x7FFF, 0x8000, 0x7C00, 0x7FFF, 0x7FFF, 0xC0003C00u,
                            0x7E, 0xFE, 0x7F, 0x38, 0xB0, 0x44, 0x00, 0x7B, 0x3C,
                            0x02, 0x3C,
                            0x7F, 0xFC,
