@@ -525,9 +525,24 @@ inline __nv_bfloat16 __short_as_bfloat16(short a) { return sycl::bit_cast<__nv_b
 inline __half2 make_half2(sycl::half a, sycl::half b) { return {a, b}; }
 inline __half2 __halves2half2(sycl::half a, sycl::half b) { return {a, b}; }
 inline __half2 __half2half2(sycl::half a) { return {a, a}; }
-inline __half2 __float2half2_rn(float a) { return {sycl::half(a), sycl::half(a)}; }
-inline __half2 __floats2half2_rn(float a, float b) { return {sycl::half(a), sycl::half(b)}; }
-inline __half2 __float22half2_rn(float2 a) { return {sycl::half(a.x), sycl::half(a.y)}; }
+// two floats -> a rounded pair: sm_80+ packs both in one cvt.rn.{f16,bf16}x2.f32
+// (CUDA's lowering; the high half comes from the first operand)
+namespace cu2sycl::fp16_detail {
+template <class T>
+inline pair2<T> floats2pair_rn(float lo, float hi) {
+#if defined(__SYCL_DEVICE_ONLY__) && defined(__NVPTX__) && defined(__SYCL_CUDA_ARCH__) && __SYCL_CUDA_ARCH__ >= 800
+  unsigned r;
+  if constexpr (std::is_same_v<T, sycl::half>) asm("cvt.rn.f16x2.f32 %0, %1, %2;" : "=r"(r) : "f"(hi), "f"(lo));
+  else asm("cvt.rn.bf16x2.f32 %0, %1, %2;" : "=r"(r) : "f"(hi), "f"(lo));
+  return sycl::bit_cast<pair2<T>>(r);
+#else
+  return {T(lo), T(hi)};
+#endif
+}
+}  // namespace cu2sycl::fp16_detail
+inline __half2 __float2half2_rn(float a) { return cu2sycl::fp16_detail::floats2pair_rn<sycl::half>(a, a); }
+inline __half2 __floats2half2_rn(float a, float b) { return cu2sycl::fp16_detail::floats2pair_rn<sycl::half>(a, b); }
+inline __half2 __float22half2_rn(float2 a) { return cu2sycl::fp16_detail::floats2pair_rn<sycl::half>(a.x, a.y); }
 inline float2 __half22float2(__half2 a) { return {float(a.x), float(a.y)}; }
 inline sycl::half __low2half(__half2 a) { return a.x; }
 inline sycl::half __high2half(__half2 a) { return a.y; }
@@ -539,9 +554,13 @@ inline __half2 __high2half2(__half2 a) { return {a.y, a.y}; }
 inline __nv_bfloat162 make_bfloat162(__nv_bfloat16 a, __nv_bfloat16 b) { return {a, b}; }
 inline __nv_bfloat162 __halves2bfloat162(__nv_bfloat16 a, __nv_bfloat16 b) { return {a, b}; }
 inline __nv_bfloat162 __bfloat162bfloat162(__nv_bfloat16 a) { return {a, a}; }
-inline __nv_bfloat162 __float2bfloat162_rn(float a) { return {__nv_bfloat16(a), __nv_bfloat16(a)}; }
-inline __nv_bfloat162 __floats2bfloat162_rn(float a, float b) { return {__nv_bfloat16(a), __nv_bfloat16(b)}; }
-inline __nv_bfloat162 __float22bfloat162_rn(float2 a) { return {__nv_bfloat16(a.x), __nv_bfloat16(a.y)}; }
+inline __nv_bfloat162 __float2bfloat162_rn(float a) { return cu2sycl::fp16_detail::floats2pair_rn<__nv_bfloat16>(a, a); }
+inline __nv_bfloat162 __floats2bfloat162_rn(float a, float b) {
+  return cu2sycl::fp16_detail::floats2pair_rn<__nv_bfloat16>(a, b);
+}
+inline __nv_bfloat162 __float22bfloat162_rn(float2 a) {
+  return cu2sycl::fp16_detail::floats2pair_rn<__nv_bfloat16>(a.x, a.y);
+}
 inline float2 __bfloat1622float2(__nv_bfloat162 a) { return {float(a.x), float(a.y)}; }
 inline __nv_bfloat16 __low2bfloat16(__nv_bfloat162 a) { return a.x; }
 inline __nv_bfloat16 __high2bfloat16(__nv_bfloat162 a) { return a.y; }
