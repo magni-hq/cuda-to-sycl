@@ -1138,11 +1138,37 @@ inline T ldg(const T *p) {
       return static_cast<T>(sycl::ext::oneapi::experimental::cuda::ldg(reinterpret_cast<const L *>(p)));
     else
       return *p;
-  } else if constexpr (std::is_arithmetic_v<U> && !std::is_same_v<U, bool>)
+  } else if constexpr (std::is_arithmetic_v<U> && !std::is_same_v<U, bool>) {
     return sycl::ext::oneapi::experimental::cuda::ldg(p);
-  else
-#endif
+  } else if constexpr (std::is_trivially_copyable_v<U> && alignof(U) >= sizeof(U) &&
+                       (sizeof(U) == 4 || sizeof(U) == 8 || sizeof(U) == 16)) {
+    // CUDA vector types (int4, float2, uint2, ...): one ld.global.nc{,.v2,.v4}.u32
+#if defined(__SYCL_DEVICE_ONLY__) && defined(__NVPTX__)
+    // (inline PTX: LLVM lowers __nvvm_ldg_ui2/ui4 to plain ld.global.v*)
+    const auto g = (unsigned long long)(__attribute__((opencl_global)) const void *)p;
+    struct w2 { unsigned a, b; };
+    struct w4 { unsigned a, b, c, d; };
+    if constexpr (sizeof(U) == 4) {
+      unsigned r;
+      asm("ld.global.nc.u32 %0, [%1];" : "=r"(r) : "l"(g));
+      return sycl::bit_cast<U>(r);
+    } else if constexpr (sizeof(U) == 8) {
+      w2 r;
+      asm("ld.global.nc.v2.u32 {%0, %1}, [%2];" : "=r"(r.a), "=r"(r.b) : "l"(g));
+      return sycl::bit_cast<U>(r);
+    } else {
+      w4 r;
+      asm("ld.global.nc.v4.u32 {%0, %1, %2, %3}, [%4];" : "=r"(r.a), "=r"(r.b), "=r"(r.c), "=r"(r.d) : "l"(g));
+      return sycl::bit_cast<U>(r);
+    }
+#else
     return *p;
+#endif
+  } else
+#endif
+  {
+    return *p;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -2063,6 +2089,12 @@ struct fast_div32 {
     const uint32_t hi = static_cast<uint32_t>((uint64_t(n) * mul) >> 32);
     return static_cast<uint32_t>((uint64_t(hi) + n) >> shift);
   }
+  /// n < 2^31 (a thread id): hi <= n, so hi + n fits 32 bits: mul.hi, add,
+  /// shift, without the 64-bit carry chain of div()
+  uint32_t div31(uint32_t n) const {
+    const uint32_t hi = static_cast<uint32_t>((uint64_t(n) * mul) >> 32);
+    return (hi + n) >> shift;
+  }
 };
 template <int D>
 struct warp_layout {
@@ -2084,7 +2116,7 @@ struct warp_item {
   warp_item(const sycl::nd_item<D> &i, const warp_layout<D> &w) : it(i), lr(w.lr), gr(w.gr) {
     uint32_t a = (uint32_t)i.get_local_id(D - 1);  // < 1024
     for (int d = D - 1; d > 0; --d) {
-      const uint32_t q = w.ld[d].div(a);
+      const uint32_t q = w.ld[d].div31(a);
       lid[d] = a - q * w.ld[d].d;
       a = q;
     }

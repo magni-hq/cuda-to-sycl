@@ -268,6 +268,8 @@ class Ctx:
     uses_queue: bool = False
     env: TypeEnv | None = None
     ldg_params: set[str] = field(default_factory=set)   # kernel 'const T* __restrict__' params
+    ldg_derived: set[str] = field(default_factory=set)  # local 'const U*' walks over those params
+    ldg_reads: dict = field(default_factory=dict)       # their read sites: token -> 'deref' | 'index'
 
 
 _LDG_TYPES = {"float", "double", "int", "unsigned", "char", "short", "long", "signed",
@@ -999,6 +1001,8 @@ class FileTranslator:
         ctx.env = TypeEnv(f, fn.lparen, rb, self._ret_types())
         if fn.is_kernel and self.opts.ldg:
             ctx.ldg_params = self._ldg_params(fn)
+            ctx.ldg_derived, ctx.ldg_reads, unsafe = self._ldg_derived(fn, ctx.ldg_params)
+            ctx.ldg_params -= unsafe   # cast to a writable pointer: maybe written
         # shared declarations owned by this function
         own = [sd for sd in self.unit.shared if sd.owner is fn]
         ctx.shared_names = {sd.name for sd in own}
@@ -1170,6 +1174,193 @@ class FileTranslator:
             if idents and f.t(q) in (";", "{", "}", "(", ","):
                 out.discard(f.t(x))
         return out
+
+    def _ldg_derived(self, fn: Function, params: set[str]) -> tuple[set[str], dict[int, str], set[str]]:
+        """Local pointer variables of kernel `fn` that only ever point into the
+        read-only data of `params` ('const T* __restrict__' kernel parameters):
+
+            const uint32_t* b_ptr = b_q_weight + qk * size_n + n;   // a walk
+            ...  const int4* b_ptr4 = (int4*) b_ptr;  int4 w = *b_ptr4;  b_ptr += size_n;
+
+        nvcc reads them with ld.global.nc (the kernel argument is noalias and
+        readonly, and so is every pointer based on it); the SYCL kernel's
+        arguments never are, so such reads are translated to cu2sycl::ldg too.
+        A variable qualifies when it is declared once as a pointer to const,
+        initialised and assigned only with '[cast] base [+|- int]...' where base
+        is such a parameter or another qualifying variable, moved only with
+        +=, -=, ++, --, and otherwise only read ('*v', 'v[i]', '*(v + i)') or
+        compared.  Any other use (address taken, passed to a function, a cast
+        whose result is not such a variable, ...) disqualifies it, and a
+        parameter cast to a pointer that is not such a variable is not a base."""
+        f = self.f
+        if not params:
+            return set(), {}, set()
+        lb, rb = fn.body
+        if any(f.t(x) == "const_cast" for x in range(lb + 1, rb)):
+            return set(), {}, set(params)
+        stop = {"return", "case", "else", "sizeof", "delete", "new", "goto", "throw"}
+        bad_tail = {"?", ":", ",", "=", "<", ">", "<=", ">=", "==", "!=", "<<", ">>", "&", "|", "^",
+                    "&&", "||", "!", "~", ";", "{", "}"} | _ASSIGN
+
+        def type_paren(o: int) -> bool:
+            # '(T)' / '(const U *)': a C-style cast, not a call or a grouping
+            inner = [f.t(x) for x in range(o + 1, f.close_of(o))]
+            return bool(inner) and all(t in ("*", "const", "::", "<", ">") or t.isidentifier() for t in inner) \
+                and not (f.is_ident(o - 1) and f.t(o - 1) not in stop) and f.t(o - 1) not in (")", "]")
+
+        def unary_star(p: int) -> bool:
+            q = f.t(p - 1)
+            if f.t(p) != "*":
+                return False
+            if q == ")" and (p - 1) in f.match:
+                return type_paren(f.match[p - 1])        # '(float)*p'
+            return not (f.is_ident(p - 1) and q not in stop) and f.kind(p - 1) is not K.NUMBER and q != "]"
+
+        def expr_end(a: int) -> int:
+            # end of an initializer / assignment right-hand side starting at a
+            depth, x = 0, a
+            while x < rb:
+                s = f.t(x)
+                if s in ("(", "[", "{"):
+                    x = f.close_of(x) + 1
+                    continue
+                if s in (")", "]", "}") or (s in (";", ",") and depth == 0):
+                    return x
+                x += 1
+            return x
+
+        def derived(a: int, b: int, known: set[str]) -> int | None:
+            """Token index of the base pointer when [a, b) is '[cast] base [+|- term]...'."""
+            i = a
+            while i < b:
+                if f.t(i) == "(" and f.close_of(i) < b - 1:
+                    inner = [f.t(x) for x in range(i + 1, f.close_of(i))]
+                    if inner and "*" in inner and all(t in ("*", "const", "::", "<", ">") or t.isidentifier()
+                                                      for t in inner):
+                        i = f.close_of(i) + 1      # C-style cast to a pointer type
+                        continue
+                if f.t(i) in ("reinterpret_cast", "static_cast") and f.t(i + 1) == "<":
+                    j = f.skip_angles(i + 1)
+                    if f.t(j) == "(" and f.close_of(j) < b:
+                        base = derived(j + 1, f.close_of(j), known)
+                        if base is None:
+                            return None
+                        i = f.close_of(j) + 1
+                        break
+                    return None
+                if f.t(i) == "(" and f.close_of(i) < b:
+                    base = derived(i + 1, f.close_of(i), known)
+                    if base is None:
+                        return None
+                    i = f.close_of(i) + 1
+                    break
+                if f.t(i) in known and f.t(i + 1) not in ("[", "(", ".", "->", "::"):
+                    base, i = i, i + 1
+                    break
+                return None
+            else:
+                return None
+            if i < b and f.t(i) not in ("+", "-"):
+                return None
+            x = i
+            while x < b:
+                s = f.t(x)
+                if s in ("(", "["):
+                    x = f.close_of(x) + 1
+                    continue
+                if s in bad_tail or s in known:
+                    return None
+                x += 1
+            return base
+
+        # every declaration of each name in the body; candidate 'const U *v = init;'
+        ndecl: dict[str, int] = {}
+        cands: dict[str, tuple[int, int, int]] = {}
+        for x in range(lb + 1, rb):
+            if not f.is_ident(x) or f.t(x + 1) not in ("=", ";", ",", "[", "{", "(", ")", ":"):
+                continue
+            q, toks = x - 1, []
+            while f.t(q) in ("*", "&", "const", "::", "volatile") or (f.is_ident(q) and f.t(q) not in stop):
+                toks.append(f.t(q))
+                q -= 1
+            if not any(t.isidentifier() and t not in ("const", "volatile") for t in toks) or \
+                    f.t(q) not in (";", "{", "}", "(", ","):
+                continue
+            ndecl[f.t(x)] = ndecl.get(f.t(x), 0) + 1
+            toks.reverse()
+            if f.t(x + 1) == "=" and toks[-1] == "*" and toks.count("*") == 1 and "&" not in toks and \
+                    "volatile" not in toks and "const" in toks[:-1] and f.t(q) != ",":
+                end = expr_end(x + 2)
+                if f.t(end) == ";":
+                    cands[f.t(x)] = (x, x + 2, end)
+        cands = {v: c for v, c in cands.items() if ndecl.get(v) == 1 and v not in params}
+        seeds = set(params)
+        known: set[str] = set()
+        while True:
+            # grow: variables whose initialiser is derived from the current set
+            prev_known = None
+            known = set(seeds)
+            while prev_known != known:
+                prev_known = set(known)
+                for v, (_, a, b) in cands.items():
+                    if v not in known and derived(a, b, known) is not None:
+                        known.add(v)
+            # validate every use against the current set; drop offenders and redo
+            consumed: set[int] = set()
+            reads: dict[int, str] = {}   # '*' / 'v' token -> 'deref' | 'index'
+            for v, (_, a, b) in cands.items():
+                if v in known:
+                    base = derived(a, b, known)
+                    if base is not None:
+                        consumed.add(base)
+            drop: set[str] = set()
+            for x in range(lb + 1, rb):          # 'v = base + i': the base is a sanctioned use
+                s = f.t(x)
+                if s in known and s not in params and f.t(x + 1) == "=" and cands[s][0] != x and \
+                        f.t(x - 1) not in (".", "->", "::"):
+                    base = derived(x + 2, expr_end(x + 2), known)
+                    if base is None:
+                        drop.add(s)
+                    else:
+                        consumed.add(base)
+            for x in range(lb + 1, rb):
+                s = f.t(x)
+                if s not in known or f.t(x - 1) in (".", "->", "::"):
+                    continue
+                if s in cands and cands[s][0] == x:
+                    continue
+                if s in params:
+                    # a cast of the parameter must be consumed by a qualifying variable
+                    if x not in consumed and (f.t(x - 1) == ")" or (f.t(x - 1) == "(" and f.t(x - 2) == ">")):
+                        drop.add(s)
+                    continue
+                nxt, prv = f.t(x + 1), f.t(x - 1)
+                if nxt == "=":
+                    continue                     # checked above
+                if nxt in ("+=", "-=", "++", "--") or prv in ("++", "--"):
+                    continue
+                if x in consumed:
+                    continue
+                if prv == "*" and unary_star(x - 1) and nxt not in ("[", "(", ".", "->") and \
+                        nxt not in _ASSIGN and not self._lvalue_context(x - 1):
+                    reads[x - 1] = "deref"
+                    continue                     # '*v'
+                if nxt == "[" and f.t(f.close_of(x + 1) + 1) not in _ASSIGN and prv != "&" and \
+                        f.t(f.close_of(x + 1) + 1) not in ("[", ".", "->", "("):
+                    reads[x] = "index"
+                    continue                     # 'v[i]'
+                if prv == "(" and unary_star(x - 2) and derived(x, f.close_of(x - 1), known) is not None and \
+                        f.t(f.close_of(x - 1) + 1) not in _ASSIGN:
+                    reads[x - 2] = "deref"
+                    continue                     # '*(v + i)'
+                if nxt in ("<", ">", "<=", ">=", "==", "!=") or prv in ("<", ">", "<=", ">=", "==", "!="):
+                    continue                     # 'v < end'
+                drop.add(s)
+            if not drop:
+                break
+            seeds -= drop
+            cands = {v: c for v, c in cands.items() if v not in drop}
+        return known - params, reads, params - seeds
 
     def _unroll_register_loops(self, fn: Function) -> None:
         """nvcc fully unrolls small constant-trip loops, which keeps per-thread
@@ -1549,6 +1740,16 @@ class FileTranslator:
                 return end
         if s == "<<" and f.t(p + 1) == "<" and f.adjacent(p, p + 1):
             self.diags.error(f, p, "DYN-PARALLELISM", "kernel launch from device code (dynamic parallelism) is not supported in SYCL")
+            return p + 1
+        if ctx.ldg_reads.get(p) == "deref":
+            # '*v' / '*(v + i)' with v a walk over a read-only parameter: ld.global.nc, as nvcc
+            a, b = (p + 2, f.close_of(p + 1)) if f.t(p + 1) == "(" else (p + 1, p + 2)
+            end = b + 1 if f.t(p + 1) == "(" else b
+            rw.replace(p, end, lambda r, a=a, b=b: f"cu2sycl::ldg({r(a, b)})")
+            return p + 1
+        if ctx.ldg_reads.get(p) == "index":
+            close = f.close_of(p + 1)
+            rw.replace(p, close + 1, lambda r, p=p, close=close: f"cu2sycl::ldg(&{r(p, close + 1)})")
             return p + 1
         if not f.is_ident(p):
             return p + 1
