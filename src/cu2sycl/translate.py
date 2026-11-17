@@ -142,6 +142,9 @@ def _balanced_outer(s: str) -> bool:
     return depth == 0
 
 
+VT_SUFFIX = "__cu2sycl_vt"
+
+
 def subst_words(text: str, mapping: dict[str, str]) -> str:
     if not mapping:
         return text
@@ -339,6 +342,9 @@ class FileTranslator:
         imps = self.proj.implicit_of(fn.name)
         if not imps:
             return
+        vts = [i for i in imps if i.kind == "sym" and i.targs is not None and self._vt_dependent(i)]
+        if fn.is_kernel and fn.body and fn.tparams and vts:
+            self._vt_mirror(fn, vts)
         decls = [self._param_decl(fn, i) for i in imps]
         params = fn.param_ranges()
         if not params and f.compact(fn.lparen + 1, fn.rparen) == "void":
@@ -424,9 +430,48 @@ class FileTranslator:
             return f"{vol}{sd.type_text}& {name}"
         g = imp.sym
         const = "const " if g.space == "constant" else ""
-        if g.dims:
-            return f"{const}{g.type_text} (&{g.name}){''.join('[' + d + ']' for d in g.dims)}"
-        return f"{const}{g.type_text}& {g.name}"
+        name = imp.param_name(fn.qualname)
+        ty, dims = g.type_text, g.dims
+        if imp.targs is not None:                     # variable template: substitute its arguments
+            m = {tp.name: a for tp, a in zip(g.tparams, imp.targs)}
+            ty, dims = subst_words(ty, m), [subst_words(d, m) for d in dims]
+        if dims:
+            return f"{const}{ty} (&{name}){''.join('[' + d + ']' for d in dims)}"
+        return f"{const}{ty}& {name}"
+
+    def _vt_dependent(self, imp: Implicit) -> bool:
+        """Do the arguments of a variable-template symbol use template
+        parameters of the function that names it?"""
+        owner = next(iter(self.proj.funcs.get(imp.owner or "", [])), None)
+        names = {tp.name for tp in owner.tparams} if owner else set()
+        return any(set(re.findall(r"\w+", a)) & names for a in imp.targs or [])
+
+    def _vt_mirror(self, fn: Function, vts: list[Implicit]) -> None:
+        """'template <class T> __global__ void k(const T* p)' naming 'v<T>':
+        emit a declaration-only mirror of k whose return type exposes the
+        symbol instantiations, so a launch 'k<<<..>>>(p)' can find 'v<T>'
+        with the same template-argument deduction as the kernel call."""
+        f = self.f
+        a = fn.decl_start
+        close = f.skip_angles(a + 1)
+        header = f.text_of(a, close)
+        names = []
+        for x, y in f.split_commas(a + 2, close - 1):
+            toks = [f.t(i) for i in range(x, y)]
+            if "=" in toks:
+                toks = toks[:toks.index("=")]
+            ids = [t for i, t in zip(range(x, x + len(toks)), toks) if f.is_ident(i)
+                   and t not in ("typename", "class", "template", "int", "unsigned", "bool", "size_t", "auto")]
+            if ids:
+                names.append(ids[-1] + ("..." if "..." in toks else ""))
+        st = f"{fn.name}{VT_SUFFIX}_t"
+        members = "".join(f"  static auto* {i.param_name(fn.qualname)}_ptr() "
+                          f"{{ return {i.sym.name}<{', '.join(i.targs)}>.ptr(); }}\n" for i in vts)
+        orig = f.text_of(fn.lparen + 1, fn.rparen)
+        self.rw.insert_after(fn.body[1],
+                             f"\n// symbol lookup for launches of '{fn.name}' (deduces its template arguments)\n"
+                             f"{header} struct {st} {{\n{members}}};\n"
+                             f"{header} {st}<{', '.join(names)}> {fn.name}{VT_SUFFIX}({orig});")
 
     def _imp_arg(self, caller: Function, imp: Implicit) -> str:
         if imp.kind == "item":
@@ -435,7 +480,7 @@ class FileTranslator:
             return imp.param_name(caller.qualname)
         if imp.kind == "dyn":
             return "dyn_smem"
-        return imp.sym.name
+        return imp.param_name(caller.qualname)
 
     # ------------------------------------------------------------------
     # globals (__constant__ / __device__ variables)
@@ -459,7 +504,9 @@ class FileTranslator:
             if x.init is not None and not x.is_extern:
                 iv = x.init.strip()
                 init = "{" + iv + "}" if iv.startswith("{") else "{" + iv + "}"
-            parts.append(f"{spec}cu2sycl::symbol<{t}> {x.name}{init}")
+            # variable template: keep its header ('template <typename T> cu2sycl::symbol<T[N]> v;')
+            tmpl = f.text_of(a, x.spec_start) + " " if x.tparams and x.spec_start is not None else ""
+            parts.append(f"{tmpl}{spec}cu2sycl::symbol<{t}> {x.name}{init}")
         self.rw.replace(a, b, ";\n".join(parts))
 
     # ------------------------------------------------------------------
@@ -717,6 +764,16 @@ class FileTranslator:
             return p + 1
         if not f.is_ident(p):
             return p + 1
+        if f.t(p + 1) == "<" and ctx.fn is not None and f.t(p - 1) not in (".", "->", "::"):
+            g = proj.globals.get(s)
+            if g is not None and g.tparams:
+                # 'v<T>[i]' -> the implicit parameter carrying that instantiation
+                end = f.skip_angles(p + 1)
+                key = f"sym:{s}<{f.compact(p + 2, end - 1)}>"
+                imp = next((i for i in proj.implicit_of(ctx.fn.name) if i.key == key), None)
+                if imp is not None:
+                    rw.replace(p, end, imp.param_name(ctx.fn.qualname))
+                    return end
         ct = getattr(proj, "fnptr_calls", {}).get((f, p)) if ctx.fn is not None else None
         if ct is not None and proj.implicit_of(ct.node):     # call through a device function pointer
             extra = ", ".join(self._imp_arg(ctx.fn, i) for i in proj.implicit_of(ct.node))
@@ -1489,6 +1546,12 @@ class FileTranslator:
         locals_ = self._locals  # bind now: gen() runs at render time
         # resolve the queue eagerly (marks the host function as needing it)
         q_eager, _ = self._stream(ctx, f, ln.cfg[3] if len(ln.cfg) > 3 else None)
+        for imp in imps:
+            if imp.kind == "sym" and imp.targs is not None and imp.owner != kname and self._vt_dependent(imp):
+                self.diags.warn(f, ln.stmt[0], "VAR-TEMPLATE-SYMBOL",
+                                f"'{imp.sym.name}<{', '.join(imp.targs)}>' is named in '{imp.owner}' with its "
+                                f"template parameters; the launch of '{kname}' assumes the kernel's parameters "
+                                "have the same names")
         tmap: dict[str, str] = {}
         if kdef and kdef.tparams and ln.targs:
             for tp, ta in zip(kdef.tparams, ln.targs):
@@ -1587,6 +1650,7 @@ class FileTranslator:
                 return nm
 
             packs: list[str] = []          # hoisted pack expansions, in order
+            user_args = [r(a, b2) for a, b2 in ln.args]
             for i, (a, b2) in enumerate(ln.args):
                 txt = r(a, b2)
                 if f.t(b2 - 1) == "..." and self._pack_needs_hoist(a, b2 - 1, locals_):
@@ -1634,8 +1698,18 @@ class FileTranslator:
                     cg.append(f"sycl::local_accessor<cu2sycl::smem_chunk, 1> dyn_smem_acc(sycl::range<1>({cnt}), cgh);")
                     kargs.append("&dyn_smem_acc[0]")
                 elif imp.kind == "sym":
-                    nm = f"{imp.sym.name}_ptr"
-                    hoist.append(f"auto* {nm} = {imp.sym.name}.ptr();")
+                    pn = imp.param_name(kname)
+                    nm = f"{pn}_ptr"
+                    if imp.targs is None:
+                        hoist.append(f"auto* {nm} = {imp.sym.name}.ptr();")
+                    elif not self._vt_dependent(imp):
+                        hoist.append(f"auto* {nm} = {imp.sym.name}<{', '.join(imp.targs)}>.ptr();")
+                    else:
+                        # 'v<T>' with T a template parameter of the kernel: resolve T the way
+                        # the kernel call deduces it, through an unevaluated mirror declaration
+                        targs = "<" + ", ".join(t.strip() for t in ln.targs) + ">" if ln.targs else ""
+                        hoist.append(f"auto* {nm} = decltype({kname}{VT_SUFFIX}{targs}"
+                                     f"({', '.join(user_args)}))::{pn}_ptr();")
                     kargs.append(f"*{nm}")
             kfd = self._first_default(kname)
             if kfd is not None and kfd < n_user:

@@ -686,6 +686,29 @@ def test_memcpy_to_from_symbol():
     assert "cu2sycl::memcpy_to_symbol(c, hp, 4, 0, s, false);" in t.text
 
 
+def test_variable_template_symbols():
+    t = T("#define N 8\ntemplate <typename T>\n__constant__ T mask[N];\n"
+          "template <typename T>\n__global__ void k(const T *in, T *out) { out[threadIdx.x] = in[0] * mask<T>[threadIdx.x]; }\n"
+          "__global__ void m(float *o) { o[0] = mask<float>[0] + mask<int>[1]; }\n"
+          "template <typename T> void h(const T *i, T *o, const T *hm) {\n"
+          " cudaMemcpyToSymbol(mask<T>, hm, N * sizeof(T));\n k<<<1, N>>>(i, o);\n k<T><<<1, N>>>(i, o);\n}\n"
+          "void g(float *o) { m<<<1, 1>>>(o); }\n")
+    code = code_only(t.text)
+    assert "template <typename T> cu2sycl::symbol<T[N]> mask;" in code
+    # one parameter per instantiation, template arguments dropped in device code
+    assert "const T (&mask_T_)[N]" in kernel_sig(code, "k")
+    assert "in[0] * mask_T_[" in code and "mask<T>[" not in code.split("cu2sycl_vt_t")[0]
+    sig_m = kernel_sig(code, "m")
+    assert "const float (&mask_float_)[N]" in sig_m and "const int (&mask_int_)[N]" in sig_m
+    assert "auto* mask_float__ptr = mask<float>.ptr();" in code
+    # deduced and explicit launches resolve 'mask<T>' like the kernel call does
+    assert "static auto* mask_T__ptr() { return mask<T>.ptr(); }" in code
+    assert "decltype(k__cu2sycl_vt(i, o))::mask_T__ptr()" in code
+    assert "decltype(k__cu2sycl_vt<T>(i, o))::mask_T__ptr()" in code
+    assert "cu2sycl::memcpy_to_symbol(mask<T>, hm, N * sizeof(T));" in code
+    assert not t.codes
+
+
 def test_managed_global_warns():
     t = T("__managed__ int m;\n")
     assert "MANAGED-GLOBAL" in t.codes and "cu2sycl::symbol<int> m;" in t.text

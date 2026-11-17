@@ -49,6 +49,12 @@ class Implicit:
     key: str                       # unique key
     shared: SharedDecl | None = None
     sym: GlobalVar | None = None
+    # variable-template symbol 'v<A, B>': the argument texts as written in
+    # `owner`, the device function that names it; `pname` is the parameter
+    # name carrying it (unique per instantiation)
+    targs: list[str] | None = None
+    owner: str | None = None
+    pname: str | None = None
 
     def param_name(self, fn_qual: str) -> str:
         if self.kind == "item":
@@ -56,7 +62,7 @@ class Implicit:
         if self.kind == "dyn":
             return "dyn_smem"
         if self.kind == "sym":
-            return self.sym.name
+            return self.pname or self.sym.name
         sd = self.shared
         if sd.owner.qualname == fn_qual:
             return sd.name
@@ -104,6 +110,23 @@ def qualifier(f: SourceFile, p: int) -> str | None:
 
 def _ident(s: str) -> str:
     return re.sub(r"\W", "_", s)
+
+
+def _split_targs(text: str) -> list[str]:
+    """Split a template argument list at top-level commas."""
+    out, depth, cur = [], 0, ""
+    for ch in text:
+        if ch in "<([{":
+            depth += 1
+        elif ch in ">)]}":
+            depth -= 1
+        if ch == "," and depth == 0:
+            out.append(cur)
+            cur = ""
+        else:
+            cur += ch
+    out.append(cur)
+    return [x for x in out if x.strip()]
 
 
 @dataclass
@@ -269,7 +292,11 @@ class Project:
             elif s in params and f.t(p + 1) == "(" and "operator()" in self.device_names:
                 ff.calls.add("operator()")            # functor parameter 'op(x)' 
             elif s in self.globals and s not in locals_ and f.t(p + 1) != "(":
-                ff.syms.add(s)
+                if self.globals[s].tparams and f.t(p + 1) == "<":
+                    end = f.skip_angles(p + 1)       # 'v<T>': one implicit per instantiation
+                    ff.syms.add(f"{s}<{f.compact(p + 2, end - 1)}>")
+                else:
+                    ff.syms.add(s)
             elif s == fn.name and f.t(p + 1) == "(":
                 ff.calls.add(s)  # recursion – harmless
         for sd in self.shared:
@@ -375,6 +402,17 @@ class Project:
 
     def _propagate(self) -> None:
         own: dict[str, list[Implicit]] = {}
+        # parameter names for variable-template instantiations: the plain
+        # name when the template is used with one argument list, else mangled
+        insts: dict[str, set[str]] = {}
+        for ff in self.facts.values():
+            for s in ff.syms:
+                if "<" in s:
+                    insts.setdefault(s[:s.index("<")], set()).add(s)
+        vt_pnames: dict[str, str] = {}
+        for base, ss in insts.items():
+            for s in ss:
+                vt_pnames[s] = base if len(ss) == 1 else _ident(s.replace("<", "_").replace(">", "_"))
         for name, ff in self.facts.items():
             lst: list[Implicit] = []
             if ff.uses_item:
@@ -385,7 +423,13 @@ class Project:
             if ff.dyn:
                 lst.append(Implicit("dyn", "dyn"))
             for s in sorted(ff.syms):
-                lst.append(Implicit("sym", "sym:" + s, sym=self.globals[s]))
+                if "<" in s:
+                    base = s[:s.index("<")]
+                    args = [a.strip() for a in _split_targs(s[len(base) + 1:-1])]
+                    lst.append(Implicit("sym", "sym:" + s, sym=self.globals[base], targs=args,
+                                        owner=name, pname=vt_pnames[s]))
+                else:
+                    lst.append(Implicit("sym", "sym:" + s, sym=self.globals[s]))
             own[name] = lst
             self.sg_required[name] = ff.uses_sg
         result = {n: list(v) for n, v in own.items()}
