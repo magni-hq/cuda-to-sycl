@@ -800,6 +800,18 @@ inline void submit(sycl::queue &q, F &&cgf) { q.submit(std::forward<F>(cgf)); }
 inline void memcpy(sycl::queue &q, void *dst, const void *src, std::size_t n) { q.memcpy(dst, src, n); }
 inline void memset(sycl::queue &q, void *p, int v, std::size_t n) { q.memset(p, v, n); }
 #endif
+// A queue captured by copy in a non-mutable lambda (`auto run = [=] { kernel<<<g, b, 0, s>>>(); }`)
+// is const there; sycl::queue is a shared handle, so submit through a copy.
+template <int D, class K>
+inline void launch(const sycl::queue &q, const sycl::nd_range<D> &r, const K &k) {
+  sycl::queue c = q;
+  launch(c, r, k);
+}
+template <class F>
+inline void submit(const sycl::queue &q, F &&cgf) {
+  sycl::queue c = q;
+  submit(c, std::forward<F>(cgf));
+}
 inline void memcpy(sycl::queue *q, void *dst, const void *src, std::size_t n) { memcpy(stream(q), dst, src, n); }
 // cudaMemcpy(..., cudaMemcpyDefault): device-to-device copies do not block the
 // host in CUDA; anything touching host memory does.

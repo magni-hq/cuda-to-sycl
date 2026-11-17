@@ -140,6 +140,10 @@ class SharedDecl:
     is_extern: bool
     is_volatile: bool
     multi: bool = False       # part of a multi-declarator statement
+    # '__shared__ union [Tag] { ... } name;': the class-key token, its body's
+    # braces, and whether the tag was synthesized (type_text is the tag)
+    class_def: tuple[int, int, int] | None = None
+    anon_tag: bool = False
 
     @property
     def key(self) -> str:
@@ -684,6 +688,29 @@ def _shared_decl(f: SourceFile, fn: Function, p: int) -> list[SharedDecl]:
     is_extern = "extern" in names
     is_volatile = "volatile" in names
     out = []
+    cd = _shared_class_def(f, a, b)
+    if cd is not None:
+        # '__shared__ union [Tag] { members } x, y[2];' -> the declarators after the body
+        key_p, lb, rb = cd
+        tag_p = key_p + 1 if f.is_ident(key_p + 1) and key_p + 2 == lb else None
+        decls = f.split_commas(rb + 1, b)
+        for x, y in decls:
+            if x >= y or not f.is_ident(x):
+                continue
+            dims, dims_toks = [], []
+            q = x + 1
+            while q < y and f.t(q) == "[":
+                c = f.close_of(q)
+                dims.append(f.text_of(q + 1, c))
+                dims_toks.append((q + 1, c))
+                q = c + 1
+            tag = f.t(tag_p) if tag_p is not None else f"cu2sycl_shared_{fn.name}_{f.t(x)}"
+            out.append(SharedDecl(fn, f.t(x), tag, dims, dims_toks, (a, b + 1), is_extern, is_volatile,
+                                  multi=len(decls) > 1, class_def=cd, anon_tag=tag_p is None))
+        if out and out[0].anon_tag:          # one synthesized tag per statement
+            for sd in out:
+                sd.type_text = out[0].type_text
+        return out
     parts = f.split_commas(a, b)
     for i, (x, y) in enumerate(parts):
         r = _parse_var(f, x, y, a)
@@ -695,6 +722,21 @@ def _shared_decl(f: SourceFile, fn: Function, p: int) -> list[SharedDecl]:
         out.append(SharedDecl(fn, name, type_text, dims, dims_toks, (a, b + 1), is_extern,
                               is_volatile, multi=len(parts) > 1))
     return out
+
+
+def _shared_class_def(f: SourceFile, a: int, b: int) -> tuple[int, int, int] | None:
+    """(class-key, '{', '}') of a class defined in the declaration [a, b)."""
+    for p in range(a, b):
+        if f.t(p) in ("struct", "union", "class"):
+            q = p + 1
+            if f.is_ident(q):
+                q += 1
+            if f.t(q) == "{" and q in f.match and f.match[q] < b:
+                return p, q, f.match[q]
+            return None
+        if f.t(p) in ("{", "=", "["):
+            return None
+    return None
 
 
 def _strip_align(t: str) -> str:

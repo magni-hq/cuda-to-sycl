@@ -106,7 +106,7 @@ SHIM_HEADERS = {
 }
 # CUB block-level collectives (cu2sycl/cub.hpp).  They need the work-group, so
 # the translator passes the item as an extra trailing constructor argument.
-CUB_BLOCK_CLASSES = {"BlockScan", "BlockReduce", "BlockLoad", "BlockStore"}
+CUB_BLOCK_CLASSES = {"BlockScan", "BlockReduce", "BlockLoad", "BlockStore", "WarpReduce"}
 
 # Include-path prefixes whose headers all map to one shim ('<cub/block/block_scan.cuh>').
 SHIM_PREFIXES = {
@@ -135,6 +135,10 @@ CUDA_INCLUDES = {
     "driver_types.h", "cooperative_groups.h", "cuda_profiler_api.h", "helper_math.h",
     # inline-PTX support and its companions live in the runtime (cu2sycl/ptx.hpp)
     "cuda_pipeline.h", "cuda_pipeline_primitives.h", "sm_32_intrinsics.h", "sm_61_intrinsics.h",
+    # WMMA (nvcuda::wmma) is not translated; the header itself pulls in CUDA's
+    # vector_types.h / cuda_fp16.h, which clash with the runtime's types, so it is
+    # dropped and uses of nvcuda::wmma are reported (translate.py, UNSUPPORTED-WMMA)
+    "mma.h",
 }
 
 # warp-level primitives (need the sub-group).  value: (fast spelling, faithful helper,

@@ -390,8 +390,8 @@ def test_dynamic_shared_memory():
           " dyn[threadIdx.x] = 1; dyn2[0] = 2; o[0] = dyn[0]; }\n"
           "void h(float *o, int n, cudaStream_t s) { k<<<1, 64, n * sizeof(float), s>>>(o, n); }\n")
     assert "cu2sycl::smem_chunk* dyn_smem" in kernel_sig(t.text, "k")
-    assert "float* dyn = reinterpret_cast<float*>(dyn_smem);" in t.text
-    assert "int* dyn2 = reinterpret_cast<int*>(dyn_smem);" in t.text
+    assert "float (&dyn)[] = *reinterpret_cast<float (*)[]>(dyn_smem);" in t.text
+    assert "int (&dyn2)[] = *reinterpret_cast<int (*)[]>(dyn_smem);" in t.text
     assert "sycl::local_accessor<cu2sycl::smem_chunk, 1> dyn_smem_acc(sycl::range<1>(((n * sizeof(float)) + 15) / 16), cgh);" in t.text
     assert "cu2sycl::submit(cu2sycl::stream(s), " in t.text
     assert "k(o, n, item, &dyn_smem_acc[0]);" in t.text
@@ -996,7 +996,17 @@ def test_memcpy_2d():
 def test_extern_shared_with_align():
     t = T("__global__ void k(unsigned char *o) { extern __shared__ __align__(16) unsigned char raw[]; o[0] = raw[0]; }\n"
           "void h(unsigned char *o) { k<<<1, 1, 16>>>(o); }\n")
-    assert "unsigned char* raw = reinterpret_cast<unsigned char*>(dyn_smem);" in t.text
+    assert "unsigned char (&raw)[] = *reinterpret_cast<unsigned char (*)[]>(dyn_smem);" in t.text
+
+
+def test_extern_shared_array_reinterpreted_as_storage():
+    # 'reinterpret_cast<T&>(smem_)' must alias the shared memory (CUDA's smem_ is an array)
+    t = T("struct S { float a[64]; };\n"
+          "__global__ void k(float *o) { extern __shared__ char smem_[]; auto &s = reinterpret_cast<S&>(smem_);\n"
+          "  float *tail = reinterpret_cast<float *>(smem_ + sizeof(S)); s.a[0] = 1; tail[0] = 2; o[0] = s.a[0]; }\n"
+          "void h(float *o) { k<<<1, 1, 512>>>(o); }\n")
+    assert "char (&smem_)[] = *reinterpret_cast<char (*)[]>(dyn_smem);" in t.text
+    assert "auto &s = reinterpret_cast<S&>(smem_);" in t.text
 
 
 def test_shared_struct_atomic_member():
@@ -1625,6 +1635,88 @@ def test_cub_block_collectives_get_the_item():
     assert "return R(ts, item).Sum(v)" in n
     assert re.search(r"float bsum\(float v, const sycl::nd_item<\d>& item\)", n)
     assert "cub::BlockLoad<float, 128, 2> ld(item);" in n
+
+
+def test_cub_member_alias_of_traits_class_gets_the_item():
+    t = T("#include <cub/cub.cuh>\n"
+          "template <int B> struct Traits {\n"
+          "  using LoadT = cub::BlockLoad<float, B, 4, cub::BLOCK_LOAD_WARP_TRANSPOSE>;\n"
+          "  using ScanT = cub::BlockScan<float, B>; };\n"
+          "template <class Kt> __global__ void k(const float *in, float *out) {\n"
+          "  __shared__ typename Kt::LoadT::TempStorage ls;\n"
+          "  __shared__ typename Kt::ScanT::TempStorage ss;\n"
+          "  float v[4];\n"
+          "  typename Kt::LoadT(ls).Load(in, v);\n"
+          "  typename Kt::ScanT scan(ss);\n"
+          "  scan.InclusiveSum(v, v);\n"
+          "  out[threadIdx.x] = v[0]; }\n"
+          "void h(float *p, float *q) { k<Traits<128>><<<1, 128>>>(p, q); }\n")
+    n = t.norm()
+    assert "typename Kt::LoadT(ls, item).Load(in, v)" in n
+    assert "typename Kt::ScanT scan(ss, item);" in n
+    assert "typename Kt::LoadT::TempStorage" in n and "TempStorage(" not in n
+    assert re.search(r"void k\(const float \*in, float \*out, const sycl::nd_item<\d>& item", n)
+
+
+def test_cub_namespace_alias_and_warp_reduce():
+    t = T("#include <cub/cub.cuh>\nnamespace my_cub = cub;\n"
+          "template <int B> __global__ void k(const float *in, float *out) {\n"
+          "  typedef my_cub::BlockLoad<float, B, 2, my_cub::BLOCK_LOAD_WARP_TRANSPOSE> LoadT;\n"
+          "  typedef my_cub::WarpReduce<float, 8> WR;\n"
+          "  __shared__ typename LoadT::TempStorage lt;\n"
+          "  __shared__ typename WR::TempStorage wr[B / 8];\n"
+          "  float v[2];\n"
+          "  LoadT(lt).Load(in, v);\n"
+          "  float m = WR(wr[threadIdx.x / 8]).Reduce(v[0] + v[1], my_cub::Max());\n"
+          "  out[threadIdx.x] = my_cub::BlockReduce<float, B>().Sum(m); }\n"
+          "void h(float *p, float *q) { k<64><<<1, 64>>>(p, q); }\n")
+    n = t.norm()
+    assert "LoadT(lt, item).Load(in, v)" in n
+    assert "WR(wr[unsigned(item.get_local_id(0)) / 8], item).Reduce(" in n
+    assert "my_cub::BlockReduce<float, B>(item).Sum(m)" in n
+
+
+def test_shared_anonymous_union_of_temp_storages():
+    t = T("#include <cub/cub.cuh>\n"
+          "template <int B> __global__ void k(const float *in, float *out) {\n"
+          "  typedef cub::BlockLoad<float, B, 2, cub::BLOCK_LOAD_WARP_TRANSPOSE> Load;\n"
+          "  typedef cub::BlockReduce<float, B> Reduce;\n"
+          "  __shared__ union {\n"
+          "    typename Load::TempStorage load;\n"
+          "    typename Reduce::TempStorage reduce;\n"
+          "  } temp_storage;\n"
+          "  __shared__ struct Pair { half a; float b; } pairs[4], one;\n"
+          "  float v[2];\n"
+          "  Load(temp_storage.load).Load(in, v);\n"
+          "  __syncthreads();\n"
+          "  pairs[0].b = one.b;\n"
+          "  out[threadIdx.x] = Reduce(temp_storage.reduce).Sum(v[0]); }\n"
+          "void h(float *p, float *q) { k<64><<<1, 64>>>(p, q); }\n")
+    n = t.norm()
+    assert "__shared__" not in n
+    assert "union cu2sycl_shared_k_temp_storage {" in n
+    assert ("cu2sycl_shared_k_temp_storage& temp_storage = *sycl::ext::oneapi::group_local_memory_for_overwrite"
+            "<cu2sycl_shared_k_temp_storage>(item.get_group());") in n
+    assert re.search(r"struct Pair \{ half a; float b; \} ;", n)
+    assert "Pair (&pairs)[4] = *sycl::ext::oneapi::group_local_memory_for_overwrite<Pair[4]>(" in n
+    assert "Pair& one = " in n
+    assert "Load(temp_storage.load, item).Load(in, v)" in n
+
+
+def test_angle_include_of_project_cuh_is_renamed():
+    res, _ = translate_sources({"a/k.cu": "#include <ops.cuh>\n#include <cub/cub.cuh>\n#include <other.cuh>\n",
+                                "a/inc/ops.cuh": "#pragma once\n"}, Options())
+    by = {r.path.name: r for r in res}
+    assert "#include <ops.hpp>" in by["k.cu"].text
+    assert "#include <other.cuh>" in by["k.cu"].text          # not a project file: left alone
+
+
+def test_mma_header_dropped_and_wmma_reported():
+    t = T("#include <mma.h>\n__global__ void k(float *a) { a[0] = 1.f; }\n")
+    assert "mma.h" not in t.text and not any(d.code == "UNSUPPORTED-WMMA" for d in t.diags.items)
+    t = T("#include <mma.h>\nusing namespace nvcuda;\n__global__ void k(half *a) {\n"
+          "  wmma::fragment<wmma::matrix_a, 16, 16, 16, half, wmma::row_major> f; }\n")
+    assert any(d.code == "UNSUPPORTED-WMMA" for d in t.diags.items)
 
 
 def test_cub_unqualified_under_using_namespace():

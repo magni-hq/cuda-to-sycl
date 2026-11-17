@@ -159,12 +159,18 @@ class Project:
         cub_rx = "|".join(sorted(CUB_BLOCK_CLASSES))
         self.cub_aliases: set[str] = set()
         self.cub_files: set[SourceFile] = set()   # files with 'using namespace cub;'
+        # namespace aliases of cub ('namespace my_cub = cub;' in portability layers)
+        self.cub_ns: set[str] = {"cub"}
+        for u in units:
+            for m in re.finditer(r"\bnamespace\s+([A-Za-z_]\w*)\s*=\s*(?:::)?cub\s*;", u.file.text):
+                self.cub_ns.add(m.group(1))
+        ns_rx = "|".join(sorted(self.cub_ns))
         for u in units:
             t = u.file.text
-            ns = re.search(r"\busing\s+namespace\s+(?:::)?cub\s*;", t) is not None
+            ns = re.search(rf"\busing\s+namespace\s+(?:::)?(?:{ns_rx})\s*;", t) is not None
             if ns:
                 self.cub_files.add(u.file)
-            q = r"(?:(?:::)?cub::)" + ("?" if ns else "")
+            q = rf"(?:(?:::)?(?:{ns_rx})::)" + ("?" if ns else "")
             for m in re.finditer(rf"\busing\s+([A-Za-z_]\w*)\s*=\s*(?:typename\s+)?{q}(?:{cub_rx})\s*<", t):
                 self.cub_aliases.add(m.group(1))
             for m in re.finditer(rf"\btypedef\s+(?:typename\s+)?{q}(?:{cub_rx})\s*<[^;{{}}]*>\s+([A-Za-z_]\w*)\s*;", t):
@@ -184,9 +190,14 @@ class Project:
         s, prev = f.t(p), f.t(p - 1)
         if s in self.cub_aliases and prev not in (".", "->", "::"):
             return True                    # also 'using BlockReduce = cub::BlockReduce<..>' (same name)
+        if s in self.cub_aliases and prev == "::" and f.t(p - 2) not in self.cub_ns and \
+                (f.is_ident(p - 2) or f.t(p - 2) == ">") and f.t(p + 1) != "::":
+            # member alias of a traits class: 'typename Traits::BlockLoadT(ts).Load(..)'
+            # (callers only act on a following '(' / declarator, not on '::TempStorage')
+            return True
         if s in CUB_BLOCK_CLASSES:
             if prev == "::":
-                return f.t(p - 2) == "cub"
+                return f.t(p - 2) in self.cub_ns
             return prev not in (".", "->") and f in self.cub_files and s not in self.funcs
         return s in self.cub_aliases and prev not in (".", "->", "::")
 
@@ -312,6 +323,8 @@ class Project:
                     and not owner.is_kernel:
                 pass
             local_dep = _local_type_names(owner, sd)
+            if sd.class_def is not None:
+                local_dep = local_dep | {sd.type_text}   # the type is defined by the declaration
             if owner.in_class and not local_dep:
                 local_dep = {"<class member>"}     # member typedefs are not visible at the launch
             if local_dep:

@@ -483,6 +483,16 @@ class FileTranslator:
             stmts.setdefault(sd.stmt, []).append(sd)
         skip: list[tuple[int, int]] = []
         for (a, b), sds in stmts.items():
+            if sds[0].class_def is not None:
+                # '__shared__ union [Tag] { ... } x;' -> 'union Tag { ... }; Tag& x = ...;'
+                # (the members are translated as usual)
+                key_p, _cl, cr = sds[0].class_def
+                self.rw.replace(a, key_p, "")
+                if sds[0].anon_tag:
+                    self.rw.insert_after(key_p, " " + sds[0].type_text)
+                self._shared_stmt(ctx, cr + 1, b, sds, lead=";\n" + self.f.line_indent(a))
+                skip.extend([(a, key_p), (cr + 1, b)])
+                continue
             self._shared_stmt(ctx, a, b, sds)
             skip.append((a, b))
         if self.opts.unroll:
@@ -593,12 +603,16 @@ class FileTranslator:
                 indent = gap[gap.rfind("\n") + 1:]
                 self.rw.insert_before(p, "#pragma unroll\n" + indent)
 
-    def _shared_stmt(self, ctx: Ctx, a: int, b: int, sds: list[SharedDecl]) -> None:
+    def _shared_stmt(self, ctx: Ctx, a: int, b: int, sds: list[SharedDecl], lead: str = "") -> None:
         out = []
         for sd in sds:
             if sd.is_extern:
                 vol = "volatile " if sd.is_volatile else ""
-                out.append(f"{vol}{sd.type_text}* {sd.name} = reinterpret_cast<{vol}{sd.type_text}*>(dyn_smem);")
+                # an array (of unknown bound), as in CUDA: 'reinterpret_cast<T&>(smem)'
+                # must alias the shared memory, not a local pointer variable
+                dims = "".join(f"[{d}]" for d in sd.dims) if sd.dims else "[]"
+                out.append(f"{vol}{sd.type_text} (&{sd.name}){dims} = "
+                           f"*reinterpret_cast<{vol}{sd.type_text} (*){dims}>(dyn_smem);")
             elif sd.key in self.proj.hoisted:
                 continue
             else:
@@ -611,8 +625,8 @@ class FileTranslator:
                     out.append(f"{vol}{sd.type_text}& {sd.name} = *{EXT_LOCAL}<{sd.type_text}>({ctx.item}.get_group());")
         indent = self.f.line_indent(a)
         text = ("\n" + indent).join(out)
-        self.rw.replace(a, b, text)
-        if not out:
+        self.rw.replace(a, b, lead + text if out else ";" if lead else text)
+        if not out and not lead:
             self._remove_line_if_empty(a, b)
 
     def _remove_line_if_empty(self, a: int, b: int) -> None:
@@ -1825,12 +1839,18 @@ class FileTranslator:
                         i = j + 1
                         continue
                     if (base in CUDA_INCLUDES or hdr.startswith("cooperative_groups")) and not local:
+                        if base == "mma.h" and re.search(r"\bwmma\b", self.f.text):
+                            self.diags.error(self.f, -1, "UNSUPPORTED-WMMA",
+                                             "nvcuda::wmma (<mma.h>) is not supported")
                         if not inserted:
                             out.extend(self._include_lines())
                             inserted = True
                         i = j + 1
                         continue
-                    if m.group(1) == '"' and (hdr.endswith(".cuh") or hdr.endswith(".cu")):
+                    if (hdr.endswith(".cuh") or hdr.endswith(".cu")) and \
+                            (m.group(1) == '"' or self._project_header(hdr)):
+                        # '<ops.cuh>' found through an include directory is a project
+                        # header too (it is translated to ops.hpp)
                         new = str(out_name(Path(hdr))).replace("\\", "/")
                         full = full.replace(hdr, new, 1)
                 elif re.match(r"#\s*(if|ifdef|ifndef|elif)\b", st) and "__CUDA_ARCH__" in st:
@@ -1877,6 +1897,14 @@ class FileTranslator:
                 k += 1
             out[k:k] = arch_prologue(self.opts.cuda_arch)
         return "\n".join(out)
+
+    def _project_header(self, hdr: str) -> bool:
+        """Is '<hdr>' (an angle-bracket include) one of the project's files, as
+        found through an include directory?  Matched on trailing path components."""
+        want = tuple(p for p in hdr.split("/") if p not in ("", "."))
+        if not want or ".." in want:
+            return False
+        return any(path.parts[-len(want):] == want for path in self.proj.unit_paths())
 
     def _include_lines(self) -> list[str]:
         lines = ["#include <sycl/sycl.hpp>"]
