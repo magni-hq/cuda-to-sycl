@@ -2089,6 +2089,12 @@ struct fast_div32 {
     const uint32_t hi = static_cast<uint32_t>((uint64_t(n) * mul) >> 32);
     return static_cast<uint32_t>((uint64_t(hi) + n) >> shift);
   }
+  /// n < 2^31 (a thread id): hi <= n, so hi + n fits 32 bits: mul.hi, add,
+  /// shift, without the 64-bit carry chain of div()
+  uint32_t div31(uint32_t n) const {
+    const uint32_t hi = static_cast<uint32_t>((uint64_t(n) * mul) >> 32);
+    return (hi + n) >> shift;
+  }
 };
 template <int D>
 struct warp_layout {
@@ -2110,7 +2116,7 @@ struct warp_item {
   warp_item(const sycl::nd_item<D> &i, const warp_layout<D> &w) : it(i), lr(w.lr), gr(w.gr) {
     uint32_t a = (uint32_t)i.get_local_id(D - 1);  // < 1024
     for (int d = D - 1; d > 0; --d) {
-      const uint32_t q = w.ld[d].div(a);
+      const uint32_t q = w.ld[d].div31(a);
       lid[d] = a - q * w.ld[d].d;
       a = q;
     }
