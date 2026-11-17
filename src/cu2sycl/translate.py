@@ -318,6 +318,12 @@ class FileTranslator:
                 rw.replace(q, q + 1, "" if has_inline else "inline")
                 if has_inline:
                     self._eat_space_after(q)
+            elif s == "__device__" and not fn.is_kernel and _calls_callable_param(fn) and \
+                    not {"__forceinline__", "__noinline__"} & fn.qual_names:
+                # higher-order helper (ggml_cuda_unroll<N>{}(lambda, ...)): nvcc
+                # always inlines it; out of line, whatever the lambda captures
+                # by reference (tile arrays, the item) is forced into memory
+                rw.replace(q, q + 1, ALWAYS_INLINE)
             elif s == "__global__" and fn.is_kernel and fn.body and \
                     fn.name not in getattr(self.proj, "externals", ()):
                 # the kernel body is called from its launch lambda(s) only; out
@@ -1658,6 +1664,11 @@ class FileTranslator:
             if ln.targs is not None:
                 callee += "<" + ", ".join(t.strip() for t in ln.targs) + ">"
             attr = f" [[sycl::reqd_sub_group_size({sg})]]" if sg else ""
+            if kdef is not None and _all_pointer_params_restrict(kdef):
+                # CUDA promises the pointers do not alias; captured into the
+                # lambda they lose __restrict__, and with it read-only
+                # (ld.global.nc) loads and free scheduling around stores
+                attr += " [[intel::kernel_args_restrict]]"
             call = f"{callee}({', '.join(kargs)});"
             for j in reversed(range(len(packs))):
                 call = f"std::apply([&](auto... p{j}_) {{ {call} }}, pk{j}_);"
@@ -1919,6 +1930,51 @@ def _arch_value_uses(full: str) -> tuple[str, bool]:
 
 
 ALWAYS_INLINE = "__attribute__((always_inline))"
+
+
+def _calls_callable_param(fn) -> bool:
+    """`fn` is a template taking a parameter of template-parameter type that
+    its body calls ('const F & f' ... 'f(i)')."""
+    if not fn.body or not fn.tparams:
+        return False
+    f = fn.file
+    tnames = {tp.name for tp in fn.tparams}
+    names = set()
+    for a, b in fn.param_ranges():
+        toks = [f.t(x) for x in range(a, b)]
+        ids = [t for t in toks if t not in ("const", "volatile", "&", "&&", "...", "typename")]
+        if len(ids) >= 2 and ids[0] in tnames and f.is_ident(b - 1):
+            names.add(f.t(b - 1))
+    lb, rb = fn.body
+    return any(f.t(x) in names and f.t(x + 1) == "(" and f.t(x - 1) not in (".", "->", "::")
+               for x in range(lb + 1, rb))
+
+
+def _all_pointer_params_restrict(fn) -> bool:
+    """Every parameter of kernel `fn` that is a pointer is __restrict__, and
+    there is at least one; a parameter of template-parameter type (maybe a
+    pointer) makes the answer no."""
+    f = fn.file
+    tnames = {tp.name for tp in fn.tparams}
+    n_ptr = 0
+    for a, b in fn.param_ranges():
+        toks = [f.t(x) for x in range(a, b)]
+        depth = 0
+        ptr = False
+        for t in toks:
+            if t in ("<", "(", "["):
+                depth += 1
+            elif t in (">", ")", "]"):
+                depth -= 1
+            elif t == "*" and depth == 0:
+                ptr = True
+        if ptr:
+            if not {"__restrict__", "__restrict", "restrict"} & set(toks):
+                return False
+            n_ptr += 1
+        elif any(t in tnames for t in toks[:2]) and "&" not in toks:
+            return False
+    return n_ptr > 0
 STRAY_QUALS = {"__host__", "__device__", "__global__", "__forceinline__", "__inline__", "__noinline__",
                "__align__", "__launch_bounds__", "__cluster_dims__", "__maxnreg__"}
 

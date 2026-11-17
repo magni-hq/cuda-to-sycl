@@ -796,8 +796,14 @@ def gpu_programs_run(src_tgz: bytes, names: list[str]) -> dict:
         if rc:
             res[n] = {"build_rc": rc, "log": log}
             continue
-        r = subprocess.run([str(work / f"{n}.bin")], cwd=work, capture_output=True, timeout=600)
-        res[n] = {"build_rc": 0, "rc": r.returncode, "out": (r.stdout + r.stderr).decode(errors="replace")[-2000:]}
+        img = work / f"img_{n}"
+        img.mkdir()
+        r = subprocess.run([str(work / f"{n}.bin")], cwd=img, capture_output=True, timeout=600,
+                           env={**os.environ, "SYCL_DUMP_IMAGES": "1"})
+        sass = subprocess.run("for f in *.bin; do cuobjdump -sass $f; done", shell=True, cwd=img,
+                              capture_output=True, text=True).stdout
+        res[n] = {"build_rc": 0, "rc": r.returncode, "out": (r.stdout + r.stderr).decode(errors="replace")[-2000:],
+                  "ldg": sass.count("LDG.E"), "ldg_constant": sass.count("CONSTANT")}
     return res
 
 
@@ -817,9 +823,23 @@ def gpu_programs(names: str = "fp16_half2_ops,fp16_basic,warp_grid3d_block1d,war
     res = gpu_programs_run.remote(_tar(items), names.split(","))
     for n, r in res.items():
         ok = r.get("rc") == 0 and "OK" in r.get("out", "")
-        print(f"{n:24s} {'OK' if ok else 'FAIL'}  build_rc={r['build_rc']} rc={r.get('rc')}")
+        print(f"{n:24s} {'OK' if ok else 'FAIL'}  build_rc={r['build_rc']} rc={r.get('rc')} "
+              f"LDG={r.get('ldg')} LDG.CONSTANT={r.get('ldg_constant')}")
         if not ok:
             print(r.get("log") or r.get("out"))
+
+
+@app.local_entrypoint()
+def gpu_sycl(dirs: str):
+    """Build and run already-translated programs: each dir holds <name>.cpp
+    (plus include/), e.g. hand-edited A/B variants of a translation."""
+    items = [(pathlib.Path(d), pathlib.Path(d).name) for d in dirs.split(",")]
+    res = gpu_programs_run.remote(_tar(items), [n for _, n in items])
+    for n, r in res.items():
+        print(f"{n:24s} build_rc={r['build_rc']} rc={r.get('rc')} LDG={r.get('ldg')} "
+              f"LDG.CONSTANT={r.get('ldg_constant')}  {r.get('out', '').strip()[-200:]}")
+        if r["build_rc"]:
+            print(r["log"])
 
 
 # ---------------------------------------------------------------------------

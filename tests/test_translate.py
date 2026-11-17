@@ -1255,6 +1255,34 @@ def test_simd_word_intrinsics():
     assert "__v" not in t.text and "__trap" not in t.text
 
 
+def test_kernel_args_restrict_when_all_pointers_are_restrict():
+    t = T("__global__ void a(const float * __restrict__ x, float * __restrict__ y, int n) { y[n] = x[n]; }\n"
+          "__global__ void b(const float * __restrict__ x, float *y, int n) { y[n] = x[n]; }\n"
+          "template <typename T> __global__ void c(T x, float * __restrict__ y) { y[0] = x[0]; }\n"
+          "void h(float *x, float *y) { a<<<1, 32>>>(x, y, 1); b<<<1, 32>>>(x, y, 1); c<<<1, 32>>>(x, y); }\n")
+    lams = [ln for ln in t.text.splitlines() if "[=](" in ln]
+    assert len(lams) == 3
+    assert "kernel_args_restrict" in lams[0]
+    assert "kernel_args_restrict" not in lams[1] and "kernel_args_restrict" not in lams[2]
+
+
+def test_higher_order_device_helper_is_always_inline():
+    # ggml common.cuh ggml_cuda_unroll: a plain __device__ member template that
+    # calls the lambda it is given
+    t = T("template <int n> struct unroll {\n"
+          "  template <typename Func, typename... Args>\n"
+          "  __device__ void operator()(const Func & f, Args... args) const {\n"
+          "    f(n - 1, args...); unroll<n - 1>{}(f, args...); }\n};\n"
+          "template <> struct unroll<1> {\n"
+          "  template <typename Func, typename... Args>\n"
+          "  __device__ void operator()(const Func & f, Args... args) const { f(0, args...); }\n};\n"
+          "template <typename T> __device__ T twice(T x) { return x + x; }\n"
+          "__global__ void k(float *y) { float a[4];\n"
+          "  unroll<4>{}([&](int i) { a[i] = y[i]; }); y[threadIdx.x] = twice(a[0]); }\n")
+    assert t.text.count("__attribute__((always_inline)) void operator()") == 2
+    assert "__attribute__((always_inline)) T twice" not in t.text
+
+
 def test_forceinline_is_always_inline():
     # nvcc always inlines __forceinline__; without the attribute DPC++ may keep
     # ggml's big MMQ helpers out of line and their tile arrays on the stack
