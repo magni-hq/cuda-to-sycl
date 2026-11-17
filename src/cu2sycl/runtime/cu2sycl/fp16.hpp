@@ -1,7 +1,7 @@
 // cu2sycl replacement for <cuda_fp16.h> and <cuda_bf16.h>: the storage types,
 // conversions (all rounding modes), scalar and paired arithmetic, comparisons,
 // math functions, bit casts and atomics.  __half is sycl::half and
-// __nv_bfloat16 is sycl::ext::oneapi::bfloat16; the paired types keep CUDA's
+// __nv_bfloat16 derives from sycl::ext::oneapi::bfloat16; the paired types keep CUDA's
 // layout (two adjacent elements with .x/.y members, 4-byte aligned) so code that
 // reinterprets memory as half2 still works.
 //
@@ -31,25 +31,115 @@
 using __half = sycl::half;
 using half = sycl::half;
 using nv_half = __half;
-using __nv_bfloat16 = sycl::ext::oneapi::bfloat16;
-using nv_bfloat16 = __nv_bfloat16;
 
-namespace cu2sycl {
 #if defined(__SYCL_DEVICE_ONLY__) && defined(__NVPTX__)
 // NVPTX device code: half pairs as a native <2 x half> vector, so +, -, * and
 // fma lower to add/sub/mul/fma.rn.f16x2 like CUDA's half2 intrinsics.  The
 // results are bit-identical to the float path below.
 #define CU2SYCL_HALF2_NATIVE 1
-typedef _Float16 half2_vec __attribute__((ext_vector_type(2)));
 #if defined(__SYCL_CUDA_ARCH__) && __SYCL_CUDA_ARCH__ >= 800
-// sm_80+: bfloat16 pairs through fma.rn.bf16x2 (CUDA's own lowering of
-// __hadd2/__hsub2/__hmul2/__hfma2 on __nv_bfloat162 before sm_90).
+// sm_80+: bfloat16 scalars and pairs through fma.rn.bf16 / fma.rn.bf16x2
+// (CUDA's own lowering of __hadd/__hsub/__hmul and their x2 forms before sm_90).
 #define CU2SYCL_BF16X2_NATIVE 1
 #endif
 #endif
 
+// __nv_bfloat16: sycl::ext::oneapi::bfloat16 (same 2-byte layout, conversions,
+// comparisons and SYCL interop, through the base class) with CUDA's own
+// operators for two bfloat16 operands: +, -, * as one fma.rn.bf16 on sm_80+
+// (a*1+b, b*-1+a, a*b+-0, cuda_bf16.hpp's sm_8x sequences) and / as CUDA's
+// __internal_device_hdiv (div.approx.f32 with operand scaling).  Each result
+// is the exactly rounded value, as SYCL's float-based operators give, so only
+// the instruction count changes.  Mixed bfloat16/float expressions (ambiguous
+// in CUDA) keep the base class's operators.
+struct __nv_bfloat16 : sycl::ext::oneapi::bfloat16 {
+  using base = sycl::ext::oneapi::bfloat16;
+  using base::base;
+  __nv_bfloat16() = default;
+  __nv_bfloat16(const base &b) : base(b) {}
+
+  static unsigned short bits_(const __nv_bfloat16 &v) { return sycl::bit_cast<unsigned short>(v); }
+  static __nv_bfloat16 from_bits_(unsigned short b) { return sycl::bit_cast<__nv_bfloat16>(b); }
+#ifdef CU2SYCL_BF16X2_NATIVE
+  static __nv_bfloat16 fma_(unsigned short a, unsigned short b, unsigned short c) {
+    unsigned short r;
+    asm("fma.rn.bf16 %0, %1, %2, %3;" : "=h"(r) : "h"(a), "h"(b), "h"(c));
+    return from_bits_(r);
+  }
+#endif
+  friend __nv_bfloat16 operator+(const __nv_bfloat16 &a, const __nv_bfloat16 &b) {
+#ifdef CU2SYCL_BF16X2_NATIVE
+    return fma_(bits_(a), 0x3f80, bits_(b));
+#else
+    return __nv_bfloat16(float(a) + float(b));
+#endif
+  }
+  friend __nv_bfloat16 operator-(const __nv_bfloat16 &a, const __nv_bfloat16 &b) {
+#ifdef CU2SYCL_BF16X2_NATIVE
+    return fma_(bits_(b), 0xbf80, bits_(a));
+#else
+    return __nv_bfloat16(float(a) - float(b));
+#endif
+  }
+  friend __nv_bfloat16 operator*(const __nv_bfloat16 &a, const __nv_bfloat16 &b) {
+#ifdef CU2SYCL_BF16X2_NATIVE
+    return fma_(bits_(a), bits_(b), 0x8000);
+#else
+    return __nv_bfloat16(float(a) * float(b));
+#endif
+  }
+  friend __nv_bfloat16 operator/(const __nv_bfloat16 &a, const __nv_bfloat16 &b) {
+#if defined(__SYCL_DEVICE_ONLY__) && defined(__NVPTX__)
+    const float af = float(a);
+    float bf = float(b), r;
+    const bool big = sycl::fabs(bf) >= 0x1p126f;
+    if (big) bf *= 0.25f;
+    asm("div.approx.f32 %0, %1, %2;" : "=f"(r) : "f"(af), "f"(bf));
+    if (big) r = sycl::fma(r, 0.25f, -0.0f);
+    return __nv_bfloat16(r);
+#else
+    return __nv_bfloat16(float(a) / float(b));
+#endif
+  }
+  friend __nv_bfloat16 &operator+=(__nv_bfloat16 &a, const __nv_bfloat16 &b) { return a = a + b; }
+  friend __nv_bfloat16 &operator-=(__nv_bfloat16 &a, const __nv_bfloat16 &b) { return a = a - b; }
+  friend __nv_bfloat16 &operator*=(__nv_bfloat16 &a, const __nv_bfloat16 &b) { return a = a * b; }
+  friend __nv_bfloat16 &operator/=(__nv_bfloat16 &a, const __nv_bfloat16 &b) { return a = a / b; }
+  friend __nv_bfloat16 operator-(const __nv_bfloat16 &a) {
+#ifdef CU2SYCL_BF16X2_NATIVE
+    unsigned short r;
+    asm("neg.bf16 %0, %1;" : "=h"(r) : "h"(bits_(a)));
+    return from_bits_(r);
+#else
+    return from_bits_(bits_(a) ^ 0x8000);
+#endif
+  }
+  friend __nv_bfloat16 operator+(const __nv_bfloat16 &a) { return a; }
+  // comparisons of two __nv_bfloat16 (the base class's mixed-type templates
+  // would otherwise be ambiguous for a derived operand on both sides)
+  friend bool operator==(const __nv_bfloat16 &a, const __nv_bfloat16 &b) { return float(a) == float(b); }
+  friend bool operator!=(const __nv_bfloat16 &a, const __nv_bfloat16 &b) { return float(a) != float(b); }
+  friend bool operator<(const __nv_bfloat16 &a, const __nv_bfloat16 &b) { return float(a) < float(b); }
+  friend bool operator<=(const __nv_bfloat16 &a, const __nv_bfloat16 &b) { return float(a) <= float(b); }
+  friend bool operator>(const __nv_bfloat16 &a, const __nv_bfloat16 &b) { return float(a) > float(b); }
+  friend bool operator>=(const __nv_bfloat16 &a, const __nv_bfloat16 &b) { return float(a) >= float(b); }
+};
+static_assert(sizeof(__nv_bfloat16) == 2 && std::is_standard_layout_v<__nv_bfloat16> &&
+                  std::is_trivially_copyable_v<__nv_bfloat16>,
+              "__nv_bfloat16 must keep the 2-byte bfloat16 layout");
+using nv_bfloat16 = __nv_bfloat16;
+namespace std {
+template <>
+struct numeric_limits<__nv_bfloat16> : numeric_limits<sycl::ext::oneapi::bfloat16> {};
+}  // namespace std
+
+namespace cu2sycl {
+#ifdef CU2SYCL_HALF2_NATIVE
+typedef _Float16 half2_vec __attribute__((ext_vector_type(2)));
+#endif
+
 namespace fp16_detail {
-using bf16 = sycl::ext::oneapi::bfloat16;
+using bf16 = ::__nv_bfloat16;
 template <class T>
 inline constexpr bool is16 = std::is_same_v<T, sycl::half> || std::is_same_v<T, bf16>;
 
@@ -200,21 +290,27 @@ template <class T> inline T add(T a, T b) {
 #ifdef CU2SYCL_HALF2_NATIVE
   if constexpr (std::is_same_v<T, sycl::half>) return a + b;
 #endif
+  if constexpr (std::is_same_v<T, bf16>) return a + b;  // __nv_bfloat16's CUDA operators
   return round_rn<T>(float(a) + float(b));
 }
 template <class T> inline T sub(T a, T b) {
 #ifdef CU2SYCL_HALF2_NATIVE
   if constexpr (std::is_same_v<T, sycl::half>) return a - b;
 #endif
+  if constexpr (std::is_same_v<T, bf16>) return a - b;  // __nv_bfloat16's CUDA operators
   return round_rn<T>(float(a) - float(b));
 }
 template <class T> inline T mul(T a, T b) {
 #ifdef CU2SYCL_HALF2_NATIVE
   if constexpr (std::is_same_v<T, sycl::half>) return a * b;
 #endif
+  if constexpr (std::is_same_v<T, bf16>) return a * b;  // __nv_bfloat16's CUDA operators
   return round_rn<T>(float(a) * float(b));
 }
-template <class T> inline T div(T a, T b) { return round_rn<T>(float(a) / float(b)); }
+template <class T> inline T div(T a, T b) {
+  if constexpr (std::is_same_v<T, bf16>) return a / b;  // CUDA's __hdiv sequence
+  return round_rn<T>(float(a) / float(b));
+}
 template <class T> inline T fma(T a, T b, T c) {
 #ifdef CU2SYCL_HALF2_NATIVE
   if constexpr (std::is_same_v<T, sycl::half>) return sycl::fma(a, b, c);
@@ -228,8 +324,23 @@ template <class T> inline T fma(T a, T b, T c) {
 #endif
   return fma_exact(a, b, c);
 }
-template <class T> inline T neg(T a) { return from_bits<T>(bits(a) ^ 0x8000); }
-template <class T> inline T abs(T a) { return from_bits<T>(bits(a) & 0x7fff); }
+#ifdef CU2SYCL_BF16X2_NATIVE
+// sm_80+ bfloat16: CUDA's neg/abs/max/min.bf16 instructions
+#define CU2SYCL_BF16_ASM1(INS, a)   ([&] { unsigned short r_; asm(INS " %0, %1;" : "=h"(r_) : "h"(bits(a))); return from_bits<bf16>(r_); }())
+#define CU2SYCL_BF16_ASM2(INS, a, b)   ([&] { unsigned short r_; asm(INS " %0, %1, %2;" : "=h"(r_) : "h"(bits(a)), "h"(bits(b))); return from_bits<bf16>(r_); }())
+#endif
+template <class T> inline T neg(T a) {
+#ifdef CU2SYCL_BF16X2_NATIVE
+  if constexpr (std::is_same_v<T, bf16>) return CU2SYCL_BF16_ASM1("neg.bf16", a);
+#endif
+  return from_bits<T>(bits(a) ^ 0x8000);
+}
+template <class T> inline T abs(T a) {
+#ifdef CU2SYCL_BF16X2_NATIVE
+  if constexpr (std::is_same_v<T, bf16>) return CU2SYCL_BF16_ASM1("abs.bf16", a);
+#endif
+  return from_bits<T>(bits(a) & 0x7fff);
+}
 template <class T> inline T sat(T a) {  // clamp to [0, 1], NaN and -0 -> +0
   if (isnan16(a)) return from_bits<T>(0);
   const float f = float(a);
@@ -241,6 +352,10 @@ template <class T> inline T relu(T a) {  // negative -> 0, NaN -> canonical NaN
 }
 // CUDA __hmax/__hmin: a NaN operand yields the other one; +0 > -0
 template <class T> inline T vmax(T a, T b, bool nan_prop) {
+#ifdef CU2SYCL_BF16X2_NATIVE
+  if constexpr (std::is_same_v<T, bf16>)
+    return nan_prop ? CU2SYCL_BF16_ASM2("max.NaN.bf16", a, b) : CU2SYCL_BF16_ASM2("max.bf16", a, b);
+#endif
   const bool na = isnan16(a), nb = isnan16(b);
   if (na || nb) return (nan_prop || (na && nb)) ? canon_nan<T>() : (na ? b : a);
   const float fa = float(a), fb = float(b);
@@ -248,6 +363,10 @@ template <class T> inline T vmax(T a, T b, bool nan_prop) {
   return fa > fb ? a : b;
 }
 template <class T> inline T vmin(T a, T b, bool nan_prop) {
+#ifdef CU2SYCL_BF16X2_NATIVE
+  if constexpr (std::is_same_v<T, bf16>)
+    return nan_prop ? CU2SYCL_BF16_ASM2("min.NaN.bf16", a, b) : CU2SYCL_BF16_ASM2("min.bf16", a, b);
+#endif
   const bool na = isnan16(a), nb = isnan16(b);
   if (na || nb) return (nan_prop || (na && nb)) ? canon_nan<T>() : (na ? b : a);
   const float fa = float(a), fb = float(b);
@@ -288,7 +407,7 @@ struct alignas(2 * sizeof(T)) pair2 {
   static constexpr bool native = false;
 #endif
 #ifdef CU2SYCL_BF16X2_NATIVE
-  static constexpr bool native_bf = std::is_same<T, sycl::ext::oneapi::bfloat16>::value;
+  static constexpr bool native_bf = std::is_same<T, ::__nv_bfloat16>::value;
   static unsigned u(pair2 a) { return __builtin_bit_cast(unsigned, a); }
   static pair2 q(unsigned a) { return __builtin_bit_cast(pair2, a); }
   static pair2 bfma(unsigned a, unsigned b, unsigned c) {
