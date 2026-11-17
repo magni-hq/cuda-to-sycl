@@ -2186,6 +2186,9 @@ class FileTranslator:
                 j += 1
                 full += "\n" + lines[j]
             st = full.lstrip()
+            if re.match(r"#\s*(if|ifdef|ifndef|elif)\b", st) and "__NVCC__" in st:
+                full = _nvcc_directive(full)
+                st = full.lstrip()
             if st.startswith("#"):
                 m = re.match(r"#\s*include\s*([<\"])([^>\"]+)[>\"]", st)
                 if m:
@@ -2337,6 +2340,22 @@ def arch_prologue(level: int) -> list[str]:
 def _split_comment(line: str) -> tuple[str, str]:
     i = line.find("//")
     return (line, "") if i < 0 else (line[:i], line[i:])
+
+
+def _nvcc_directive(full: str) -> str:
+    """'#if defined(__NVCC__)' asks "is this the CUDA compiler?", mostly to
+    gate inline-PTX features (ldmatrix, cvta) and nvcc-only attributes.  The
+    translation is the code nvcc would compile, its inline PTX kept for the
+    NVIDIA backend, so the test holds (in both passes, as for nvcc); without
+    it such code falls into 'unsupported' branches that trap at run time."""
+    out = []
+    for ln in full.split("\n"):
+        code, com = _split_comment(ln)
+        code = re.sub(r"^(\s*#\s*)ifdef\s+__NVCC__\b", r"\1if 1 /* __NVCC__ */", code)
+        code = re.sub(r"^(\s*#\s*)ifndef\s+__NVCC__\b", r"\1if 0 /* !__NVCC__ */", code)
+        code = re.sub(r"\bdefined\s*\(\s*__NVCC__\s*\)|\bdefined\s+__NVCC__\b", "1 /* __NVCC__ */", code)
+        out.append(code + com)
+    return "\n".join(out)
 
 
 def _arch_directive(full: str) -> tuple[str, bool]:

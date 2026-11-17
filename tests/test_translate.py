@@ -2341,3 +2341,13 @@ def test_device_function_passed_by_name_becomes_forwarding_lambda():
     assert "apply([&](auto&&... cu2sycl_fa) -> decltype(auto) { return ns::lane(static_cast<decltype(cu2sycl_fa)&&>" \
            "(cu2sycl_fa)..., item); })" in n
     assert "(cu2sycl_fa)...); }, d, x)" in n        # unqualified names (often locals) stay
+
+
+def test_nvcc_identity_guards_hold():
+    t = T("#if defined(__NVCC__) || defined(__CUDACC_RTC__)\n#define HAS_LDSM 1\n#endif\n"
+          "#ifdef __NVCC__\n#define A 1\n#endif\n#ifndef __NVCC__\n#define B 1\n#endif\n"
+          "#if defined __NVCC__ && X  // c\n#endif\n__global__ void k() {}\nvoid h() { k<<<1, 1>>>(); }\n")
+    assert "#if 1 /* __NVCC__ */ || defined(__CUDACC_RTC__)" in t.text
+    assert "#if 1 /* __NVCC__ */\n#define A 1" in t.text
+    assert "#if 0 /* !__NVCC__ */\n#define B 1" in t.text
+    assert "#if 1 /* __NVCC__ */ && X  // c" in t.text
