@@ -733,7 +733,10 @@ class FileTranslator:
             body_b = f.close_of(body_a) + 1 if f.t(body_a) == "{" else next(
                 (x + 1 for x in range(body_a, rb) if f.t(x) == ";"), rb)
             # like nvcc, only small loops: few iterations when the bound is a
-            # literal, a short body, and no calls into user device functions
+            # literal, a short body, and no calls into user device functions.
+            # The body budget is per loop, so a loop of 2-5 iterations may
+            # have a longer body (nvcc fully unrolls those too).
+            n = None
             if cond[1] - cond[0] == 3:
                 bound = f.t(cond[0] + 2)
                 n = None
@@ -750,7 +753,15 @@ class FileTranslator:
                 if f.t(x) not in self.proj.device_names or f.t(x + 1) != "(":
                     return False
                 return any(d.body and d.body[1] - d.body[0] > 200 for d in self.proj.funcs.get(f.t(x), []))
-            if body_b - body_a > 400 or any(big_call(x) for x in range(body_a, body_b)):
+            trips = None
+            if n is not None:
+                lo = f.t(eq + 1) if init[1] - eq == 2 and f.kind(eq + 1) is K.NUMBER else None
+                try:
+                    trips = n - int(lo.rstrip("uUlL"), 0) + (f.t(cond[0] + 1) == "<=") if lo else None
+                except ValueError:
+                    trips = None
+            budget = max(400, 2400 // trips) if trips and trips > 0 else 400
+            if body_b - body_a > budget or any(big_call(x) for x in range(body_a, body_b)):
                 continue
             uses = any(f.t(x) in arrays and f.t(x + 1) == "[" and
                        var in {f.t(y) for y in range(x + 2, f.close_of(x + 1))}
