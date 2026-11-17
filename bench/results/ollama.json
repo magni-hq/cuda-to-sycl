@@ -8,11 +8,11 @@
  "arch_list": "890",
  "variants": {
   "cuda": {
-   "eval_tps_median": 319.1701575902653,
+   "eval_tps_median": 327.5869129028295,
    "eval_tps": [
-    319.1701575902653,
-    321.004342336084,
-    306.72053446053127
+    329.88712963404436,
+    326.2218665497705,
+    327.5869129028295
    ],
    "eval_tokens_long": [
     256,
@@ -20,35 +20,35 @@
     256
    ],
    "short_answer_eval_tps": [
-    325.4281413985275,
-    342.6515519259873,
-    334.5973678340397
+    334.0524740761361,
+    348.20457018498365,
+    347.72529701535785
    ],
-   "prompt_eval_tps_median": 26238.891399307122,
+   "prompt_eval_tps_median": 26980.98094854659,
    "prompt_eval_tps": [
-    26238.891399307122,
-    24790.095346520564,
-    30360.06831886786
+    26980.98094854659,
+    25692.457449632755,
+    31318.543022545036
    ],
    "prompt_eval_tokens": 871,
    "eval_tokens": 24,
    "size": 483645193,
    "size_vram": 483645193,
-   "load_s": 4.6,
+   "load_s": 4.2,
    "answer": "The sky appears blue because it is composed of various colors of light that scatter and reflect off the Earth's surface.",
    "chat": "The capital of France is Paris.",
    "long_text_head": "The printing press, a revolutionary invention that revolutionized the world of books and information, has a rich and complex history that spans centuries. The invention of the printing press was a culmination of many factors, including the development of movable type printing, the invention of the printing press itself, and the rise of the printing industry. The printing press was not just a tool ",
    "answers_identical_across_reps": true,
    "inference_compute": [
-    "time=2026-11-17T15:44:01.234Z level=INFO source=types.go:32 msg=\"inference compute\" id=0 filter_id=0 library=CUDA compute=8.9 name=CUDA0 description=\"NVIDIA L4\" libdirs=ollama,cuda_v12 driver=13.3 pci_id=0000:00:04.0 type=discrete total=\"22.1 GiB\" available=\"21.9 GiB\""
+    "time=2026-11-17T17:20:42.144Z level=INFO source=types.go:32 msg=\"inference compute\" id=0 filter_id=0 library=CUDA compute=8.9 name=CUDA0 description=\"NVIDIA L4\" libdirs=ollama,cuda_v12 driver=13.3 pci_id=0000:00:07.0 type=discrete total=\"22.1 GiB\" available=\"21.9 GiB\""
    ]
   },
   "cuda-matched": {
-   "eval_tps_median": 280.90010928769874,
+   "eval_tps_median": 293.3549377021829,
    "eval_tps": [
-    280.1007049565789,
-    281.99826615128546,
-    280.90010928769874
+    292.3121894182988,
+    293.82766777731996,
+    293.3549377021829
    ],
    "eval_tokens_long": [
     256,
@@ -56,35 +56,35 @@
     256
    ],
    "short_answer_eval_tps": [
-    285.10673683460243,
-    287.38040784069545,
-    283.57397736134413
+    297.8961087320797,
+    303.9937174631724,
+    306.6504823356545
    ],
-   "prompt_eval_tps_median": 30680.897530733735,
+   "prompt_eval_tps_median": 31099.368015139073,
    "prompt_eval_tps": [
-    27276.713015157206,
-    30892.002128036886,
-    30680.897530733735
+    25955.062876214317,
+    31099.368015139073,
+    31162.79069767442
    ],
    "prompt_eval_tokens": 871,
    "eval_tokens": 24,
    "size": 483645193,
    "size_vram": 483645193,
-   "load_s": 4.5,
+   "load_s": 4.0,
    "answer": "The sky appears blue because it is composed of various colors of light that scatter and reflect off the Earth's surface.",
    "chat": "The capital of France is Paris.",
    "long_text_head": "The printing press, a revolutionary invention that revolutionized the world of books and information, has a rich and complex history that spans centuries. The invention of the printing press was a culmination of many factors, including the development of movable type printing, the invention of the printing press itself, and the rise of the printing industry. The printing press was not just a tool ",
    "answers_identical_across_reps": true,
    "inference_compute": [
-    "time=2026-11-17T15:44:09.981Z level=INFO source=types.go:32 msg=\"inference compute\" id=0 filter_id=0 library=CUDA compute=8.9 name=CUDA0 description=\"NVIDIA L4\" libdirs=ollama,cuda_v12 driver=13.3 pci_id=0000:00:04.0 type=discrete total=\"22.1 GiB\" available=\"21.9 GiB\""
+    "time=2026-11-17T17:20:50.084Z level=INFO source=types.go:32 msg=\"inference compute\" id=0 filter_id=0 library=CUDA compute=8.9 name=CUDA0 description=\"NVIDIA L4\" libdirs=ollama,cuda_v12 driver=13.3 pci_id=0000:00:07.0 type=discrete total=\"22.1 GiB\" available=\"21.9 GiB\""
    ]
   },
   "cu2sycl": {
-   "eval_tps_median": 214.15569118749332,
+   "eval_tps_median": 276.79535848783235,
    "eval_tps": [
-    214.15569118749332,
-    215.2740287020826,
-    210.29354020960352
+    277.8030983726815,
+    275.5336850693032,
+    276.79535848783235
    ],
    "eval_tokens_long": [
     256,
@@ -92,27 +92,27 @@
     256
    ],
    "short_answer_eval_tps": [
-    217.3460658049897,
-    220.0957416476167,
-    222.68220718554997
+    285.0713588199259,
+    285.6048656683478,
+    287.01891715590347
    ],
-   "prompt_eval_tps_median": 25051.771744132537,
+   "prompt_eval_tps_median": 25620.661254265207,
    "prompt_eval_tps": [
-    22896.950578338594,
-    25464.857911355397,
-    25051.771744132537
+    23382.55033557047,
+    25620.661254265207,
+    26018.640219859004
    ],
    "prompt_eval_tokens": 871,
    "eval_tokens": 47,
    "size": 483645193,
    "size_vram": 483645193,
-   "load_s": 4.9,
+   "load_s": 4.2,
    "answer": "The sky is blue because it is a reflection of the sunlight bouncing off the Earth's surface. The blue color is due to the scattering of sunlight by tiny particles in the atmosphere, such as water vapor, nitrogen, and oxygen.",
    "chat": "The capital of France is Paris.",
    "long_text_head": "The printing press, a device that revolutionized the world of information, has a rich and complex history that spans over 2000 years. The invention of the printing press is considered to be one of the most significant technological advancements in human history, and it has had a profound impact on the development of society, culture, and the exchange of ideas. The printing press was developed in t",
    "answers_identical_across_reps": false,
    "inference_compute": [
-    "time=2026-11-17T15:44:21.248Z level=INFO source=types.go:32 msg=\"inference compute\" id=0 filter_id=0 library=CUDA compute=8.9 name=CUDA0 description=\"NVIDIA L4\" libdirs=ollama,cuda_v12 driver=13.3 pci_id=0000:00:04.0 type=discrete total=\"22.1 GiB\" available=\"21.9 GiB\""
+    "time=2026-11-17T17:20:59.956Z level=INFO source=types.go:32 msg=\"inference compute\" id=0 filter_id=0 library=CUDA compute=8.9 name=CUDA0 description=\"NVIDIA L4\" libdirs=ollama,cuda_v12 driver=13.3 pci_id=0000:00:07.0 type=discrete total=\"22.1 GiB\" available=\"21.9 GiB\""
    ]
   }
  }
