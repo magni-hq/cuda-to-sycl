@@ -173,6 +173,7 @@ INTRINSICS = {
     "__finite": "cu2sycl::bits_isfinite((double)({0}))",
     "__frcp_rn": "(1.0f / ({0}))",
     "__fsqrt_rn": "sycl::sqrt({0})",
+    "__fsqrt_approx": "sycl::native::sqrt({0})",
     "__fadd_rn": "(({0}) + ({1}))",
     "__fsub_rn": "(({0}) - ({1}))",
     "__fmul_rn": "(({0}) * ({1}))",
@@ -228,6 +229,15 @@ INTRINSICS = {
     "sincosf": "cu2sycl::sincos({0}, {1}, {2})",
     "__sincosf": "cu2sycl::fast_sincos({0}, {1}, {2})",
     "sincos": "cu2sycl::sincos({0}, {1}, {2})",
+}
+
+# nvcc -use_fast_math (cu2sycl --use-fast-math): single-precision math
+# functions compile to their intrinsic versions, and -prec-sqrt=false makes
+# sqrtf approximate.  The intrinsics map to sycl::native::* below.
+FAST_MATH = {
+    "expf": "__expf", "exp10f": "__exp10f", "logf": "__logf", "log2f": "__log2f", "log10f": "__log10f",
+    "sinf": "__sinf", "cosf": "__cosf", "tanf": "__tanf", "sincosf": "__sincosf", "powf": "__powf",
+    "sqrtf": "__fsqrt_approx",
 }
 
 # SIMD-in-a-word intrinsics (__vsub4, __vcmpne4, ...): cu2sycl::<name without __>

@@ -397,7 +397,7 @@ def coverage(llama: Path, cuda_arch: int = CUDA_ARCH) -> None:
     # under GGML_COMMON_DECL_CUDA, so it is translated together with the backend
     r = subprocess.run([sys.executable, "-m", "cu2sycl", str(llama / "ggml/src/ggml-cuda"),
                         str(llama / "ggml/src/ggml-common.h"), "-o", str(out), "--report", str(rep), "-q",
-                        "--cuda-arch", str(cuda_arch)],
+                        "--cuda-arch", str(cuda_arch), "--use-fast-math"],  # ggml-cuda builds with -use_fast_math
                        cwd=ROOT, env={**os.environ, "PYTHONPATH": str(ROOT / "src")}, capture_output=True, text=True)
     tr = json.loads(rep.read_text())
     # CUDA library headers the translated tree still includes get empty stand-ins

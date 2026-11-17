@@ -102,6 +102,12 @@ list(APPEND SYCL_FLAGS -fno-sycl-rdc)
 # CUDA grids can exceed INT_MAX work-items (e.g. pad_reflect_1d in test-backend-ops);
 # DPC++ otherwise assumes id/range queries fit in an int and throws at launch.
 list(APPEND SYCL_FLAGS -fsycl-id-queries-range=size_t)
+# the rest of nvcc -use_fast_math (ggml-cuda's flag): --fmad=true contracts
+# a*b+c across statements, --ftz=true flushes float denormals (device code only)
+option(CU2SYCL_FAST_MATH "match nvcc -use_fast_math codegen" ON)
+if (CU2SYCL_FAST_MATH)
+    list(APPEND SYCL_FLAGS -Xarch_device -ffp-contract=fast -Xarch_device -fdenormal-fp-math-f32=preserve-sign)
+endif()
 
 add_library(ggml-base SHARED IMPORTED)
 set_target_properties(ggml-base PROPERTIES IMPORTED_LOCATION ${GGML_BASE_LIB})

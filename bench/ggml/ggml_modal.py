@@ -431,7 +431,8 @@ def _parse_build_log(text: str) -> dict:
 
 
 @app.function(image=build_image, cpu=32.0, memory=65536, timeout=7200, volumes={VOL: vol})
-def build_translated(tgz: bytes, targets: list[str], extra_defines: list[str], variant: str = "cu2sycl") -> dict:
+def build_translated(tgz: bytes, targets: list[str], extra_defines: list[str], variant: str = "cu2sycl",
+                     sycl_flags: str = "") -> dict:
     """DPC++ build of the translated ggml-cuda (and the probe) against the
     host build's libggml-base.so; ninja -k 0 so every failing TU is reported."""
     import shutil
@@ -451,7 +452,7 @@ def build_translated(tgz: bytes, targets: list[str], extra_defines: list[str], v
                    "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_CXX_COMPILER=clang++",
                    f"-DCU2SYCL_OUT={work}/out", f"-DLLAMA_SRC={work}/llama", f"-DCU2SYCL_STUBS={work}/stubs",
                    f"-DGGML_BASE_LIB={VOL}/host/bin/libggml-base.so", f"-DSYCL_ARCH=sm_{SM}",
-                   "-DSYCL_EXTRA_FLAGS=-ferror-limit=0 -w", "-DGGML_CUDA_DEFINES=" + ";".join(defines)], log=log)
+                   "-DSYCL_EXTRA_FLAGS=-ferror-limit=0 -w " + sycl_flags, "-DGGML_CUDA_DEFINES=" + ";".join(defines)], log=log)
     res = {"cmake_rc": rc, "cmake_log": out[-3000:], "defines": defines, "targets": {}}
     if rc == 0:
         for t in targets:
@@ -586,14 +587,15 @@ def build_host():
 
 @app.local_entrypoint()
 def build_cu2sycl(targets: str = "ggml-cu2sycl-probe,ggml-cuda", defines: str = "", tag: str = "",
-                  variant: str = "cu2sycl"):
+                  variant: str = "cu2sycl", sycl_flags: str = ""):
     """defines: extra -D's for the translated TUs, comma separated (e.g. CUDART_VERSION=12000).
     variant: the Volume directory backends/<variant> the module is staged in."""
     llama = pathlib.Path(os.environ.get("LLAMA_CPP", "../llamacpp-src/llama.cpp"))
     items = [(WORK / "ggml-sycl-out", "out"), (WORK / "stubs", "stubs"), (HERE / "backend", "backend"),
              (llama / "ggml/include", "llama/ggml/include")]
     items += [(p, f"llama/ggml/src/{p.name}") for p in (llama / "ggml/src").glob("*.h")]
-    res = build_translated.remote(_tar(items), targets.split(","), [d for d in defines.split(",") if d], variant)
+    res = build_translated.remote(_tar(items), targets.split(","), [d for d in defines.split(",") if d], variant,
+                                 sycl_flags)
     (WORK / f"backend_cu2sycl{'_' + tag if tag else ''}.json").write_text(json.dumps(res, indent=1),
                                                                         encoding="utf-8")
     print(f"cmake rc={res['cmake_rc']} objects={res.get('n_objects')} in {res['seconds']} s")

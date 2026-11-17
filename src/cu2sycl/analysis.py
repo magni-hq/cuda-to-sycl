@@ -41,6 +41,7 @@ class Options:
     eventless: bool = True           # launches/async copies via cu2sycl::launch etc. (no sycl::event)
     unroll: bool = True              # '#pragma unroll' on constant loops over per-thread arrays (nvcc-like)
     cuda_arch: int = 800             # __CUDA_ARCH__ of device code (see translate.arch_prologue)
+    fast_math: bool = False          # nvcc -use_fast_math: expf/powf/... -> fast intrinsics
 
 
 @dataclass

@@ -16,7 +16,7 @@ from .launch_ex import lower_launch_ex
 from .wrappers import inline_launch_wrappers
 from .typeinfer import MATH_D, MATH_F, Ty, TypeEnv, _norm_base, float_literal
 from .tables import (ATOMIC_SCOPES, ATOMICS, COMPONENT, CUDA_INCLUDES, DEFAULT_STREAMS, FENCES,
-                     INDEX_BUILTINS, INTRINSICS, LEGACY_SHUFFLES, NOOP_APIS, NV_ATOMICS, SHUFFLES, STATUS_APIS,
+                     FAST_MATH, INDEX_BUILTINS, INTRINSICS, LEGACY_SHUFFLES, NOOP_APIS, NV_ATOMICS, SHUFFLES, STATUS_APIS,
                      PDL_DEVICE_NOOPS, TYPE_MAP, shim_header)
 
 # APIs with no SYCL counterpart that are only reached on paths ggml-style code
@@ -866,6 +866,12 @@ class FileTranslator:
         if s in FENCES:
             rw.replace(p, rp + 1, FENCES[s])
             return rp + 1
+        if self.opts.fast_math and s in FAST_MATH and f.t(p - 1) not in (".", "->") and \
+                (f.t(p - 1) != "::" or f.t(p - 2) == "std"):
+            # nvcc -use_fast_math: these become their intrinsic versions
+            if f.t(p - 1) == "::":
+                rw.replace(p - 2, p, "")
+            s = FAST_MATH[s]
         if s in INTRINSICS:
             tmpl = INTRINSICS[s]
             nargs = len(set(re.findall(r"\{(\d)\}", tmpl)))

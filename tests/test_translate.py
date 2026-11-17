@@ -411,6 +411,18 @@ def test_dynamic_shared_without_size_warns():
     assert "DYN-SMEM-SIZE" in t.codes
 
 
+def test_use_fast_math_maps_float_math_to_intrinsics():
+    src = ("__global__ void k(float *y, double *d) {\n"
+           "  y[0] = expf(y[1]) + powf(y[2], 0.5f) + std::sqrt(y[3]) + sqrtf(y[4]) + logf(y[5]);\n"
+           "  d[0] = exp(d[1]); }\n")
+    fast = translate_sources({"k.cu": src}, Options(fast_math=True))[0][0].text
+    assert "sycl::native::exp(y[1])" in fast and "sycl::native::powr(y[2], 0.5f)" in fast
+    assert "sycl::native::sqrt(y[4])" in fast and "sycl::native::log(y[5])" in fast
+    assert "std::sqrt(y[3])" in fast and "exp(d[1])" in fast        # double / overloaded: unchanged
+    plain = translate_sources({"k.cu": src}, Options())[0][0].text
+    assert "sycl::exp(y[1])" in plain and "native" not in plain
+
+
 def test_shared_kernel_launched_from_other_tu_uses_group_local():
     res, diags = translate_sources({
         "k.cu": "__global__ void k(float *o) { __shared__ float t[8]; t[0] = 1; o[0] = t[0]; }\n",
