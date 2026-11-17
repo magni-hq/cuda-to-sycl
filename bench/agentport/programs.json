@@ -1,0 +1,200 @@
+{
+ "hecbench_commit": "4426c9fbdbb5e54b3776bf04a72774f8da4973b3",
+ "selection": "21 programs from bench/hecbench/suite.json (none in the sealed hold-out set), chosen for feature coverage before any agent port was run: easy / medium / hard by size and use of atomics, warp intrinsics, shared memory, streams and multiple translation units. CUDA passes all of them on L4; bn is included although cu2sycl fails it, and bh, marchingCubes, is, nbnxm although native SYCL fails or cu2sycl is slow on them.",
+ "programs": [
+  {
+   "name": "reverse",
+   "difficulty": "easy",
+   "features": "shared-memory array reverse (tiny)",
+   "args": "100",
+   "cuda_sources": [
+    "main.cu"
+   ]
+  },
+  {
+   "name": "heat2d",
+   "difficulty": "easy",
+   "features": "2D stencil, plain kernels",
+   "args": "4096 4096 1000",
+   "cuda_sources": [
+    "main.cu"
+   ]
+  },
+  {
+   "name": "atomicReduction",
+   "difficulty": "easy",
+   "features": "global atomics, several reduction variants",
+   "args": "",
+   "cuda_sources": [
+    "reduction.cu"
+   ]
+  },
+  {
+   "name": "stencil3d",
+   "difficulty": "easy",
+   "features": "3D stencil with shared-memory tiles",
+   "args": "512 100",
+   "cuda_sources": [
+    "main.cu"
+   ]
+  },
+  {
+   "name": "overlap",
+   "difficulty": "easy",
+   "features": "streams, async copies overlapping kernels",
+   "args": "",
+   "cuda_sources": [
+    "main.cu"
+   ]
+  },
+  {
+   "name": "atomicAggregate",
+   "difficulty": "medium",
+   "features": "warp-aggregated atomics (__ballot/__popc/__shfl)",
+   "args": "1000",
+   "cuda_sources": [
+    "main.cu"
+   ]
+  },
+  {
+   "name": "shuffle",
+   "difficulty": "medium",
+   "features": "warp shuffle variants (__shfl, __shfl_up/down/xor)",
+   "args": "200000 100",
+   "cuda_sources": [
+    "main.cu"
+   ]
+  },
+  {
+   "name": "jacobi",
+   "difficulty": "medium",
+   "features": "warp reductions + shared memory + atomics",
+   "args": "",
+   "cuda_sources": [
+    "main.cu"
+   ]
+  },
+  {
+   "name": "concurrentKernels",
+   "difficulty": "medium",
+   "features": "concurrent kernels on multiple streams, shared memory",
+   "args": "4",
+   "cuda_sources": [
+    "main.cu"
+   ]
+  },
+  {
+   "name": "bincount",
+   "difficulty": "medium",
+   "features": "templated histogram with shared-memory atomics",
+   "args": "10000000 100",
+   "cuda_sources": [
+    "main.cu"
+   ]
+  },
+  {
+   "name": "wedford",
+   "difficulty": "medium",
+   "features": "Welford reduction: warp shuffles, shared memory, templates",
+   "args": "512 512 8192 100",
+   "cuda_sources": [
+    "main.cu"
+   ]
+  },
+  {
+   "name": "lfib4",
+   "difficulty": "medium",
+   "features": "random-number generator, shared memory + streams",
+   "args": "2000000000",
+   "cuda_sources": [
+    "main.cu"
+   ]
+  },
+  {
+   "name": "is",
+   "difficulty": "medium",
+   "features": "integer sort (NPB IS), shared-memory atomics",
+   "args": "256 256 256",
+   "cuda_sources": [
+    "main.cu"
+   ]
+  },
+  {
+   "name": "qem",
+   "difficulty": "medium",
+   "features": "multi-file (2 TUs), streams",
+   "args": "100",
+   "cuda_sources": [
+    "main.cu",
+    "gpu_solver.cu"
+   ]
+  },
+  {
+   "name": "histogram",
+   "difficulty": "medium",
+   "features": "five histogram kernels (shared/global atomics, templates)",
+   "args": "--i=100",
+   "cuda_sources": [
+    "histogram_compare.cu"
+   ]
+  },
+  {
+   "name": "bh",
+   "difficulty": "hard",
+   "features": "Barnes-Hut n-body: atomics, warp votes, __threadfence, ~1k LOC",
+   "args": "100000 100",
+   "cuda_sources": [
+    "main.cu"
+   ]
+  },
+  {
+   "name": "nbnxm",
+   "difficulty": "hard",
+   "features": "GROMACS non-bonded kernel: warp shuffles, shared memory, atomics, templates",
+   "args": "10000",
+   "cuda_sources": [
+    "main.cu"
+   ]
+  },
+  {
+   "name": "marchingCubes",
+   "difficulty": "hard",
+   "features": "atomics, warp scan, shared memory",
+   "args": "100",
+   "cuda_sources": [
+    "main.cu"
+   ]
+  },
+  {
+   "name": "quicksort",
+   "difficulty": "hard",
+   "features": "GPU quicksort: atomics, shared memory, templates, ~1k LOC",
+   "args": "10 2048 2048",
+   "cuda_sources": [
+    "main.cu"
+   ]
+  },
+  {
+   "name": "bn",
+   "difficulty": "hard",
+   "features": "Bayesian network learning, ~1.8k LOC (cu2sycl fails this one)",
+   "args": "result 10",
+   "cuda_sources": [
+    "main.cu"
+   ]
+  },
+  {
+   "name": "keccaktreehash",
+   "difficulty": "hard",
+   "features": "multi-file (5 TUs), Keccak hash tree",
+   "args": "",
+   "cuda_sources": [
+    "KeccakF.cu",
+    "KeccakTreeCPU.cu",
+    "KeccakTreeGPU.cu",
+    "Test.cu",
+    "main.cu"
+   ]
+  }
+ ]
+}

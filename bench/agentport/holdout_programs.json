@@ -1,0 +1,23 @@
+{
+ "selection": "16 programs drawn with random.Random(20261116).sample from the 36 hold-out programs (bench/holdout/manifest.json) that need no sibling directories or extracted archives and whose CUDA build passes in bench/results/holdout.json. Only the CUDA verdict was read; no cu2sycl or native-SYCL outcome influenced the draw.",
+ "seed": 20261116,
+ "eligible": 36,
+ "names": [
+  "abacus",
+  "cobahh",
+  "fdtd3d",
+  "heat",
+  "lda",
+  "lrn",
+  "michalewicz",
+  "ne",
+  "nms",
+  "particles",
+  "quantBnB",
+  "rushlarsen",
+  "simpleSpmv",
+  "simplemoc",
+  "thomas",
+  "zmddft"
+ ]
+}

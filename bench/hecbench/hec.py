@@ -28,8 +28,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
 WORK = HERE / "_work"
-STAGE = WORK / "src"
-SUITE = HERE / "suite.json"
+# overridable so other drivers (bench/agentport) can reuse hec_modal.py on their own staging
+STAGE = Path(os.environ.get("CU2SYCL_HEC_STAGE", WORK / "src"))
+SUITE = Path(os.environ.get("CU2SYCL_HEC_SUITE", HERE / "suite.json"))
 RESULTS = ROOT / "bench" / "results" / "hecbench.json"
 
 # Library / feature dependencies that are out of scope for a source translator
@@ -191,6 +192,12 @@ def build_commands(b: dict, target: str) -> dict[str, str]:
         "sycl": f"cd {n}-sycl && $CU2SYCL_SYCLCXX {sy} -O3 -std=c++17 -w -DUSE_GPU "
                 f"{' '.join(b['sycl_flags'])} {' '.join(b['sycl_sources'])} -o main {ld}",
     }
+    for arm in ("agent", "agentmcp", "agentmcpt", "agentmcp2"):  # ports written by LLM agents (bench/agentport)
+        port = STAGE / f"{n}-{arm}" / "port.json"
+        if port.exists():
+            pj = json.loads(port.read_text())
+            cmds[arm] = (f"cd {n}-{arm} && $CU2SYCL_SYCLCXX {sy} -O3 -std=c++17 -w "
+                         f"{' '.join(pj.get('flags', []))} {' '.join(pj['sources'])} -o main {ld}")
     if target == "gpu":
         cmds["cuda"] = (f"cd {n}-cuda && nvcc -O3 -std=c++17 -w -arch=sm_$CU2SYCL_SM "
                         f"{' '.join(b['cuda_flags'])} {' '.join(b['cuda_sources'])} -o main {ld}")

@@ -47,7 +47,9 @@ image = (
         "ONEAPI_DEVICE_SELECTOR": "cuda:gpu",
     })
 )
-app = modal.App("cu2sycl-hecbench", image=image)
+# CU2SYCL_HEC_APP gives a run its own app + binaries volume (e.g. bench/agentport)
+APP = os.environ.get("CU2SYCL_HEC_APP", "cu2sycl-hecbench")
+app = modal.App(APP, image=image)
 
 
 def _untar(data: bytes, dst: pathlib.Path) -> None:
@@ -64,8 +66,9 @@ def _tar(root: pathlib.Path, paths: list[str]) -> bytes:
     return buf.getvalue()
 
 
-VOL = modal.Volume.from_name(os.environ.get("CU2SYCL_HEC_VOLUME", "cu2sycl-hecbench-bins"), create_if_missing=True)
-VARIANTS = ["cuda", "sycl", "cu2sycl", "syclomatic"]
+VOL = modal.Volume.from_name(os.environ.get("CU2SYCL_HEC_VOLUME", f"{APP}-bins"), create_if_missing=True)
+VARIANTS = ["cuda", "sycl", "cu2sycl", "syclomatic"]          # default set
+AGENT_VARIANTS = ["agent", "agentmcp", "agentmcpt", "agentmcp2"]  # bench/agentport, opt-in
 
 
 @app.function(cpu=8.0, memory=16384, timeout=3600, volumes={"/bins": VOL})
@@ -116,7 +119,7 @@ def run(src_tgz: bytes, b: dict, rounds: int, variants: list[str] | None = None)
     gpu = subprocess.run(["nvidia-smi", "--query-gpu=name,driver_version", "--format=csv,noheader"],
                          capture_output=True, text=True).stdout.strip()
     res = {}
-    variants = variants or ["cuda", "sycl", "cu2sycl"]
+    variants = variants or VARIANTS + AGENT_VARIANTS
     for v in variants:
         src = pathlib.Path(BINROOT) / f"{b['name']}-{v}" / "main"
         if src.exists():
@@ -164,7 +167,7 @@ def run(src_tgz: bytes, b: dict, rounds: int, variants: list[str] | None = None)
     base_temp = gpu_temp()
     # The native port runs last in round 1: a killed (timed-out) process leaves
     # its queued kernels running on the GPU, which would slow whatever follows.
-    order = [v for v in ("cuda", "cu2sycl", "syclomatic", "sycl") if v in variants]
+    order = [v for v in ("cuda", "cu2sycl", "syclomatic", "sycl", *AGENT_VARIANTS) if v in variants]
     present = [v for v in order if (work / f"{b['name']}-{v}" / "main").exists()]
     for rnd in range(rounds):
         long_ = any(x["wall"] > 30 for xs in res.values() for x in xs)
@@ -223,21 +226,24 @@ def sh(cmd: str, only: str = "", extra: str = "", gpu: bool = False):
 
 
 def _bench_tgz(stage: pathlib.Path, b: dict) -> bytes:
-    dirs = [f"{b['name']}-{v}" for v in ("cuda", "sycl", "cu2sycl")] + list(b["deps"])
+    dirs = [f"{b['name']}-{v}" for v in ("cuda", "sycl", "cu2sycl", "agent", "agentmcp", "agentmcpt", "agentmcp2")] + list(b["deps"])
     return _tar(stage, dirs)
 
 
 @app.local_entrypoint()
 def main(only: str = "", shards: int = 6, rounds: int = 2, build_only: bool = False, variants: str = "",
          skip_build: bool = False, run_variants: str = "", results: str = ""):
-    """--results NAME writes bench/results/NAME.json (default hecbench[_GPU]).
-    Variants: cuda, sycl, cu2sycl, syclomatic (default: all four)."""
+    """--results NAME writes bench/results/NAME.json (default hecbench[_GPU]); a path
+    (as bench/agentport passes) is used as is and skips the report.
+    Variants: cuda, sycl, cu2sycl, syclomatic (default: these four), plus the
+    agent-port variants when staged by bench/agentport."""
     here = pathlib.Path(__file__).resolve().parent
     sys.path.insert(0, str(here))
     import hec  # noqa: E402
 
     suite_doc = json.loads(hec.SUITE.read_text())
-    results_path = hec.RESULTS.with_name(f"{results or 'hecbench' + TAG}.json")
+    is_path = bool(results) and (results.endswith(".json") or "/" in results or "\\" in results)
+    results_path = pathlib.Path(results) if is_path else hec.RESULTS.with_name(f"{results or 'hecbench' + TAG}.json")
     suite = suite_doc["benchmarks"]
     if only:
         keep = set(only.split(","))
@@ -322,6 +328,8 @@ def main(only: str = "", shards: int = 6, rounds: int = 2, build_only: bool = Fa
            "benchmarks": [rows[n] for n in sorted(rows) if n in names]}
     results_path.write_text(json.dumps(res, indent=1) + "\n", encoding="utf-8", newline="\n")
     print(f"wrote {results_path}")
+    if is_path:
+        return
     if "syclomatic" in rv:
         sys.argv = ["hec.py", "c2s-report", "--input", str(results_path), "--output", str(results_path.with_suffix(".md"))]
     else:
