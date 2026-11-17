@@ -126,4 +126,4 @@ __global__ void k(const float4 *g, float4 *o) {
     out = _code(T(src))
     assert "#include <cuda_pipeline.h>" not in out
     assert "__pipeline_memcpy_async(&s[" in out
-    assert "__cvta_generic_to_shared(&s[" in out
+    assert "cu2sycl::cvta_generic_to_shared(&s[" in out

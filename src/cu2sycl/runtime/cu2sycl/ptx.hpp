@@ -51,9 +51,8 @@ CU2SYCL_PTX_DOT(dp2a_hi, unsigned int, "dp2a.hi.u32.u32")
 // ldmatrix.shared, ...).  Off NVPTX it is only the pointer value.
 inline size_t cvta_generic_to_shared(const void *p) {
 #if CU2SYCL_PTX
-  unsigned long long a;
-  asm("cvta.to.shared.u64 %0, %1;" : "=l"(a) : "l"(p));
-  return static_cast<size_t>(a);
+  // address-space cast rather than a cvta asm: LLVM keeps seeing a shared pointer
+  return (size_t)(__attribute__((opencl_local)) const void *)p;
 #else
   return reinterpret_cast<size_t>(p);
 #endif
