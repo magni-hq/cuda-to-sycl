@@ -513,6 +513,28 @@ def compile_remarks(src: str = "ggml-cuda/mmvq.cpp", flags: str = "-Rpass-missed
     print("\n".join(res["lines"]) or res["tail"])
 
 
+@app.function(image=build_image, cpu=4.0, memory=8192, timeout=900)
+def native_sycl_configure_run(tgz: bytes, target: str) -> dict:
+    """Configure llama.cpp's own SYCL backend (GGML_SYCL=ON) with this DPC++
+    for `target`; returns cmake's exit code and output (no build)."""
+    work, bld = pathlib.Path("/tmp/ll"), pathlib.Path("/tmp/ll/build")
+    _untar(tgz, work)
+    rc, out = _sh(["cmake", "-S", str(work), "-B", str(bld), "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release",
+                   "-DCMAKE_C_COMPILER=clang", "-DCMAKE_CXX_COMPILER=clang++", "-DGGML_SYCL=ON",
+                   f"-DGGML_SYCL_TARGET={target}", "-DGGML_CUDA=OFF", "-DLLAMA_CURL=OFF"], timeout=600)
+    return {"rc": rc, "log": out[-4000:]}
+
+
+@app.local_entrypoint()
+def native_sycl_configure(target: str = "NVIDIA"):
+    llama = pathlib.Path(os.environ.get("LLAMA_CPP", "../llamacpp-src/llama.cpp"))
+    res = native_sycl_configure_run.remote(_tar(_llama_items(llama)), target)
+    WORK.mkdir(exist_ok=True)
+    (WORK / f"native_sycl_{target}.json").write_text(json.dumps(res, indent=1), encoding="utf-8")
+    print("cmake rc", res["rc"])
+    print(res["log"][-2500:])
+
+
 def _parse_tbo(text: str) -> dict:
     import re
     from collections import defaultdict
