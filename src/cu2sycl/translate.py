@@ -15,6 +15,9 @@ from .source import Rewriter, SourceFile
 from .launch_ex import lower_launch_ex
 from .wrappers import inline_launch_wrappers
 from .typeinfer import MATH_D, MATH_F, VEC_RE, Ty, TypeEnv, _norm_base, float_literal
+from .nvmath_table import NVMATH as _NVMATH  # noqa: E402
+from .tables import DEVICE_FUNCS  # noqa: E402
+NVMATH = {**_NVMATH, **DEVICE_FUNCS}
 from .tables import unsupported_lib  # noqa: E402
 from .tables import (ATOMIC_SCOPES, ATOMICS, COMPONENT, CUDA_INCLUDES, DEFAULT_STREAMS, FENCES,
                      INDEX_BUILTINS, INTRINSICS, LEGACY_SHUFFLES, NOOP_APIS, NV_ATOMICS, SHUFFLES, STATUS_APIS,
@@ -992,6 +995,11 @@ class FileTranslator:
         if s in FENCES:
             rw.replace(p, rp + 1, FENCES[s])
             return rp + 1
+        if s in NVMATH and not s.startswith("__") and (s in proj.device_names or s in proj.user_macros):
+            pass                                  # the program's own 'j0' / 'normcdf'
+        elif s in NVMATH and f.t(p - 1) != "::" and len(args) == NVMATH[s].count("{") - NVMATH[s].count("{{"):
+            rw.replace(p, rp + 1, lambda r, tmpl=NVMATH[s]: tmpl.format(*[r(a, b) for a, b in args]))
+            return lp
         if s in INTRINSICS:
             tmpl = INTRINSICS[s]
             nargs = len(set(re.findall(r"\{(\d)\}", tmpl)))

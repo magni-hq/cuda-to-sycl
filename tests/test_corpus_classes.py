@@ -55,3 +55,27 @@ def test_l1_l2_unsupported_libraries_are_reported():
 def test_nv_nvtx_is_a_no_op_shim():
     t = T("#include <nvtx3/nvToolsExt.h>\nvoid h() { nvtxRangePush(\"x\"); nvtxRangePop(); }\n")
     assert '#include "cu2sycl/nvtx.hpp"' in t.text and "nvToolsExt.h" not in t.text
+
+
+def test_f1_f15_rounding_intrinsics_and_non_contracting_rn():
+    t = T("__global__ void k(float *o, double d, long long l) {\n"
+          " o[0] = __fadd_rd(o[1], o[2]) + __float2int_ru(o[3]) + __double2float_rz(d) + __ll2float_rd(l);\n"
+          " o[4] = __fmul_rn(o[5], o[6]) + o[7]; }\n")
+    code = code_only(t.text)
+    for f in ("nv_fadd_rd", "nv_float2int_ru", "nv_double2float_rz", "nv_ll2float_rd", "nv_fmul_rn"):
+        assert f"cu2sycl::{f}(" in code, f
+
+
+def test_f3_f6_f7_cuda_only_math_and_int_intrinsics():
+    t = T("__device__ float y1f(float x) { return x; }\n"     # the program's own function wins
+          "__global__ void k(float *o, unsigned *u, int n) { float s, c; sincospif(o[0], &s, &c);\n"
+          " o[1] = erfinvf(o[2]) + normcdff(o[3]) + rcbrtf(o[4]) + rhypotf(o[5], o[6]) + norm3df(o[0], o[1], o[2])\n"
+          "  + rnorm3df(o[0], o[1], o[2]) + cyl_bessel_i0f(o[3]) + j0f(o[4]) + y1f(o[5]) + jnf(n, o[6]);\n"
+          " u[0] = __funnelshift_l(u[1], u[2], 3) + __fns(u[3], 0, 1) + umin(u[4], 2u) + __ldcg(u + 5);\n"
+          " __stcs(u + 6, u[7]); long long t = clock64(); }\n")
+    code = code_only(t.text)
+    for f in ("nv_sincospif", "nv_erfinvf", "nv_normcdff", "nv_rcbrtf", "nv_rhypotf", "nv_norm3df",
+              "nv_rnorm3df", "nv_cyl_bessel_i0f", "nv_j0f", "nv_jnf", "funnelshift_l", "fns", "clock64"):
+        assert f"cu2sycl::{f}(" in code, f
+    assert "+ y1f(o[5]) +" in code and "sycl::min(" in code
+    assert "(*(u + 5))" in code and "(*(u + 6) = (u[7]))" in code

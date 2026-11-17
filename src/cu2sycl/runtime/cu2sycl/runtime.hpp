@@ -1092,6 +1092,50 @@ inline float sqrt_rn(float x) {
 #endif
 }
 
+// __funnelshift_*: the 64-bit value hi:lo shifted, high (l) or low (r) word kept;
+// the plain forms take the shift mod 32, the 'c' forms clamp it to 32
+inline unsigned funnelshift_l(unsigned lo, unsigned hi, unsigned s) {
+  return (unsigned)(((((unsigned long long)hi << 32) | lo) << (s & 31u)) >> 32);
+}
+inline unsigned funnelshift_lc(unsigned lo, unsigned hi, unsigned s) {
+  return (unsigned)(((((unsigned long long)hi << 32) | lo) << (s < 32u ? s : 32u)) >> 32);
+}
+inline unsigned funnelshift_r(unsigned lo, unsigned hi, unsigned s) {
+  return (unsigned)((((unsigned long long)hi << 32) | lo) >> (s & 31u));
+}
+inline unsigned funnelshift_rc(unsigned lo, unsigned hi, unsigned s) {
+  return (unsigned)((((unsigned long long)hi << 32) | lo) >> (s < 32u ? s : 32u));
+}
+// __fns: position of the n-th set bit of mask counting from base (n > 0
+// upwards, n < 0 downwards, n == 0: base itself if set), 0xffffffff if none
+inline unsigned fns(unsigned mask, unsigned base, int offset) {
+  if (base > 31u) return 0xffffffffu;
+  if (offset == 0) return (mask >> base) & 1u ? base : 0xffffffffu;
+  int step = offset > 0 ? 1 : -1, need = offset > 0 ? offset : -offset;
+  for (int b = (int)base; b >= 0 && b < 32; b += step)
+    if ((mask >> b) & 1u && --need == 0) return (unsigned)b;
+  return 0xffffffffu;
+}
+// clock() / clock64() in device code: the SM cycle counters
+inline long long clock64() {
+#if defined(__SYCL_DEVICE_ONLY__) && defined(__NVPTX__)
+  long long r;
+  asm volatile("mov.u64 %0, %%clock64;" : "=l"(r));
+  return r;
+#else
+  return 0;
+#endif
+}
+inline unsigned clock32() {
+#if defined(__SYCL_DEVICE_ONLY__) && defined(__NVPTX__)
+  unsigned r;
+  asm volatile("mov.u32 %0, %%clock;" : "=r"(r));
+  return r;
+#else
+  return 0;
+#endif
+}
+
 // abs/fabs of an argument whose type the translator cannot see (template
 // parameter, macro): floating point goes to sycl::fabs (the C library forms
 // become compare-and-select in DPC++ device code), anything else keeps the
@@ -1887,3 +1931,6 @@ struct cudaLaunchConfig_t {
   cudaLaunchAttribute *attrs;
   unsigned int numAttrs;
 };
+
+// CUDA rounding intrinsics and CUDA-only math functions
+#include "nvmath.hpp"

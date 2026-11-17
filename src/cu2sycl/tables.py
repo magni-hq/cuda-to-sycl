@@ -274,6 +274,19 @@ INTRINSICS.update({
     "__nanosleep": "cu2sycl::nanosleep({0})",
 })
 
+# Device-only CUDA functions with plain names (the program may define its own:
+# then they are left alone).  Same template format as INTRINSICS.
+DEVICE_FUNCS = {
+    "umin": "sycl::min(static_cast<unsigned>({0}), static_cast<unsigned>({1}))",
+    "umax": "sycl::max(static_cast<unsigned>({0}), static_cast<unsigned>({1}))",
+    "llmin": "sycl::min(static_cast<long long>({0}), static_cast<long long>({1}))",
+    "llmax": "sycl::max(static_cast<long long>({0}), static_cast<long long>({1}))",
+    "ullmin": "sycl::min(static_cast<unsigned long long>({0}), static_cast<unsigned long long>({1}))",
+    "ullmax": "sycl::max(static_cast<unsigned long long>({0}), static_cast<unsigned long long>({1}))",
+    "clock64": "cu2sycl::clock64()",
+    "clock": "static_cast<clock_t>(cu2sycl::clock32())",
+}
+
 FENCES = {
     "__threadfence": "sycl::atomic_fence(sycl::memory_order::seq_cst, sycl::memory_scope::device)",
     "__threadfence_block": "sycl::atomic_fence(sycl::memory_order::seq_cst, sycl::memory_scope::work_group)",
@@ -292,3 +305,15 @@ NOOP_APIS = {
 # already order a kernel after its predecessor).
 PDL_DEVICE_NOOPS = {"cudaGridDependencySynchronize", "cudaTriggerProgrammaticLaunchCompletion"}
 STATUS_APIS = {"cudaGetLastError": "0", "cudaPeekAtLastError": "0"}
+
+INTRINSICS.update({
+    # cache-hinted loads and stores: the hint has no SYCL spelling, the access does
+    "__ldcg": "(*({0}))", "__ldca": "(*({0}))", "__ldcs": "(*({0}))", "__ldlu": "(*({0}))", "__ldcv": "(*({0}))",
+    "__stcg": "(*({0}) = ({1}))", "__stcs": "(*({0}) = ({1}))", "__stwb": "(*({0}) = ({1}))",
+    "__stwt": "(*({0}) = ({1}))",
+    "__funnelshift_l": "cu2sycl::funnelshift_l({0}, {1}, {2})", "__funnelshift_lc": "cu2sycl::funnelshift_lc({0}, {1}, {2})",
+    "__funnelshift_r": "cu2sycl::funnelshift_r({0}, {1}, {2})", "__funnelshift_rc": "cu2sycl::funnelshift_rc({0}, {1}, {2})",
+    "__fns": "cu2sycl::fns({0}, {1}, {2})",
+    "__signbitf": "int(sycl::signbit(static_cast<float>({0})))",
+    "__tanhf": "sycl::tanh(static_cast<float>({0}))",
+})
