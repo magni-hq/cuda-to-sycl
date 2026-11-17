@@ -1,0 +1,20 @@
+{
+ "sources": [
+  {"repo": "FasterTransformer", "glob": [
+    "src/fastertransformer/kernels/decoder_masked_multihead_attention.h",
+    "src/fastertransformer/kernels/decoder_masked_multihead_attention_utils.h",
+    "src/fastertransformer/kernels/decoder_masked_multihead_attention/decoder_masked_multihead_attention_template.hpp",
+    "src/fastertransformer/kernels/decoder_masked_multihead_attention/decoder_masked_multihead_attention_128.cu",
+    "src/fastertransformer/layers/attention_layers_fp8/AttentionFP8Weight.h",
+    "src/fastertransformer/layers/attention_layers/AttentionWeight.h",
+    "src/fastertransformer/layers/DenseWeight.h",
+    "src/fastertransformer/utils/ScaleList.h",
+    "src/fastertransformer/utils/cuda_bf16_wrapper.h",
+    "src/fastertransformer/utils/cuda_bf16_fallbacks.cuh",
+    "src/fastertransformer/utils/cuda_fp8_utils.h",
+    "src/fastertransformer/utils/cuda_type_utils.cuh"], "dest_dir": "."}
+ ],
+ "includes": ["."],
+ "defines": ["-DENABLE_BF16"],
+ "nvcc_flags": ["--expt-relaxed-constexpr"]
+}

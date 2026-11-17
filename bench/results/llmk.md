@@ -13,6 +13,7 @@ Ratio = CUDA time / cu2sycl time (>1 means the SYCL translation is faster). Devi
 | flashinfer_decode | 7/7 | 0.994 | 0.958 |
 | flashinfer_misc | 13/13 | 0.941 | 0.848 |
 | flashinfer_prefill | 5/5 | 0.929 | 0.832 |
+| ft_mmha | 7/7 | 0.972 | 0.877 |
 | mamba_scan | 4/4 | 0.703 | 0.682 |
 | marlin | 5/8 | 0.951 | 0.910 |
 | megatron_softmax | 7/7 | 0.955 | 0.812 |
@@ -97,6 +98,13 @@ Ratio = CUDA time / cu2sycl time (>1 means the SYCL translation is faster). Devi
 | flashinfer_prefill | single_prefill_f16_full_q512_kv512 | ✓ | 89.48 | 94.04 | 0.952 | 73.85 | 77.95 | 0.947 |
 | flashinfer_prefill | single_prefill_f16_causal_q128_kv2048 | ✓ | 81.21 | 87.44 | 0.929 | 69.14 | 75.57 | 0.915 |
 | flashinfer_prefill | single_prefill_bf16_causal_q2048_kv2048 | ✓ | 586.75 | 607.75 | 0.965 | 496.90 | 514.97 | 0.965 |
+| ft_mmha | mmha_f16_b1_t16_rope | ✓ | 5.03 | 5.23 | 0.961 | 5.07 | 5.29 | 0.957 |
+| ft_mmha | mmha_f16_b1_t1024_rope | ✓ | 24.35 | 27.76 | 0.877 | 24.38 | 27.80 | 0.877 |
+| ft_mmha | mmha_f16_b1_t4096_rope | ✓ | 268.00 | 271.22 | 0.988 | 268.29 | 271.66 | 0.988 |
+| ft_mmha | mmha_f16_b8_t2048_rope | ✓ | 1044.48 | 1049.56 | 0.995 | 1045.50 | 1052.49 | 0.993 |
+| ft_mmha | mmha_f16_b16_t1024_rope | ✓ | 1054.72 | 1057.13 | 0.998 | 1055.74 | 1060.55 | 0.995 |
+| ft_mmha | mmha_f16_b16_t4096 | ✓ | 4124.67 | 4132.81 | 0.998 | 4126.72 | 4136.72 | 0.998 |
+| ft_mmha | mmha_bf16_b8_t2048 | ✓ | 1042.43 | 1046.88 | 0.996 | 1044.48 | 1049.81 | 0.995 |
 | mamba_scan | selective_scan_fwd_f16_b1_d5120_l512_n16_z_softplus | ✓ | 146.75 | 203.98 | 0.719 | 132.35 | 186.27 | 0.711 |
 | mamba_scan | selective_scan_fwd_f16_b1_d5120_l2048_n16_z_softplus | ✓ | 804.52 | 1166.84 | 0.689 | 631.12 | 1071.62 | 0.589 |
 | mamba_scan | selective_scan_fwd_f16_b8_d5120_l512_n16_z_softplus | ✓ | 1476.61 | 2041.75 | 0.723 | 1227.78 | 1916.75 | 0.641 |

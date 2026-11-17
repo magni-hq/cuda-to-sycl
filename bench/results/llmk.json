@@ -1152,6 +1152,129 @@
    }
   },
   {
+   "name": "ft_mmha",
+   "cuda": {
+    "built": true,
+    "cases": {
+     "mmha_f16_b1_t16_rope": {
+      "us": 5.028,
+      "ok": true,
+      "stream_us": 5.069,
+      "err": "0.00028",
+      "rounds": 2
+     },
+     "mmha_f16_b1_t1024_rope": {
+      "us": 24.353,
+      "ok": true,
+      "stream_us": 24.379,
+      "err": "0.000488",
+      "rounds": 2
+     },
+     "mmha_f16_b1_t4096_rope": {
+      "us": 267.995,
+      "ok": true,
+      "stream_us": 268.288,
+      "err": "0.000977",
+      "rounds": 2
+     },
+     "mmha_f16_b8_t2048_rope": {
+      "us": 1044.48,
+      "ok": true,
+      "stream_us": 1045.504,
+      "err": "0.000977",
+      "rounds": 2
+     },
+     "mmha_f16_b16_t1024_rope": {
+      "us": 1054.72,
+      "ok": true,
+      "stream_us": 1055.744,
+      "err": "0.000977",
+      "rounds": 2
+     },
+     "mmha_f16_b16_t4096": {
+      "us": 4124.672,
+      "ok": true,
+      "stream_us": 4126.72,
+      "err": "2.48e-05",
+      "rounds": 2
+     },
+     "mmha_bf16_b8_t2048": {
+      "us": 1042.432,
+      "ok": true,
+      "stream_us": 1044.48,
+      "err": "0.00028",
+      "rounds": 2
+     }
+    },
+    "rc": [
+     0,
+     0
+    ],
+    "status": "ok",
+    "output": "LLMK case=mmha_f16_b1_t16_rope us=5.074 err=0.00028 ok=1 stream_us=5.084\nLLMK case=mmha_f16_b1_t1024_rope us=24.369 err=0.000488 ok=1 stream_us=24.395\nLLMK case=mmha_f16_b1_t4096_rope us=268.142 err=0.000977 ok=1 stream_us=268.288\nLLMK case=mmha_f16_b8_t2048_rope us=1044.480 err=0.000977 ok=1 stream_us=1045.504\nLLMK case=mmha_f16_b16_t1024_rope us=1054.720 err=0.000977 ok=1 stream_us=1055.744\nLLMK case=mmha_f16_b16_t4096 us=4124.672 err=2.48e-05 ok=1 stream_us=4126.720\nLLMK case=mmha_bf16_b8_t2048 us=1042.432 err=0.00028 ok=1 stream_us=1044.480\nLLMK_DONE fails=0\n"
+   },
+   "cu2sycl": {
+    "built": true,
+    "cases": {
+     "mmha_f16_b1_t16_rope": {
+      "us": 5.233,
+      "ok": true,
+      "stream_us": 5.294,
+      "err": "0.00028",
+      "rounds": 2
+     },
+     "mmha_f16_b1_t1024_rope": {
+      "us": 27.757,
+      "ok": true,
+      "stream_us": 27.803,
+      "err": "0.000488",
+      "rounds": 2
+     },
+     "mmha_f16_b1_t4096_rope": {
+      "us": 271.223,
+      "ok": true,
+      "stream_us": 271.659,
+      "err": "0.000977",
+      "rounds": 2
+     },
+     "mmha_f16_b8_t2048_rope": {
+      "us": 1049.561,
+      "ok": true,
+      "stream_us": 1052.491,
+      "err": "0.000977",
+      "rounds": 2
+     },
+     "mmha_f16_b16_t1024_rope": {
+      "us": 1057.129,
+      "ok": true,
+      "stream_us": 1060.547,
+      "err": "0.000977",
+      "rounds": 2
+     },
+     "mmha_f16_b16_t4096": {
+      "us": 4132.812,
+      "ok": true,
+      "stream_us": 4136.718,
+      "err": "2.48e-05",
+      "rounds": 2
+     },
+     "mmha_bf16_b8_t2048": {
+      "us": 1046.875,
+      "ok": true,
+      "stream_us": 1049.805,
+      "err": "0.00028",
+      "rounds": 2
+     }
+    },
+    "rc": [
+     0,
+     0
+    ],
+    "status": "ok",
+    "output": "LLMK case=mmha_f16_b1_t16_rope us=5.233 err=0.00028 ok=1 stream_us=5.294\nLLMK case=mmha_f16_b1_t1024_rope us=27.757 err=0.000488 ok=1 stream_us=27.803\nLLMK case=mmha_f16_b1_t4096_rope us=271.223 err=0.000977 ok=1 stream_us=271.659\nLLMK case=mmha_f16_b8_t2048_rope us=1049.561 err=0.000977 ok=1 stream_us=1052.491\nLLMK case=mmha_f16_b16_t1024_rope us=1057.129 err=0.000977 ok=1 stream_us=1060.547\nLLMK case=mmha_f16_b16_t4096 us=4132.812 err=2.48e-05 ok=1 stream_us=4136.719\nLLMK case=mmha_bf16_b8_t2048 us=1046.875 err=0.00028 ok=1 stream_us=1050.781\nLLMK_DONE fails=0\n"
+   }
+  },
+  {
    "name": "mamba_scan",
    "cuda": {
     "built": true,

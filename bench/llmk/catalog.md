@@ -46,15 +46,17 @@ techniques a kernel adds to the benchmark.
 
 ### Status
 
-All in-scope kernels have a driver in `bench/llmk/` and pass on both builds, with three exceptions.
+All in-scope kernels have a driver in `bench/llmk/` and pass on both builds, with these exceptions.
 
 - **Not driven:**
-  - `ft_mmha`, `trtllm_misc`: no driver yet. Their techniques (decode attention over a KV cache,
-    `__nv_bfloat162`, fp8, per-token int8 quant) are exercised by `vllm_paged_attention`,
-    `vllm_quant` and `vllm_moe`; vLLM's topk_softmax is itself taken from TensorRT-LLM.
+  - `trtllm_misc`: no driver yet. Its techniques (`__nv_bfloat162`, fp8, per-token int8 quant) are
+    exercised by `vllm_quant` and `vllm_moe`; vLLM's topk_softmax is itself taken from TensorRT-LLM.
   - `sglang_jit`: these kernels are compiled at run time through TVM-FFI/DLPack and need C++20.
     SGLang's ahead-of-time attention and sampling kernels come from FlashInfer, which is driven
     (`flashinfer_decode`, `flashinfer_prefill`, `flashinfer_misc`).
+- **`ft_mmha` bf16 with rotary:** at the pinned commit FasterTransformer's bf16
+  `write_smem_transpose` overloads are empty, so NeoX rotary on bf16 fails the reference in the nvcc
+  build as well; bf16 is driven without rotary, fp16 with and without.
 - **Marlin with large M:** the multi-slice (`par > 1`) cases fail the CPU-reference check in the nvcc
   build as well as the translation. They are excluded from the comparison; the small-M cases run.
 
