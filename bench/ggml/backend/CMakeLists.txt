@@ -99,6 +99,9 @@ endif()
 # ggml-cuda is compiled by nvcc without -rdc (no cross-TU device calls), so
 # skip SYCL's whole-program device link as well
 list(APPEND SYCL_FLAGS -fno-sycl-rdc)
+# CUDA grids can exceed INT_MAX work-items (e.g. pad_reflect_1d in test-backend-ops);
+# DPC++ otherwise assumes id/range queries fit in an int and throws at launch.
+list(APPEND SYCL_FLAGS -fsycl-id-queries-range=size_t)
 
 add_library(ggml-base SHARED IMPORTED)
 set_target_properties(ggml-base PROPERTIES IMPORTED_LOCATION ${GGML_BASE_LIB})
