@@ -1355,14 +1355,62 @@ inline int hadd(int a, int b) { return sycl::hadd(a, b); }
 // --- warp (sub-group) operations with exact CUDA semantics -----------------
 // SYCL leaves out-of-range shifts unspecified; CUDA returns the caller's own
 // value.  `width` partitions the warp into independent segments like CUDA.
+#if defined(__SYCL_DEVICE_ONLY__) && defined(__NVPTX__)
+// NVPTX: a sub-group is a hardware warp, so the shuffles lower to one
+// shfl.sync per 32-bit word with CUDA's own operand c = ((32 - width) << 8) |
+// clamp (cuda's sm_30_intrinsics), whose segment and out-of-range rules are
+// the CUDA semantics above: no lane-id arithmetic or selects around them.
+// The member mask is the full warp, as everywhere else in cu2sycl.
+namespace warp_detail {
+template <class T>
+inline constexpr bool shfl_words = std::is_trivially_copyable_v<T> && sizeof(T) <= 32 &&
+                                   (sizeof(T) % 4 == 0 || sizeof(T) < 4);
+enum kind { idx, down, up, bfly };
+template <kind K>
+inline int shfl1(int v, int b, int c) {
+  if constexpr (K == idx) return __nvvm_shfl_sync_idx_i32(0xffffffffu, v, b, c);
+  else if constexpr (K == down) return __nvvm_shfl_sync_down_i32(0xffffffffu, v, b, c);
+  else if constexpr (K == up) return __nvvm_shfl_sync_up_i32(0xffffffffu, v, b, c);
+  else return __nvvm_shfl_sync_bfly_i32(0xffffffffu, v, b, c);
+}
+template <kind K, class T>
+inline T shfl(T v, int b, int c) {
+  if constexpr (sizeof(T) < 4) {
+    int w = 0;
+    __builtin_memcpy(&w, &v, sizeof(T));
+    w = shfl1<K>(w, b, c);
+    T r;
+    __builtin_memcpy(&r, &w, sizeof(T));
+    return r;
+  } else {
+    constexpr int n = sizeof(T) / 4;
+    int w[n];
+    __builtin_memcpy(w, &v, sizeof(T));
+#pragma unroll
+    for (int i = 0; i < n; ++i) w[i] = shfl1<K>(w[i], b, c);
+    T r;
+    __builtin_memcpy(&r, w, sizeof(T));
+    return r;
+  }
+}
+}  // namespace warp_detail
+#endif
 template <class T>
 inline T shfl(sycl::sub_group sg, T v, int src, int width = 32) {
+#if defined(__SYCL_DEVICE_ONLY__) && defined(__NVPTX__)
+  if constexpr (warp_detail::shfl_words<T>)
+    return warp_detail::shfl<warp_detail::idx>(v, src, ((32 - width) << 8) | 0x1f);
+#endif
   unsigned lane = sg.get_local_linear_id();
   unsigned base = lane & ~(unsigned)(width - 1);
   return sycl::select_from_group(sg, v, base + ((unsigned)src & (unsigned)(width - 1)));
 }
 template <class T>
 inline T shfl_down(sycl::sub_group sg, T v, unsigned d, int width = 32) {
+#if defined(__SYCL_DEVICE_ONLY__) && defined(__NVPTX__)
+  if constexpr (warp_detail::shfl_words<T>)
+    return warp_detail::shfl<warp_detail::down>(v, (int)d, ((32 - width) << 8) | 0x1f);
+#endif
   unsigned lane = sg.get_local_linear_id();
   T r = sycl::shift_group_left(sg, v, d);
   if (width == 32) return (lane + d < 32u) ? r : v;
@@ -1371,6 +1419,10 @@ inline T shfl_down(sycl::sub_group sg, T v, unsigned d, int width = 32) {
 }
 template <class T>
 inline T shfl_up(sycl::sub_group sg, T v, unsigned d, int width = 32) {
+#if defined(__SYCL_DEVICE_ONLY__) && defined(__NVPTX__)
+  if constexpr (warp_detail::shfl_words<T>)
+    return warp_detail::shfl<warp_detail::up>(v, (int)d, (32 - width) << 8);
+#endif
   unsigned lane = sg.get_local_linear_id();
   T r = sycl::shift_group_right(sg, v, d);
   unsigned seg = lane & (unsigned)(width - 1);
@@ -1378,6 +1430,10 @@ inline T shfl_up(sycl::sub_group sg, T v, unsigned d, int width = 32) {
 }
 template <class T>
 inline T shfl_xor(sycl::sub_group sg, T v, unsigned m, int width = 32) {
+#if defined(__SYCL_DEVICE_ONLY__) && defined(__NVPTX__)
+  if constexpr (warp_detail::shfl_words<T>)
+    return warp_detail::shfl<warp_detail::bfly>(v, (int)m, ((32 - width) << 8) | 0x1f);
+#endif
   if (width == 32) return sycl::permute_group_by_xor(sg, v, m);
   unsigned lane = sg.get_local_linear_id();
   unsigned dst = lane ^ m;
@@ -1386,6 +1442,9 @@ inline T shfl_xor(sycl::sub_group sg, T v, unsigned m, int width = 32) {
   return sycl::select_from_group(sg, v, dst);
 }
 inline unsigned int ballot(sycl::sub_group sg, bool p) {
+#if defined(__SYCL_DEVICE_ONLY__) && defined(__NVPTX__)
+  return __nvvm_vote_ballot_sync(0xffffffffu, p);  // one vote.sync.ballot, as in CUDA
+#endif
   unsigned lane = sg.get_local_linear_id();
   return sycl::reduce_over_group(sg, p ? (1u << lane) : 0u, sycl::bit_or<unsigned int>());
 }
