@@ -431,7 +431,7 @@ def _parse_build_log(text: str) -> dict:
 
 
 @app.function(image=build_image, cpu=16.0, memory=32768, timeout=3600, volumes={VOL: vol})
-def build_translated(tgz: bytes, targets: list[str], extra_defines: list[str]) -> dict:
+def build_translated(tgz: bytes, targets: list[str], extra_defines: list[str], variant: str = "cu2sycl") -> dict:
     """DPC++ build of the translated ggml-cuda (and the probe) against the
     host build's libggml-base.so; ninja -k 0 so every failing TU is reported."""
     import shutil
@@ -459,7 +459,7 @@ def build_translated(tgz: bytes, targets: list[str], extra_defines: list[str]) -
             r = {"rc": rc, **_parse_build_log(out), "log_tail": out[-3000:]}
             so = bld / f"lib{t}.so"
             if rc == 0 and so.exists():
-                dst = vroot / "backends" / ("cu2sycl" if t == "ggml-cuda" else "probe")
+                dst = vroot / "backends" / (variant if t == "ggml-cuda" else "probe")
                 shutil.rmtree(dst, ignore_errors=True)
                 dst.mkdir(parents=True)
                 shutil.copy2(so, dst / so.name)
@@ -585,13 +585,14 @@ def build_host():
 
 
 @app.local_entrypoint()
-def build_cu2sycl(targets: str = "ggml-cu2sycl-probe,ggml-cuda", defines: str = "", tag: str = ""):
+def build_cu2sycl(targets: str = "ggml-cu2sycl-probe,ggml-cuda", defines: str = "", tag: str = "",
+                  variant: str = "cu2sycl"):
     """defines: extra -D's for the translated TUs, comma separated (e.g. CUDART_VERSION=12000)."""
     llama = pathlib.Path(os.environ.get("LLAMA_CPP", "../llamacpp-src/llama.cpp"))
     items = [(WORK / "ggml-sycl-out", "out"), (WORK / "stubs", "stubs"), (HERE / "backend", "backend"),
              (llama / "ggml/include", "llama/ggml/include")]
     items += [(p, f"llama/ggml/src/{p.name}") for p in (llama / "ggml/src").glob("*.h")]
-    res = build_translated.remote(_tar(items), targets.split(","), [d for d in defines.split(",") if d])
+    res = build_translated.remote(_tar(items), targets.split(","), [d for d in defines.split(",") if d], variant)
     (WORK / f"backend_cu2sycl{'_' + tag if tag else ''}.json").write_text(json.dumps(res, indent=1),
                                                                         encoding="utf-8")
     print(f"cmake rc={res['cmake_rc']} objects={res.get('n_objects')} in {res['seconds']} s")

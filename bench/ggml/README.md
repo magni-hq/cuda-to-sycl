@@ -4,7 +4,27 @@ Can cu2sycl translate llama.cpp's CUDA backend (`ggml/src/ggml-cuda/`, the code
 Ollama's NVIDIA path is built on), and how do the translated kernels compare
 with llama.cpp's hand-maintained SYCL backend (`ggml/src/ggml-sycl/`)?
 
-**Short answer.** Kernel by kernel, yes. The five self-contained kernels
+**Update: the whole backend now translates and runs.** After the translator
+work listed in section 6, all 150 objects of the translated ggml-cuda compile
+and link with DPC++ 7.2 into a ggml backend module. It loads into an
+unmodified llama.cpp and runs Qwen2.5-0.5B-Instruct q4_0 on an NVIDIA L4:
+
+| Check (same L4 container) | nvcc CUDA backend | cu2sycl-translated SYCL backend |
+|---|---:|---:|
+| Perplexity, WikiText-2 test, 40 × 512-token chunks | 15.919 ± 0.467 | 15.876 ± 0.466 |
+| `llama-bench` tg128 (tokens/s) | 374 | 334 (0.89x) |
+| `llama-bench` pp512 (tokens/s) | 32,044 | 3,860 (0.12x) |
+
+Generation is close to CUDA speed. Prompt processing is slower because the
+translation is pinned to sm_72, so ggml's tensor-core kernels are off, and
+GEMMs run on the portable cuBLAS shim. Greedy output matches CUDA for the
+first dozen tokens and then diverges, as expected when the matmuls take
+different numeric paths. The perplexity check shows the model quality is
+unchanged.
+
+The original feasibility study follows.
+
+**Short answer (feasibility study).** Kernel by kernel, yes. The five self-contained kernels
 benchmarked here translate with no manual edits and produce the same output
 as CUDA on an NVIDIA L4. Three of them (softmax, rope, q4_0 dequantize) run at
 CUDA speed. Two are slower: rms_norm (1.29x) and quantize_q8_1 (1.73x). Both
@@ -368,6 +388,34 @@ in scope, and the device lambda `load` given an extra `item` argument
 (`mmvq.cu`); kernels assigned to `fattn_kernel_t` function pointers in
 `launch_fattn` (the same issue as the mmq tables); and host RAII objects
 (`ggml_cuda_pool_alloc<T>`) captured by kernel lambdas (not device-copyable).
+
+## 6. From feasibility to a running backend
+
+Translator and runtime work done after the study, each change with unit
+tests and an end-to-end test program. The full suite runs on Modal with
+`python -m modal run tools/modal_tests.py`.
+
+| Area | What changed |
+|---|---|
+| Parser | Braces opened in both arms of `#if`/`#else` are matched once. This was silently dropping functions in fattn-tile, mmf and mmq-load-tiles. |
+| Implicit arguments | Threaded through `Cls<Args>::member()`, `obj.member()`, `Alias::member()` and `::f()`, past local lambdas and shadowing locals, and through device function-pointer types (mmq / fattn tables). |
+| Launches | Templated launch wrappers (`ggml_cuda_kernel_launch`, `launch_fattn`) are inlined at their call sites, including kernels selected in branches. `cudaLaunchKernelEx` is lowered to an ordinary launch. Every kernel argument, including pack expansions, is evaluated on the host. |
+| Arch / version policy | `--cuda-arch` sets the level used for `__CUDA_ARCH__`; ggml is translated at 720 (dp4a and fp16 paths on, MMA off). `CUDART_VERSION` is 12000. The host-reported compute capability matches the device code. |
+| Types and intrinsics | `cuda_fp16.h`, `cuda_bf16.h` and `cuda_fp8.h` shims; the SIMD-in-word `__v*` family, `__dp4a`, `__trap`, `__isnanf`. |
+| Libraries | cuBLAS / cuBLASLt shim (portable GEMM) and a CUB shim (block and device algorithms). |
+| Host runtime | `cudaMalloc` failures, real free memory, PCI bus id, the opt-in shared-memory limit, per-thread current device, peer copies, host registration. |
+| Unsupported, made explicit | Graph capture, cooperative launch and grid sync compile and return CUDA's "not supported" codes at run time. |
+
+GPU validation of the translated backend on the L4 (`ggml_modal.py::diag_ops`,
+`test-backend-ops -b CUDA0`, one op per process): RMS_NORM, NORM, ROPE,
+SOFT_MAX, GET_ROWS, SET_ROWS, CPY, CONT, FLASH_ATTN_EXT (4,366 cases), ARGSORT,
+TOP_K, SUM_ROWS, ARGMAX, SCALE, MUL, SUB, DIV, the GLU and unary families,
+CONCAT, PAD, REPEAT, IM2COL, UPSCALE and CLAMP pass with 0 failures. Three
+issues remain open:
+- ADD and MUL_MAT_ID complete their cases but crash on teardown, because
+  `cublasDestroy` waits on an already-destroyed stream.
+- MUL_MAT aborts on a cuBLAS-shim GEMM kernel lookup (`named symbol not found`).
+- Model runs exit with the same teardown crash after finishing.
 
 ## Files
 
