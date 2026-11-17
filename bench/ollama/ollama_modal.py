@@ -40,12 +40,10 @@ OLLAMA_MODEL = "qwen2.5:0.5b"
 
 GPU = os.environ.get("CU2SYCL_MODAL_GPU", "L4")
 SM = {"L4": "89", "A10G": "86", "T4": "75", "A100": "80", "H100": "90", "L40S": "89"}[GPU]
-# The translation is made at __CUDA_ARCH__ level 720 (bench/ggml/ggml.py CUDA_ARCH) and
-# compiled to sm_<SM> code.  ggml's host dispatch picks the highest listed arch <= the
-# compute capability the runtime reports (7.2), so it stays on the 7.2 paths; Ollama
-# drops a CUDA device whose driver-reported capability (8.9) is not in system_info's
-# ARCHS list, so the list names both.
-ARCH_LIST = f"720,{SM}0"
+# The translation is made at __CUDA_ARCH__ level 890 (bench/ggml/ggml.py CUDA_ARCH), the
+# L4's own arch: device code takes nvcc's tensor-core paths, and the compute capability
+# the runtime reports (8.9) is the one listed, so Ollama keeps the device as is.
+ARCH_LIST = f"{SM}0"
 DPCPP_URL = "https://github.com/intel/llvm/releases/download/v7.2.0/sycl_linux.tar.gz"
 
 image = (
@@ -305,7 +303,7 @@ def _stub_base() -> str:
     return so
 
 
-@app.function(cpu=16.0, memory=32768, timeout=5400, volumes={VOL: vol})
+@app.function(cpu=32.0, memory=65536, timeout=7200, volumes={VOL: vol})
 def build_cu2sycl_remote(tgz: bytes, extra_defines: list[str], base_defines: list[str] | None = None) -> dict:
     import shutil
     import time
@@ -331,11 +329,11 @@ def build_cu2sycl_remote(tgz: bytes, extra_defines: list[str], base_defines: lis
                    "-DCMAKE_CXX_COMPILER_LAUNCHER=ccache",
                    f"-DCU2SYCL_OUT={work}/out", f"-DLLAMA_SRC={work}/llama", f"-DCU2SYCL_STUBS={work}/stubs",
                    f"-DGGML_BASE_LIB={base if base.exists() else _stub_base()}", f"-DSYCL_ARCH=sm_{SM}",
-                   "-DSYCL_EXTRA_FLAGS=-ferror-limit=0 -w", "-DGGML_CUDA_DEFINES=" + ";".join(defines)]
+                   "-DSYCL_EXTRA_FLAGS=-ferror-limit=0 -w -mllvm -unroll-partial-threshold=300", "-DGGML_CUDA_DEFINES=" + ";".join(defines)]
                   + ([f"-DGGML_CUDA_FA_QUANTS={fa.replace(',', ';')}"] if fa else []), env=env, log=log)
     res = {"cmake_rc": rc, "cmake_log": out[-3000:], "defines": defines}
     if rc == 0:
-        rc, out = _sh(["ninja", "-C", str(bld), "-k", "0", "-j16", "ggml-cuda"], env=env, log=log, timeout=5000)
+        rc, out = _sh(["ninja", "-C", str(bld), "-k", "0", "-j32", "ggml-cuda"], env=env, log=log, timeout=6600)
         res |= {"rc": rc, **_parse_build_log(out), "log_tail": out[-3000:]}
         so = bld / "libggml-cuda.so"
         if rc == 0 and so.exists() and base.exists():
