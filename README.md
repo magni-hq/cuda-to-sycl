@@ -265,10 +265,10 @@ How to rerun it: [bench/README.md](bench/README.md#hecbench-translated-vs-hand-w
 ## Tests
 
 ```bash
-python -m pytest -q            # 406 unit tests + 55 compile-and-run programs
+python -m pytest -q            # 409 unit tests + 56 compile-and-run programs
 ```
 
-The 55 programs in `tests/programs/` exercise semantics such as out-of-range
+The 56 programs in `tests/programs/` exercise semantics such as out-of-range
 shuffles, width-16 shuffles, warp lane order in 2-D/3-D blocks, unsigned index
 wraparound, aliased dynamic shared memory, `atomicInc` wraparound, streams and
 events, variable-template `__constant__` symbols and correctly rounded `sqrtf`.
