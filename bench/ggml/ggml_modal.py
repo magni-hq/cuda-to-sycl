@@ -44,7 +44,7 @@ image = (
 app = modal.App("cu2sycl-ggml", image=image)
 
 HERE = pathlib.Path(__file__).resolve().parent
-WORK = HERE / "_work"
+WORK = pathlib.Path(os.environ["CU2SYCL_GGML_WORK"]).resolve() if os.environ.get("CU2SYCL_GGML_WORK") else HERE / "_work"
 KERNEL_OUT = {"rms_norm": "f32", "softmax": "f32", "rope": "f32", "dequant_q4_0": "f32", "quantize_q8_1": "q8_1"}
 
 
