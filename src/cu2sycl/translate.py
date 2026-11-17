@@ -722,6 +722,11 @@ class FileTranslator:
             q = inline_asm.asm_paren(f, p)
             if q is not None:
                 inline_asm.guard(rw, f, p, q)
+                if not getattr(self, "_asm_noted", False):
+                    self._asm_noted = True
+                    self.diags.warn(f, p, "INLINE-PTX",
+                                    "inline PTX is kept verbatim (CU2SYCL_DEVICE_ASM): it is compiled only for "
+                                    "NVIDIA GPUs (DPC++ CUDA backend); on other SYCL devices the statement traps")
                 return q + 1                         # operand expressions are translated as usual
         ct = getattr(proj, "fnptr_calls", {}).get((f, p)) if ctx.fn is not None else None
         if ct is not None and proj.implicit_of(ct.node):     # call through a device function pointer
