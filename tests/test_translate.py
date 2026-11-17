@@ -1571,7 +1571,7 @@ def test_pack_expansion_launch_args_evaluated_on_host():
           "template <typename... A> void g(int * o, A... a) { k<<<1, 32>>>(o, a...); }\n")
     h = t.text.split("void h")[1].split("void g")[0]
     assert "auto pk0_ = std::make_tuple((const int *) srcs[I]->data...);" in h
-    assert "std::apply([&](auto... p0_) { k(o, item, p0_...); }, pk0_);" in h
+    assert "std::apply([&](auto... p0_) { [[clang::always_inline]] k(o, item, p0_...); }, pk0_);" in h
     # a bare parameter pack is captured by value as before
     assert "k(o, item, a...);" in t.text.split("void g")[1]
 
