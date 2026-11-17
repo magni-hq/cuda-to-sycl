@@ -2031,3 +2031,20 @@ def test_kernel_defined_by_function_like_macro():
     assert re.search(r"void kern\(__grid_constant__ const P params, const sycl::nd_item<1>& item, "
                      r"cu2sycl::smem_chunk\* dyn_smem\)", n)
     assert "kern<float, 3, true>(p, item, &dyn_smem_acc[0]);" in n
+
+
+def test_static_local_kernel_args_are_copied_before_launch():
+    # a lambda does not capture function-local statics: the kernel would use
+    # the host variable itself; CUDA passes its value at launch
+    t = T("__global__ void k(float *p, int n) { if (threadIdx.x < n) p[threadIdx.x] = 1.f; }\n"
+          "void run(int n) {\n"
+          "  static float *sink = nullptr;\n"
+          "  static int calls = 0, m = 4;\n"
+          "  float *local = sink;\n"
+          "  k<<<1, 32>>>(sink, n);\n"
+          "  k<<<1, 32>>>(local, m);\n"
+          "  ++calls;\n"
+          "}\n")
+    n = t.norm()
+    assert "auto p_arg = sink;" in n and "k(p_arg, n, item);" in n
+    assert "auto n_arg = m;" in n and "k(local, n_arg, item);" in n

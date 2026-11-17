@@ -1106,8 +1106,30 @@ class FileTranslator:
                                            or not (f.is_ident(p - 3) or f.t(p - 3) in (
                                                ";", "{", "}", ",", "(", ")", ">", "::", "*", "&"))):
                     continue  # dereference / address-of / multiplication expression
+                if self._static_decl(p, lb):
+                    continue  # a static local is not captured by a kernel lambda: not a local here
                 names.add(f.t(p))
         return names
+
+    def _static_decl(self, p: int, lb: int) -> bool:
+        """Is the declarator at p part of a 'static ...' declaration statement?"""
+        f = self.f
+        q = p - 1
+        depth = 0
+        while q > lb:
+            t = f.t(q)
+            if t in (")", "]"):
+                depth += 1
+            elif t in ("(", "["):
+                if depth == 0:
+                    return False      # inside a parameter list / condition
+                depth -= 1
+            elif depth == 0 and t in (";", "{", "}"):
+                return False
+            elif depth == 0 and t == "static":
+                return True
+            q -= 1
+        return False
 
     def _host_token(self, ctx: Ctx, p: int) -> int:
         f, rw = self.f, self.rw
