@@ -99,3 +99,29 @@ def test_ls_legacy_default_stream_orders_against_blocking_streams():
     assert "cu2sycl::legacy(q).memcpy(&h, d, 4).wait();" in code
     # without streams the default queue is used directly (no ordering cost)
     assert "legacy" not in code_only(T("int main() { float *d; cudaMalloc(&d, 4); cudaMemset(d, 0, 4); }\n").text)
+
+
+def test_g2_same_named_static_functions_in_two_files():
+    from cu2sycl import Options, translate_sources
+    a = ("static __global__ void reduce(const double *x, double *o) { __shared__ double s[32];\n"
+         " s[threadIdx.x] = x[threadIdx.x]; __syncthreads(); *o = s[0]; }\n"
+         "void ra(double *x, double *o) { reduce<<<1, 32>>>(x, o); }\n")
+    b = ("__device__ double acc[1];\nstatic __global__ void reduce(const double *x, double *o) { *o = acc[0]; }\n"
+         "void rb(double *o) { reduce<<<1, 1>>>(nullptr, o); }\n")
+    res, _ = translate_sources({"a.cu": a, "b.cu": b})
+    ta, tb = (code_only(r.text) for r in res)
+    assert "reduce__a(const double *x, double *o, const sycl::nd_item<1>& item)" in ta and "acc" not in ta
+    assert "reduce__b(const double *x, double *o, const double (&acc)[1])" in tb or \
+        "reduce__b(const double *x, double *o, double (&acc)[1])" in tb
+    assert "SYCL_EXTERNAL" not in ta + tb
+
+
+def test_xt_same_fnptr_typedef_in_two_headers():
+    from cu2sycl import Options, translate_sources
+    hdr = ("#pragma once\n__device__ inline float warpSum(float v) { return v + __shfl_xor_sync(0xffffffff, v, 1); }\n"
+           "using red_t = float (*)(float);\ntemplate <red_t R> __device__ inline float reduce(float v) { return R(v); }\n")
+    main = '#include "red.cuh"\n__global__ void k(float *o) { *o = reduce<warpSum>(o[1]); }\n'
+    res, _ = translate_sources({"a.cu": main, "red.cuh": hdr, "other.h": hdr})
+    for r in res:
+        if "red_t" in r.text:
+            assert "using red_t = float (*)(float, const sycl::nd_item<1>& item);" in r.text, r.out_path
