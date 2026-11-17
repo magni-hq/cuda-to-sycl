@@ -80,7 +80,7 @@ def test_qualifiers_removed():
     for q in ("__global__", "__device__", "__host__"):
         assert q not in t.text
     assert re.search(r"^void k\(int \*a\)", t.text, re.M)
-    assert re.search(r"^int d\(\)", t.text, re.M)
+    assert re.search(r"^__attribute__\(\(always_inline\)\) int d\(\)", t.text, re.M)  # nvcc inlines it
     assert re.search(r"^int hd\(\)", t.text, re.M)
 
 
@@ -90,13 +90,35 @@ def test_launch_bounds_removed():
     assert re.search(r"void k\(int \*a\)", t.text)
 
 
+def test_device_only_definitions_always_inline():
+    # nvcc inlines __device__ helpers into the kernel; a real call in DPC++
+    # copies by-value kernel structs into local memory, so they are forced
+    t = T("struct P { int n[100]; };\n"
+          "template <int B> inline __device__ void body(const P &p, float *o) { o[0] = p.n[B]; }\n"
+          "__device__ float twice(float v);\n"
+          "__device__ float twice(float v) { return 2 * v; }\n"
+          "__host__ __device__ float both(float v) { return v; }\n"
+          "__noinline__ __device__ float kept(float v) { return v; }\n"
+          "struct S { __device__ int get() const { return 1; } };\n"
+          "__global__ void k(const P p, float *o) { body<3>(p, o); o[1] = twice(kept(both(o[2]))); }\n"
+          "void h(const P &p, float *o) { k<<<1, 32>>>(p, o); }\n")
+    n = t.norm()
+    assert "template <int B> inline __attribute__((always_inline)) void body(const P &p, float *o)" in n
+    assert "__attribute__((always_inline)) float twice(float v) {" in n
+    assert "float twice(float v);" in n                       # the prototype stays as it was
+    assert re.search(r"(?<!\)\) )float both\(float v\)", n)    # host code too: left to the compiler
+    assert re.search(r"(?<!\)\) )float kept\(float v\)", n)    # __noinline__: a call, as in CUDA
+    assert "__attribute__((always_inline)) int get() const" in n
+    assert not re.search(r"always_inline\)\) void k\(", n)    # kernels are not called
+
+
 def test_forceinline_and_inline():
     t = T("__forceinline__ __device__ float sq(float x) { return x * x; }\n"
           "static __device__ __inline__ float cu(float x) { return x; }\n"
           "__device__ inline __forceinline__ float q(float x) { return x; }\n")
     assert "__forceinline__" not in t.text and "__inline__" not in t.text
     assert re.search(r"inline\s+float sq\(float x\)", t.text)
-    assert re.search(r"static inline\s+float cu", t.text)
+    assert re.search(r"static __attribute__\(\(always_inline\)\) inline\s+float cu", t.text)
     assert not re.search(r"inline\s+inline", t.text)
 
 
@@ -1014,7 +1036,7 @@ def test_same_shared_name_in_sibling_scopes():
 def test_templated_device_function_gets_item():
     t = T("template <typename T> __device__ T addtid(T x) { return x + threadIdx.x; }\n"
           "__global__ void k(float *o) { o[0] = addtid<float>(o[0]) + addtid(1.0f); }\nvoid h(float *o) { k<<<1, 1>>>(o); }\n")
-    assert "template <typename T> T addtid(T x, const sycl::nd_item<1>& item)" in t.text
+    assert "template <typename T> __attribute__((always_inline)) T addtid(T x, const sycl::nd_item<1>& item)" in t.text
     assert "addtid<float>(o[0], item) + addtid(1.0f, item)" in t.text
 
 
@@ -1295,7 +1317,7 @@ def test_implicit_item_through_class_template_static_member():
           "template <M m, typename T> __device__ T red(T v) { return pol<m, T>::reduce(v); }\n"
           "__global__ void k(float *y) { y[threadIdx.x] = red<M::SUM>(y[threadIdx.x]); }\n")
     assert "pol<m, T>::reduce(v, item)" in t.text
-    assert re.search(r"static T reduce\(T v, const sycl::nd_item<1>& item\)", t.text)
+    assert re.search(r"static __attribute__\(\(always_inline\)\) T reduce\(T v, const sycl::nd_item<1>& item\)", t.text)
 
 
 def test_qualifier_with_nested_template_args():
@@ -1887,7 +1909,7 @@ def test_fnptr_constexpr_table_threads_item():
     assert "typedef void (*load_t)(int *x, int i, const sycl::nd_item<1>& item);" in n
     assert "void load_b(int *x, int i, const sycl::nd_item<1>& item)" in n     # same type as load_a
     assert "load(x, 0, item);" in n
-    assert "static constexpr fns get()" in n                 # taking an address is not a call
+    assert "static constexpr __attribute__((always_inline)) fns get()" in n                 # taking an address is not a call
     assert "FNPTR-RUNTIME" not in t.codes
 
 
