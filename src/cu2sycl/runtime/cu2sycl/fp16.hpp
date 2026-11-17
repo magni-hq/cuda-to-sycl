@@ -30,6 +30,7 @@
 
 using __half = sycl::half;
 using half = sycl::half;
+using nv_half = __half;
 using __nv_bfloat16 = sycl::ext::oneapi::bfloat16;
 using nv_bfloat16 = __nv_bfloat16;
 
@@ -353,27 +354,40 @@ inline pair2<T> ldg(const pair2<T> *p) {
 
 using __half2 = cu2sycl::pair2<sycl::half>;
 using half2 = __half2;
+using nv_half2 = __half2;
 using __nv_bfloat162 = cu2sycl::pair2<__nv_bfloat16>;
 using nv_bfloat162 = __nv_bfloat162;
 
 // Raw storage types (cuda_fp16.h / cuda_bf16.h): plain aggregates holding the
 // bits, convertible to the value types like CUDA's.  The value types are SYCL
-// classes, so the opposite direction is spelled with a cast helper below
-// (CUDA's '__half_raw r = h;' has no equivalent here).
+// classes, so the opposite direction is a converting constructor of the raw
+// type ('__half_raw r = h;', '__half_raw(h)'), plus the cu2sycl::to_raw helper.
 struct __half_raw {
   unsigned short x;
+  __half_raw() = default;
+  constexpr __half_raw(unsigned short v) : x(v) {}
+  __half_raw(sycl::half h) : x(sycl::bit_cast<unsigned short>(h)) {}
   operator sycl::half() const { return sycl::bit_cast<sycl::half>(x); }
 };
 struct __half2_raw {
   unsigned short x, y;
+  __half2_raw() = default;
+  constexpr __half2_raw(unsigned short a, unsigned short b) : x(a), y(b) {}
+  __half2_raw(__half2 h) : x(sycl::bit_cast<unsigned short>(h.x)), y(sycl::bit_cast<unsigned short>(h.y)) {}
   operator __half2() const { return {sycl::bit_cast<sycl::half>(x), sycl::bit_cast<sycl::half>(y)}; }
 };
 struct __nv_bfloat16_raw {
   unsigned short x;
+  __nv_bfloat16_raw() = default;
+  constexpr __nv_bfloat16_raw(unsigned short v) : x(v) {}
+  __nv_bfloat16_raw(__nv_bfloat16 h) : x(sycl::bit_cast<unsigned short>(h)) {}
   operator __nv_bfloat16() const { return sycl::bit_cast<__nv_bfloat16>(x); }
 };
 struct __nv_bfloat162_raw {
   unsigned short x, y;
+  __nv_bfloat162_raw() = default;
+  constexpr __nv_bfloat162_raw(unsigned short a, unsigned short b) : x(a), y(b) {}
+  __nv_bfloat162_raw(__nv_bfloat162 h) : x(sycl::bit_cast<unsigned short>(h.x)), y(sycl::bit_cast<unsigned short>(h.y)) {}
   operator __nv_bfloat162() const { return {sycl::bit_cast<__nv_bfloat16>(x), sycl::bit_cast<__nv_bfloat16>(y)}; }
 };
 namespace cu2sycl {

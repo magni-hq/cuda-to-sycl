@@ -800,6 +800,15 @@ inline void submit(sycl::queue &q, F &&cgf) { q.submit(std::forward<F>(cgf)); }
 inline void memcpy(sycl::queue &q, void *dst, const void *src, std::size_t n) { q.memcpy(dst, src, n); }
 inline void memset(sycl::queue &q, void *p, int v, std::size_t n) { q.memset(p, v, n); }
 #endif
+// A queue reached through a by-copy lambda capture (`[=] { kernel<<<..>>>(); }`
+// with `sycl::queue &q` in scope) is const.  sycl::queue is a reference-counted
+// handle, so a copy addresses the same queue.
+template <int D, class K>
+inline void launch(const sycl::queue &q, const sycl::nd_range<D> &r, const K &k) { sycl::queue c = q; launch(c, r, k); }
+template <class F>
+inline void submit(const sycl::queue &q, F &&cgf) { sycl::queue c = q; submit(c, std::forward<F>(cgf)); }
+inline void memcpy(const sycl::queue &q, void *dst, const void *src, std::size_t n) { sycl::queue c = q; memcpy(c, dst, src, n); }
+inline void memset(const sycl::queue &q, void *p, int v, std::size_t n) { sycl::queue c = q; memset(c, p, v, n); }
 inline void memcpy(sycl::queue *q, void *dst, const void *src, std::size_t n) { memcpy(stream(q), dst, src, n); }
 // cudaMemcpy(..., cudaMemcpyDefault): device-to-device copies do not block the
 // host in CUDA; anything touching host memory does.
@@ -1806,6 +1815,16 @@ struct cudaLaunchConfig_t {
   cudaLaunchAttribute *attrs;
   unsigned int numAttrs;
 };
+
+namespace cu2sycl {
+// cudaOccupancyMaxPotentialClusterSize: clusters are not translated, so the
+// largest cluster a launch can use is one block.
+template <class F>
+inline int occupancy_max_potential_cluster_size(int *size, F, const cudaLaunchConfig_t *) {
+  *size = 1;
+  return 0;
+}
+}  // namespace cu2sycl
 
 // CUDA bit intrinsics as functions (also for host-device library code)
 #include "cu2sycl/intrinsics.hpp"
