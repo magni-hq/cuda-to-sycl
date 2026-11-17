@@ -158,6 +158,7 @@ class Project:
         self.int_consts: dict[str, int] = {}
         self.const_macros: set[str] = set()      # object-like macros for constant expressions
         self.index_macros: dict[str, int] = {}   # macros reaching threadIdx etc. -> dimensions used
+        self.macro_syms: dict[str, set[str]] = {}  # macros naming device symbols -> those symbols
         self.ptr_kernels: set[str] = set()
         self.uses_streams = True
         self.funcs: dict[str, list[Function]] = {}
@@ -275,6 +276,8 @@ class Project:
                 continue
             if prev in (".", "->", "::"):
                 continue
+            if s in self.macro_syms and s not in locals_:
+                ff.syms |= self.macro_syms[s] - locals_     # a macro that names a device symbol
             if s in INDEX_BUILTINS and f.t(p + 1) == "." and f.t(p + 2) in COMPONENT:
                 ff.uses_item = True
                 ff.dims_used = max(ff.dims_used, COMPONENT[f.t(p + 2)] + 1)

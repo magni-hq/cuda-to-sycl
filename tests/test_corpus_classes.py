@@ -316,3 +316,59 @@ def test_suites_s02_s03_s07_s09_s13_s15():
     code = code_only(t.text)
     assert "float (&cc)[8]" in code and "const float (&cc)" not in code
     assert "cu2sycl::launch(q," in code and "q.prefetch(d, 4)" in code and "cudaThreadExit" not in code
+
+
+# ---- batch 7 (large-project evaluation) ----
+
+def test_b7_independent_programs_keep_their_own_same_named_functions():
+    from cu2sycl import translate_sources
+    prog = ("{decl}__device__ int check(int x) {{ return {body}; }}\n"
+            "__global__ void search(int *o) {{ o[threadIdx.x] = check(threadIdx.x); }}\n"
+            "int main() {{ int *d; cudaMalloc(&d, 128); search<<<1, 32>>>(d); return 0; }}\n")
+    res, _ = translate_sources({
+        "main.cu": prog.format(decl="", body="x * 2"),
+        "experiments/e1.cu": prog.format(decl="__constant__ int dbg;\n", body="x + dbg"),
+        "experiments/e2.cu": '#include "bits.cuh"\n' + prog.format(decl="", body="x + bits[x & 3]"),
+        "experiments/bits.cuh": "__constant__ unsigned bits[4];\n"})
+    out = {str(r.out_path).replace("\\", "/"): r.text for r in res}
+    assert "int check(int x) {" in out["main.cpp"] and "dbg" not in out["main.cpp"]
+    assert "int check(int x, int& dbg)" in out["experiments/e1.cpp"] and "bits" not in out["experiments/e1.cpp"]
+    assert "unsigned (&bits)[4]" in out["experiments/e2.cpp"]
+
+
+def test_b7_constant_symbols_used_only_through_macros():
+    t = T("__constant__ int c[4];\n__constant__ float d[4];\n"
+          "#define ID(i, j) ((i) * c[0] + (j))\n#define PB d[1]\n#define IJ(i) ID(i, 1)\n"
+          "__device__ float helper(const float *m, int i) { return m[IJ(i)] * PB; }\n"
+          "__global__ void k(const float *m, float *o) { int i = threadIdx.x; o[ID(i, 0)] = helper(m, i); }\n")
+    code = code_only(t.text)
+    assert "float helper(const float *m, int i, int (&c)[4], float (&d)[4])" in code
+    assert "helper(m, i, c, d)" in code
+
+
+def test_b7_kernels_declared_through_a_qualifier_macro():
+    t = T("#define OPK_LAUNCH_BOUNDS(n) __global__ __launch_bounds__(n)\n"
+          "OPK_LAUNCH_BOUNDS(256) void k(unsigned *o) { o[threadIdx.x] = __umulhi(o[threadIdx.x], 7u); }\n"
+          "void h(unsigned *o) { k<<<1, 256>>>(o); }\n")
+    code = code_only(t.text)
+    assert "UNKNOWN-KERNEL" not in t.text and "threadIdx" not in code
+    assert "void k(unsigned *o, const sycl::nd_item<1>& item)" in code and "sycl::mul_hi(" in code
+
+
+def test_b7_std_float_math_names_and_recursion_diagnostic():
+    t = T("__device__ int fact(int n) { return n <= 1 ? 1 : n * fact(n - 1); }\n"
+          "__device__ float2 sqrtf(float2 v) { return make_float2(sqrtf(v.x), sqrtf(v.y)); }\n"
+          "__device__ int2 mk(int s) { return mk(s, s); }\n__device__ int2 mk(int a, int b) { return make_int2(a, b); }\n"
+          "__global__ void k(int *o, float *f) { o[0] = fact(o[1]); f[0] = std::log10f(f[1]); }\n")
+    code = code_only(t.text)
+    assert "sycl::log10(f[1])" in code and "log10f" not in code
+    rec = [d for d in t.diags.items if d.code == "DEVICE-RECURSION"]
+    assert [d.message.split("'")[1] for d in rec] == ["fact"]     # not the overload sets
+
+
+def test_b7_unprovided_cub_device_algorithms_are_diagnosed():
+    t = T("#include <cub/cub.cuh>\nvoid f(int *a, int *b, int *n, char *fl, int m) { void *t = 0; size_t s = 0;\n"
+          " cub::DeviceSelect::Flagged(t, s, a, fl, b, n, m); cub::DeviceSelect::Unique(t, s, a, b, n, m);\n"
+          " cub::DeviceHistogram::HistogramEven(t, s, a, b, 10, 0, 10, m); }\n")
+    msgs = [d.message for d in t.diags.items if d.code == "UNSUPPORTED-LIB"]
+    assert len(msgs) == 2 and "DeviceSelect::Unique" in msgs[0] and "DeviceHistogram" in msgs[1]

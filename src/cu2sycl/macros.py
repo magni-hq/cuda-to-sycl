@@ -95,6 +95,16 @@ _ALL_DEFS: dict[str, list[tuple[bool, str]]] = {}
 _DECL_USES: set[str] = set()       # macros used as 'NAME(..) name(' (inside a declarator)
 
 
+_BOUNDS = re.compile(r"\b(?:__launch_bounds__|__maxnreg__|__cluster_dims__)\s*\((?:[^()]|\([^()]*\))*\)")
+
+
+def _qualifier_body(body: str) -> bool:
+    """Empty, or only declaration qualifiers and launch bounds
+    ('__global__ __launch_bounds__(n)', 'static __device__ __forceinline__')."""
+    rest = _BOUNDS.sub(" ", re.sub(r"/\*.*?\*/|//[^\n]*", " ", body, flags=re.S)).split()
+    return all(w in _QUALS or w in ("static", "inline", "extern", "constexpr") for w in rest)
+
+
 def bounds_macros(macros: dict[str, Macro]) -> set[str]:
     """'void LAUNCH_BOUNDS(128, 1) k(..)': function-like macros that are empty or
     a __launch_bounds__ in every definition (a debug PRINT(..) that is printf
@@ -102,8 +112,7 @@ def bounds_macros(macros: dict[str, Macro]) -> set[str]:
     out = set()
     for n, m in macros.items():
         defs = _ALL_DEFS.get(n, [(m.params is not None, m.body)])
-        if all(fl and (not b.strip() or re.fullmatch(r"__launch_bounds__\s*\(.*\)", b.strip(), re.S))
-               for fl, b in defs) and n in _DECL_USES:
+        if all(fl and _qualifier_body(b) for fl, b in defs) and n in _DECL_USES:
             out.add(n)
     return out
 
@@ -234,7 +243,9 @@ def expand_project(sources: dict[str, str]) -> tuple[dict[str, str], set[str]]:
             _ALL_DEFS.setdefault(m.group(1), []).append((m.group(2) is not None, re.sub(r"\\\r?\n", " ", m.group(3))))
     _DECL_USES.clear()
     for text in sources.values():
-        _DECL_USES.update(re.findall(r"\b([A-Za-z_]\w*)\s*\([^()]*\)\s*[A-Za-z_]\w*\s*\(", text))
+        # 'void BOUNDS(128) k(' and 'KERNEL(128) void k(' / 'KERNEL(128) static T *k('
+        _DECL_USES.update(re.findall(
+            r"\b([A-Za-z_]\w*)\s*\([^()]*\)\s*(?:[A-Za-z_]\w*(?:\s*<[^<>;{}()]*>)?[\s*&]+)*[A-Za-z_]\w*\s*\(", text))
     al = aliases(sources)
     macros.update(al)
     sel = to_expand(macros) | set(al)
