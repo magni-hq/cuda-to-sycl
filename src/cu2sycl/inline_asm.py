@@ -36,4 +36,23 @@ def asm_paren(f: SourceFile, p: int) -> int | None:
 
 def guard(rw: Rewriter, f: SourceFile, p: int, lparen: int) -> None:
     rw.insert_before(p, "CU2SYCL_DEVICE_ASM(")
-    rw.insert_after(f.close_of(lparen), ")")
+    rparen = f.close_of(lparen)
+    _operand_commas(rw, f, lparen, rparen)
+    rw.insert_after(rparen, ")")
+
+
+def _operand_commas(rw: Rewriter, f: SourceFile, lparen: int, rparen: int) -> None:
+    """nvcc accepts operands with a missing comma, '"r"(a) "r"(b)' (FasterTransformer
+    ships one); clang rejects it.  Insert the comma: in the operand sections, an
+    operand's closing ')' directly followed by the next constraint string."""
+    depth, in_operands = 0, False
+    for i in range(lparen + 1, rparen):
+        tok = f.t(i)
+        if tok in ("(", "["):
+            depth += 1
+        elif tok in (")", "]"):
+            depth -= 1
+            if depth == 0 and in_operands and tok == ")" and f.t(i + 1).startswith('"'):
+                rw.insert_after(i, ",")
+        elif depth == 0 and tok in (":", "::"):
+            in_operands = True
