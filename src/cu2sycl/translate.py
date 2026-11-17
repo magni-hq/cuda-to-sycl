@@ -608,7 +608,11 @@ class FileTranslator:
         for sd in sds:
             if sd.is_extern:
                 vol = "volatile " if sd.is_volatile else ""
-                out.append(f"{vol}{sd.type_text}* {sd.name} = reinterpret_cast<{vol}{sd.type_text}*>(dyn_smem);")
+                # an array (of unknown bound), as in CUDA: 'reinterpret_cast<T&>(smem)'
+                # must alias the shared memory, not a local pointer variable
+                dims = "".join(f"[{d}]" for d in sd.dims) if sd.dims else "[]"
+                out.append(f"{vol}{sd.type_text} (&{sd.name}){dims} = "
+                           f"*reinterpret_cast<{vol}{sd.type_text} (*){dims}>(dyn_smem);")
             elif sd.key in self.proj.hoisted:
                 continue
             else:

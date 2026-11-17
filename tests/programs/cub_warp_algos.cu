@@ -137,7 +137,9 @@ __global__ void warp_sums(const float *in, float *out) {
 }
 
 __global__ void reverse_dyn(int *o) {
-  extern __shared__ int s[];
+  extern __shared__ char raw[];
+  // the array itself reinterpreted as typed storage (CUB TempStorage idiom)
+  auto &s = reinterpret_cast<int (&)[64]>(raw);
   s[threadIdx.x] = (int)threadIdx.x * 3;
   __syncthreads();
   o[threadIdx.x] = s[blockDim.x - 1 - threadIdx.x];
