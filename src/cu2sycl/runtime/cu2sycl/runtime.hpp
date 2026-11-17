@@ -59,6 +59,17 @@
 #ifndef CUDA_VERSION
 #define CUDA_VERSION CUDART_VERSION
 #endif
+// nvcc's own version, which feature tests in CUDA headers use
+// ('#if __CUDACC_VER_MAJOR__ >= 11' around mma / bf16 paths): the same release
+#ifndef __CUDACC_VER_MAJOR__
+#define __CUDACC_VER_MAJOR__ (CUDART_VERSION / 1000)
+#endif
+#ifndef __CUDACC_VER_MINOR__
+#define __CUDACC_VER_MINOR__ (CUDART_VERSION % 1000 / 10)
+#endif
+#ifndef __CUDACC_VER_BUILD__
+#define __CUDACC_VER_BUILD__ 0
+#endif
 
 namespace cu2sycl {
 
@@ -812,6 +823,8 @@ inline void submit(const sycl::queue &q, F &&cgf) {
   sycl::queue c = q;
   submit(c, std::forward<F>(cgf));
 }
+inline void memcpy(const sycl::queue &q, void *dst, const void *src, std::size_t n) { sycl::queue c = q; memcpy(c, dst, src, n); }
+inline void memset(const sycl::queue &q, void *p, int v, std::size_t n) { sycl::queue c = q; memset(c, p, v, n); }
 inline void memcpy(sycl::queue *q, void *dst, const void *src, std::size_t n) { memcpy(stream(q), dst, src, n); }
 // cudaMemcpy(..., cudaMemcpyDefault): device-to-device copies do not block the
 // host in CUDA; anything touching host memory does.
@@ -1834,6 +1847,16 @@ struct cudaLaunchConfig_t {
   cudaLaunchAttribute *attrs;
   unsigned int numAttrs;
 };
+
+namespace cu2sycl {
+// cudaOccupancyMaxPotentialClusterSize: clusters are not translated, so the
+// largest cluster a launch can use is one block.
+template <class F>
+inline int occupancy_max_potential_cluster_size(int *size, F, const cudaLaunchConfig_t *) {
+  *size = 1;
+  return 0;
+}
+}  // namespace cu2sycl
 
 // CUDA bit intrinsics as functions (also for host-device library code)
 #include "cu2sycl/intrinsics.hpp"

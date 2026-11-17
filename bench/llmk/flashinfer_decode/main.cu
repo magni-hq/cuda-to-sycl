@@ -29,7 +29,9 @@
 
 using namespace flashinfer;
 
-namespace {
+// a named namespace: decode.cuh has an anonymous namespace inside flashinfer, and
+// with 'using namespace flashinfer' nvcc's generated stub cannot tell the two apart
+namespace llmk_driver {
 
 constexpr uint32_t kHeadDim = 128, kQoHeads = 32, kKvHeads = 8, kPageSize = 16;
 constexpr uint32_t kGroup = kQoHeads / kKvHeads;
@@ -257,7 +259,8 @@ void run_batch(const char *tn, int batch, int kv_len_max, bool ragged, double at
   cudaFreeHost(pinned_int_buf);
 }
 
-}  // namespace
+}  // namespace llmk_driver
+using namespace llmk_driver;
 
 int main() {
   // fp16 out: fp32 math, partial (split-kv) outputs stored in fp16 before the merge

@@ -52,8 +52,93 @@ def defined_names(sources: dict[str, str]) -> set[str]:
 _COMPONENT = re.compile(r"\b(?:threadIdx|blockIdx|blockDim|gridDim)\s*\.\s*([A-Za-z_]\w*)")
 
 
-def to_expand(macros: dict[str, Macro]) -> set[str]:
+_ATTR_CALLS = {"__launch_bounds__", "__attribute__", "__declspec", "__align__", "alignas", "__cluster_dims__"}
+
+
+def kernel_names(sources: dict[str, str]) -> set[str]:
+    """Names of the __global__ functions declared in the sources (approximate)."""
+    out: set[str] = set()
+    for text in sources.values():
+        if not KERNEL_DECL.search(text):
+            continue
+        try:
+            all_toks = [t for t in tokenize(text) if t.kind not in (K.WS, K.NEWLINE, K.COMMENT, K.EOF)]
+        except Exception:
+            continue
+        for g in (x for x, t in enumerate(all_toks) if t.kind is K.IDENT and t.text == "__global__"):
+            toks = all_toks[g + 1:g + 200]
+            depth = 0
+            i = 0
+            while i < len(toks):
+                t = toks[i]
+                if t.text in ("<",):
+                    depth += 1
+                elif t.text in (">",) and depth:
+                    depth -= 1
+                elif t.text == ">>" and depth:
+                    depth = max(0, depth - 2)
+                elif t.text in (";", "{", "}"):
+                    break
+                elif t.text == "(" and depth == 0:
+                    prev = toks[i - 1] if i else None
+                    if prev is not None and prev.kind is K.IDENT and prev.text in _ATTR_CALLS:
+                        # skip the attribute's argument list
+                        lvl = 0
+                        while i < len(toks):
+                            if toks[i].text == "(":
+                                lvl += 1
+                            elif toks[i].text == ")":
+                                lvl -= 1
+                                if lvl == 0:
+                                    break
+                            i += 1
+                    else:
+                        if prev is not None and prev.kind is K.IDENT:
+                            out.add(prev.text)
+                        break
+                i += 1
+    return out
+
+
+def _uses_kernel_as_value(body: str, kernels: set[str]) -> bool:
+    """A kernel name in a macro body that is not called/launched: its address
+    is taken ('return k<4>;'), so the use must be seen in context (kernel_ptrs)."""
+    if not any(k in body for k in kernels):
+        return False
+    toks = [t for t in tokenize(body) if t.kind not in (K.WS, K.NEWLINE, K.COMMENT, K.EOF)]
+    for i, t in enumerate(toks):
+        if t.kind is not K.IDENT or t.text not in kernels:
+            continue
+        if i and toks[i - 1].text in (".", "->", "::", "void", "#", "##"):
+            continue
+        j = i + 1
+        if j < len(toks) and toks[j].text == "<":
+            depth = 0
+            while j < len(toks):
+                if toks[j].text == "<":
+                    depth += 1
+                elif toks[j].text == ">":
+                    depth -= 1
+                elif toks[j].text == ">>":
+                    depth -= 2
+                elif toks[j].text in (";", "{", "}"):
+                    break
+                j += 1
+                if depth <= 0:
+                    break
+        nxt = toks[j].text if j < len(toks) else ""
+        if nxt in ("(", "<<", "<<<", "##", "::"):
+            continue
+        return True
+    return False
+
+
+def to_expand(macros: dict[str, Macro], kernels: set[str] | None = None) -> set[str]:
     sel = {n for n, m in macros.items() if TRIGGER.search(m.body)}
+    # macros that take a kernel's address ('#define SEL(M) if (m == M) return k<M>;'):
+    # the kernel name must be renamed to its host launch stub where it is used
+    if kernels:
+        sel |= {n for n, m in macros.items() if _uses_kernel_as_value(m.body, kernels)}
     # function-like macros that declare a kernel ('#define DEFINE_KERNEL(name, ...)
     # template <...> __global__ void name(...)'): the parser must see the kernel
     sel |= {n for n, m in macros.items() if m.params is not None and KERNEL_DECL.search(m.body)}
@@ -167,11 +252,65 @@ def expand_text(text: str, macros: dict[str, Macro], sel: set[str], depth: int =
     return "".join(out) if changed else text
 
 
+_QUAL_WORDS = {"inline", "static", "constexpr", "extern", "__forceinline__", "__inline__", "__noinline__",
+               "__device__", "__host__", "__global__", "__attribute__", "__inline", "__launch_bounds__",
+               "__maxnreg__", "__cluster_dims__"}
+
+
+def _qualifier_only(body: str) -> bool:
+    """Body made of declaration specifiers / attributes only."""
+    toks = [t for t in tokenize(body) if t.kind not in (K.WS, K.NEWLINE, K.COMMENT, K.EOF)]
+    depth = 0
+    for t in toks:
+        if t.text == "(":
+            depth += 1
+        elif t.text == ")":
+            depth -= 1
+        elif depth == 0 and not (t.kind is K.IDENT and t.text in _QUAL_WORDS):
+            return False
+    return depth == 0
+
+
+def qualifier_macros(sources: dict[str, str]) -> dict[str, Macro]:
+    """Function-like macros that spell CUDA declaration qualifiers
+    ('#define LB(n) __launch_bounds__(n)', between '__global__' and the return
+    type).
+    Functions declared with them are device code / kernels, which the parser
+    can only see once they are expanded.  When the macro has several
+    (conditional) definitions, all must be qualifier-only with the same
+    parameters; the one naming the CUDA qualifiers is the definition nvcc uses."""
+    defs: dict[str, list[tuple[str | None, str]]] = {}
+    for text in sources.values():
+        for m in DEFINE.finditer(text):
+            body = re.sub(r"\\\r?\n", "\n", m.group(3)).strip()
+            defs.setdefault(m.group(1), []).append((m.group(2), body))
+    out: dict[str, Macro] = {}
+    for name, ds in defs.items():
+        if len({ps for ps, _ in ds}) != 1 or not all(_qualifier_only(b) for _, b in ds):
+            continue
+        if ds[0][0] is None:
+            continue    # object-like ones stay: parse.set_qualifier_macros reads them
+        cuda = [b for _, b in ds if re.search(r"\b(__device__|__global__|__host__|__launch_bounds__)\b", b)]
+        if not cuda or len(set(cuda)) != 1:
+            continue
+        ps = ds[0][0]
+        params = None
+        if ps is not None:
+            params = [x.strip() for x in ps[1:-1].split(",") if x.strip()]
+            if any(x.endswith("...") for x in params):
+                continue
+        out[name] = Macro(name, params, cuda[0])
+    return out
+
+
 def expand_project(sources: dict[str, str]) -> tuple[dict[str, str], set[str]]:
     """Expand launch/builtin macros at their use sites; drop their #defines.
     Returns (new sources, expanded macro names)."""
     macros = collect(sources)
-    sel = to_expand(macros)
+    sel = to_expand(macros, kernel_names(sources))
+    quals = qualifier_macros(sources)
+    macros.update(quals)
+    sel |= set(quals)
     if not sel:
         return sources, set()
     out = {}

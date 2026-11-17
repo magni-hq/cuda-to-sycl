@@ -229,6 +229,14 @@ class Project:
             if f.is_ident(p) and f.t(p) in self.globals and f.t(p + 1) in ("=", ";", ",", "[", "{") and \
                     f.is_ident(p - 1) and f.t(p - 1) not in ("return", "case", "else", "do", "goto", "throw"):
                 locals_.add(f.t(p))
+        # index builtins in default arguments ('const uint32_t tx = threadIdx.x')
+        # are read at the call site, in the caller's work-item: the function
+        # joins the item-taking call graph so it learns the launch's dimensions
+        for p in range(fn.lparen + 1, fn.rparen):
+            if f.t(p) in INDEX_BUILTINS and f.t(p - 1) not in (".", "->", "::"):
+                ff.uses_item = True
+                if f.t(p + 1) == "." and f.t(p + 2) in COMPONENT:
+                    ff.dims_used = max(ff.dims_used, COMPONENT[f.t(p + 2)] + 1)
         init = fn.init_list()
         for p in [*range(*init), *range(lb + 1, rb)] if init else range(lb + 1, rb):
             s = f.t(p)
@@ -251,7 +259,7 @@ class Project:
             if prev == "::" and global_scope(f, p) and f.t(p + 1) == "(" and s in self.device_names:
                 ff.calls.add(s)                       # '::helper(...)'
                 continue
-            if prev in (".", "->", "::") and f.t(p + 1) == "(" and self.member_only(s):
+            if prev in (".", "->", "::") and f.t(p + 1) == "(" and self.member_call(s, prev):
                 ff.calls.add(s)                       # 'obj.member(...)', 'Alias::member(...)'
                 continue
             if prev in (".", "->", "::"):
@@ -259,6 +267,8 @@ class Project:
             if s in INDEX_BUILTINS and f.t(p + 1) == "." and f.t(p + 2) in COMPONENT:
                 ff.uses_item = True
                 ff.dims_used = max(ff.dims_used, COMPONENT[f.t(p + 2)] + 1)
+            elif s in INDEX_BUILTINS and f.t(p + 1) != "." and s not in locals_:
+                ff.uses_item = True                   # 'dim3 t = threadIdx'
             elif s in GROUP_FUNCS:
                 ff.uses_item = True
             elif s in CG_FUNCS:
@@ -729,6 +739,17 @@ class Project:
         defs = self.funcs.get(name, [])
         return bool(defs) and name in self.device_names and \
             all(d.in_class and d.is_device_code for d in defs)
+
+
+    def member_call(self, name: str, via: str) -> bool:
+        """A call 'obj.name(...)' / 'p->name(...)' reaches only member
+        functions, even when a free function shares the name
+        ('smem.stmatrix_m8n8x4(...)' next to 'mma::stmatrix_m8n8x4(...)');
+        'X::name(...)' may also name a namespace function."""
+        if via in (".", "->"):
+            members = [d for d in self.funcs.get(name, []) if d.in_class]
+            return bool(members) and name in self.device_names and all(d.is_device_code for d in members)
+        return self.member_only(name)
 
 
 def _mentions(text: str, names: set[str]) -> bool:
