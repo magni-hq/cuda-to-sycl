@@ -13,17 +13,18 @@ unmodified llama.cpp and runs Qwen2.5-0.5B-Instruct q4_0 on an NVIDIA L4:
 |---|---:|---:|
 | Perplexity, WikiText-2 test, 40 × 512-token chunks | 15.919 ± 0.467 | 15.876 ± 0.466 |
 | `llama-bench` tg128 (tokens/s) | 374 | 334 (0.89x) |
-| `llama-bench` pp512 (tokens/s) | 32,044 | 3,860 (0.12x) |
+| `llama-bench` pp512 (tokens/s) | 33,172 | 18,410 (0.55x; was 3,860 before the tensor-core GEMM) |
 | `test-backend-ops -b CUDA0`, all ops | 20,539 / 20,539 pass | 20,485 / 20,485 pass, 0 failures |
 | Ollama v0.40.16, qwen2.5:0.5b Q4_K_M, eval tokens/s (same build options) | 250 | 228 (0.91x) |
 
 Generation is close to CUDA speed. Prompt processing is slower because the
-translation is pinned to sm_72, so ggml's tensor-core kernels are off, and
-GEMMs run on the portable cuBLAS shim. **Prefill update:** with a tensor-core
-(`joint_matrix`) GEMM in the cuBLAS shim and native half2 arithmetic, pp512
-is 18,410 t/s vs CUDA's 33,172 (0.55x) in one container, with unchanged
-perplexity (15.875 vs 15.919); see `bench/results/ggml_prefill.md` for the
-per-kernel breakdown. Greedy output matches CUDA for the
+translation is pinned to sm_72, so ggml's own tensor-core kernels (MMQ,
+flash-attention mma) are off. Matrix multiplies go through the cuBLAS shim,
+whose f16/bf16 GEMM uses tensor cores via `joint_matrix`; half2 arithmetic is
+native. The remaining prefill gap per run is flash attention (5.3 vs 0.9 ms)
+plus about 4.6 ms of dequantize/convert kernels around the GEMM; see
+`bench/results/ggml_prefill.md` for the per-kernel breakdown. Greedy output
+matches CUDA for the
 first dozen tokens and then diverges, as expected when the matmuls take
 different numeric paths. The perplexity check shows the model quality is
 unchanged.
