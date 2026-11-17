@@ -2427,3 +2427,13 @@ def test_nvcc_identity_guards_hold():
     assert "#if 1 /* __NVCC__ */\n#define A 1" in t.text
     assert "#if 0 /* !__NVCC__ */\n#define B 1" in t.text
     assert "#if 1 /* __NVCC__ */ && X  // c" in t.text
+
+
+def test_linearised_launch_builds_warp_layout_on_host():
+    # warp ops + 2-D block: launched 1-D; the id divisors are prepared on the host
+    t = T("__global__ void k(int *o) { o[threadIdx.y * blockDim.x + threadIdx.x] =\n"
+          "    __shfl_sync(0xffffffff, (int)blockIdx.y, 0); }\n"
+          "void h(int *o, dim3 g, dim3 b) { k<<<g, b>>>(o); }\n")
+    out = code_only(t.text)
+    assert "cu2sycl::warp_layout<2> wl_(wg_, groups_);" in out or "cu2sycl::warp_layout<3> wl_(wg_, groups_);" in out
+    assert "(it_, wl_)" in out and "(it_, wg_, groups_)" not in out

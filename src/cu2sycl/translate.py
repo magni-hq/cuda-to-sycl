@@ -2122,6 +2122,7 @@ class FileTranslator:
                 if linear:
                     hoist.append(f"const sycl::range<{D}> groups_ = {rg};")
                     hoist.append(f"const sycl::range<{D}> wg_ = {rb_};")
+                    hoist.append(f"const cu2sycl::warp_layout<{D}> wl_(wg_, groups_);")
                     nd = "sycl::nd_range<1>(groups_.size() * wg_.size(), wg_.size())"
                 else:
                     nd = f"sycl::nd_range<{D}>({rg} * {rb_}, {rb_})"
@@ -2228,7 +2229,7 @@ class FileTranslator:
                 lines.append(f"{inner}{nd},")
                 if linear:
                     lines.append(f"{inner}{lam_open}(sycl::nd_item<1> it_){attr} {{")
-                    lines.append(f"{inner}    const cu2sycl::warp_item<{D}> {lam_item}(it_, wg_, groups_);")
+                    lines.append(f"{inner}    const cu2sycl::warp_item<{D}> {lam_item}(it_, wl_);")
                 else:
                     lines.append(f"{inner}{lam_open}(sycl::nd_item<{D}> {lam_item}){attr} {{")
                 lines.append(f"{inner}    {call}")
@@ -2239,7 +2240,7 @@ class FileTranslator:
                 lines.append(f"{ind2}{nd},")
                 if linear:
                     lines.append(f"{ind2}{lam_open}(sycl::nd_item<1> it_){attr} {{")
-                    lines.append(f"{ind2}    const cu2sycl::warp_item<{D}> {lam_item}(it_, wg_, groups_);")
+                    lines.append(f"{ind2}    const cu2sycl::warp_item<{D}> {lam_item}(it_, wl_);")
                 else:
                     lines.append(f"{ind2}{lam_open}(sycl::nd_item<{D}> {lam_item}){attr} {{")
                 lines.append(f"{ind2}    {call}")

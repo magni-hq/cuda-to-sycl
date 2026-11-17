@@ -1549,11 +1549,67 @@ inline unsigned int ballot(sycl::sub_group sg, bool p) {
 // kernels that use warp operations with multi-dimensional blocks, cu2sycl
 // launches a 1-D nd_range and reconstructs the N-D ids here, so sub-groups are
 // exactly CUDA warps.  The interface mirrors sycl::nd_item<D>.
+//
+// The launch builds a warp_layout on the host: the block and grid extents with
+// a multiply-high divisor for each (Granlund-Montgomery, 32-bit), so the
+// device rebuilds the ids with mul.hi/add/shift instead of integer division
+// (a div.u32/rem.u32 pair is ~40 SASS instructions per dimension).
+struct fast_div32 {
+  uint32_t d = 1, mul = 1, shift = 0;  // n / d == (mulhi(n, mul) + n) >> shift for n < 2^32
+  fast_div32() = default;
+  explicit fast_div32(uint32_t divisor) : d(divisor ? divisor : 1) {
+    uint32_t l = 0;
+    while ((uint64_t(1) << l) < d) ++l;
+    mul = static_cast<uint32_t>(((uint64_t(1) << 32) * ((uint64_t(1) << l) - d)) / d + 1);
+    shift = l;
+  }
+  uint32_t div(uint32_t n) const {
+    const uint32_t hi = static_cast<uint32_t>((uint64_t(n) * mul) >> 32);
+    return static_cast<uint32_t>((uint64_t(hi) + n) >> shift);
+  }
+};
+template <int D>
+struct warp_layout {
+  sycl::range<D> lr, gr;
+  fast_div32 ld[D], gd[D];
+  warp_layout(const sycl::range<D> &local, const sycl::range<D> &groups) : lr(local), gr(groups) {
+    for (int d = 0; d < D; ++d) {
+      ld[d] = fast_div32((uint32_t)local[d]);
+      gd[d] = fast_div32(groups[d] <= 0xffffffffu ? (uint32_t)groups[d] : 1u);
+    }
+  }
+};
 template <int D>
 struct warp_item {
   sycl::nd_item<1> it;
   sycl::range<D> lr, gr;
   sycl::id<D> lid, grp;
+  warp_item(const sycl::nd_item<1> &i, const warp_layout<D> &w) : it(i), lr(w.lr), gr(w.gr) {
+    // the outermost id is the remaining quotient: no division for it
+    uint32_t a = (uint32_t)i.get_local_linear_id();  // < 1024
+    for (int d = D - 1; d > 0; --d) {
+      const uint32_t q = w.ld[d].div(a);
+      lid[d] = a - q * w.ld[d].d;
+      a = q;
+    }
+    lid[0] = a;
+    std::size_t b = i.get_group_linear_id();
+    if (b <= 0xffffffffu && gr.size() <= 0xffffffffu) {
+      uint32_t b32 = (uint32_t)b;
+      for (int d = D - 1; d > 0; --d) {
+        const uint32_t q = w.gd[d].div(b32);
+        grp[d] = b32 - q * w.gd[d].d;
+        b32 = q;
+      }
+      grp[0] = b32;
+    } else {
+      for (int d = D - 1; d > 0; --d) {
+        grp[d] = b % gr[d];
+        b /= gr[d];
+      }
+      grp[0] = b;
+    }
+  }
   warp_item(const sycl::nd_item<1> &i, const sycl::range<D> &local, const sycl::range<D> &groups)
       : it(i), lr(local), gr(groups) {
     // 32-bit decomposition: 64-bit division is emulated on GPUs
