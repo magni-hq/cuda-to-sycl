@@ -4,110 +4,118 @@ Ratio = CUDA time / cu2sycl time (>1 means the SYCL translation is faster). Devi
 
 | kernel | cases passed | geomean ratio | worst case |
 |---|---|---:|---:|
-| apex_layernorm | 8/8 | 1.042 | 1.001 |
-| awq_gemv | 6/6 | 1.019 | 0.998 |
-| bnb_4bit | 8/8 | 0.869 | 0.696 |
+| apex_layernorm | 8/8 | 1.038 | 0.999 |
+| awq_gemv | 6/6 | 1.027 | 0.987 |
+| bnb_4bit | 8/8 | 0.978 | 0.913 |
 | causal_conv1d | 8/8 | 0.985 | 0.901 |
-| exllamav2_qgemm | 4/4 | 0.931 | 0.906 |
-| flashinfer_decode | 7/7 | 0.992 | 0.952 |
-| flashinfer_misc | 13/13 | 0.950 | 0.840 |
-| flashinfer_prefill | 5/5 | 0.970 | 0.821 |
-| mamba_scan | 4/4 | 0.690 | 0.658 |
-| marlin | 5/8 | 0.929 | 0.909 |
-| megatron_softmax | 7/7 | 0.964 | 0.827 |
-| unit_ptx | 8/8 | 1.014 | nan |
-| vllm_activation | 9/9 | 0.949 | 0.845 |
-| vllm_awq | 8/8 | 1.008 | 0.940 |
-| vllm_cache | 9/9 | 1.083 | 0.986 |
-| vllm_gptq | 9/9 | 0.996 | 0.948 |
-| vllm_moe | 13/13 | 0.917 | 0.794 |
-| vllm_paged_attention | 8/8 | 0.991 | 0.795 |
-| vllm_quant | 10/10 | 0.959 | 0.858 |
-| vllm_rmsnorm | 14/14 | 0.980 | 0.921 |
-| vllm_rotary | 8/8 | 1.042 | 1.009 |
+| exllamav2_qgemm | 4/4 | 0.930 | 0.917 |
+| flash_attn2 | 7/7 | 0.750 | 0.494 |
+| flashinfer_decode | 7/7 | 0.994 | 0.958 |
+| flashinfer_misc | 13/13 | 0.941 | 0.848 |
+| flashinfer_prefill | 5/5 | 0.929 | 0.832 |
+| mamba_scan | 4/4 | 0.703 | 0.682 |
+| marlin | 5/8 | 0.951 | 0.910 |
+| megatron_softmax | 7/7 | 0.955 | 0.812 |
+| unit_ptx | 8/8 | 1.006 | nan |
+| vllm_activation | 9/9 | 0.980 | 0.958 |
+| vllm_awq | 8/8 | 1.002 | 0.946 |
+| vllm_cache | 9/9 | 1.090 | 0.988 |
+| vllm_gptq | 9/9 | 0.981 | 0.961 |
+| vllm_moe | 13/13 | 0.922 | 0.807 |
+| vllm_paged_attention | 8/8 | 0.993 | 0.796 |
+| vllm_quant | 10/10 | 1.054 | 0.908 |
+| vllm_rmsnorm | 14/14 | 0.970 | 0.919 |
+| vllm_rotary | 8/8 | 1.036 | 1.004 |
 
 ## Per case
 
 | kernel | case | pass | CUDA µs | cu2sycl µs | ratio | CUDA stream µs | cu2sycl stream µs | stream ratio |
 |---|---|---|---:|---:|---:|---:|---:|---:|
-| apex_layernorm | layer_norm_f16_t1_h4096 | ✓ | 10.01 | 9.36 | 1.070 | 10.03 | 9.37 | 1.071 |
-| apex_layernorm | layer_norm_f16_t16_h4096 | ✓ | 10.29 | 9.67 | 1.063 | 10.29 | 9.67 | 1.064 |
-| apex_layernorm | layer_norm_f16_t512_h4096 | ✓ | 19.32 | 17.80 | 1.086 | 17.63 | 15.89 | 1.110 |
-| apex_layernorm | layer_norm_f16_t4096_h4096 | ✓ | 278.09 | 276.63 | 1.005 | 274.29 | 274.71 | 0.998 |
-| apex_layernorm | rms_norm_f16_t1_h4096 | ✓ | 7.99 | 7.60 | 1.052 | 8.95 | 8.52 | 1.051 |
-| apex_layernorm | rms_norm_f16_t512_h4096 | ✓ | 11.71 | 11.16 | 1.050 | 10.63 | 10.41 | 1.021 |
-| apex_layernorm | rms_norm_f16_t4096_h4096 | ✓ | 273.55 | 273.40 | 1.001 | 271.80 | 272.70 | 0.997 |
-| apex_layernorm | layer_norm_bf16_t512_h4096 | ✓ | 19.80 | 19.58 | 1.011 | 17.53 | 17.59 | 0.996 |
-| awq_gemv | awq_gemv_m1_k4096_n4096 | ✓ | 10.46 | 10.11 | 1.035 | 9.86 | 9.58 | 1.030 |
-| awq_gemv | awq_gemv_m1_k4096_n14336 | ✓ | 33.60 | 33.40 | 1.006 | 28.50 | 27.76 | 1.027 |
-| awq_gemv | awq_gemv_m1_k14336_n4096 | ✓ | 33.12 | 32.50 | 1.019 | 27.63 | 27.19 | 1.016 |
-| awq_gemv | awq_gemv_m4_k4096_n4096 | ✓ | 18.78 | 18.24 | 1.030 | 16.62 | 16.16 | 1.029 |
-| awq_gemv | awq_gemv_m4_k4096_n14336 | ✓ | 63.19 | 61.67 | 1.025 | 52.03 | 52.86 | 0.984 |
-| awq_gemv | awq_gemv_m4_k14336_n4096 | ✓ | 63.71 | 63.84 | 0.998 | 54.08 | 54.46 | 0.993 |
-| bnb_4bit | nf4_quantize_bs64_f16_4096x4096 | ✓ | 289.65 | 280.43 | 1.033 | 275.16 | 266.83 | 1.031 |
-| bnb_4bit | nf4_quantize_bs64_bf16_14336x4096 | ✓ | 1070.08 | 1093.75 | 0.978 | 927.23 | 833.98 | 1.112 |
-| bnb_4bit | nf4_dequantize_bs64_f16_4096x4096 | ✓ | 106.38 | 97.83 | 1.087 | 76.76 | 71.06 | 1.080 |
-| bnb_4bit | nf4_dequantize_bs64_bf16_14336x4096 | ✓ | 631.81 | 644.69 | 0.980 | 632.15 | 645.67 | 0.979 |
-| bnb_4bit | nf4_gemv_bs64_f16_m1_n4096_k4096 | ✓ | 26.89 | 34.75 | 0.774 | 22.77 | 28.92 | 0.787 |
-| bnb_4bit | nf4_gemv_bs64_f16_m1_n14336_k4096 | ✓ | 89.88 | 114.35 | 0.786 | 73.58 | 94.68 | 0.777 |
-| bnb_4bit | nf4_gemv_bs64_bf16_m1_n4096_k4096 | ✓ | 26.59 | 38.18 | 0.696 | 22.40 | 32.04 | 0.699 |
-| bnb_4bit | nf4_gemv_bs64_bf16_m1_n14336_k4096 | ✓ | 89.09 | 125.05 | 0.712 | 72.93 | 102.90 | 0.709 |
-| causal_conv1d | conv1d_fwd_chfirst_f16_b1_d5120_l512_w4_silu | ✓ | 23.50 | 24.12 | 0.974 | 20.20 | 21.17 | 0.954 |
-| causal_conv1d | conv1d_fwd_chfirst_f16_b1_d5120_l2048_w4_silu | ✓ | 45.92 | 46.12 | 0.996 | 38.95 | 39.53 | 0.985 |
-| causal_conv1d | conv1d_fwd_chfirst_f16_b8_d5120_l512_w4_silu | ✓ | 353.28 | 351.86 | 1.004 | 352.27 | 352.25 | 1.000 |
-| causal_conv1d | conv1d_fwd_chfirst_f16_b8_d5120_l2048_w4_silu | ✓ | 1404.93 | 1406.98 | 0.999 | 1405.95 | 1409.91 | 0.997 |
-| causal_conv1d | conv1d_fwd_chlast_f16_b1_d5120_l2048_w4_silu | ✓ | 55.18 | 61.26 | 0.901 | 45.43 | 50.24 | 0.904 |
-| causal_conv1d | conv1d_fwd_chlast_f16_b8_d5120_l512_w4_silu | ✓ | 389.32 | 390.53 | 0.997 | 390.14 | 390.92 | 0.998 |
-| causal_conv1d | conv1d_update_f16_b1_d5120_w4_silu | ✓ | 2.39 | 2.41 | 0.991 | 2.76 | 3.13 | 0.881 |
-| causal_conv1d | conv1d_update_f16_b64_d5120_w4_silu | ✓ | 14.43 | 14.05 | 1.026 | 13.43 | 13.46 | 0.998 |
-| exllamav2_qgemm | gptq_q4_gemm_g128_m1_n4096_k4096 | ✓ | 9.27 | 10.22 | 0.906 | 8.44 | 9.34 | 0.904 |
-| exllamav2_qgemm | gptq_q4_gemm_g128_m1_n14336_k4096 | ✓ | 28.53 | 30.38 | 0.939 | 26.86 | 28.49 | 0.943 |
-| exllamav2_qgemm | gptq_q4_gemm_g128_m16_n4096_k4096 | ✓ | 55.98 | 59.55 | 0.940 | 46.79 | 49.73 | 0.941 |
-| exllamav2_qgemm | gptq_q4_gemm_g128_m16_n14336_k4096 | ✓ | 187.63 | 199.42 | 0.941 | 171.40 | 171.95 | 0.997 |
-| flashinfer_decode | single_decode_f16_kv512 | ✓ | 14.90 | 14.51 | 1.027 | 14.93 | 14.57 | 1.024 |
-| flashinfer_decode | single_decode_f16_kv4096 | ✓ | 25.91 | 25.09 | 1.033 | 23.33 | 23.58 | 0.989 |
-| flashinfer_decode | batch_paged_decode_f16_b1_kv512 | ✓ | 11.10 | 11.02 | 1.007 | 11.10 | 11.03 | 1.007 |
-| flashinfer_decode | batch_paged_decode_f16_b1_kv4096 | ✓ | 24.52 | 24.14 | 1.016 | 22.11 | 22.52 | 0.982 |
-| flashinfer_decode | batch_paged_decode_f16_b16_kv512_ragged | ✓ | 43.59 | 45.65 | 0.955 | 39.51 | 40.81 | 0.968 |
-| flashinfer_decode | batch_paged_decode_f16_b16_kv4096_ragged | ✓ | 1076.22 | 1124.51 | 0.957 | 1078.21 | 1113.77 | 0.968 |
-| flashinfer_decode | batch_paged_decode_bf16_b16_kv4096_ragged | ✓ | 1069.06 | 1123.05 | 0.952 | 1069.06 | 1106.93 | 0.966 |
-| flashinfer_misc | rmsnorm_f16_t1_h4096 | ✓ | 2.54 | 2.73 | 0.931 | 2.83 | 4.34 | 0.651 |
-| flashinfer_misc | rmsnorm_f16_t16_h4096 | ✓ | 2.59 | 2.75 | 0.941 | 2.75 | 4.33 | 0.635 |
-| flashinfer_misc | rmsnorm_f16_t4096_h4096 | ✓ | 263.75 | 263.60 | 1.001 | 263.74 | 263.76 | 1.000 |
-| flashinfer_misc | rmsnorm_bf16_t4096_h4096 | ✓ | 263.46 | 263.46 | 1.000 | 263.75 | 263.31 | 1.002 |
-| flashinfer_misc | fused_add_rmsnorm_f16_t16_h4096 | ✓ | 2.87 | 3.01 | 0.954 | 2.86 | 4.34 | 0.658 |
-| flashinfer_misc | fused_add_rmsnorm_f16_t4096_h4096 | ✓ | 580.95 | 581.30 | 0.999 | 580.95 | 581.30 | 0.999 |
-| flashinfer_misc | fused_add_rmsnorm_bf16_t4096_h4096 | ✓ | 581.97 | 580.97 | 1.002 | 581.63 | 582.68 | 0.998 |
-| flashinfer_misc | rope_pos_ids_f16_t16_pos4000 | ✓ | 3.19 | 3.14 | 1.013 | 3.19 | 3.74 | 0.852 |
-| flashinfer_misc | rope_pos_ids_f16_t4096_pos0 | ✓ | 364.95 | 365.33 | 0.999 | 364.54 | 364.75 | 0.999 |
-| flashinfer_misc | rope_pos_ids_bf16_t4096_pos0 | ✓ | 364.54 | 365.23 | 0.998 | 363.93 | 364.75 | 0.998 |
-| flashinfer_misc | top_p_sampling_f32_b1_v128256_p0.90 | ✓ | 29.50 | 35.11 | 0.840 | 32.48 | 38.61 | 0.841 |
-| flashinfer_misc | top_p_sampling_f32_b16_v128256_p0.90 | ✓ | 53.33 | 62.40 | 0.855 | 53.39 | 62.56 | 0.853 |
-| flashinfer_misc | top_p_sampling_f32_b16_v128256_p0.50 | ✓ | 121.98 | 144.76 | 0.843 | 122.05 | 145.09 | 0.841 |
-| flashinfer_prefill | single_prefill_f16_causal_q512_kv512 | ✓ | 52.41 | 63.81 | 0.821 | 44.72 | 55.63 | 0.804 |
-| flashinfer_prefill | single_prefill_f16_causal_q2048_kv2048 | ✓ | 598.02 | 557.70 | 1.072 | 509.61 | 534.18 | 0.954 |
-| flashinfer_prefill | single_prefill_f16_full_q512_kv512 | ✓ | 92.79 | 99.10 | 0.936 | 74.40 | 81.42 | 0.914 |
-| flashinfer_prefill | single_prefill_f16_causal_q128_kv2048 | ✓ | 85.83 | 87.71 | 0.979 | 70.80 | 73.75 | 0.960 |
-| flashinfer_prefill | single_prefill_bf16_causal_q2048_kv2048 | ✓ | 606.89 | 570.96 | 1.063 | 512.68 | 542.32 | 0.945 |
-| mamba_scan | selective_scan_fwd_f16_b1_d5120_l512_n16_z_softplus | ✓ | 150.40 | 211.36 | 0.712 | 123.90 | 184.42 | 0.672 |
-| mamba_scan | selective_scan_fwd_f16_b1_d5120_l2048_n16_z_softplus | ✓ | 796.67 | 1209.84 | 0.658 | 743.08 | 1022.49 | 0.727 |
-| mamba_scan | selective_scan_fwd_f16_b8_d5120_l512_n16_z_softplus | ✓ | 1514.50 | 2114.50 | 0.716 | 1313.79 | 1989.75 | 0.660 |
-| mamba_scan | selective_scan_fwd_f16_b8_d5120_l2048_n16_z_softplus | ✓ | 6945.79 | 10291.01 | 0.675 | 8012.80 | 10553.71 | 0.759 |
-| marlin | marlin_g128_m1_k4096_n4096 | ✓ | 13.43 | 14.74 | 0.911 | 12.11 | 13.29 | 0.911 |
-| marlin | marlin_g128_m1_k4096_n14336 | ✓ | 40.77 | 43.38 | 0.940 | 36.49 | 36.77 | 0.992 |
-| marlin | marlin_g128_m16_k4096_n14336 | ✓ | 44.85 | 49.34 | 0.909 | 37.32 | 41.15 | 0.907 |
-| marlin | marlin_g128_m16_k14336_n4096 | ✓ | 43.32 | 47.33 | 0.915 | 35.99 | 39.53 | 0.910 |
-| marlin | marlin_pc_m16_k4096_n4096 | ✓ | 13.71 | 14.14 | 0.970 | 12.49 | 13.09 | 0.954 |
-| marlin | marlin_g128_m512_k4096_n14336 | ✗ (CUDA ✗) | 1001.98 | 1025.15 | 0.977 | 790.03 | 793.95 | 0.995 |
-| marlin | marlin_g128_m1024_k4096_n4096 | ✗ (CUDA ✗) | 487.42 | 501.71 | 0.972 | 406.78 | 417.60 | 0.974 |
-| marlin | marlin_g128_m1024_k14336_n4096 | ✗ (CUDA ✗) | 2101.25 | 2126.95 | 0.988 | 2231.30 | 2330.57 | 0.957 |
-| megatron_softmax | scaled_masked_softmax_causal_f16_b1_h32_s512 | ✓ | 58.98 | 64.62 | 0.913 | 47.81 | 53.36 | 0.896 |
-| megatron_softmax | scaled_masked_softmax_causal_f16_b4_h32_s512 | ✓ | 585.04 | 585.73 | 0.999 | 582.32 | 586.06 | 0.994 |
-| megatron_softmax | scaled_masked_softmax_pad_f16_b4_h32_s512 | ✓ | 578.22 | 577.88 | 1.001 | 589.14 | 580.00 | 1.016 |
-| megatron_softmax | scaled_masked_softmax_causal_f16_b1_h32_s2048 | ✓ | 2272.26 | 2273.44 | 0.999 | 2275.33 | 2275.39 | 1.000 |
-| megatron_softmax | upper_triang_softmax_f16_b1_h32_s512 | ✓ | 32.89 | 39.77 | 0.827 | 27.68 | 35.50 | 0.780 |
-| megatron_softmax | upper_triang_softmax_f16_b4_h32_s512 | ✓ | 456.45 | 443.85 | 1.028 | 456.70 | 444.70 | 1.027 |
-| megatron_softmax | upper_triang_softmax_f16_b1_h32_s2048 | ✓ | 1727.49 | 1726.56 | 1.001 | 1728.51 | 1725.59 | 1.002 |
+| apex_layernorm | layer_norm_f16_t1_h4096 | ✓ | 10.04 | 9.36 | 1.073 | 10.06 | 9.41 | 1.068 |
+| apex_layernorm | layer_norm_f16_t16_h4096 | ✓ | 10.19 | 9.63 | 1.059 | 10.21 | 9.66 | 1.057 |
+| apex_layernorm | layer_norm_f16_t512_h4096 | ✓ | 18.28 | 17.69 | 1.033 | 16.07 | 15.69 | 1.024 |
+| apex_layernorm | layer_norm_f16_t4096_h4096 | ✓ | 275.89 | 275.90 | 1.000 | 274.43 | 274.87 | 0.998 |
+| apex_layernorm | rms_norm_f16_t1_h4096 | ✓ | 7.99 | 7.55 | 1.058 | 9.21 | 9.20 | 1.000 |
+| apex_layernorm | rms_norm_f16_t512_h4096 | ✓ | 11.34 | 11.02 | 1.029 | 10.51 | 10.46 | 1.004 |
+| apex_layernorm | rms_norm_f16_t4096_h4096 | ✓ | 272.09 | 272.39 | 0.999 | 271.80 | 273.12 | 0.995 |
+| apex_layernorm | layer_norm_bf16_t512_h4096 | ✓ | 19.51 | 18.48 | 1.056 | 17.36 | 16.96 | 1.023 |
+| awq_gemv | awq_gemv_m1_k4096_n4096 | ✓ | 9.93 | 9.93 | 1.000 | 9.67 | 9.39 | 1.030 |
+| awq_gemv | awq_gemv_m1_k4096_n14336 | ✓ | 32.54 | 29.93 | 1.087 | 27.63 | 27.07 | 1.021 |
+| awq_gemv | awq_gemv_m1_k14336_n4096 | ✓ | 30.42 | 29.43 | 1.034 | 26.82 | 26.48 | 1.012 |
+| awq_gemv | awq_gemv_m4_k4096_n4096 | ✓ | 17.64 | 17.87 | 0.987 | 16.90 | 15.85 | 1.067 |
+| awq_gemv | awq_gemv_m4_k4096_n14336 | ✓ | 61.18 | 58.98 | 1.037 | 50.91 | 48.92 | 1.041 |
+| awq_gemv | awq_gemv_m4_k14336_n4096 | ✓ | 64.12 | 62.91 | 1.019 | 52.86 | 50.91 | 1.038 |
+| bnb_4bit | nf4_quantize_bs64_f16_4096x4096 | ✓ | 274.58 | 269.17 | 1.020 | 271.51 | 266.69 | 1.018 |
+| bnb_4bit | nf4_quantize_bs64_bf16_14336x4096 | ✓ | 1037.31 | 1064.45 | 0.975 | 884.74 | 820.80 | 1.078 |
+| bnb_4bit | nf4_dequantize_bs64_f16_4096x4096 | ✓ | 106.04 | 97.74 | 1.085 | 74.49 | 69.12 | 1.078 |
+| bnb_4bit | nf4_dequantize_bs64_bf16_14336x4096 | ✓ | 631.81 | 644.86 | 0.980 | 632.48 | 645.51 | 0.980 |
+| bnb_4bit | nf4_gemv_bs64_f16_m1_n4096_k4096 | ✓ | 26.13 | 27.11 | 0.964 | 22.03 | 23.79 | 0.926 |
+| bnb_4bit | nf4_gemv_bs64_f16_m1_n14336_k4096 | ✓ | 87.22 | 94.05 | 0.927 | 71.83 | 77.19 | 0.931 |
+| bnb_4bit | nf4_gemv_bs64_bf16_m1_n4096_k4096 | ✓ | 26.54 | 27.37 | 0.970 | 22.00 | 23.70 | 0.929 |
+| bnb_4bit | nf4_gemv_bs64_bf16_m1_n14336_k4096 | ✓ | 86.20 | 94.43 | 0.913 | 71.02 | 76.70 | 0.926 |
+| causal_conv1d | conv1d_fwd_chfirst_f16_b1_d5120_l512_w4_silu | ✓ | 22.55 | 22.36 | 1.009 | 19.73 | 21.04 | 0.938 |
+| causal_conv1d | conv1d_fwd_chfirst_f16_b1_d5120_l2048_w4_silu | ✓ | 45.38 | 46.02 | 0.986 | 41.02 | 38.73 | 1.059 |
+| causal_conv1d | conv1d_fwd_chfirst_f16_b8_d5120_l512_w4_silu | ✓ | 352.05 | 354.52 | 0.993 | 352.05 | 354.30 | 0.994 |
+| causal_conv1d | conv1d_fwd_chfirst_f16_b8_d5120_l2048_w4_silu | ✓ | 1399.81 | 1402.83 | 0.998 | 1399.81 | 1406.98 | 0.995 |
+| causal_conv1d | conv1d_fwd_chlast_f16_b1_d5120_l2048_w4_silu | ✓ | 53.32 | 59.17 | 0.901 | 44.47 | 52.53 | 0.847 |
+| causal_conv1d | conv1d_fwd_chlast_f16_b8_d5120_l512_w4_silu | ✓ | 397.52 | 390.33 | 1.018 | 396.49 | 390.53 | 1.015 |
+| causal_conv1d | conv1d_update_f16_b1_d5120_w4_silu | ✓ | 2.35 | 2.41 | 0.976 | 3.10 | 3.42 | 0.907 |
+| causal_conv1d | conv1d_update_f16_b64_d5120_w4_silu | ✓ | 13.64 | 13.63 | 1.001 | 13.44 | 13.43 | 1.001 |
+| exllamav2_qgemm | gptq_q4_gemm_g128_m1_n4096_k4096 | ✓ | 8.81 | 9.52 | 0.925 | 8.36 | 9.08 | 0.921 |
+| exllamav2_qgemm | gptq_q4_gemm_g128_m1_n14336_k4096 | ✓ | 27.19 | 28.97 | 0.939 | 23.84 | 25.29 | 0.943 |
+| exllamav2_qgemm | gptq_q4_gemm_g128_m16_n4096_k4096 | ✓ | 55.34 | 58.93 | 0.939 | 45.70 | 48.59 | 0.941 |
+| exllamav2_qgemm | gptq_q4_gemm_g128_m16_n14336_k4096 | ✓ | 181.17 | 197.63 | 0.917 | 149.19 | 158.55 | 0.941 |
+| flash_attn2 | prefill_causal_b1_q2048_k2048_splits1 | ✓ | 615.42 | 784.73 | 0.784 | 504.15 | 620.54 | 0.812 |
+| flash_attn2 | prefill_causal_b4_q512_k512_splits1 | ✓ | 179.99 | 310.01 | 0.581 | 149.50 | 237.43 | 0.630 |
+| flash_attn2 | prefill_causal_b1_q4096_k4096_splits1 | ✓ | 2478.08 | 2778.08 | 0.892 | 2541.57 | 2861.08 | 0.888 |
+| flash_attn2 | prefill_b1_q2048_k2048_splits1 | ✓ | 1023.49 | 1197.02 | 0.855 | 860.16 | 1025.02 | 0.839 |
+| flash_attn2 | decode_b1_q1_k4096_splits11 | ✓ | 27.11 | 54.87 | 0.494 | 26.80 | 55.05 | 0.487 |
+| flash_attn2 | decode_b8_q1_k2048_splits8 | ✓ | 282.04 | 315.71 | 0.893 | 281.16 | 307.54 | 0.914 |
+| flash_attn2 | decode_b16_q1_k4096_splits1 | ✓ | 1161.22 | 1330.08 | 0.873 | 1154.05 | 1301.27 | 0.887 |
+| flashinfer_decode | single_decode_f16_kv512 | ✓ | 14.88 | 14.53 | 1.024 | 14.90 | 14.66 | 1.016 |
+| flashinfer_decode | single_decode_f16_kv4096 | ✓ | 24.95 | 24.32 | 1.026 | 23.03 | 23.34 | 0.987 |
+| flashinfer_decode | batch_paged_decode_f16_b1_kv512 | ✓ | 11.14 | 11.03 | 1.010 | 11.09 | 11.07 | 1.002 |
+| flashinfer_decode | batch_paged_decode_f16_b1_kv4096 | ✓ | 23.59 | 23.12 | 1.020 | 22.35 | 22.23 | 1.005 |
+| flashinfer_decode | batch_paged_decode_f16_b16_kv512_ragged | ✓ | 42.33 | 44.20 | 0.958 | 38.85 | 40.06 | 0.970 |
+| flashinfer_decode | batch_paged_decode_f16_b16_kv4096_ragged | ✓ | 1080.32 | 1121.58 | 0.963 | 1080.32 | 1112.79 | 0.971 |
+| flashinfer_decode | batch_paged_decode_bf16_b16_kv4096_ragged | ✓ | 1069.06 | 1115.23 | 0.959 | 1070.08 | 1110.84 | 0.963 |
+| flashinfer_misc | rmsnorm_f16_t1_h4096 | ✓ | 2.45 | 2.75 | 0.888 | 3.25 | 4.66 | 0.698 |
+| flashinfer_misc | rmsnorm_f16_t16_h4096 | ✓ | 2.52 | 2.80 | 0.903 | 3.08 | 4.63 | 0.665 |
+| flashinfer_misc | rmsnorm_f16_t4096_h4096 | ✓ | 264.49 | 265.50 | 0.996 | 264.63 | 265.36 | 0.997 |
+| flashinfer_misc | rmsnorm_bf16_t4096_h4096 | ✓ | 264.49 | 264.77 | 0.999 | 264.78 | 265.64 | 0.997 |
+| flashinfer_misc | fused_add_rmsnorm_f16_t16_h4096 | ✓ | 2.80 | 3.05 | 0.920 | 3.08 | 4.50 | 0.684 |
+| flashinfer_misc | fused_add_rmsnorm_f16_t4096_h4096 | ✓ | 578.22 | 576.50 | 1.003 | 578.56 | 577.15 | 1.002 |
+| flashinfer_misc | fused_add_rmsnorm_bf16_t4096_h4096 | ✓ | 579.24 | 577.88 | 1.002 | 580.61 | 578.29 | 1.004 |
+| flashinfer_misc | rope_pos_ids_f16_t16_pos4000 | ✓ | 3.08 | 3.07 | 1.001 | 3.17 | 4.42 | 0.717 |
+| flashinfer_misc | rope_pos_ids_f16_t4096_pos0 | ✓ | 362.50 | 364.26 | 0.995 | 363.31 | 363.87 | 0.998 |
+| flashinfer_misc | rope_pos_ids_bf16_t4096_pos0 | ✓ | 362.50 | 363.38 | 0.998 | 362.50 | 364.16 | 0.995 |
+| flashinfer_misc | top_p_sampling_f32_b1_v128256_p0.90 | ✓ | 29.40 | 34.60 | 0.850 | 31.24 | 37.28 | 0.838 |
+| flashinfer_misc | top_p_sampling_f32_b16_v128256_p0.90 | ✓ | 53.25 | 61.90 | 0.860 | 53.33 | 62.08 | 0.859 |
+| flashinfer_misc | top_p_sampling_f32_b16_v128256_p0.50 | ✓ | 121.86 | 143.67 | 0.848 | 121.98 | 144.08 | 0.847 |
+| flashinfer_prefill | single_prefill_f16_causal_q512_kv512 | ✓ | 49.06 | 58.96 | 0.832 | 43.01 | 52.40 | 0.821 |
+| flashinfer_prefill | single_prefill_f16_causal_q2048_kv2048 | ✓ | 601.09 | 616.46 | 0.975 | 505.17 | 525.63 | 0.961 |
+| flashinfer_prefill | single_prefill_f16_full_q512_kv512 | ✓ | 89.48 | 94.04 | 0.952 | 73.85 | 77.95 | 0.947 |
+| flashinfer_prefill | single_prefill_f16_causal_q128_kv2048 | ✓ | 81.21 | 87.44 | 0.929 | 69.14 | 75.57 | 0.915 |
+| flashinfer_prefill | single_prefill_bf16_causal_q2048_kv2048 | ✓ | 586.75 | 607.75 | 0.965 | 496.90 | 514.97 | 0.965 |
+| mamba_scan | selective_scan_fwd_f16_b1_d5120_l512_n16_z_softplus | ✓ | 146.75 | 203.98 | 0.719 | 132.35 | 186.27 | 0.711 |
+| mamba_scan | selective_scan_fwd_f16_b1_d5120_l2048_n16_z_softplus | ✓ | 804.52 | 1166.84 | 0.689 | 631.12 | 1071.62 | 0.589 |
+| mamba_scan | selective_scan_fwd_f16_b8_d5120_l512_n16_z_softplus | ✓ | 1476.61 | 2041.75 | 0.723 | 1227.78 | 1916.75 | 0.641 |
+| mamba_scan | selective_scan_fwd_f16_b8_d5120_l2048_n16_z_softplus | ✓ | 6874.11 | 10072.27 | 0.682 | 7865.34 | 10307.62 | 0.763 |
+| marlin | marlin_g128_m1_k4096_n4096 | ✓ | 13.22 | 13.86 | 0.954 | 11.96 | 13.03 | 0.918 |
+| marlin | marlin_g128_m1_k4096_n14336 | ✓ | 38.44 | 42.23 | 0.910 | 35.29 | 36.30 | 0.972 |
+| marlin | marlin_g128_m16_k4096_n14336 | ✓ | 44.32 | 43.37 | 1.022 | 38.61 | 42.65 | 0.905 |
+| marlin | marlin_g128_m16_k14336_n4096 | ✓ | 42.08 | 46.24 | 0.910 | 35.35 | 38.85 | 0.910 |
+| marlin | marlin_pc_m16_k4096_n4096 | ✓ | 13.57 | 14.08 | 0.964 | 12.23 | 12.83 | 0.953 |
+| marlin | marlin_g128_m512_k4096_n14336 | ✗ (CUDA ✗) | 989.18 | 964.60 | 1.025 | 771.07 | 774.17 | 0.996 |
+| marlin | marlin_g128_m1024_k4096_n4096 | ✗ (CUDA ✗) | 482.71 | 479.49 | 1.007 | 411.85 | 401.98 | 1.025 |
+| marlin | marlin_g128_m1024_k14336_n4096 | ✗ (CUDA ✗) | 2042.88 | 2253.91 | 0.906 | 1776.64 | 2330.57 | 0.762 |
+| megatron_softmax | scaled_masked_softmax_causal_f16_b1_h32_s512 | ✓ | 57.27 | 65.08 | 0.880 | 49.08 | 52.55 | 0.934 |
+| megatron_softmax | scaled_masked_softmax_causal_f16_b4_h32_s512 | ✓ | 581.97 | 580.93 | 1.002 | 581.62 | 586.06 | 0.992 |
+| megatron_softmax | scaled_masked_softmax_pad_f16_b4_h32_s512 | ✓ | 577.54 | 573.81 | 1.006 | 587.43 | 575.52 | 1.021 |
+| megatron_softmax | scaled_masked_softmax_causal_f16_b1_h32_s2048 | ✓ | 2276.35 | 2335.94 | 0.974 | 2278.40 | 2340.82 | 0.973 |
+| megatron_softmax | upper_triang_softmax_f16_b1_h32_s512 | ✓ | 31.29 | 38.55 | 0.812 | 27.32 | 32.64 | 0.837 |
+| megatron_softmax | upper_triang_softmax_f16_b4_h32_s512 | ✓ | 455.42 | 443.85 | 1.026 | 454.91 | 443.60 | 1.025 |
+| megatron_softmax | upper_triang_softmax_f16_b1_h32_s2048 | ✓ | 1729.54 | 1722.66 | 1.004 | 1731.58 | 1721.68 | 1.006 |
 | unit_ptx | mma_m16n8k16_f16 | ✓ | 0.00 | 0.00 | nan | 0.00 | 0.00 | – |
 | unit_ptx | mma_m16n8k16_bf16 | ✓ | 0.00 | 0.00 | nan | 0.00 | 0.00 | – |
 | unit_ptx | mma_m16n8k32_s8 | ✓ | 0.00 | 0.00 | nan | 0.00 | 0.00 | – |
@@ -115,92 +123,92 @@ Ratio = CUDA time / cu2sycl time (>1 means the SYCL translation is faster). Devi
 | unit_ptx | ldmatrix_x4_trans | ✓ | 0.00 | 0.00 | nan | 0.00 | 0.00 | – |
 | unit_ptx | pipeline_memcpy_async_zfill | ✓ | 0.00 | 0.00 | nan | 0.00 | 0.00 | – |
 | unit_ptx | prmt_lop3_shfl_laneid | ✓ | 0.00 | 0.00 | nan | 0.00 | 0.00 | – |
-| unit_ptx | mma_throughput | ✓ | 532.48 | 525.31 | 1.014 | 517.12 | 518.14 | 0.998 |
-| vllm_activation | silu_and_mul_f16_t1_d14336 | ✓ | 3.85 | 4.07 | 0.947 | 3.89 | 4.06 | 0.957 |
-| vllm_activation | silu_and_mul_f16_t16_d14336 | ✓ | 3.99 | 4.17 | 0.957 | 4.02 | 4.18 | 0.961 |
-| vllm_activation | silu_and_mul_f16_t4096_d14336 | ✓ | 1499.14 | 1500.24 | 0.999 | 1502.14 | 1500.24 | 1.001 |
-| vllm_activation | silu_and_mul_bf16_t16_d14336 | ✓ | 4.00 | 4.74 | 0.845 | 4.01 | 4.74 | 0.848 |
-| vllm_activation | silu_and_mul_bf16_t4096_d14336 | ✓ | 1500.16 | 1499.02 | 1.001 | 1503.20 | 1502.44 | 1.001 |
-| vllm_activation | gelu_and_mul_f16_t512_d14336 | ✓ | 38.91 | 38.46 | 1.012 | 32.22 | 32.33 | 0.997 |
-| vllm_activation | gelu_and_mul_bf16_t16_d14336 | ✓ | 4.09 | 4.40 | 0.928 | 4.29 | 4.65 | 0.923 |
-| vllm_activation | gelu_tanh_and_mul_f16_t16_d14336 | ✓ | 3.58 | 3.71 | 0.966 | 3.58 | 3.72 | 0.963 |
-| vllm_activation | gelu_tanh_and_mul_bf16_t512_d14336 | ✓ | 33.63 | 37.53 | 0.896 | 28.60 | 31.69 | 0.902 |
-| vllm_awq | awq_gemm_m1_k4096_n4096 | ✓ | 20.78 | 19.83 | 1.048 | 18.30 | 17.32 | 1.057 |
-| vllm_awq | awq_gemm_m1_k4096_n14336 | ✓ | 57.72 | 55.39 | 1.042 | 47.98 | 46.06 | 1.042 |
-| vllm_awq | awq_gemm_m1_k14336_n4096 | ✓ | 70.07 | 67.86 | 1.033 | 57.99 | 55.56 | 1.044 |
-| vllm_awq | awq_gemm_m16_k4096_n4096 | ✓ | 27.22 | 27.12 | 1.004 | 24.86 | 23.24 | 1.070 |
-| vllm_awq | awq_gemm_m16_k4096_n14336 | ✓ | 77.66 | 77.62 | 1.001 | 63.98 | 64.78 | 0.988 |
-| vllm_awq | awq_gemm_m16_k14336_n4096 | ✓ | 82.26 | 79.52 | 1.034 | 66.36 | 65.86 | 1.008 |
-| vllm_awq | awq_dequantize_k4096_n4096 | ✓ | 165.68 | 176.21 | 0.940 | 132.16 | 155.01 | 0.853 |
-| vllm_awq | awq_dequantize_k4096_n14336 | ✓ | 782.68 | 807.29 | 0.970 | 651.61 | 652.67 | 0.998 |
-| vllm_cache | reshape_and_cache_flash_f16_auto_t1_kv8x128_bs16 | ✓ | 2.40 | 2.13 | 1.127 | 2.80 | 3.26 | 0.859 |
-| vllm_cache | reshape_and_cache_flash_f16_auto_t16_kv8x128_bs16 | ✓ | 2.47 | 2.24 | 1.103 | 2.70 | 3.20 | 0.843 |
-| vllm_cache | reshape_and_cache_flash_f16_auto_t4096_kv8x128_bs16 | ✓ | 43.94 | 35.27 | 1.246 | 37.85 | 28.73 | 1.317 |
-| vllm_cache | reshape_and_cache_flash_bf16_auto_t512_kv8x128_bs16 | ✓ | 6.10 | 5.00 | 1.220 | 6.11 | 4.96 | 1.231 |
-| vllm_cache | reshape_and_cache_flash_f16_fp8_t16_kv8x128_bs16 | ✓ | 2.84 | 2.81 | 1.013 | 2.87 | 3.21 | 0.893 |
-| vllm_cache | reshape_and_cache_flash_f16_fp8_t4096_kv8x128_bs16 | ✓ | 58.76 | 58.80 | 0.999 | 57.67 | 57.44 | 1.004 |
-| vllm_cache | reshape_and_cache_flash_bf16_fp8_t512_kv8x128_bs16 | ✓ | 9.35 | 9.32 | 1.003 | 9.36 | 9.33 | 1.004 |
-| vllm_cache | reshape_and_cache_paged_f16_auto_t16_kv8x128_bs16 | ✓ | 3.51 | 3.24 | 1.085 | 3.55 | 3.28 | 1.084 |
-| vllm_cache | reshape_and_cache_paged_f16_auto_t4096_kv8x128_bs16 | ✓ | 234.37 | 237.67 | 0.986 | 234.62 | 238.10 | 0.985 |
-| vllm_gptq | gptq_gemm_m1_k4096_n4096 | ✓ | 9.61 | 10.14 | 0.948 | 9.64 | 10.05 | 0.959 |
-| vllm_gptq | gptq_gemm_m1_k4096_n14336 | ✓ | 26.87 | 26.48 | 1.015 | 24.41 | 25.25 | 0.967 |
-| vllm_gptq | gptq_gemm_m1_k14336_n4096 | ✓ | 25.51 | 25.99 | 0.982 | 24.30 | 24.84 | 0.978 |
-| vllm_gptq | gptq_gemm_m16_k4096_n4096 | ✓ | 58.93 | 59.82 | 0.985 | 50.18 | 50.55 | 0.993 |
-| vllm_gptq | gptq_gemm_m16_k4096_n14336 | ✓ | 193.62 | 197.71 | 0.979 | 162.39 | 164.51 | 0.987 |
-| vllm_gptq | gptq_gemm_m16_k14336_n4096 | ✓ | 194.65 | 190.90 | 1.020 | 172.97 | 168.88 | 1.024 |
-| vllm_gptq | gptq_gemm_m50_k4096_n4096 | ✓ | 188.81 | 187.09 | 1.009 | 153.28 | 171.25 | 0.895 |
-| vllm_gptq | gptq_reconstruct_exllama_k4096_n14336 | ✓ | 629.76 | 629.39 | 1.001 | 629.42 | 628.42 | 1.002 |
-| vllm_gptq | gptq_shuffle_k4096_n14336 | ✓ | 110.59 | 107.93 | 1.025 | 84.95 | 83.35 | 1.019 |
-| vllm_moe | topk_softmax_bf16_e8k2_t16 | ✓ | 2.05 | 2.31 | 0.887 | 2.73 | 3.55 | 0.768 |
-| vllm_moe | topk_softmax_bf16_e8k2_t512 | ✓ | 2.16 | 2.34 | 0.924 | 2.68 | 3.48 | 0.771 |
-| vllm_moe | topk_softmax_bf16_e8k2_t4096 | ✓ | 2.29 | 2.35 | 0.976 | 2.67 | 3.48 | 0.769 |
-| vllm_moe | topk_softmax_f32_e8k2_t4096 | ✓ | 2.34 | 2.69 | 0.871 | 2.66 | 3.51 | 0.757 |
-| vllm_moe | topk_softmax_bf16_e64k8_norenorm_t512 | ✓ | 3.95 | 4.34 | 0.910 | 3.96 | 4.38 | 0.904 |
-| vllm_moe | topk_softmax_bf16_e128k8_t16 | ✓ | 4.41 | 5.55 | 0.794 | 4.40 | 5.55 | 0.793 |
-| vllm_moe | topk_softmax_bf16_e128k8_t4096 | ✓ | 12.11 | 14.35 | 0.844 | 11.24 | 13.13 | 0.856 |
-| vllm_moe | moe_align_small_e8k2_t16_bs64 | ✓ | 3.43 | 3.33 | 1.029 | 3.78 | 4.25 | 0.888 |
-| vllm_moe | moe_align_small_e64k8_t16_bs64 | ✓ | 9.77 | 9.53 | 1.025 | 9.77 | 9.57 | 1.021 |
-| vllm_moe | moe_align_sort_e8k2_t512_bs64 | ✓ | 6.14 | 6.80 | 0.903 | 6.21 | 7.62 | 0.814 |
-| vllm_moe | moe_align_sort_e8k2_t4096_bs64 | ✓ | 9.93 | 10.93 | 0.909 | 9.94 | 10.98 | 0.905 |
-| vllm_moe | moe_align_sort_e64k8_t512_bs64 | ✓ | 7.56 | 8.21 | 0.921 | 7.58 | 8.24 | 0.920 |
-| vllm_moe | moe_align_sort_e64k8_t4096_bs64 | ✓ | 22.23 | 23.35 | 0.952 | 22.26 | 23.39 | 0.952 |
-| vllm_paged_attention | paged_attn_v1_f16_b1_l512 | ✓ | 14.21 | 17.87 | 0.795 | 14.22 | 17.93 | 0.793 |
-| vllm_paged_attention | paged_attn_v1_f16_b16_l512 | ✓ | 67.02 | 57.88 | 1.158 | 55.52 | 48.87 | 1.136 |
-| vllm_paged_attention | paged_attn_v2_f16_b1_l2048 | ✓ | 24.99 | 23.40 | 1.068 | 23.33 | 22.95 | 1.017 |
-| vllm_paged_attention | paged_attn_v2_f16_b8_l2048 | ✓ | 265.65 | 273.26 | 0.972 | 263.17 | 271.20 | 0.970 |
-| vllm_paged_attention | paged_attn_v1_f16_b8_l2048 | ✓ | 264.05 | 271.97 | 0.971 | 262.44 | 269.60 | 0.973 |
-| vllm_paged_attention | paged_attn_v2_f16_b16_l4096 | ✓ | 1044.48 | 1068.85 | 0.977 | 1044.48 | 1071.29 | 0.975 |
-| vllm_paged_attention | paged_attn_v2_f16_b16_mixed | ✓ | 392.81 | 397.95 | 0.987 | 387.28 | 395.90 | 0.978 |
-| vllm_paged_attention | paged_attn_v2_bf16_b8_l2048 | ✓ | 280.43 | 269.74 | 1.040 | 274.88 | 264.37 | 1.040 |
-| vllm_quant | fp8_static_per_tensor_f16_t16_h4096 | ✓ | 2.11 | 2.07 | 1.017 | 2.79 | 3.10 | 0.899 |
-| vllm_quant | fp8_static_per_tensor_bf16_t4096_h4096 | ✓ | 68.64 | 67.89 | 1.011 | 68.23 | 67.41 | 1.012 |
-| vllm_quant | fp8_dynamic_per_tensor_bf16_t512_h4096 | ✓ | 10.17 | 10.89 | 0.934 | 10.14 | 10.81 | 0.937 |
-| vllm_quant | fp8_dynamic_per_token_f16_t1_h4096 | ✓ | 2.73 | 2.79 | 0.982 | 2.78 | 3.00 | 0.925 |
-| vllm_quant | fp8_dynamic_per_token_bf16_t16_h4096 | ✓ | 2.80 | 2.93 | 0.955 | 2.83 | 3.04 | 0.931 |
-| vllm_quant | fp8_dynamic_per_token_f16_t512_h4096 | ✓ | 7.47 | 8.18 | 0.913 | 6.88 | 7.62 | 0.903 |
-| vllm_quant | fp8_dynamic_per_token_bf16_t4096_h4096 | ✓ | 74.24 | 86.53 | 0.858 | 67.04 | 69.16 | 0.969 |
-| vllm_quant | int8_static_bf16_t512_h4096 | ✓ | 6.50 | 6.38 | 1.018 | 6.47 | 6.33 | 1.022 |
-| vllm_quant | int8_dynamic_per_token_f16_t16_h4096 | ✓ | 2.38 | 2.50 | 0.953 | 2.71 | 3.02 | 0.898 |
-| vllm_quant | int8_dynamic_per_token_bf16_t4096_h4096 | ✓ | 66.63 | 69.14 | 0.964 | 65.77 | 65.67 | 1.002 |
-| vllm_rmsnorm | rms_norm_f16_t1_h4096 | ✓ | 2.45 | 2.45 | 0.998 | 2.71 | 3.07 | 0.883 |
-| vllm_rmsnorm | rms_norm_f16_t16_h4096 | ✓ | 2.57 | 2.56 | 1.002 | 2.68 | 2.98 | 0.902 |
-| vllm_rmsnorm | rms_norm_f16_t512_h4096 | ✓ | 7.63 | 7.75 | 0.985 | 7.32 | 7.30 | 1.002 |
-| vllm_rmsnorm | rms_norm_f16_t4096_h4096 | ✓ | 264.78 | 265.80 | 0.996 | 265.07 | 265.80 | 0.997 |
-| vllm_rmsnorm | rms_norm_bf16_t1_h4096 | ✓ | 2.45 | 2.56 | 0.958 | 2.71 | 3.00 | 0.904 |
-| vllm_rmsnorm | rms_norm_bf16_t512_h4096 | ✓ | 7.53 | 7.91 | 0.952 | 7.31 | 7.35 | 0.994 |
-| vllm_rmsnorm | fused_add_rms_norm_f16_t1_h4096 | ✓ | 2.74 | 2.86 | 0.960 | 2.73 | 2.94 | 0.927 |
-| vllm_rmsnorm | fused_add_rms_norm_f16_t16_h4096 | ✓ | 2.76 | 2.88 | 0.959 | 2.81 | 2.96 | 0.947 |
-| vllm_rmsnorm | fused_add_rms_norm_f16_t512_h4096 | ✓ | 11.34 | 11.05 | 1.026 | 10.61 | 10.45 | 1.014 |
-| vllm_rmsnorm | fused_add_rms_norm_f16_t4096_h4096 | ✓ | 570.37 | 571.74 | 0.998 | 570.37 | 572.39 | 0.996 |
-| vllm_rmsnorm | fused_add_rms_norm_bf16_t16_h4096 | ✓ | 2.74 | 2.88 | 0.954 | 2.84 | 3.00 | 0.945 |
-| vllm_rmsnorm | fused_add_rms_norm_bf16_t4096_h4096 | ✓ | 570.71 | 570.64 | 1.000 | 571.05 | 570.31 | 1.001 |
-| vllm_rmsnorm | qk_norm_bf16_t16_h32x128 | ✓ | 2.74 | 2.71 | 1.011 | 2.80 | 3.05 | 0.919 |
-| vllm_rmsnorm | qk_norm_bf16_t2048_h32x128 | ✓ | 65.68 | 71.30 | 0.921 | 54.92 | 59.94 | 0.916 |
-| vllm_rotary | rope_neox_f16_t1_q32kv8_d128 | ✓ | 3.04 | 2.88 | 1.053 | 3.04 | 3.22 | 0.943 |
-| vllm_rotary | rope_neox_f16_t16_q32kv8_d128 | ✓ | 3.09 | 2.95 | 1.047 | 3.11 | 3.13 | 0.995 |
-| vllm_rotary | rope_neox_f16_t512_q32kv8_d128 | ✓ | 12.80 | 11.12 | 1.151 | 11.77 | 10.41 | 1.131 |
-| vllm_rotary | rope_neox_f16_t4096_q32kv8_d128 | ✓ | 161.11 | 158.80 | 1.015 | 157.18 | 155.90 | 1.008 |
-| vllm_rotary | rope_neox_bf16_t16_q32kv8_d128 | ✓ | 3.11 | 3.02 | 1.030 | 3.38 | 3.27 | 1.036 |
-| vllm_rotary | rope_neox_bf16_t4096_q32kv8_d128 | ✓ | 159.91 | 158.55 | 1.009 | 156.76 | 155.40 | 1.009 |
-| vllm_rotary | rope_gptj_f16_t16_q32kv8_d128 | ✓ | 3.10 | 3.03 | 1.024 | 3.28 | 3.26 | 1.006 |
-| vllm_rotary | rope_gptj_bf16_t4096_q32kv8_d128 | ✓ | 151.24 | 149.09 | 1.014 | 145.17 | 145.17 | 1.000 |
+| unit_ptx | mma_throughput | ✓ | 520.53 | 517.46 | 1.006 | 517.12 | 518.49 | 0.997 |
+| vllm_activation | silu_and_mul_f16_t1_d14336 | ✓ | 3.87 | 4.04 | 0.958 | 3.90 | 4.07 | 0.960 |
+| vllm_activation | silu_and_mul_f16_t16_d14336 | ✓ | 4.00 | 4.12 | 0.970 | 4.01 | 4.15 | 0.967 |
+| vllm_activation | silu_and_mul_f16_t4096_d14336 | ✓ | 1502.21 | 1500.24 | 1.001 | 1503.23 | 1504.39 | 0.999 |
+| vllm_activation | silu_and_mul_bf16_t16_d14336 | ✓ | 4.02 | 4.13 | 0.974 | 4.03 | 4.16 | 0.969 |
+| vllm_activation | silu_and_mul_bf16_t4096_d14336 | ✓ | 1503.23 | 1502.93 | 1.000 | 1502.21 | 1502.93 | 1.000 |
+| vllm_activation | gelu_and_mul_f16_t512_d14336 | ✓ | 36.47 | 37.26 | 0.979 | 31.76 | 31.20 | 1.018 |
+| vllm_activation | gelu_and_mul_bf16_t16_d14336 | ✓ | 4.04 | 4.20 | 0.962 | 4.29 | 4.37 | 0.980 |
+| vllm_activation | gelu_tanh_and_mul_f16_t16_d14336 | ✓ | 3.58 | 3.62 | 0.991 | 3.59 | 3.63 | 0.990 |
+| vllm_activation | gelu_tanh_and_mul_bf16_t512_d14336 | ✓ | 33.44 | 34.09 | 0.981 | 28.21 | 29.33 | 0.962 |
+| vllm_awq | awq_gemm_m1_k4096_n4096 | ✓ | 19.84 | 19.50 | 1.018 | 17.18 | 17.23 | 0.997 |
+| vllm_awq | awq_gemm_m1_k4096_n14336 | ✓ | 56.86 | 54.20 | 1.049 | 47.23 | 45.27 | 1.043 |
+| vllm_awq | awq_gemm_m1_k14336_n4096 | ✓ | 68.26 | 66.18 | 1.031 | 56.20 | 55.77 | 1.008 |
+| vllm_awq | awq_gemm_m16_k4096_n4096 | ✓ | 26.19 | 26.56 | 0.986 | 22.82 | 23.31 | 0.979 |
+| vllm_awq | awq_gemm_m16_k4096_n14336 | ✓ | 76.54 | 75.12 | 1.019 | 62.56 | 63.84 | 0.980 |
+| vllm_awq | awq_gemm_m16_k14336_n4096 | ✓ | 78.30 | 78.03 | 1.004 | 65.19 | 64.68 | 1.008 |
+| vllm_awq | awq_dequantize_k4096_n4096 | ✓ | 165.34 | 174.71 | 0.946 | 144.04 | 150.30 | 0.958 |
+| vllm_awq | awq_dequantize_k4096_n14336 | ✓ | 747.52 | 771.16 | 0.969 | 648.19 | 652.67 | 0.993 |
+| vllm_cache | reshape_and_cache_flash_f16_auto_t1_kv8x128_bs16 | ✓ | 2.43 | 2.15 | 1.129 | 3.06 | 3.64 | 0.841 |
+| vllm_cache | reshape_and_cache_flash_f16_auto_t16_kv8x128_bs16 | ✓ | 2.44 | 2.17 | 1.125 | 3.03 | 3.52 | 0.862 |
+| vllm_cache | reshape_and_cache_flash_f16_auto_t4096_kv8x128_bs16 | ✓ | 43.33 | 34.60 | 1.252 | 37.23 | 28.86 | 1.290 |
+| vllm_cache | reshape_and_cache_flash_bf16_auto_t512_kv8x128_bs16 | ✓ | 6.09 | 4.97 | 1.225 | 6.09 | 4.98 | 1.224 |
+| vllm_cache | reshape_and_cache_flash_f16_fp8_t16_kv8x128_bs16 | ✓ | 2.86 | 2.79 | 1.026 | 2.98 | 3.61 | 0.825 |
+| vllm_cache | reshape_and_cache_flash_f16_fp8_t4096_kv8x128_bs16 | ✓ | 57.95 | 57.65 | 1.005 | 57.65 | 57.37 | 1.005 |
+| vllm_cache | reshape_and_cache_flash_bf16_fp8_t512_kv8x128_bs16 | ✓ | 9.35 | 9.29 | 1.006 | 9.37 | 9.32 | 1.005 |
+| vllm_cache | reshape_and_cache_paged_f16_auto_t16_kv8x128_bs16 | ✓ | 3.55 | 3.27 | 1.086 | 3.53 | 3.51 | 1.006 |
+| vllm_cache | reshape_and_cache_paged_f16_auto_t4096_kv8x128_bs16 | ✓ | 234.62 | 237.55 | 0.988 | 234.75 | 237.98 | 0.986 |
+| vllm_gptq | gptq_gemm_m1_k4096_n4096 | ✓ | 9.58 | 9.97 | 0.961 | 9.56 | 9.90 | 0.965 |
+| vllm_gptq | gptq_gemm_m1_k4096_n14336 | ✓ | 25.48 | 26.03 | 0.979 | 24.13 | 24.48 | 0.985 |
+| vllm_gptq | gptq_gemm_m1_k14336_n4096 | ✓ | 25.31 | 26.27 | 0.963 | 23.93 | 24.30 | 0.985 |
+| vllm_gptq | gptq_gemm_m16_k4096_n4096 | ✓ | 56.68 | 58.53 | 0.968 | 49.28 | 50.15 | 0.983 |
+| vllm_gptq | gptq_gemm_m16_k4096_n14336 | ✓ | 190.98 | 196.70 | 0.971 | 159.49 | 162.56 | 0.981 |
+| vllm_gptq | gptq_gemm_m16_k14336_n4096 | ✓ | 190.89 | 194.82 | 0.980 | 159.49 | 160.93 | 0.991 |
+| vllm_gptq | gptq_gemm_m50_k4096_n4096 | ✓ | 184.24 | 185.26 | 0.994 | 152.73 | 153.77 | 0.993 |
+| vllm_gptq | gptq_reconstruct_exllama_k4096_n14336 | ✓ | 630.10 | 628.74 | 1.002 | 629.76 | 628.09 | 1.003 |
+| vllm_gptq | gptq_shuffle_k4096_n14336 | ✓ | 107.61 | 106.36 | 1.012 | 84.90 | 83.39 | 1.018 |
+| vllm_moe | topk_softmax_bf16_e8k2_t16 | ✓ | 2.07 | 2.22 | 0.931 | 3.00 | 3.88 | 0.773 |
+| vllm_moe | topk_softmax_bf16_e8k2_t512 | ✓ | 2.12 | 2.35 | 0.900 | 2.94 | 3.78 | 0.778 |
+| vllm_moe | topk_softmax_bf16_e8k2_t4096 | ✓ | 2.27 | 2.35 | 0.965 | 2.91 | 3.81 | 0.763 |
+| vllm_moe | topk_softmax_f32_e8k2_t4096 | ✓ | 2.35 | 2.64 | 0.888 | 2.91 | 3.85 | 0.757 |
+| vllm_moe | topk_softmax_bf16_e64k8_norenorm_t512 | ✓ | 3.92 | 4.37 | 0.897 | 3.93 | 4.34 | 0.906 |
+| vllm_moe | topk_softmax_bf16_e128k8_t16 | ✓ | 4.36 | 5.40 | 0.807 | 4.37 | 5.43 | 0.805 |
+| vllm_moe | topk_softmax_bf16_e128k8_t4096 | ✓ | 12.05 | 13.86 | 0.870 | 11.55 | 12.78 | 0.903 |
+| vllm_moe | moe_align_small_e8k2_t16_bs64 | ✓ | 3.42 | 3.28 | 1.042 | 3.66 | 4.62 | 0.793 |
+| vllm_moe | moe_align_small_e64k8_t16_bs64 | ✓ | 9.75 | 9.49 | 1.027 | 9.75 | 9.52 | 1.024 |
+| vllm_moe | moe_align_sort_e8k2_t512_bs64 | ✓ | 6.11 | 6.70 | 0.912 | 6.16 | 8.23 | 0.749 |
+| vllm_moe | moe_align_sort_e8k2_t4096_bs64 | ✓ | 9.88 | 11.00 | 0.899 | 9.92 | 10.98 | 0.904 |
+| vllm_moe | moe_align_sort_e64k8_t512_bs64 | ✓ | 7.50 | 8.18 | 0.917 | 7.55 | 8.22 | 0.918 |
+| vllm_moe | moe_align_sort_e64k8_t4096_bs64 | ✓ | 22.19 | 23.31 | 0.952 | 22.20 | 23.37 | 0.950 |
+| vllm_paged_attention | paged_attn_v1_f16_b1_l512 | ✓ | 14.30 | 17.96 | 0.796 | 14.34 | 18.02 | 0.796 |
+| vllm_paged_attention | paged_attn_v1_f16_b16_l512 | ✓ | 65.59 | 56.12 | 1.169 | 54.44 | 48.33 | 1.126 |
+| vllm_paged_attention | paged_attn_v2_f16_b1_l2048 | ✓ | 24.49 | 23.01 | 1.064 | 23.12 | 22.96 | 1.007 |
+| vllm_paged_attention | paged_attn_v2_f16_b8_l2048 | ✓ | 265.07 | 271.94 | 0.975 | 263.31 | 270.47 | 0.974 |
+| vllm_paged_attention | paged_attn_v1_f16_b8_l2048 | ✓ | 263.61 | 271.94 | 0.969 | 262.14 | 270.65 | 0.969 |
+| vllm_paged_attention | paged_attn_v2_f16_b16_l4096 | ✓ | 1046.53 | 1069.82 | 0.978 | 1044.48 | 1072.75 | 0.974 |
+| vllm_paged_attention | paged_attn_v2_f16_b16_mixed | ✓ | 392.40 | 397.95 | 0.986 | 386.46 | 395.51 | 0.977 |
+| vllm_paged_attention | paged_attn_v2_bf16_b8_l2048 | ✓ | 280.43 | 267.86 | 1.047 | 276.19 | 264.37 | 1.045 |
+| vllm_quant | fp8_static_per_tensor_f16_t16_h4096 | ✓ | 2.11 | 2.07 | 1.020 | 3.05 | 3.36 | 0.905 |
+| vllm_quant | fp8_static_per_tensor_bf16_t4096_h4096 | ✓ | 73.55 | 41.26 | 1.782 | 72.78 | 41.77 | 1.742 |
+| vllm_quant | fp8_dynamic_per_tensor_bf16_t512_h4096 | ✓ | 10.23 | 10.82 | 0.945 | 10.23 | 10.77 | 0.949 |
+| vllm_quant | fp8_dynamic_per_token_f16_t1_h4096 | ✓ | 2.74 | 2.80 | 0.978 | 2.93 | 3.43 | 0.855 |
+| vllm_quant | fp8_dynamic_per_token_bf16_t16_h4096 | ✓ | 2.79 | 2.87 | 0.970 | 2.91 | 3.38 | 0.861 |
+| vllm_quant | fp8_dynamic_per_token_f16_t512_h4096 | ✓ | 7.17 | 7.90 | 0.908 | 6.80 | 7.55 | 0.901 |
+| vllm_quant | fp8_dynamic_per_token_bf16_t4096_h4096 | ✓ | 75.01 | 75.75 | 0.990 | 73.06 | 60.93 | 1.199 |
+| vllm_quant | int8_static_bf16_t512_h4096 | ✓ | 6.43 | 6.33 | 1.015 | 6.47 | 6.39 | 1.013 |
+| vllm_quant | int8_dynamic_per_token_f16_t16_h4096 | ✓ | 2.38 | 2.47 | 0.961 | 2.96 | 3.38 | 0.876 |
+| vllm_quant | int8_dynamic_per_token_bf16_t4096_h4096 | ✓ | 72.40 | 61.31 | 1.181 | 70.93 | 48.71 | 1.456 |
+| vllm_rmsnorm | rms_norm_f16_t1_h4096 | ✓ | 2.41 | 2.51 | 0.961 | 3.05 | 3.42 | 0.891 |
+| vllm_rmsnorm | rms_norm_f16_t16_h4096 | ✓ | 2.51 | 2.53 | 0.992 | 3.06 | 3.34 | 0.917 |
+| vllm_rmsnorm | rms_norm_f16_t512_h4096 | ✓ | 7.41 | 7.61 | 0.973 | 7.22 | 7.25 | 0.995 |
+| vllm_rmsnorm | rms_norm_f16_t4096_h4096 | ✓ | 265.51 | 266.53 | 0.996 | 265.51 | 266.97 | 0.995 |
+| vllm_rmsnorm | rms_norm_bf16_t1_h4096 | ✓ | 2.45 | 2.51 | 0.975 | 3.01 | 3.28 | 0.919 |
+| vllm_rmsnorm | rms_norm_bf16_t512_h4096 | ✓ | 7.35 | 7.72 | 0.952 | 7.22 | 7.34 | 0.983 |
+| vllm_rmsnorm | fused_add_rms_norm_f16_t1_h4096 | ✓ | 2.65 | 2.82 | 0.940 | 2.85 | 3.27 | 0.871 |
+| vllm_rmsnorm | fused_add_rms_norm_f16_t16_h4096 | ✓ | 2.79 | 2.89 | 0.965 | 2.87 | 3.21 | 0.893 |
+| vllm_rmsnorm | fused_add_rms_norm_f16_t512_h4096 | ✓ | 10.98 | 11.07 | 0.992 | 10.59 | 10.39 | 1.020 |
+| vllm_rmsnorm | fused_add_rms_norm_f16_t4096_h4096 | ✓ | 565.93 | 567.99 | 0.996 | 566.96 | 569.34 | 0.996 |
+| vllm_rmsnorm | fused_add_rms_norm_bf16_t16_h4096 | ✓ | 2.71 | 2.86 | 0.946 | 2.92 | 3.21 | 0.909 |
+| vllm_rmsnorm | fused_add_rms_norm_bf16_t4096_h4096 | ✓ | 566.96 | 568.28 | 0.998 | 566.61 | 568.68 | 0.996 |
+| vllm_rmsnorm | qk_norm_bf16_t16_h32x128 | ✓ | 2.65 | 2.71 | 0.977 | 3.07 | 3.33 | 0.920 |
+| vllm_rmsnorm | qk_norm_bf16_t2048_h32x128 | ✓ | 65.59 | 71.36 | 0.919 | 54.80 | 59.78 | 0.917 |
+| vllm_rotary | rope_neox_f16_t1_q32kv8_d128 | ✓ | 3.00 | 2.87 | 1.045 | 3.06 | 3.56 | 0.861 |
+| vllm_rotary | rope_neox_f16_t16_q32kv8_d128 | ✓ | 3.10 | 2.93 | 1.059 | 3.10 | 3.50 | 0.885 |
+| vllm_rotary | rope_neox_f16_t512_q32kv8_d128 | ✓ | 12.22 | 11.33 | 1.078 | 11.64 | 10.28 | 1.132 |
+| vllm_rotary | rope_neox_f16_t4096_q32kv8_d128 | ✓ | 161.02 | 159.40 | 1.010 | 157.87 | 157.52 | 1.002 |
+| vllm_rotary | rope_neox_bf16_t16_q32kv8_d128 | ✓ | 3.15 | 3.01 | 1.046 | 3.33 | 3.52 | 0.945 |
+| vllm_rotary | rope_neox_bf16_t4096_q32kv8_d128 | ✓ | 160.09 | 159.06 | 1.006 | 157.53 | 156.84 | 1.004 |
+| vllm_rotary | rope_gptj_f16_t16_q32kv8_d128 | ✓ | 3.15 | 3.01 | 1.046 | 3.24 | 3.48 | 0.929 |
+| vllm_rotary | rope_gptj_bf16_t4096_q32kv8_d128 | ✓ | 154.47 | 153.92 | 1.004 | 150.69 | 151.39 | 0.995 |
