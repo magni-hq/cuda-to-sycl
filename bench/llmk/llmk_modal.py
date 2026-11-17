@@ -176,7 +176,7 @@ def check(only: str, variants: str = "cu2sycl", run: bool = False, errors: int =
                 d = f"{k['name']}-{v}"
                 exe = f"(cd {d} && ./main 2>&1 | grep -E 'LLMK|mismatch|ERROR|error' | head -60)" if run else "true"
                 cmds.append(f"echo '##### {d}'; ( {c} ) > /tmp/{d}.log 2>&1 && {{ echo BUILD OK; {exe}; }} || "
-                            f"{{ echo BUILD FAILED; grep -E 'error' /tmp/{d}.log | head -{errors}; }}")
+                            f"{{ echo BUILD FAILED; grep -E 'error|undefined reference' /tmp/{d}.log | head -{errors}; }}")
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w:gz") as t:
         for k in ks:

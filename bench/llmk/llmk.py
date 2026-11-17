@@ -125,6 +125,31 @@ def _configure(text: str, defs: dict) -> str:
     return re.sub(r"^#cmakedefine\s+(\w+).*$", rep, text, flags=re.M)
 
 
+_INCLUDE_RE = re.compile(r'^\s*#\s*include\s*[<"]([^>"]+)[>"]', re.M)
+
+
+def _include_closure(root: Path, starts: list[str], incdirs: list[str]) -> set[str]:
+    """Files under root reachable through #include from the start files (every
+    #include line counts, whatever #if it sits in: a superset of what any
+    configuration compiles).  Paths relative to root, '/'-separated."""
+    seen: set[str] = set()
+    todo = [s for s in starts if (root / s).is_file()]
+    dirs = [root / d for d in incdirs] + [root]
+    while todo:
+        rel = todo.pop()
+        if rel in seen:
+            continue
+        seen.add(rel)
+        p = root / rel
+        for inc in _INCLUDE_RE.findall(p.read_text(encoding="utf-8", errors="replace")):
+            for base in [p.parent, *dirs]:
+                q = (base / inc).resolve()
+                if q.is_file() and root.resolve() in q.parents:
+                    todo.append(str(q.relative_to(root.resolve())).replace("\\", "/"))
+                    break
+    return seen
+
+
 def stage_one(k: dict, srcs: dict) -> Path:
     n = k["name"]
     cdir = STAGE / f"{n}-cuda"
@@ -167,6 +192,14 @@ def stage_one(k: dict, srcs: dict) -> Path:
             else:
                 dest.write_bytes(orig)
             prov.append(ent)
+    if k.get("prune_unreachable"):
+        kept = _include_closure(cdir, ["main.cu", *k.get("units", [])], k.get("includes", []))
+        staged = {e["staged_as"].replace("\\", "/") for e in prov}
+        for p in list(cdir.rglob("*")):
+            rel = str(p.relative_to(cdir)).replace("\\", "/")
+            if p.is_file() and rel in staged and rel not in kept:
+                p.unlink()
+        prov = [e for e in prov if e["staged_as"].replace("\\", "/") in kept]
     (cdir / "PROVENANCE.json").write_text(json.dumps(prov, indent=1) + "\n")
     return cdir
 
@@ -180,7 +213,7 @@ def translate_one(k: dict, cdir: Path) -> dict:
     r = subprocess.run([sys.executable, "-m", "cu2sycl", str(cdir), "-o", str(out), "-q",
                         "--cuda-arch", str(k.get("cuda_arch", 890)),
                         "--report", str(STAGE / f"{n}.report.json"), *k.get("cu2sycl_args", [])],
-                       env=env, capture_output=True, text=True, timeout=600)
+                       env=env, capture_output=True, text=True, timeout=3600)
     out.mkdir(parents=True, exist_ok=True)
     for p in cdir.rglob("*"):  # non-source files (provenance, data) next to the translation
         rel = p.relative_to(cdir)
