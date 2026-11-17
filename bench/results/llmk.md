@@ -8,21 +8,21 @@ Ratio = CUDA time / cu2sycl time (>1 means the SYCL translation is faster). Devi
 | awq_gemv | 6/6 | 1.026 | 1.001 |
 | bnb_4bit | 8/8 | 0.972 | 0.891 |
 | causal_conv1d | 8/8 | 0.989 | 0.913 |
-| exllamav2_qgemm | 4/4 | 0.950 | 0.935 |
+| exllamav2_qgemm | 4/4 | 0.989 | 0.947 |
 | flash_attn2 | 0/7 | nan | nan |
 | flashinfer_decode | 7/7 | 1.013 | 0.961 |
 | flashinfer_misc | 13/13 | 0.964 | 0.882 |
 | flashinfer_prefill | 5/5 | 0.922 | 0.844 |
 | ft_mmha | 7/7 | 0.973 | 0.886 |
 | mamba_scan | 4/4 | 0.843 | 0.798 |
-| marlin | 5/8 | 1.011 | 0.986 |
+| marlin | 5/8 | 1.024 | 0.990 |
 | megatron_softmax | 7/7 | 0.995 | 0.967 |
 | unit_ptx | 8/8 | 0.999 | nan |
 | vllm_activation | 9/9 | 0.977 | 0.940 |
 | vllm_awq | 8/8 | 0.997 | 0.929 |
 | vllm_cache | 9/9 | 1.092 | 0.987 |
 | vllm_gptq | 9/9 | 0.984 | 0.923 |
-| vllm_moe | 13/13 | 0.943 | 0.822 |
+| vllm_moe | 13/13 | 0.954 | 0.832 |
 | vllm_paged_attention | 8/8 | 0.991 | 0.804 |
 | vllm_quant | 0/10 | nan | nan |
 | vllm_rmsnorm | 14/14 | 0.967 | 0.899 |
@@ -62,10 +62,10 @@ Ratio = CUDA time / cu2sycl time (>1 means the SYCL translation is faster). Devi
 | causal_conv1d | conv1d_fwd_chlast_f16_b8_d5120_l512_w4_silu | ✓ | 387.84 | 380.76 | 1.019 | 388.61 | 380.47 | 1.021 |
 | causal_conv1d | conv1d_update_f16_b1_d5120_w4_silu | ✓ | 2.40 | 2.41 | 0.993 | 2.77 | 3.31 | 0.835 |
 | causal_conv1d | conv1d_update_f16_b64_d5120_w4_silu | ✓ | 13.49 | 13.66 | 0.987 | 13.31 | 13.36 | 0.996 |
-| exllamav2_qgemm | gptq_q4_gemm_g128_m1_n4096_k4096 | ✓ | 8.91 | 9.30 | 0.958 | 8.29 | 8.65 | 0.959 |
-| exllamav2_qgemm | gptq_q4_gemm_g128_m1_n14336_k4096 | ✓ | 27.08 | 28.36 | 0.955 | 23.70 | 24.31 | 0.975 |
-| exllamav2_qgemm | gptq_q4_gemm_g128_m16_n4096_k4096 | ✓ | 53.75 | 57.49 | 0.935 | 44.97 | 47.25 | 0.952 |
-| exllamav2_qgemm | gptq_q4_gemm_g128_m16_n14336_k4096 | ✓ | 183.45 | 192.77 | 0.952 | 148.16 | 154.62 | 0.958 |
+| exllamav2_qgemm | gptq_q4_gemm_g128_m1_n4096_k4096 | ✓ | 9.00 | 9.45 | 0.952 | 8.55 | 8.86 | 0.965 |
+| exllamav2_qgemm | gptq_q4_gemm_g128_m1_n14336_k4096 | ✓ | 27.06 | 28.58 | 0.947 | 24.98 | 25.18 | 0.992 |
+| exllamav2_qgemm | gptq_q4_gemm_g128_m16_n4096_k4096 | ✓ | 56.25 | 50.84 | 1.106 | 47.18 | 50.84 | 0.928 |
+| exllamav2_qgemm | gptq_q4_gemm_g128_m16_n14336_k4096 | ✓ | 187.00 | 194.99 | 0.959 | 158.33 | 159.23 | 0.994 |
 | flash_attn2 | prefill_causal_b1_q2048_k2048_splits1 | ✗ (build failed) | 608.60 | – | – |
 | flash_attn2 | prefill_causal_b4_q512_k512_splits1 | ✗ (build failed) | 177.70 | – | – |
 | flash_attn2 | prefill_causal_b1_q4096_k4096_splits1 | ✗ (build failed) | 2400.26 | – | – |
@@ -109,14 +109,14 @@ Ratio = CUDA time / cu2sycl time (>1 means the SYCL translation is faster). Devi
 | mamba_scan | selective_scan_fwd_f16_b1_d5120_l2048_n16_z_softplus | ✓ | 776.53 | 972.81 | 0.798 | 635.90 | 860.69 | 0.739 |
 | mamba_scan | selective_scan_fwd_f16_b8_d5120_l512_n16_z_softplus | ✓ | 1538.05 | 1715.09 | 0.897 | 1226.75 | 1591.31 | 0.771 |
 | mamba_scan | selective_scan_fwd_f16_b8_d5120_l2048_n16_z_softplus | ✓ | 6628.35 | 8287.11 | 0.800 | 7527.42 | 8665.04 | 0.869 |
-| marlin | marlin_g128_m1_k4096_n4096 | ✓ | 12.93 | 12.89 | 1.003 | 11.62 | 12.07 | 0.963 |
-| marlin | marlin_g128_m1_k4096_n14336 | ✓ | 38.80 | 38.44 | 1.009 | 32.30 | 32.91 | 0.981 |
-| marlin | marlin_g128_m16_k4096_n14336 | ✓ | 43.76 | 44.40 | 0.986 | 36.01 | 37.89 | 0.950 |
-| marlin | marlin_g128_m16_k14336_n4096 | ✓ | 42.18 | 41.93 | 1.006 | 37.64 | 35.98 | 1.046 |
-| marlin | marlin_pc_m16_k4096_n4096 | ✓ | 13.35 | 12.66 | 1.054 | 11.98 | 11.84 | 1.012 |
-| marlin | marlin_g128_m512_k4096_n14336 | ✗ (CUDA ✗) | 919.04 | 907.23 | 1.013 | 747.01 | 742.92 | 1.006 |
-| marlin | marlin_g128_m1024_k4096_n4096 | ✗ (CUDA ✗) | 477.59 | 472.07 | 1.012 | 394.44 | 388.48 | 1.015 |
-| marlin | marlin_g128_m1024_k14336_n4096 | ✗ (CUDA ✗) | 2041.86 | 2092.29 | 0.976 | 1769.47 | 1735.35 | 1.020 |
+| marlin | marlin_g128_m1_k4096_n4096 | ✓ | 13.27 | 13.40 | 0.990 | 12.16 | 12.44 | 0.978 |
+| marlin | marlin_g128_m1_k4096_n14336 | ✓ | 40.45 | 40.49 | 0.999 | 33.79 | 34.64 | 0.976 |
+| marlin | marlin_g128_m16_k4096_n14336 | ✓ | 45.40 | 44.45 | 1.021 | 37.62 | 38.69 | 0.972 |
+| marlin | marlin_g128_m16_k14336_n4096 | ✓ | 43.14 | 41.64 | 1.036 | 36.17 | 37.37 | 0.968 |
+| marlin | marlin_pc_m16_k4096_n4096 | ✓ | 13.75 | 12.80 | 1.075 | 12.39 | 12.27 | 1.011 |
+| marlin | marlin_g128_m512_k4096_n14336 | ✗ (CUDA ✗) | 1003.01 | 989.75 | 1.013 | 794.62 | 784.91 | 1.012 |
+| marlin | marlin_g128_m1024_k4096_n4096 | ✗ (CUDA ✗) | 485.12 | 479.00 | 1.013 | 410.37 | 403.44 | 1.017 |
+| marlin | marlin_g128_m1024_k14336_n4096 | ✗ (CUDA ✗) | 2159.62 | 2038.09 | 1.060 | 2411.52 | 1791.02 | 1.346 |
 | megatron_softmax | scaled_masked_softmax_causal_f16_b1_h32_s512 | ✓ | 57.37 | 59.04 | 0.972 | 46.70 | 47.85 | 0.976 |
 | megatron_softmax | scaled_masked_softmax_causal_f16_b4_h32_s512 | ✓ | 577.20 | 579.22 | 0.996 | 576.17 | 579.59 | 0.994 |
 | megatron_softmax | scaled_masked_softmax_pad_f16_b4_h32_s512 | ✓ | 576.17 | 576.17 | 1.000 | 575.83 | 576.82 | 0.998 |
@@ -167,19 +167,19 @@ Ratio = CUDA time / cu2sycl time (>1 means the SYCL translation is faster). Devi
 | vllm_gptq | gptq_gemm_m50_k4096_n4096 | ✓ | 179.83 | 179.99 | 0.999 | 147.30 | 149.66 | 0.984 |
 | vllm_gptq | gptq_reconstruct_exllama_k4096_n14336 | ✓ | 629.42 | 628.09 | 1.002 | 630.10 | 628.09 | 1.003 |
 | vllm_gptq | gptq_shuffle_k4096_n14336 | ✓ | 106.05 | 101.97 | 1.040 | 84.99 | 83.75 | 1.015 |
-| vllm_moe | topk_softmax_bf16_e8k2_t16 | ✓ | 2.06 | 2.18 | 0.946 | 2.65 | 3.52 | 0.753 |
-| vllm_moe | topk_softmax_bf16_e8k2_t512 | ✓ | 2.19 | 2.31 | 0.947 | 2.61 | 3.45 | 0.756 |
-| vllm_moe | topk_softmax_bf16_e8k2_t4096 | ✓ | 2.28 | 2.32 | 0.982 | 2.58 | 3.44 | 0.751 |
-| vllm_moe | topk_softmax_f32_e8k2_t4096 | ✓ | 2.33 | 2.60 | 0.898 | 2.61 | 3.42 | 0.761 |
-| vllm_moe | topk_softmax_bf16_e64k8_norenorm_t512 | ✓ | 3.93 | 4.30 | 0.915 | 3.94 | 4.33 | 0.910 |
-| vllm_moe | topk_softmax_bf16_e128k8_t16 | ✓ | 4.34 | 5.27 | 0.822 | 4.35 | 5.31 | 0.819 |
-| vllm_moe | topk_softmax_bf16_e128k8_t4096 | ✓ | 12.01 | 13.18 | 0.911 | 10.81 | 12.38 | 0.874 |
-| vllm_moe | moe_align_small_e8k2_t16_bs64 | ✓ | 3.40 | 3.30 | 1.030 | 3.57 | 4.24 | 0.843 |
-| vllm_moe | moe_align_small_e64k8_t16_bs64 | ✓ | 9.70 | 9.50 | 1.021 | 9.71 | 9.51 | 1.021 |
-| vllm_moe | moe_align_sort_e8k2_t512_bs64 | ✓ | 6.19 | 6.45 | 0.960 | 6.17 | 7.54 | 0.819 |
-| vllm_moe | moe_align_sort_e8k2_t4096_bs64 | ✓ | 9.88 | 10.68 | 0.925 | 9.90 | 10.71 | 0.925 |
-| vllm_moe | moe_align_sort_e64k8_t512_bs64 | ✓ | 7.47 | 7.84 | 0.952 | 7.54 | 7.93 | 0.950 |
-| vllm_moe | moe_align_sort_e64k8_t4096_bs64 | ✓ | 22.19 | 23.05 | 0.962 | 22.22 | 23.11 | 0.962 |
+| vllm_moe | topk_softmax_bf16_e8k2_t16 | ✓ | 2.02 | 2.19 | 0.921 | 2.66 | 3.94 | 0.675 |
+| vllm_moe | topk_softmax_bf16_e8k2_t512 | ✓ | 2.16 | 2.33 | 0.923 | 2.61 | 3.81 | 0.683 |
+| vllm_moe | topk_softmax_bf16_e8k2_t4096 | ✓ | 2.29 | 2.34 | 0.980 | 2.87 | 3.88 | 0.740 |
+| vllm_moe | topk_softmax_f32_e8k2_t4096 | ✓ | 2.37 | 2.52 | 0.939 | 2.84 | 3.92 | 0.725 |
+| vllm_moe | topk_softmax_bf16_e64k8_norenorm_t512 | ✓ | 3.94 | 4.33 | 0.910 | 3.95 | 4.34 | 0.911 |
+| vllm_moe | topk_softmax_bf16_e128k8_t16 | ✓ | 4.40 | 5.29 | 0.832 | 4.39 | 5.32 | 0.827 |
+| vllm_moe | topk_softmax_bf16_e128k8_t4096 | ✓ | 12.57 | 13.81 | 0.910 | 11.23 | 12.84 | 0.874 |
+| vllm_moe | moe_align_small_e8k2_t16_bs64 | ✓ | 3.42 | 3.32 | 1.032 | 3.75 | 4.51 | 0.831 |
+| vllm_moe | moe_align_small_e64k8_t16_bs64 | ✓ | 9.73 | 9.43 | 1.032 | 9.74 | 9.47 | 1.028 |
+| vllm_moe | moe_align_sort_e8k2_t512_bs64 | ✓ | 6.25 | 6.20 | 1.008 | 6.25 | 8.25 | 0.758 |
+| vllm_moe | moe_align_sort_e8k2_t4096_bs64 | ✓ | 10.01 | 10.32 | 0.969 | 9.98 | 10.38 | 0.961 |
+| vllm_moe | moe_align_sort_e64k8_t512_bs64 | ✓ | 7.56 | 7.62 | 0.992 | 7.59 | 8.07 | 0.941 |
+| vllm_moe | moe_align_sort_e64k8_t4096_bs64 | ✓ | 22.19 | 22.86 | 0.971 | 22.21 | 22.91 | 0.969 |
 | vllm_paged_attention | paged_attn_v1_f16_b1_l512 | ✓ | 14.32 | 17.82 | 0.804 | 14.34 | 17.91 | 0.800 |
 | vllm_paged_attention | paged_attn_v1_f16_b16_l512 | ✓ | 63.89 | 55.27 | 1.156 | 53.33 | 47.70 | 1.118 |
 | vllm_paged_attention | paged_attn_v2_f16_b1_l2048 | ✓ | 23.91 | 23.15 | 1.033 | 23.29 | 22.84 | 1.020 |
