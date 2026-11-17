@@ -338,6 +338,8 @@ def _top_level(head: list[str]) -> list[str]:
             depth += 1
         elif s in (")", "]", "}", ">"):
             depth -= 1
+        elif s == ">>":                    # 'template <class U = std::vector<int>> struct X {'
+            depth = max(0, depth - 2)
         elif depth == 0:
             out.append(s)
     return out

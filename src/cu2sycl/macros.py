@@ -481,12 +481,21 @@ def expand_project(sources: dict[str, str]) -> tuple[dict[str, str], set[str]]:
     sel |= set(quals)
     if not sel:
         return sources, set()
+    # object-like expanded macros may also appear in the bodies of macros that
+    # stay ('#define CUTE_BINARY_OP(OP) template <..> CUTE_HOST_DEVICE ...');
+    # their definitions are removed, so they are spelled out there as well
+    inner = {n: macros[n].body for n in sel if n in macros and macros[n].params is None}
+    inner_re = re.compile(r"\b(" + "|".join(map(re.escape, sorted(inner, key=len, reverse=True))) + r")\b") \
+        if inner else None
     out = {}
     for path, text in sources.items():
         def drop(m: re.Match) -> str:
             if m.group(1) in sel:
                 n = m.group(0).count("\n")
                 return f"// cu2sycl: macro {m.group(1)} expanded at its uses" + "\n" * n
+            if inner_re is not None and inner_re.search(m.group(3) or ""):
+                head = m.group(0)[: m.start(3) - m.start(0)]
+                return head + inner_re.sub(lambda w: inner[w.group(1)], m.group(3))
             return m.group(0)
         t = DEFINE.sub(drop, text)
         out[path] = expand_text(t, macros, sel)
