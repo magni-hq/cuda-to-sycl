@@ -51,8 +51,47 @@ def defined_names(sources: dict[str, str]) -> set[str]:
 _COMPONENT = re.compile(r"\b(?:threadIdx|blockIdx|blockDim|gridDim)\s*\.\s*([A-Za-z_]\w*)")
 
 
+# identifiers that only mean something to the CUDA toolchain: an object-like
+# macro made of nothing else ('#define gpuMalloc cudaMalloc',
+# '#define DEVICE __host__ __device__') is an alias, expanded at its uses so
+# the translator sees the CUDA spelling
+_QUALS = {"__device__", "__global__", "__host__", "__forceinline__", "__noinline__", "__managed__",
+          "__shared__", "__constant__", "__restrict__", "__inline__", "__grid_constant__"}
+
+
+def _cuda_ident(t: str) -> bool:
+    from .tables import INTRINSICS
+    return t in _QUALS or t in INTRINSICS or (t.startswith("cuda") and len(t) > 4 and t[4].isupper())
+
+
+def _alias_body(body: str) -> bool:
+    words = body.split()
+    return bool(words) and all(re.fullmatch(r"[A-Za-z_]\w*", w) and _cuda_ident(w) for w in words)
+
+
+def aliases(sources: dict[str, str]) -> dict[str, Macro]:
+    """Object-like CUDA alias macros.  A name defined differently in other
+    #if branches (a HIP build) takes its CUDA definition."""
+    out: dict[str, Macro] = {}
+    for text in sources.values():
+        for m in DEFINE.finditer(text):
+            if m.group(2) is None:
+                body = re.sub(r"/\*.*?\*/|//.*", "", re.sub(r"\\\r?\n", " ", m.group(3))).strip()
+                if _alias_body(body):
+                    out[m.group(1)] = Macro(m.group(1), None, body)
+    return out
+
+
+def _uses_intrinsics(body: str) -> bool:
+    from .tables import INTRINSICS
+    return any(w in INTRINSICS for w in re.findall(r"\b__\w+", body))
+
+
 def to_expand(macros: dict[str, Macro]) -> set[str]:
     sel = {n for n, m in macros.items() if TRIGGER.search(m.body)}
+    # function-like macros around device intrinsics ('#define LDG(a, n) __ldg(a + n)'):
+    # the intrinsic's translation depends on the use site
+    sel |= {n for n, m in macros.items() if m.params is not None and _uses_intrinsics(m.body)}
     # 'blockIdx.c' where c is a macro parameter: the component is only known at the use
     sel |= {n for n, m in macros.items()
             if m.params and any(c in m.params for c in _COMPONENT.findall(m.body))}
@@ -167,7 +206,9 @@ def expand_project(sources: dict[str, str]) -> tuple[dict[str, str], set[str]]:
     """Expand launch/builtin macros at their use sites; drop their #defines.
     Returns (new sources, expanded macro names)."""
     macros = collect(sources)
-    sel = to_expand(macros)
+    al = aliases(sources)
+    macros.update(al)
+    sel = to_expand(macros) | set(al)
     if not sel:
         return sources, set()
     out = {}
