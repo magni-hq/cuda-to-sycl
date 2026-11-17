@@ -150,6 +150,22 @@ def _balanced_outer(s: str) -> bool:
 VT_SUFFIX = "__cu2sycl_vt"
 
 
+_SYCL_GUARD = re.compile(r"\b(SYCL_LANGUAGE_VERSION|CL_SYCL_LANGUAGE_VERSION|__SYCL_DEVICE_ONLY__|SYCL_EXTERNAL)\b")
+
+
+def _dead_sycl_guard(line: str) -> str:
+    """'#if defined(SYCL_LANGUAGE_VERSION)' in a CUDA source: false under nvcc."""
+    m = re.match(r"(\s*#\s*)(ifdef|ifndef)(\s+)(\w+)(.*)", line, re.S)
+    if m and _SYCL_GUARD.fullmatch(m.group(4)):
+        val = "0" if m.group(2) == "ifdef" else "1"
+        return f"{m.group(1)}if{m.group(3)}{val} /* cu2sycl: {m.group(2)} {m.group(4)} (undefined in the CUDA build) */{m.group(5)}"
+    line = re.sub(r"defined\s*\(\s*(SYCL_LANGUAGE_VERSION|CL_SYCL_LANGUAGE_VERSION|__SYCL_DEVICE_ONLY__|SYCL_EXTERNAL)\s*\)",
+                  "0", line)
+    line = re.sub(r"defined\s+(SYCL_LANGUAGE_VERSION|CL_SYCL_LANGUAGE_VERSION|__SYCL_DEVICE_ONLY__|SYCL_EXTERNAL)\b",
+                  "0", line)
+    return _SYCL_GUARD.sub("0", line)
+
+
 def _top_level_split(text: str) -> list[str]:
     out, depth, cur = [], 0, ""
     for ch in text:
@@ -2074,6 +2090,9 @@ class FileTranslator:
                     if m.group(1) == '"' and (hdr.endswith(".cuh") or hdr.endswith(".cu")):
                         new = str(out_name(Path(hdr))).replace("\\", "/")
                         full = full.replace(hdr, new, 1)
+                elif re.match(r"#\s*(if|ifdef|ifndef|elif)\b", st) and _SYCL_GUARD.search(st):
+                    # the CUDA source's own SYCL branches are dead under nvcc; keep them dead
+                    full = _dead_sycl_guard(full)
                 elif re.match(r"#\s*(if|ifdef|ifndef|elif)\b", st) and "__CUDA_ARCH__" in st:
                     full, arch_value = _arch_directive(full)
                     if arch_value and not arch_noted:

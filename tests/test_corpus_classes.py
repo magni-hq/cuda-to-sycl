@@ -201,3 +201,10 @@ def test_f12_gc_libm_conversions_and_static_launch_args():
     code = code_only(t.text)
     assert "o[0] = static_cast<long>(sycl::rint(static_cast<float>(x)));" in code
     assert "quiet_NaN()" in code and "auto b_arg = s_buf;" in code
+
+
+def test_sg_sources_own_sycl_branches_stay_dead():
+    t = T("#if defined(SYCL_LANGUAGE_VERSION)\nint a = 1;\n#else\nint a = 2;\n#endif\n"
+          "#ifdef SYCL_LANGUAGE_VERSION\nint b = 1;\n#endif\n#ifndef __SYCL_DEVICE_ONLY__\nint c = 3;\n#endif\n")
+    assert "#if 0\nint a = 1;" in t.text
+    assert "#if 0 /* cu2sycl: ifdef SYCL_LANGUAGE_VERSION" in t.text and "#if 1 /* cu2sycl: ifndef __SYCL_DEVICE_ONLY__" in t.text
