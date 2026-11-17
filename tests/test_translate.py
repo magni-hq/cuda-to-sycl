@@ -45,6 +45,12 @@ def test_cuda_includes_replaced():
     assert "#include <cstdio>" in t.text
 
 
+def test_fma_contraction_like_nvcc():
+    src = "#include <cuda_runtime.h>\n__global__ void k(float *a) { a[0] = a[1] * a[2] + a[3]; }\n"
+    assert '#include "cu2sycl/runtime.hpp"\n#pragma clang fp contract(fast)\n' in T(src).text
+    assert "fp contract" not in T(src, fmad=False).text                 # nvcc --fmad=false
+
+
 def test_fp16_bf16_includes_use_shim_once():
     t = T("#include <cuda_fp16.h>\n#include <cuda_bf16.h>\n"
           "__global__ void k(half *a) { a[0] = __float2half(1.f); }\n")

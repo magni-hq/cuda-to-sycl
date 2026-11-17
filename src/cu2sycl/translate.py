@@ -2009,6 +2009,11 @@ class FileTranslator:
         if {"min", "max"} & (set(p.funcs) | p.user_macros) or                 any(n in ("min", "max") for u in p.units for n, _ in u.plain_protos):
             lines.append("#define CU2SYCL_NO_GLOBAL_MINMAX")
         lines.append('#include "cu2sycl/runtime.hpp"')
+        if self.opts.fmad:
+            # nvcc compiles device code with --fmad=true: a*b+c may become an FMA
+            # across statements.  Clang's default contracts only within one
+            # expression and emits mul.rn/add.rn, which ptxas may not fuse.
+            lines.append("#pragma clang fp contract(fast)")
         return lines
 
     def _macro(self, full: str) -> str:

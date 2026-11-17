@@ -52,6 +52,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--no-comments", action="store_true", help="do not emit diagnostic comments")
     ap.add_argument("--no-unroll", action="store_true",
                     help="do not add '#pragma unroll' to constant loops over per-thread arrays")
+    ap.add_argument("--no-fmad", action="store_true",
+                    help="no FMA contraction across statements (nvcc --fmad=false)")
     ap.add_argument("--no-inline", action="store_true",
                     help="leave inlining of __device__ functions to the SYCL compiler")
     ap.add_argument("--no-ldg", action="store_true",
@@ -69,7 +71,7 @@ def main(argv: list[str] | None = None) -> int:
 
     opts = Options(index_type=a.index_type, warp=a.warp, shared=a.shared,
                    peephole=not a.no_peephole, nd1=not a.no_nd_inference, comments=not a.no_comments,
-                   eventless=not a.plain_launch, unroll=not a.no_unroll, ldg=not a.no_ldg, inline=not a.no_inline,
+                   eventless=not a.plain_launch, unroll=not a.no_unroll, ldg=not a.no_ldg, inline=not a.no_inline, fmad=not a.no_fmad,
                    cuda_arch=a.cuda_arch)
     root, files = _collect(a.inputs)
     t0 = time.perf_counter()
