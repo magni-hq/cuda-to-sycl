@@ -280,9 +280,8 @@ inline bool pci_address(const sycl::device &d, unsigned *dom, unsigned *bus, uns
 }
 }  // namespace detail
 
-inline device_prop device_properties(int dev = -1) {
-  auto &s = detail::state::get();
-  const sycl::device &d = s.devices[dev < 0 ? detail::current_device() : dev];
+namespace detail {
+inline device_prop query_device_properties(const sycl::device &d) {
   device_prop p{};
   std::string n = d.get_info<sycl::info::device::name>();
   std::snprintf(p.name, sizeof(p.name), "%s", n.c_str());
@@ -355,6 +354,22 @@ inline device_prop device_properties(int dev = -1) {
     p.pciDeviceID = (int)dv;
   }
   return p;
+}
+}  // namespace detail
+
+/// cudaGetDeviceProperties / cudaDeviceGetAttribute.  The ~25 device queries
+/// behind it cost about a millisecond, and libraries query attributes on every
+/// call (e.g. the SM count before each GEMM launch), as CUDA answers them from
+/// a cache; device properties do not change, so they are queried once.
+inline device_prop device_properties(int dev = -1) {
+  auto &s = detail::state::get();
+  const int id = dev < 0 ? detail::current_device() : dev;
+  static std::mutex m;
+  static std::unordered_map<int, device_prop> cache;
+  std::lock_guard<std::mutex> lk(m);
+  auto it = cache.find(id);
+  if (it == cache.end()) it = cache.emplace(id, detail::query_device_properties(s.devices[id])).first;
+  return it->second;
 }
 
 /// cudaDeviceGetPCIBusId: "DDDD:BB:DD.F", the form CUDA 12 returns (checked
