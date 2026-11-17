@@ -2144,6 +2144,14 @@ class FileTranslator:
                                         f"__CUDA_ARCH__ comparisons resolve to {self.opts.cuda_arch} in device code "
                                         f"(--cuda-arch; undefined on the host)")
                     uses_arch |= arch_value
+                elif re.match(r"#\s*define\s+[A-Za-z_]\w*\s+#\s*pragma\b", st) and "\n" not in full:
+                    # '#define UNROLL #pragma unroll': nvcc's front end expands the
+                    # directive, clang rejects a '#' in an object-like macro body
+                    # ("expected expression"); _Pragma is the portable spelling
+                    mp = re.match(r"(\s*#\s*define\s+[A-Za-z_]\w*\s+)#\s*pragma\s+(.*?)\s*(//.*)?$", full)
+                    if mp:
+                        arg = mp.group(2).replace("\\", "\\\\").replace('"', '\\"')
+                        full = f'{mp.group(1)}_Pragma("{arg}"){"  " + mp.group(3) if mp.group(3) else ""}'
                 elif re.match(r"#\s*(if|ifdef|ifndef|elif)\b", st) and \
                         re.search(r"\b(CUDA_VERSION|CUDART_VERSION|__CUDACC_VER_MAJOR__|__CUDACC_VER_MINOR__)\b", st):
                     self.diags.warn(self.f, -1, "VERSION-GUARD",

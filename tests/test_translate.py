@@ -2260,3 +2260,13 @@ def test_qualifier_macros_mark_device_functions():
     assert "lane(item) + (first() ? 100 : 0)" in n
     assert "#define MY_DEV __attribute__((always_inline)) inline" in n
     assert "threadIdx" not in code_only(t.text).split("#else")[-1]
+
+
+def test_define_pragma_becomes_Pragma_operator():
+    # nvcc expands '#pragma' in an object-like macro body; clang needs _Pragma
+    t = T("#if defined(__CUDA_ARCH__)\n#define MY_UNROLL #pragma unroll\n#define MY_NO_UNROLL #pragma unroll 1  // x\n"
+          "#else\n#define MY_UNROLL\n#endif\n"
+          "__global__ void k(int *o) { MY_UNROLL for (int i = 0; i < 4; ++i) o[i] = i; }\n"
+          "void h(int *o) { k<<<1, 1>>>(o); }\n")
+    assert '#define MY_UNROLL _Pragma("unroll")' in t.text
+    assert '#define MY_NO_UNROLL _Pragma("unroll 1")  // x' in t.text
