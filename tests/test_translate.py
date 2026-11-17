@@ -1569,8 +1569,25 @@ def test_kernel_args_restrict_when_all_pointers_are_restrict():
           "void h(float *x, float *y) { a<<<1, 32>>>(x, y, 1); b<<<1, 32>>>(x, y, 1); c<<<1, 32>>>(x, y); }\n")
     lams = [ln for ln in t.text.splitlines() if "[=](" in ln]
     assert len(lams) == 3
+    # one plain pointer (or template-typed parameter) next to restrict ones cannot
+    # alias them either: C's restrict already rules every such pair out
+    assert all("kernel_args_restrict" in ln for ln in lams)
+
+
+def test_kernel_args_restrict_needs_at_most_one_plain_pointer():
+    # exllamav2 gemm shape: restrict inputs plus one plain 'const half* r_weights'
+    t = T("__global__ void a(const int * __restrict__ w, const float * __restrict__ s, float * __restrict__ c,\n"
+          "                  const float *r, int n) { c[n] = w[n] * s[n] + (r ? r[n] : 0.f); }\n"
+          "__global__ void b(const float * __restrict__ x, float *y, float *z, int n) { y[n] = x[n]; z[n] = y[n]; }\n"
+          "__global__ void c(float *x, float *y, int n) { y[n] = x[n]; }\n"
+          "template <typename T> __global__ void d(T x, T y, float * __restrict__ o) { o[0] = x[0] + y[0]; }\n"
+          "void h(int *w, float *s, float *x, float *y) { a<<<1, 32>>>(w, s, x, nullptr, 1);\n"
+          "  b<<<1, 32>>>(x, y, y, 1); c<<<1, 32>>>(x, y, 1); d<<<1, 32>>>(x, y, s); }\n")
+    lams = [ln for ln in t.text.splitlines() if "[=](" in ln]
+    assert len(lams) == 4
     assert "kernel_args_restrict" in lams[0]
-    assert "kernel_args_restrict" not in lams[1] and "kernel_args_restrict" not in lams[2]
+    # two plain pointers (b, c) or two template-typed parameters (d) may alias each other
+    assert not any("kernel_args_restrict" in ln for ln in lams[1:])
 
 
 def test_higher_order_device_helper_is_always_inline():
