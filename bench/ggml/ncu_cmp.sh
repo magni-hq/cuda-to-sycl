@@ -10,7 +10,7 @@ here=$(pwd)
 for v in sycl cuda; do
   if [ $v = cuda ]; then mkdir -p ../bec && cp /vol/backends/cuda/libggml-cuda.so ../bec/ && cd ../bec; fi
   echo "=== $v"
-  $NCU --clock-control none --metrics $M --kernel-name "regex:$RE" --launch-skip 120 --launch-count 16 --csv \
+  $NCU --clock-control none --metrics $M --kernel-name "regex:$RE" --launch-skip ${SKIP:-120} --launch-count ${COUNT:-16} --csv \
       ../bin/llama-bench -m "$MODEL" -ngl 99 -p 0 -n 8 -r 1 2>/dev/null > ncu_$v.csv
   python3 - ncu_$v.csv <<'EOF'
 import csv, sys, collections

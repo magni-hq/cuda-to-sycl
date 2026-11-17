@@ -197,14 +197,17 @@ inline sycl::queue &legacy(sycl::queue &dq) {
 inline sycl::queue &stream(sycl::queue *s) {
   if (!s) return legacy(default_queue());
   auto &dq = default_queue();
-  if (s != &dq && !dq.ext_oneapi_empty()) {
-    bool blocking;
-    {
-      std::lock_guard<std::mutex> g(detail::state::get().mu);
-      blocking = detail::is_blocking(s);
-    }
-    if (blocking && s->get_device() == dq.get_device()) s->ext_oneapi_submit_barrier({dq.ext_oneapi_submit_barrier()});
+  if (s == &dq) return *s;
+  bool blocking;
+  {
+    std::lock_guard<std::mutex> g(detail::state::get().mu);
+    blocking = detail::is_blocking(s);
   }
+  // ext_oneapi_empty() is a driver query (every native stream of the queue):
+  // only blocking streams need it, so a launch on a cudaStreamNonBlocking
+  // stream (ggml's) costs no extra driver calls
+  if (blocking && s->get_device() == dq.get_device() && !dq.ext_oneapi_empty())
+    s->ext_oneapi_submit_barrier({dq.ext_oneapi_submit_barrier()});
   return *s;
 }
 
