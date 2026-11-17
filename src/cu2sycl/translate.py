@@ -14,6 +14,8 @@ from .macros import DEFINE, defined_names, expand_project
 from .parse import Function, GlobalVar, Launch, SharedDecl, TYPE_KEYWORDS, Unit, parse
 from .source import Rewriter, SourceFile
 from .launch_ex import lower_launch_ex
+from .launch_pp import expand_launch_conditionals
+from .shared_globals import lift_shared_globals
 from .wrappers import inline_launch_wrappers
 from .typeinfer import MATH_D, MATH_F, VEC_RE, Ty, TypeEnv, _norm_base, float_literal
 from .nvmath_table import NVMATH as _NVMATH  # noqa: E402
@@ -2813,7 +2815,7 @@ def _translate_group(sources: dict[str, str], opts: Options, diags: Diagnostics,
             unlexable[path] = text
             del sources[path]
             diags.items.append(Diag("warning", "NOT-CXX", str(path), 0, f"not translated: {e}"))
-    sources = normalize_launch_chevrons(sources)
+    sources = lift_shared_globals(expand_launch_conditionals(normalize_launch_chevrons(sources)))
     sources = lower_launch_ex(sources, diags)
     sources = inline_launch_wrappers(sources, diags)
     sources, expanded = expand_project(sources)

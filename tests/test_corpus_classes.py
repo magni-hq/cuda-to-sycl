@@ -446,3 +446,53 @@ def test_bc_api_calls_in_capture_less_lambdas_and_aliases_in_macro_bodies():
     assert "!= 0) printf" in code and "gpuSuccess" not in code.split("#define CHECK")[1]
     assert "cu2sycl::malloc_device(&p, n, cu2sycl::default_queue())" in code
     assert "cudaErrorAssert" not in T("int f(int e) { return e == cudaErrorAssert; }\n").text
+
+
+# ---- build-coverage batch 2 ----
+
+def test_bc2_conditionals_inside_launch_arguments():
+    t = T("__global__ void k(int n, int *o\n#ifdef DYN\n, int *w\n#endif\n) { o[0] = n; }\n"
+          "void h(int n, int *o, int *w, int sm) {\n  k<<<1, 32\n#ifdef DYN\n      , sm\n#endif\n"
+          "      >>>(n, o\n#ifdef DYN\n      , w\n#endif\n      );\n}\n")
+    code = code_only(t.text)
+    assert "LAUNCH-PP" not in t.text
+    dyn, plain = code.split("void h(")[1].split("#else")
+    assert "k(n, o, w);" in dyn and "k(n, o);" in plain
+
+
+def test_bc2_namespace_scope_shared_variables():
+    t = T("__shared__ unsigned counts[32];\nextern __shared__ float buf[];\n"
+          "__device__ void put(float v) { buf[threadIdx.x] = v; }\n"
+          "__global__ void k(unsigned *o) { counts[threadIdx.x] = 1; put(2.0f); __syncthreads(); o[0] = counts[0] + buf[1]; }\n"
+          "__global__ void k2(float *o, float *buf) { o[0] = buf[0]; }\n"
+          "void h(unsigned *o, float *p) { k<<<1, 32, 128>>>(o); k2<<<1, 1>>>(p, p); }\n")
+    code = code_only(t.text)
+    assert "__shared__" not in code
+    assert "group_local_memory_for_overwrite<unsigned[32]>" in code      # the one user's own block memory
+    assert "void k2(float *o, float *buf)" in code                        # a parameter shadows it: untouched
+
+
+def test_bc2_headers_included_by_relative_path_outside_the_root(tmp_path):
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
+    app, shared, out = tmp_path / "prog", tmp_path / "include", tmp_path / "out"
+    (app / "sub").mkdir(parents=True)
+    shared.mkdir()
+    (shared / "util.cuh").write_text('#pragma once\n#include "more.h"\n'
+                                     "__device__ __forceinline__ int lane_id() { return threadIdx.x & 31; }\n")
+    (shared / "more.h").write_text("#pragma once\n__host__ __device__ inline int twice(int x) { return 2 * x; }\n")
+    (app / "main.cu").write_text('#include "../include/util.cuh"\n#include "sub/k.cuh"\n'
+                                 "int main() { int *d; cudaMalloc(&d, 64); k<<<1, 16>>>(d); return 0; }\n")
+    (app / "sub" / "k.cuh").write_text('#include "../../include/util.cuh"\n'
+                                       "__global__ void k(int *o) { o[threadIdx.x] = twice(lane_id()); }\n")
+    root = Path(__file__).resolve().parents[1]
+    r = subprocess.run([sys.executable, "-m", "cu2sycl", str(app), "-o", str(out), "-q"],
+                       env=dict(os.environ, PYTHONPATH=str(root / "src")), capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    ext = out / "_cu2sycl_ext" / "include"
+    assert "lane_id(const sycl::nd_item<1>& item)" in (ext / "util.hpp").read_text()
+    assert "__host__" not in (ext / "more.h").read_text()
+    assert '#include "_cu2sycl_ext/include/util.hpp"' in (out / "main.cpp").read_text()
+    assert '#include "../_cu2sycl_ext/include/util.hpp"' in (out / "sub" / "k.hpp").read_text()
