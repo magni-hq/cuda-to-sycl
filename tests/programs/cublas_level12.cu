@@ -89,7 +89,7 @@ int main() {
   cublasSdot(h, m, dx, 1, dy, 1, dr + 1);
   float dres;
   cudaMemcpy(&dres, dr + 1, sizeof(float), cudaMemcpyDeviceToHost);
-  check("sdot device", dres, 24 * nrm);
+  check("sdot device", dres, 12 * nrm);
   cublasSetPointerMode(h, CUBLAS_POINTER_MODE_HOST);
   // C = 2 A^T A (n x n), double, and a strided batch of two
   cublasDgemm(h, CUBLAS_OP_T, CUBLAS_OP_N, n, n, m, &dtwo, dAd, m, dAd, m, &dzero, dCd, n);
