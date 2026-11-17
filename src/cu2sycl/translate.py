@@ -374,6 +374,15 @@ class FileTranslator:
         f = self.f
         tnames = {tp.name for tp in fn.tparams}
         lb, rb = fn.body
+        # local aliases of dependent types ('using DTypeO = typename KTraits::DTypeO;')
+        for p in range(lb + 1, rb):
+            if f.t(p) == "using" and f.is_ident(p + 1) and f.t(p + 2) == "=":
+                q = p + 3
+                while q < rb and f.t(q) != ";":
+                    if f.t(q) in tnames:
+                        tnames.add(f.t(p + 1))
+                        break
+                    q += 1
         for p in range(lb + 1, rb):
             if f.t(p) != "::" or f.t(p - 1) != ">" or not f.is_ident(p + 1) or f.t(p + 2) != "<":
                 continue
@@ -406,29 +415,60 @@ class FileTranslator:
             if f.t(end - 1) in (">", ">>") and f.t(end) == "(":
                 self.rw.insert_before(p + 1, "template ")
 
+    def _builtin_defaults(self, name: str) -> tuple[int, list[str]] | None:
+        """Functions with a default argument that reads an index builtin
+        ('const uint32_t tx = threadIdx.x'): (index of the last such parameter,
+        default texts by parameter index, '' where none), else None."""
+        cache = self.proj.__dict__.setdefault("_builtin_defaults", {})
+        if name not in cache:
+            res = None
+            for d in self.proj.funcs.get(name, []):
+                f = d.file
+                texts, last = [], -1
+                for i, (a, b) in enumerate(d.param_ranges()):
+                    eq = next((x for x in range(a, b) if f.t(x) == "=" and not f.in_brackets(x, a, b)), None)
+                    texts.append("" if eq is None else f.text_of(eq + 1, b).strip())
+                    if eq is not None and any(f.t(x) in INDEX_BUILTINS and f.t(x - 1) not in (".", "->", "::")
+                                              for x in range(eq + 1, b)):
+                        last = i
+                if last >= 0:
+                    res = (last, texts)
+                    break
+            cache[name] = res
+        return cache[name]
+
     def _builtin_default_args(self, fn: Function) -> None:
         """'const uint32_t tx = threadIdx.x' in a device function's parameter
-        list: a default argument cannot name the function's nd_item parameter,
-        so it reads the calling work-item's index through the free-function
-        query (evaluated at the call site, in the caller's work-item, like the
-        CUDA builtin)."""
+        list: a default argument cannot name the function's nd_item parameter
+        (and the item may be a linearised warp_item), so the defaults up to the
+        last such parameter are removed and every call that omits them passes
+        the expressions, evaluated with the caller's item -- the CUDA meaning,
+        since a default argument is evaluated at the call site."""
+        bd = self._builtin_defaults(fn.name)
+        if bd is None:
+            return
         f = self.f
-        d = self.proj.dims.get(fn.name, 3)
-        ctx = None
-        for a, b in fn.param_ranges():
+        for i, (a, b) in enumerate(fn.param_ranges()):
+            if i > bd[0]:
+                break
             eq = next((x for x in range(a, b) if f.t(x) == "=" and not f.in_brackets(x, a, b)), None)
-            if eq is None:
-                continue
-            for p in range(eq + 1, b):
-                s = f.t(p)
-                if s in INDEX_BUILTINS and f.t(p - 1) not in (".", "->", "::"):
-                    if ctx is None:
-                        ctx = Ctx(fn, device=True, dims=d,
-                                  item=f"sycl::ext::oneapi::this_work_item::get_nd_item<{d}>()")
-                    if f.t(p + 1) == "." and f.t(p + 2) in COMPONENT:
-                        self.rw.replace(p, p + 3, self._index(ctx, s, f.t(p + 2)))
-                    elif f.t(p + 1) != ".":
-                        self.rw.replace(p, p + 1, self._index3(ctx, s))
+            if eq is not None:
+                self.rw.replace(eq, b, "")
+                self._drop_gaps.add(eq - 1)
+
+    def _omitted_builtin_defaults(self, ctx: Ctx, name: str, nargs: int) -> str:
+        """', <defaults>' for the builtin-reading defaults a call omits."""
+        bd = self._builtin_defaults(name)
+        if bd is None or nargs > bd[0]:
+            return ""
+        out = []
+        for t in bd[1][nargs:bd[0] + 1]:
+            t = re.sub(r"\b(threadIdx|blockIdx|blockDim|gridDim)\s*\.\s*([xyz])\b",
+                       lambda m: self._index(ctx, m.group(1), m.group(2)), t)
+            t = re.sub(r"(?<![\w.>:])\b(threadIdx|blockIdx|blockDim|gridDim)\b(?!\s*\.)",
+                       lambda m: self._index3(ctx, m.group(1)), t)
+            out.append(t)
+        return "".join(", " + t for t in out)
 
     def _fnptr_decls(self) -> None:
         """Function-pointer declarators in this file whose pointees take
@@ -842,10 +882,13 @@ class FileTranslator:
                 lp, rp, args = cp
                 extra = ", ".join(self._imp_arg(ctx.fn, i) for i in proj.implicit_of(s))
                 k = self._first_default(s)
+                omitted = self._omitted_builtin_defaults(ctx, s, len(args))
                 if k is not None and k < len(args):
                     rw.insert_before(args[k][0], extra + ", ")
+                    if omitted:
+                        rw.insert_before(rp, omitted)
                 else:
-                    rw.insert_before(rp, (", " if args else "") + extra)
+                    rw.insert_before(rp, (", " if args else "") + extra + omitted)
             return p + 1
         if proj.is_cub_block(f, p):
             self._cub_ctor(ctx, p)
@@ -985,10 +1028,13 @@ class FileTranslator:
             if callee_imps and ctx.fn is not None:
                 extra = ", ".join(self._imp_arg(ctx.fn, i) for i in callee_imps)
                 k = self._first_default(s)
+                omitted = self._omitted_builtin_defaults(ctx, s, len(args))
                 if k is not None and k < len(args):
                     rw.insert_before(args[k][0], extra + ", ")
+                    if omitted:
+                        rw.insert_before(rp, omitted)
                 else:
-                    rw.insert_before(rp, (", " if args else "") + extra)
+                    rw.insert_before(rp, (", " if args else "") + extra + omitted)
             return lp
         if s in PDL_DEVICE_NOOPS and not args and f.t(p - 1) not in (".", "->", "::"):
             # programmatic dependent launch: kernels on a SYCL in-order queue

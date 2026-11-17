@@ -38,15 +38,16 @@ def test_ldg_in_macro_body_is_translated():
     assert "#define LDG(arg) cu2sycl::ldg(arg)" in code
 
 
-def test_index_builtin_in_default_argument_uses_free_query():
+def test_index_builtin_default_argument_is_passed_by_the_caller():
     src = ("template <int V> __device__ __forceinline__ void put(float* s, const unsigned tx = threadIdx.x,\n"
-           "    const unsigned ty = threadIdx.y) { s[ty * V + tx] = 1.f; __syncthreads(); }\n"
-           "__global__ void k(float* s) { put<4>(s); }\n"
+           "    const unsigned ty = threadIdx.y, int c = 3) { s[ty * V + tx] = c; __syncthreads(); }\n"
+           "__global__ void k(float* s) { put<4>(s); put<4>(s, 1); }\n"
            "void run(float* s) { k<<<dim3(1), dim3(4, 4)>>>(s); }\n")
     code = code_only(T(src).text)
-    assert "const unsigned tx = unsigned(sycl::ext::oneapi::this_work_item::get_nd_item<2>().get_local_id(1))" in code
+    assert "const unsigned tx,\n" in code and "const unsigned ty, int c = 3)" in code
+    assert "put<4>(s, item, unsigned(item.get_local_id(1)), unsigned(item.get_local_id(0)));" in code
+    assert "put<4>(s, item, 1, unsigned(item.get_local_id(0)));" in code
     assert "threadIdx" not in code
-    assert "put<4>(s, item);" in code
 
 
 def test_dependent_member_template_call_gets_template_keyword():
@@ -90,8 +91,9 @@ def test_bare_index_builtin_as_dim3_value():
            "void run(int* p) { k<<<dim3(2, 2), dim3(4, 4)>>>(p); }\n")
     code = code_only(T(src).text)
     assert "const dim3& t = dim3(unsigned(item.get_local_id(1)), unsigned(item.get_local_id(0)), 0u);" in code
-    assert "get_nd_item<2>().get_local_id(1)" in code
-    assert "h(p, item);" in code and "threadIdx" not in code
+    assert "void h(int* p, const sycl::nd_item<2>& item, const dim3 tid)" in code
+    assert "h(p, item, dim3(unsigned(item.get_local_id(1)), unsigned(item.get_local_id(0)), 0u));" in code
+    assert "threadIdx" not in code
 
 
 def test_qualifier_macro_makes_device_code():
