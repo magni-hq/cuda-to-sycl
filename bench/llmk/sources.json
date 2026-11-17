@@ -47,6 +47,12 @@
   "date": "2026-11-16",
   "license": "Apache-2.0"
  },
+ "cccl": {
+  "url": "https://github.com/NVIDIA/cccl (FlashInfer's 3rdparty/cccl submodule pin)",
+  "commit": "16bd510c9b712e82b0ab6cbb630d8e29ba1f7116",
+  "date": "2026-08-13",
+  "license": "Apache-2.0 WITH LLVM-exception"
+ },
  "llm-awq": {
   "url": "https://github.com/mit-han-lab/llm-awq",
   "commit": "d6e797a42b9ef7778de8ee2352116e0f48a78d61",

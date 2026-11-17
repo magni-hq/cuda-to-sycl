@@ -125,19 +125,10 @@ def _configure(text: str, defs: dict) -> str:
     return re.sub(r"^#cmakedefine\s+(\w+).*$", rep, text, flags=re.M)
 
 
-def stage_one(k: dict, srcs: dict) -> Path:
-    n = k["name"]
-    cdir = STAGE / f"{n}-cuda"
-    if cdir.exists():
-        shutil.rmtree(cdir)
-    cdir.mkdir(parents=True)
-    for p in k["dir"].rglob("*"):  # driver + driver-side shims (subdirectories kept)
-        if p.is_file() and p.name != "kernel.json":
-            (cdir / p.relative_to(k["dir"])).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(p, cdir / p.relative_to(k["dir"]))
-    shutil.copytree(HERE / "common", cdir / "common")
+def _copy_sources(sources: list[dict], cdir: Path, srcs: dict) -> list[dict]:
+    """Copy upstream files from the pinned clones into cdir; their provenance."""
     prov = []
-    for s in k.get("sources", []):
+    for s in sources:
         repo = srcs[s["repo"]]
         clone = SRC / s["repo"]
         head = subprocess.run(["git", "-C", str(clone), "rev-parse", "HEAD"], capture_output=True,
@@ -167,8 +158,39 @@ def stage_one(k: dict, srcs: dict) -> Path:
             else:
                 dest.write_bytes(orig)
             prov.append(ent)
+    return prov
+
+
+def stage_one(k: dict, srcs: dict) -> Path:
+    n = k["name"]
+    cdir = STAGE / f"{n}-cuda"
+    if cdir.exists():
+        shutil.rmtree(cdir)
+    cdir.mkdir(parents=True)
+    for p in k["dir"].rglob("*"):  # driver + driver-side shims (subdirectories kept)
+        if p.is_file() and p.name != "kernel.json":
+            (cdir / p.relative_to(k["dir"])).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(p, cdir / p.relative_to(k["dir"]))
+    shutil.copytree(HERE / "common", cdir / "common")
+    prov = _copy_sources(k.get("sources", []), cdir, srcs)
     (cdir / "PROVENANCE.json").write_text(json.dumps(prov, indent=1) + "\n")
     return cdir
+
+
+def stage_toolchain(k: dict, cdir: Path, srcs: dict) -> None:
+    """CUDA-toolchain headers the upstream project builds against instead of
+    the CUDA toolkit's own copy (FlashInfer compiles with the CCCL it pins as a
+    submodule).  They belong to the nvcc toolchain, not to the kernel, so they
+    are staged into the CUDA build only, after translation, and put on its
+    include path ahead of the toolkit with "nvcc_includes"."""
+    if not k.get("toolchain_sources"):
+        return
+    prov = _copy_sources(k["toolchain_sources"], cdir, srcs)
+    summary: dict[tuple, int] = {}
+    for e in prov:
+        summary[(e["repo"], e["commit"])] = summary.get((e["repo"], e["commit"]), 0) + 1
+    (cdir / "PROVENANCE.toolchain.json").write_text(json.dumps(
+        [{"repo": r, "commit": c, "files": n} for (r, c), n in summary.items()], indent=1) + "\n")
 
 
 def translate_one(k: dict, cdir: Path) -> dict:
@@ -193,12 +215,13 @@ def translate_one(k: dict, cdir: Path) -> dict:
 def build_commands(k: dict) -> dict[str, str]:
     n = k["name"]
     inc = " ".join(f"-I{x}" for x in k.get("includes", []))
+    nvinc = " ".join(f"-I{x}" for x in k.get("nvcc_includes", []))
     defs = " ".join(k.get("defines", []))
     ldf = " ".join(k.get("ldflags", []))
     nv = " ".join(k.get("nvcc_flags", []))
     sy = " ".join(k.get("sycl_flags", []))
     return {
-        "cuda": f"cd {n}-cuda && nvcc -O3 -std=c++17 -w -arch=sm_$CU2SYCL_SM -lineinfo {nv} {inc} {defs} main.cu -o main {ldf}",
+        "cuda": f"cd {n}-cuda && nvcc -O3 -std=c++17 -w -arch=sm_$CU2SYCL_SM -lineinfo {nv} {nvinc} {inc} {defs} main.cu -o main {ldf}",
         "cu2sycl": f"cd {n}-cu2sycl && $CU2SYCL_SYCLCXX $SYCL_CUDA_FLAGS -O3 -std=c++17 -w -Iinclude {sy} {inc} {defs} "
                    f"main.cpp -o main {ldf}",
     }
@@ -227,6 +250,7 @@ def cmd_stage(a) -> None:
             continue
         cdir = stage_one(k, srcs)
         t = translate_one(k, cdir)
+        stage_toolchain(k, cdir, srcs)
         log[k["name"]] = t
         print(f"{k['name']}: translate rc={t['rc']}" + ("" if t["rc"] == 0 else "\n" + t["log"]))
     (STAGE / "translate.json").write_text(json.dumps(log, indent=1))

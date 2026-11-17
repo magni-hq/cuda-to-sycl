@@ -10,6 +10,10 @@
    "include/flashinfer/mma.cuh", "include/flashinfer/page.cuh", "include/flashinfer/permuted_smem.cuh",
    "include/flashinfer/pos_enc.cuh", "include/flashinfer/utils.cuh", "include/flashinfer/vec_dtypes.cuh"]}
  ],
+ "toolchain_sources": [
+  {"repo": "cccl", "glob": ["libcudacxx/include/**/*", "cub/cub/**/*", "thrust/thrust/**/*"], "dest_dir": "_cccl"}
+ ],
+ "nvcc_includes": ["_cccl/libcudacxx/include", "_cccl/cub", "_cccl/thrust"],
  "includes": [".", "flashinfer/include"],
  "nvcc_flags": ["--expt-relaxed-constexpr", "--expt-extended-lambda"]
 }

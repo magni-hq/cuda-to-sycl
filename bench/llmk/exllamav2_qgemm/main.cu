@@ -18,7 +18,7 @@
 // max_m = GPTQ_BLOCK_M_SIZE_MAX = 4 without r_weights (comp_units/unit_gptq_1.cu:10),
 // with clear = true as q_mlp.cu / q_attn.cu call it.
 #include "common/llmk.cuh"
-#include "exllamav2/exllamav2_ext/cuda/q_gemm_kernel_gptq.cuh"
+#include "exllamav2/exllamav2/exllamav2_ext/cuda/q_gemm_kernel_gptq.cuh"
 
 #define DIVIDE(x, size) (((x) + (size) - 1) / (size))  // util.cuh:10
 
