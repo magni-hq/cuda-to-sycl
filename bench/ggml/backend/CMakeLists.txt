@@ -106,7 +106,8 @@ list(APPEND SYCL_FLAGS -fsycl-id-queries-range=size_t)
 # a*b+c across statements, --ftz=true flushes float denormals (device code only)
 option(CU2SYCL_FAST_MATH "match nvcc -use_fast_math codegen" ON)
 if (CU2SYCL_FAST_MATH)
-    list(APPEND SYCL_FLAGS -Xarch_device -ffp-contract=fast -Xarch_device -fdenormal-fp-math-f32=preserve-sign)
+    list(APPEND SYCL_FLAGS "SHELL:-Xsycl-target-frontend -ffp-contract=fast"
+                           "SHELL:-Xsycl-target-frontend -fgpu-flush-denormals-to-zero")
 endif()
 
 add_library(ggml-base SHARED IMPORTED)

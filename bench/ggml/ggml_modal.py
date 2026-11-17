@@ -778,7 +778,7 @@ def diag_cmd(cmd: str, variant: str = "cu2sycl", env: str = ""):
 
 
 @app.function(gpu=GPU, cpu=8.0, memory=16384, timeout=1800)
-def gpu_programs_run(src_tgz: bytes, names: list[str]) -> dict:
+def gpu_programs_run(src_tgz: bytes, names: list[str], flags: str = "") -> dict:
     import subprocess
     import tempfile
     from concurrent.futures import ThreadPoolExecutor
@@ -787,7 +787,7 @@ def gpu_programs_run(src_tgz: bytes, names: list[str]) -> dict:
     _untar(src_tgz, work)
 
     def build(n):
-        r = subprocess.run(["bash", "-c", f"clang++ {SYCL_CUDA} -O2 -std=c++17 -I{n}/include -o {n}.bin "
+        r = subprocess.run(["bash", "-c", f"clang++ {SYCL_CUDA} {flags} -O2 -std=c++17 -I{n}/include -o {n}.bin "
                                           f"{n}/{n}.cpp"], cwd=work, capture_output=True, timeout=1200)
         return n, r.returncode, (r.stdout + r.stderr).decode(errors="replace")[-3000:]
 
@@ -805,7 +805,9 @@ def gpu_programs_run(src_tgz: bytes, names: list[str]) -> dict:
         sass = subprocess.run("for f in *.bin; do cuobjdump -sass $f; done", shell=True, cwd=img,
                               capture_output=True, text=True).stdout
         res[n] = {"build_rc": 0, "rc": r.returncode, "out": (r.stdout + r.stderr).decode(errors="replace")[-2000:],
-                  "ldg": sass.count("LDG.E"), "ldg_constant": sass.count("CONSTANT")}
+                  "ldg": sass.count("LDG.E"), "ldg_constant": sass.count("CONSTANT"),
+                  "mufu": sass.count("MUFU"), "ftz": sass.count(".FTZ"), "ffma": sass.count("FFMA"),
+                  "sass_lines": sass.count("/*0")}
     return res
 
 
@@ -832,14 +834,15 @@ def gpu_programs(names: str = "fp16_half2_ops,fp16_basic,warp_grid3d_block1d,war
 
 
 @app.local_entrypoint()
-def gpu_sycl(dirs: str):
+def gpu_sycl(dirs: str, flags: str = ""):
     """Build and run already-translated programs: each dir holds <name>.cpp
     (plus include/), e.g. hand-edited A/B variants of a translation."""
     items = [(pathlib.Path(d), pathlib.Path(d).name) for d in dirs.split(",")]
-    res = gpu_programs_run.remote(_tar(items), [n for _, n in items])
+    res = gpu_programs_run.remote(_tar(items), [n for _, n in items], flags)
     for n, r in res.items():
         print(f"{n:24s} build_rc={r['build_rc']} rc={r.get('rc')} LDG={r.get('ldg')} "
-              f"LDG.CONSTANT={r.get('ldg_constant')}  {r.get('out', '').strip()[-200:]}")
+              f"LDG.CONSTANT={r.get('ldg_constant')} MUFU={r.get('mufu')} FTZ={r.get('ftz')} "
+              f"FFMA={r.get('ffma')} SASS={r.get('sass_lines')}  {r.get('out', '').strip()[-200:]}")
         if r["build_rc"]:
             print(r["log"])
 
