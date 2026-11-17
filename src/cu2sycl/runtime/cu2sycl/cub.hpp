@@ -8,15 +8,19 @@
 //       InclusiveSum / ExclusiveSum / InclusiveScan / ExclusiveScan, scalar and
 //       per-thread-array (ITEMS_PER_THREAD) forms, with optional block aggregate
 //   cub::BlockReduce<T, BLOCK_DIM_X, ...>   Sum / Reduce (optionally num_valid)
+//   cub::WarpReduce<T, LOGICAL_WARP_THREADS>   Sum / Reduce (optionally valid_items)
 //   cub::BlockLoad<T, BLOCK_DIM_X, ITEMS, ALG> / cub::BlockStore<...>
 //       all algorithms; *_TRANSPOSE variants stage through TempStorage so the
 //       global accesses stay coalesced, the others access memory directly.
 //   CUB's collectives need the work-group: the cu2sycl translator passes the
 //   kernel's item as an extra trailing constructor argument
 //   (`BlockScanT(temp_storage)` -> `BlockScanT(temp_storage, item)`).
-//   Arithmetic types with sum/max/min use SYCL group algorithms; other types
-//   (sycl::half, bfloat16, user structs) or other operators use TempStorage.
-//   As in CUB, a __syncthreads() is needed before TempStorage is reused.
+//   With TempStorage, scans and reductions are CUB's warp-based algorithms
+//   (sub-group scan / reduce + one shared-memory pass) for any type and
+//   associative operator, including BlockScan's block prefix callback.
+//   Without TempStorage only arithmetic sum/max/min are supported (SYCL group
+//   algorithms).  As in CUB, a __syncthreads() is needed before TempStorage is
+//   reused.  cub::KeyValuePair, cub::ArgMax and cub::ArgMin are provided.
 //
 // Device-wide (host API, CUB's two-phase temp-storage protocol: a call with
 // d_temp_storage == nullptr only sets temp_storage_bytes):
@@ -33,7 +37,7 @@
 //   sorts use one work-group per segment.  sum reductions/scans of half/bf16
 //   accumulate in float.
 //
-// Not provided: DeviceTopK / DeviceSelect / DeviceHistogram, Warp*, BlockRadixSort,
+// Not provided: DeviceTopK / DeviceSelect / DeviceHistogram, WarpScan, BlockRadixSort,
 // BlockExchange, cuda::execution environments.  The CCCL version macros below
 // report CCCL 2.8, so ggml takes its pointer-offset path (no strided_iterator)
 // and does not use DeviceTopK.
@@ -71,6 +75,33 @@ struct Sum { template <class T> T operator()(const T &a, const T &b) const { ret
 struct Max { template <class T> T operator()(const T &a, const T &b) const { return a < b ? b : a; } };
 struct Min { template <class T> T operator()(const T &a, const T &b) const { return b < a ? b : a; } };
 struct NullType {};
+
+/// Key-value pair (CUB: thread/thread_operators.cuh, util_type.cuh)
+template <class K, class V>
+struct KeyValuePair {
+  using Key = K;
+  using Value = V;
+  Key key;
+  Value value;
+  KeyValuePair() {}
+  KeyValuePair(const Key &k, const Value &v) : key(k), value(v) {}
+  bool operator!=(const KeyValuePair &b) const { return (value != b.value) || (key != b.key); }
+};
+/// Largest value; on ties the smaller key (CUB's ArgMax / ArgMin)
+struct ArgMax {
+  template <class T, class OffsetT>
+  KeyValuePair<OffsetT, T> operator()(const KeyValuePair<OffsetT, T> &a, const KeyValuePair<OffsetT, T> &b) const {
+    if ((b.value > a.value) || ((a.value == b.value) && (b.key < a.key))) return b;
+    return a;
+  }
+};
+struct ArgMin {
+  template <class T, class OffsetT>
+  KeyValuePair<OffsetT, T> operator()(const KeyValuePair<OffsetT, T> &a, const KeyValuePair<OffsetT, T> &b) const {
+    if ((b.value < a.value) || ((a.value == b.value) && (b.key < a.key))) return b;
+    return a;
+  }
+};
 
 namespace detail {
 
@@ -177,19 +208,71 @@ struct group_ref {
   }
 };
 
+// Warp (sub-group) building blocks of CUB's warp-based block algorithms.
+// Sub-groups partition the work-group's linear ids in order, so sub-group w,
+// lane l is thread w * max_local_range + l, as warps are in CUDA.
+//
+// Upper bound on warps per block for TempStorage sizing: NVPTX sub-groups are
+// 32 wide; smaller sub-groups (other backends) are covered down to 4 lanes.
+#ifndef CU2SYCL_CUB_MIN_WARP
+#define CU2SYCL_CUB_MIN_WARP 4
+#endif
+constexpr int max_warps(int threads) { return (threads + CU2SYCL_CUB_MIN_WARP - 1) / CU2SYCL_CUB_MIN_WARP; }
+
+/// Inclusive scan within the sub-group, any associative op and any trivially
+/// copyable T (Kogge-Stone over shuffles; SYCL's sub-group scan for arithmetic
+/// sum / max / min).
+template <class T, class Op, class SG>
+CU2SYCL_CUB_INLINE T warp_inclusive(const SG &sg, T v, Op op) {
+  if constexpr (group_native<Op, T>) {
+    return sycl::inclusive_scan_over_group(sg, v, sycl_op<T, kind_of_t<Op, T>()>());
+  } else {
+    const unsigned lane = (unsigned)sg.get_local_linear_id();
+    const unsigned n = (unsigned)sg.get_local_linear_range();
+#pragma unroll
+    for (unsigned off = 1; off < 32; off <<= 1) {
+      if (off < n) {
+        const T o = sycl::shift_group_right(sg, v, off);
+        if (lane >= off) v = op(o, v);
+      }
+    }
+    for (unsigned off = 32; off < n; off <<= 1) {  // sub-groups wider than 32
+      const T o = sycl::shift_group_right(sg, v, off);
+      if (lane >= off) v = op(o, v);
+    }
+    return v;
+  }
+}
+
 }  // namespace detail
 
 // ---------------------------------------------------------------------------
-// BlockScan
+// BlockScan.  With TempStorage, every ALGORITHM runs CUB's
+// BLOCK_SCAN_WARP_SCANS: a sub-group scan, one aggregate per warp in
+// TempStorage, one barrier, then each thread folds the aggregates of the warps
+// before its own.  A block prefix callback is called, as in CUB, by every lane
+// of warp 0 with the block aggregate; lane 0's return value is the prefix of
+// the whole block, published through TempStorage with a second barrier.
+// Without TempStorage (`BlockScan(item)`), arithmetic sum / max / min use the
+// SYCL work-group scans; other types and operators need TempStorage.
 // ---------------------------------------------------------------------------
 enum BlockScanAlgorithm { BLOCK_SCAN_RAKING, BLOCK_SCAN_RAKING_MEMOIZE, BLOCK_SCAN_WARP_SCANS };
+
+namespace detail {
+struct no_prefix_callback {};
+}  // namespace detail
 
 template <class T, int BLOCK_DIM_X, BlockScanAlgorithm ALGORITHM = BLOCK_SCAN_RAKING, int BLOCK_DIM_Y = 1,
           int BLOCK_DIM_Z = 1, int LEGACY_PTX_ARCH = 0>
 class BlockScan {
+  using NoCb = detail::no_prefix_callback;
+
  public:
   static constexpr int BLOCK_THREADS = BLOCK_DIM_X * BLOCK_DIM_Y * BLOCK_DIM_Z;
-  struct TempStorage { T buf[2][BLOCK_THREADS]; };
+  struct TempStorage {
+    T warp_aggregates[detail::max_warps(BLOCK_THREADS)];
+    T block_prefix;
+  };
 
   template <class Item>
   BlockScan(TempStorage &ts, const Item &it) : ts_(&ts), g_(it) {}
@@ -197,87 +280,122 @@ class BlockScan {
   explicit BlockScan(const Item &it) : ts_(nullptr), g_(it) {}
 
   // -- scalar forms --------------------------------------------------------
-  void InclusiveSum(T in, T &out) { T agg; scan<true>(in, out, Sum(), nullptr, agg); }
-  void InclusiveSum(T in, T &out, T &aggregate) { scan<true>(in, out, Sum(), nullptr, aggregate); }
-  void ExclusiveSum(T in, T &out) { T z(0), agg; scan<false>(in, out, Sum(), &z, agg); }
-  void ExclusiveSum(T in, T &out, T &aggregate) { T z(0); scan<false>(in, out, Sum(), &z, aggregate); }
-  template <class Op> void InclusiveScan(T in, T &out, Op op) { T agg; scan<true>(in, out, op, nullptr, agg); }
-  template <class Op> void InclusiveScan(T in, T &out, Op op, T &aggregate) { scan<true>(in, out, op, nullptr, aggregate); }
-  template <class Op> void ExclusiveScan(T in, T &out, T init, Op op) { T agg; scan<false>(in, out, op, &init, agg); }
-  template <class Op> void ExclusiveScan(T in, T &out, T init, Op op, T &aggregate) { scan<false>(in, out, op, &init, aggregate); }
+  void InclusiveSum(T in, T &out) { T agg; scan<true>(in, out, Sum(), nullptr, agg, (NoCb *)nullptr); }
+  void InclusiveSum(T in, T &out, T &aggregate) { scan<true>(in, out, Sum(), nullptr, aggregate, (NoCb *)nullptr); }
+  template <class Cb> void InclusiveSum(T in, T &out, Cb &cb) { T agg; scan<true>(in, out, Sum(), nullptr, agg, &cb); }
+  void ExclusiveSum(T in, T &out) { T z(0), agg; scan<false>(in, out, Sum(), &z, agg, (NoCb *)nullptr); }
+  void ExclusiveSum(T in, T &out, T &aggregate) { T z(0); scan<false>(in, out, Sum(), &z, aggregate, (NoCb *)nullptr); }
+  template <class Cb> void ExclusiveSum(T in, T &out, Cb &cb) { T agg; scan<false>(in, out, Sum(), nullptr, agg, &cb); }
+  template <class Op> void InclusiveScan(T in, T &out, Op op) { T agg; scan<true>(in, out, op, nullptr, agg, (NoCb *)nullptr); }
+  template <class Op> void InclusiveScan(T in, T &out, Op op, T &aggregate) { scan<true>(in, out, op, nullptr, aggregate, (NoCb *)nullptr); }
+  template <class Op, class Cb> void InclusiveScan(T in, T &out, Op op, Cb &cb) { T agg; scan<true>(in, out, op, nullptr, agg, &cb); }
+  template <class Op> void ExclusiveScan(T in, T &out, T init, Op op) { T agg; scan<false>(in, out, op, &init, agg, (NoCb *)nullptr); }
+  template <class Op> void ExclusiveScan(T in, T &out, T init, Op op, T &aggregate) { scan<false>(in, out, op, &init, aggregate, (NoCb *)nullptr); }
+  template <class Op, class Cb> void ExclusiveScan(T in, T &out, Op op, Cb &cb) { T agg; scan<false>(in, out, op, nullptr, agg, &cb); }
   /// without an initial value thread 0's output is undefined (left unchanged here)
-  template <class Op> void ExclusiveScan(T in, T &out, Op op) { T agg; scan<false>(in, out, op, nullptr, agg); }
+  template <class Op> void ExclusiveScan(T in, T &out, Op op) { T agg; scan<false>(in, out, op, nullptr, agg, (NoCb *)nullptr); }
 
   // -- per-thread arrays (blocked arrangement) -------------------------------
-  template <int N> void InclusiveSum(const T (&in)[N], T (&out)[N]) { T agg; arr<true>(in, out, Sum(), nullptr, agg); }
-  template <int N> void InclusiveSum(const T (&in)[N], T (&out)[N], T &aggregate) { arr<true>(in, out, Sum(), nullptr, aggregate); }
-  template <int N> void ExclusiveSum(const T (&in)[N], T (&out)[N]) { T z(0), agg; arr<false>(in, out, Sum(), &z, agg); }
-  template <int N> void ExclusiveSum(const T (&in)[N], T (&out)[N], T &aggregate) { T z(0); arr<false>(in, out, Sum(), &z, aggregate); }
-  template <int N, class Op> void InclusiveScan(const T (&in)[N], T (&out)[N], Op op) { T agg; arr<true>(in, out, op, nullptr, agg); }
-  template <int N, class Op> void ExclusiveScan(const T (&in)[N], T (&out)[N], T init, Op op) { T agg; arr<false>(in, out, op, &init, agg); }
+  template <int N> void InclusiveSum(const T (&in)[N], T (&out)[N]) { T agg; arr<true>(in, out, Sum(), nullptr, agg, (NoCb *)nullptr); }
+  template <int N> void InclusiveSum(const T (&in)[N], T (&out)[N], T &aggregate) { arr<true>(in, out, Sum(), nullptr, aggregate, (NoCb *)nullptr); }
+  template <int N, class Cb> void InclusiveSum(const T (&in)[N], T (&out)[N], Cb &cb) { T agg; arr<true>(in, out, Sum(), nullptr, agg, &cb); }
+  template <int N> void ExclusiveSum(const T (&in)[N], T (&out)[N]) { T z(0), agg; arr<false>(in, out, Sum(), &z, agg, (NoCb *)nullptr); }
+  template <int N> void ExclusiveSum(const T (&in)[N], T (&out)[N], T &aggregate) { T z(0); arr<false>(in, out, Sum(), &z, aggregate, (NoCb *)nullptr); }
+  template <int N, class Cb> void ExclusiveSum(const T (&in)[N], T (&out)[N], Cb &cb) { T agg; arr<false>(in, out, Sum(), nullptr, agg, &cb); }
+  template <int N, class Op> void InclusiveScan(const T (&in)[N], T (&out)[N], Op op) { T agg; arr<true>(in, out, op, nullptr, agg, (NoCb *)nullptr); }
+  template <int N, class Op> void InclusiveScan(const T (&in)[N], T (&out)[N], Op op, T &aggregate) { arr<true>(in, out, op, nullptr, aggregate, (NoCb *)nullptr); }
+  template <int N, class Op, class Cb> void InclusiveScan(const T (&in)[N], T (&out)[N], Op op, Cb &cb) { T agg; arr<true>(in, out, op, nullptr, agg, &cb); }
+  template <int N, class Op> void ExclusiveScan(const T (&in)[N], T (&out)[N], T init, Op op) { T agg; arr<false>(in, out, op, &init, agg, (NoCb *)nullptr); }
+  template <int N, class Op> void ExclusiveScan(const T (&in)[N], T (&out)[N], T init, Op op, T &aggregate) { arr<false>(in, out, op, &init, aggregate, (NoCb *)nullptr); }
+  template <int N, class Op, class Cb> void ExclusiveScan(const T (&in)[N], T (&out)[N], Op op, Cb &cb) { T agg; arr<false>(in, out, op, nullptr, agg, &cb); }
 
  private:
   TempStorage *ts_;
   detail::group_ref g_;
 
-  /// Block-wide scan of one value per thread.  `init` (exclusive only) is
-  /// combined in front of every prefix; aggregate excludes it.
-  template <bool INCL, class Op>
-  void scan(T in, T &out, Op op, const T *init, T &aggregate) {
-    constexpr detail::op_kind K = detail::kind_of_t<Op, T>();
-    if constexpr (detail::group_native<Op, T>) {
-      auto sop = detail::sycl_op<T, K>();
-      g_.with_group([&](const auto &g) CU2SYCL_CUB_INLINE {
-        T incl = sycl::inclusive_scan_over_group(g, in, sop);
-        aggregate = sycl::group_broadcast(g, incl, BLOCK_THREADS - 1);
-        if constexpr (INCL) {
-          out = incl;
-        } else {
-          T excl = sycl::exclusive_scan_over_group(g, in, sop);
-          if (init) out = g.get_local_linear_id() == 0 ? *init : detail::apply<T, K>(*init, excl);
-          else if (g.get_local_linear_id() != 0) out = excl;
-        }
-        return 0;
-      });
-    } else {
-      // Hillis-Steele in TempStorage (double-buffered); works for any
-      // associative op and any copyable T
-      const unsigned tid = g_.tid();
-      T(*buf)[BLOCK_THREADS] = ts_->buf;
-      buf[0][tid] = in;
-      g_.barrier();
-      int pin = 0;
-      for (int off = 1; off < BLOCK_THREADS; off *= 2) {
-        T v = buf[pin][tid];
-        if ((int)tid >= off) v = op(buf[pin][tid - off], v);
-        buf[1 - pin][tid] = v;
-        g_.barrier();
-        pin = 1 - pin;
+  /// Block-wide scan of one value per thread.  The leading prefix (exclusive
+  /// `init`, or the callback's return value) is combined in front of every
+  /// result; `aggregate` excludes it.
+  template <bool INCL, class Op, class Cb>
+  void scan(T in, T &out, Op op, const T *init, T &aggregate, Cb *cb) {
+    constexpr bool CB = !std::is_same_v<Cb, NoCb>;
+    if constexpr (!CB && detail::group_native<Op, T>) {
+      if (ts_ == nullptr) {  // no TempStorage: SYCL work-group scans
+        constexpr detail::op_kind K = detail::kind_of_t<Op, T>();
+        auto sop = detail::sycl_op<T, K>();
+        g_.with_group([&](const auto &g) CU2SYCL_CUB_INLINE {
+          T incl = sycl::inclusive_scan_over_group(g, in, sop);
+          aggregate = sycl::group_broadcast(g, incl, BLOCK_THREADS - 1);
+          if constexpr (INCL) {
+            out = incl;
+          } else {
+            T excl = sycl::exclusive_scan_over_group(g, in, sop);
+            if (init) out = g.get_local_linear_id() == 0 ? *init : detail::apply<T, K>(*init, excl);
+            else if (g.get_local_linear_id() != 0) out = excl;
+          }
+          return 0;
+        });
+        return;
       }
-      const T incl = buf[pin][tid];
-      aggregate = buf[pin][BLOCK_THREADS - 1];
-      if constexpr (INCL) {
-        out = incl;
-      } else {
-        if (tid == 0) {
-          if (init) out = *init;
-        } else {
-          const T prev = buf[pin][tid - 1];
-          out = init ? op(*init, prev) : prev;
-        }
-      }
-      g_.barrier();  // TempStorage may be reused after return
     }
+    g_.with_item([&](const auto &it) CU2SYCL_CUB_INLINE {
+      const auto g = it.get_group();
+      const auto sg = it.get_sub_group();
+      const unsigned lane = (unsigned)sg.get_local_linear_id();
+      const unsigned n = (unsigned)sg.get_local_linear_range();
+      const unsigned w = (unsigned)sg.get_group_linear_id();
+      const unsigned nw = (unsigned)sg.get_group_linear_range();
+      TempStorage &s = *ts_;
+      const T incl = detail::warp_inclusive(sg, in, op);
+      if (lane == n - 1) s.warp_aggregates[w] = incl;
+      sycl::group_barrier(g);
+      // prefix of this warp (aggregates of warps 0..w-1) and the block aggregate
+      T agg = s.warp_aggregates[0];
+      T wprefix = agg;
+      for (unsigned i = 1; i < nw; ++i) {
+        if (i == w) wprefix = agg;
+        agg = op(agg, s.warp_aggregates[i]);
+      }
+      aggregate = agg;
+      // this thread's result without the leading prefix; the exclusive result
+      // of thread 0 is empty (has_local == false)
+      bool has_local = true;
+      T local;
+      if constexpr (INCL) {
+        local = w == 0 ? incl : op(wprefix, incl);
+      } else {
+        const T wexcl = sycl::shift_group_right(sg, incl, 1);  // undefined in lane 0
+        if (lane == 0) {
+          has_local = w != 0;
+          local = wprefix;
+        } else {
+          local = w == 0 ? wexcl : op(wprefix, wexcl);
+        }
+      }
+      if constexpr (CB) {
+        if (w == 0) {
+          const T bp = (*cb)(agg);
+          if (lane == 0) s.block_prefix = bp;
+        }
+        sycl::group_barrier(g);
+        const T bp = s.block_prefix;
+        out = has_local ? op(bp, local) : bp;
+      } else {
+        if (init) out = has_local ? op(*init, local) : *init;
+        else if (has_local) out = local;
+      }
+      return 0;
+    });
   }
 
-  template <bool INCL, int N, class Op>
-  void arr(const T (&in)[N], T (&out)[N], Op op, const T *init, T &aggregate) {
+  template <bool INCL, int N, class Op, class Cb>
+  void arr(const T (&in)[N], T (&out)[N], Op op, const T *init, T &aggregate, Cb *cb) {
     // thread-local reduction, block exclusive scan of thread totals, local rescan
     T tot = in[0];
     for (int i = 1; i < N; ++i) tot = op(tot, in[i]);
     T prefix;
-    scan<false>(tot, prefix, op, init, aggregate);
-    const bool has_prefix = init != nullptr || g_.tid() != 0;
+    scan<false>(tot, prefix, op, init, aggregate, cb);
+    const bool has_prefix = init != nullptr || !std::is_same_v<Cb, NoCb> || g_.tid() != 0;
     T run = prefix;
     for (int i = 0; i < N; ++i) {
       const T x = in[i];
@@ -294,6 +412,10 @@ class BlockScan {
 
 // ---------------------------------------------------------------------------
 // BlockReduce (the result is returned to every thread; CUB defines it for thread 0)
+// CUB's BLOCK_REDUCE_WARP_REDUCTIONS: a sub-group reduction, one partial per
+// warp in TempStorage, one barrier, then every thread combines the partials
+// in warp order (so non-commutative operators such as ArgMax tie-breaking
+// keep CUB's order).
 // ---------------------------------------------------------------------------
 enum BlockReduceAlgorithm { BLOCK_REDUCE_RAKING_COMMUTATIVE_ONLY, BLOCK_REDUCE_RAKING, BLOCK_REDUCE_WARP_REDUCTIONS };
 
@@ -302,7 +424,7 @@ template <class T, int BLOCK_DIM_X, BlockReduceAlgorithm ALGORITHM = BLOCK_REDUC
 class BlockReduce {
  public:
   static constexpr int BLOCK_THREADS = BLOCK_DIM_X * BLOCK_DIM_Y * BLOCK_DIM_Z;
-  struct TempStorage { T buf[BLOCK_THREADS]; };
+  struct TempStorage { T buf[detail::max_warps(BLOCK_THREADS)]; };
 
   template <class Item>
   BlockReduce(TempStorage &ts, const Item &it) : ts_(&ts), g_(it) {}
@@ -328,11 +450,11 @@ class BlockReduce {
           return sycl::reduce_over_group(g, v, detail::sycl_op<T, K>());
         });
       }
-      // CUB's BLOCK_REDUCE_WARP_REDUCTIONS with the caller's TempStorage:
-      // shuffle-reduce within each warp, one partial per warp, a single
-      // barrier, then every warp reduces the partials (one shared load per
-      // lane + shuffles), so all threads get the result.  (sycl::reduce_over_group
-      // on the work-group takes two barrier rounds on NVPTX.)
+      // with the caller's TempStorage: shuffle-reduce within each warp, one
+      // partial per warp, a single barrier, then every warp reduces the
+      // partials (one shared load per lane + shuffles), so all threads get the
+      // result.  (sycl::reduce_over_group on the work-group takes two barrier
+      // rounds on NVPTX.)
       return g_.with_item([&](const auto &it) CU2SYCL_CUB_INLINE {
         const auto g = it.get_group();
         const auto sg = it.get_sub_group();
@@ -349,22 +471,74 @@ class BlockReduce {
         return sycl::reduce_over_group(sg, p, op_);
       });
     } else {
-      const unsigned tid = g_.tid();
-      ts_->buf[tid] = in;
-      g_.barrier();
-      const int n = num_valid < BLOCK_THREADS ? num_valid : BLOCK_THREADS;
-      for (int s = 1; s < n; s *= 2) {  // pairwise tree, order preserving
-        if ((int)tid % (2 * s) == 0 && (int)tid + s < n) ts_->buf[tid] = op(ts_->buf[tid], ts_->buf[tid + s]);
-        g_.barrier();
-      }
-      const T r = ts_->buf[0];
-      g_.barrier();
-      return r;
+      // any type / operator: a sub-group scan gives each warp's partial over
+      // its valid lanes (no identity needed); partials are combined in order
+      return g_.with_item([&](const auto &it) CU2SYCL_CUB_INLINE {
+        const auto g = it.get_group();
+        const auto sg = it.get_sub_group();
+        const int lane = (int)sg.get_local_linear_id();
+        const int n = (int)sg.get_local_linear_range();
+        const int w = (int)sg.get_group_linear_id();
+        const int nw = (int)sg.get_group_linear_range();
+        const int msz = (int)sg.get_max_local_range()[0];
+        const T incl = detail::warp_inclusive(sg, in, op);
+        int m = num_valid - w * msz;  // valid lanes in this warp
+        m = m < 0 ? 0 : (m > n ? n : m);
+        if (lane == m - 1) ts_->buf[w] = incl;
+        sycl::group_barrier(g);
+        int vw = (num_valid + msz - 1) / msz;  // warps with valid lanes
+        vw = vw > nw ? nw : vw;
+        T r = ts_->buf[0];
+        for (int i = 1; i < vw; ++i) r = op(r, ts_->buf[i]);
+        return r;
+      });
     }
   }
 
  private:
   TempStorage *ts_;
+  detail::group_ref g_;
+};
+
+// ---------------------------------------------------------------------------
+// WarpReduce: logical warps of LOGICAL_WARP_THREADS (a power of two up to the
+// sub-group size) lanes of the sub-group.  CUB's shuffle reduction: shift-down
+// steps in lane order (non-commutative operators keep CUB's order), the result
+// is valid in lane 0 of each logical warp, as in CUB.  No shared memory.
+// ---------------------------------------------------------------------------
+template <class T, int LOGICAL_WARP_THREADS = 32, int LEGACY_PTX_ARCH = 0>
+class WarpReduce {
+  static_assert(LOGICAL_WARP_THREADS > 0 && LOGICAL_WARP_THREADS <= 32 &&
+                    (LOGICAL_WARP_THREADS & (LOGICAL_WARP_THREADS - 1)) == 0,
+                "cu2sycl: WarpReduce supports power-of-two logical warps of up to 32 threads");
+
+ public:
+  struct TempStorage { char unused; };
+
+  template <class Item>
+  WarpReduce(TempStorage &, const Item &it) : g_(it) {}
+  template <class Item>
+  explicit WarpReduce(const Item &it) : g_(it) {}
+
+  T Sum(T in) { return Reduce(in, cub::Sum(), LOGICAL_WARP_THREADS); }
+  T Sum(T in, int valid_items) { return Reduce(in, cub::Sum(), valid_items); }
+  template <class Op> T Reduce(T in, Op op) { return Reduce(in, op, LOGICAL_WARP_THREADS); }
+  template <class Op>
+  T Reduce(T in, Op op, int valid_items) {
+    return g_.with_item([&](const auto &it) CU2SYCL_CUB_INLINE {
+      const auto sg = it.get_sub_group();
+      const int lane = (int)sg.get_local_linear_id() & (LOGICAL_WARP_THREADS - 1);
+      T v = in;
+#pragma unroll
+      for (int off = 1; off < LOGICAL_WARP_THREADS; off <<= 1) {
+        const T o = sycl::shift_group_left(sg, v, off);
+        if (lane + off < valid_items) v = op(v, o);
+      }
+      return v;
+    });
+  }
+
+ private:
   detail::group_ref g_;
 };
 
