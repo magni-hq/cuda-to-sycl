@@ -501,6 +501,17 @@ def _decl(f: SourceFile, u: Unit, a: int, end: int, body, in_class: bool, qual: 
         name, type_text, dims, init, _dt = gv
         if f.t(spec_start - 1) == ">" and tparams == [] and spec_start > a:
             continue                       # explicit specialization 'template <> T v<int>'
+        if dims and not dims[0].strip() and init and init.strip().startswith("{"):
+            # '__constant__ T a[] = {..}': the size comes from the initializer
+            body, depth, n, cur = init.strip()[1:-1], 0, 0, ""
+            for ch in body + ",":
+                depth += (ch in "({[") - (ch in ")}]")
+                if ch == "," and depth == 0:
+                    n += bool(cur.strip())
+                    cur = ""
+                else:
+                    cur += ch
+            dims = [str(n)] + list(dims[1:])
         u.globals.append(GlobalVar(f, name, space, (a, end), type_text, dims, init,
                                    "extern" in names, "static" in names,
                                    tparams, spec_start if tparams else None, qual))

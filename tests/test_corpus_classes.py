@@ -177,7 +177,7 @@ def test_ld_f13_g9_g12_g13_launch_forms_and_symbols():
     assert "const dim3 grid_ = grid;" in code and "const dim3 block_ = block;" in code
     assert "sycl::range<3>(1, 1, blk)" not in code and "blk.x" in code
     assert "auto c_arg = rc * rc;" in code
-    assert "cu2sycl::symbol<Term[2]> terms" in code
+    assert "cu2sycl::symbol<Term[2]> terms" in code and "const Term (&terms)[2]" in code
     assert "auto* coef_ptr = ns::coef.ptr();" in code
 
 
