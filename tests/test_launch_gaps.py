@@ -65,7 +65,7 @@ def test_two_dimensional_extern_shared_array():
     src = ("#define W 16\n__global__ void k(int* p) { extern __shared__ int rows[][W];\n"
            "  rows[1][threadIdx.x] = 1; p[0] = rows[1][2]; }\n")
     code = code_only(T(src).text)
-    assert "int (&rows)[][W] = *reinterpret_cast<int (*)[][W]>(dyn_smem);" in code
+    assert "int (&rows)[][W] = *reinterpret_cast<int (*)[][W]>(cu2sycl::smem_base(dyn_smem));" in code
 
 
 def test_lambda_trailing_return_type_and_scoped_enumerator():
@@ -84,7 +84,7 @@ def test_align_with_nested_parentheses_in_extern_shared():
     src = ("__global__ void k(float* p) { extern __shared__ __align__(sizeof(float)) char raw[];\n"
            "  float* b = reinterpret_cast<float*>(raw); b[threadIdx.x] = 1.f; p[0] = b[0]; }\n")
     code = code_only(T(src).text)
-    assert "char (&raw)[] = *reinterpret_cast<char (*)[]>(dyn_smem);" in code
+    assert "char (&raw)[] = *reinterpret_cast<char (*)[]>(cu2sycl::smem_base(dyn_smem));" in code
 
 
 def test_bare_index_builtin_as_dim3_value():

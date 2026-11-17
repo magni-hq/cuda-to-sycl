@@ -1356,7 +1356,7 @@ class FileTranslator:
                 # must alias the shared memory, not a local pointer variable
                 dims = "".join(f"[{d}]" for d in sd.dims) if sd.dims else "[]"
                 out.append(f"{vol}{sd.type_text} (&{sd.name}){dims} = "
-                           f"*reinterpret_cast<{vol}{sd.type_text} (*){dims}>(dyn_smem);")
+                           f"*reinterpret_cast<{vol}{sd.type_text} (*){dims}>(cu2sycl::smem_base(dyn_smem));")
             elif sd.key in self.proj.hoisted:
                 continue
             else:

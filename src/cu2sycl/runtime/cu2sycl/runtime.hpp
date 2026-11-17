@@ -1305,6 +1305,16 @@ template <class T> constexpr size_t dim_x(const T &v) {
 struct alignas(16) smem_chunk {
   unsigned char b[16];
 };
+/// The kernel's view of its dynamic shared memory (`extern __shared__ T a[]`):
+/// the local_accessor<smem_chunk> data, so aligned to alignof(smem_chunk) like
+/// CUDA's dynamic shared window.  DPC++'s CUDA backend declares that window
+/// `.extern .shared .align 4`, so without the assumption LLVM cannot merge
+/// 16-byte struct copies out of it (a CUDA `int4`-sized fragment through a
+/// 4-byte-aligned type) into ld.shared.v4 and emits four 32-bit loads.
+template <class T>
+inline T *smem_base(T *p) {
+  return static_cast<T *>(__builtin_assume_aligned(p, alignof(smem_chunk)));
+}
 
 #define CU2SYCL_VEC2(T, N, A)                                   \
   struct alignas(A) N##2 { T x, y; };                           \

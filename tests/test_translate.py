@@ -500,8 +500,8 @@ def test_dynamic_shared_memory():
           " dyn[threadIdx.x] = 1; dyn2[0] = 2; o[0] = dyn[0]; }\n"
           "void h(float *o, int n, cudaStream_t s) { k<<<1, 64, n * sizeof(float), s>>>(o, n); }\n")
     assert "cu2sycl::smem_chunk* dyn_smem" in kernel_sig(t.text, "k")
-    assert "float (&dyn)[] = *reinterpret_cast<float (*)[]>(dyn_smem);" in t.text
-    assert "int (&dyn2)[] = *reinterpret_cast<int (*)[]>(dyn_smem);" in t.text
+    assert "float (&dyn)[] = *reinterpret_cast<float (*)[]>(cu2sycl::smem_base(dyn_smem));" in t.text
+    assert "int (&dyn2)[] = *reinterpret_cast<int (*)[]>(cu2sycl::smem_base(dyn_smem));" in t.text
     assert "sycl::local_accessor<cu2sycl::smem_chunk, 1> dyn_smem_acc(sycl::range<1>(((n * sizeof(float)) + 15) / 16), cgh);" in t.text
     assert "cu2sycl::submit(cu2sycl::stream(s), " in t.text
     assert "k(o, n, item, &dyn_smem_acc[0]);" in t.text
@@ -1212,7 +1212,7 @@ def test_memcpy_2d():
 def test_extern_shared_with_align():
     t = T("__global__ void k(unsigned char *o) { extern __shared__ __align__(16) unsigned char raw[]; o[0] = raw[0]; }\n"
           "void h(unsigned char *o) { k<<<1, 1, 16>>>(o); }\n")
-    assert "unsigned char (&raw)[] = *reinterpret_cast<unsigned char (*)[]>(dyn_smem);" in t.text
+    assert "unsigned char (&raw)[] = *reinterpret_cast<unsigned char (*)[]>(cu2sycl::smem_base(dyn_smem));" in t.text
 
 
 def test_extern_shared_array_reinterpreted_as_storage():
@@ -1221,7 +1221,7 @@ def test_extern_shared_array_reinterpreted_as_storage():
           "__global__ void k(float *o) { extern __shared__ char smem_[]; auto &s = reinterpret_cast<S&>(smem_);\n"
           "  float *tail = reinterpret_cast<float *>(smem_ + sizeof(S)); s.a[0] = 1; tail[0] = 2; o[0] = s.a[0]; }\n"
           "void h(float *o) { k<<<1, 1, 512>>>(o); }\n")
-    assert "char (&smem_)[] = *reinterpret_cast<char (*)[]>(dyn_smem);" in t.text
+    assert "char (&smem_)[] = *reinterpret_cast<char (*)[]>(cu2sycl::smem_base(dyn_smem));" in t.text
     assert "auto &s = reinterpret_cast<S&>(smem_);" in t.text
 
 
