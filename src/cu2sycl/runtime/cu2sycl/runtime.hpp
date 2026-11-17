@@ -826,6 +826,63 @@ inline void submit(sycl::queue &q, F &&cgf) { q.submit(std::forward<F>(cgf)); }
 inline void memcpy(sycl::queue &q, void *dst, const void *src, std::size_t n) { q.memcpy(dst, src, n); }
 inline void memset(sycl::queue &q, void *p, int v, std::size_t n) { q.memset(p, v, n); }
 #endif
+// __launch_bounds__(NT, MB): the SYCL kernel is a functor carrying the
+// max_linear_work_group_size<NT> property (PTX .maxntid NT) and, when MB > 0,
+// [[intel::min_work_groups_per_cu(MB)]] (PTX .minnctapersm MB), so ptxas
+// budgets registers for NT threads x MB blocks per SM as it does for nvcc.
+// SG > 0 carries a required sub-group size (the lambda's attribute would be
+// lost inside the functor).  Without the extensions (or with
+// CU2SYCL_NO_LAUNCH_BOUNDS defined) the lambda runs as is.
+struct launch_bounds_t {   // a kernel's __launch_bounds__(nt, mb), from <kernel>_lb_()
+  std::size_t nt;
+  int mb;
+};
+#if defined(SYCL_EXT_ONEAPI_KERNEL_PROPERTIES) && defined(__has_cpp_attribute) && !defined(CU2SYCL_NO_LAUNCH_BOUNDS)
+#if __has_cpp_attribute(intel::min_work_groups_per_cu)
+#define CU2SYCL_HAS_LAUNCH_BOUNDS 1
+#endif
+#endif
+#ifdef CU2SYCL_HAS_LAUNCH_BOUNDS
+namespace detail {
+template <std::size_t NT, int SG>
+inline auto bounds_props() {
+  namespace x = sycl::ext::oneapi::experimental;
+  if constexpr (SG > 0)
+    return x::properties{x::max_linear_work_group_size<NT>, x::sub_group_size<SG>};
+  else
+    return x::properties{x::max_linear_work_group_size<NT>};
+}
+}  // namespace detail
+template <int D, std::size_t NT, int MB, int SG, class F>
+struct bounded_kernel {
+  F f;
+  [[intel::min_work_groups_per_cu(MB)]] void operator()(sycl::nd_item<D> it) const {
+    [[clang::always_inline]] f(it);
+  }
+  auto get(sycl::ext::oneapi::experimental::properties_tag) const { return detail::bounds_props<NT, SG>(); }
+};
+template <int D, std::size_t NT, int SG, class F>
+struct bounded_kernel<D, NT, 0, SG, F> {
+  F f;
+  void operator()(sycl::nd_item<D> it) const { [[clang::always_inline]] f(it); }
+  auto get(sycl::ext::oneapi::experimental::properties_tag) const { return detail::bounds_props<NT, SG>(); }
+};
+// Only bounds that can change code generation get the functor: ptxas's own
+// cap is 255 registers, and 65536 / (NT * max(MB, 1)) is below that only from
+// 257 threads per SM.  The wrapper is not free (flashinfer's prefill kernel,
+// 128 threads: 13% slower as a functor member than as the SYCL kernel lambda).
+template <int D, std::size_t NT, int MB = 0, int SG = 0, class F>
+inline auto bounded(F f) {
+  if constexpr (NT * std::size_t(MB > 1 ? MB : 1) > 256)
+    return bounded_kernel<D, NT, (MB > 0 ? MB : 0), SG, F>{f};
+  else
+    return f;
+}
+#else
+template <int D, std::size_t NT, int MB = 0, int SG = 0, class F>
+inline F bounded(F f) { return f; }
+#endif
+
 // A queue captured by copy in a non-mutable lambda (`auto run = [=] { kernel<<<g, b, 0, s>>>(); }`)
 // is const there; sycl::queue is a shared handle, so submit through a copy.
 template <int D, class K>
@@ -934,6 +991,28 @@ inline auto stage(sycl::queue &q, const T &v) {
 }
 template <class T>
 inline auto stage(sycl::queue *q, const T &v) { return stage(stream(q), v); }
+
+// A struct the translator saw has no array member: by value, its fields are
+// read from the kernel parameter (constant) bank, as in CUDA, which beats a
+// staged copy in global memory.  Only a very large one is staged, where the
+// per-byte launch cost of DPC++ kernel arguments dominates.
+#ifndef CU2SYCL_STAGE_THRESHOLD_PLAIN
+#define CU2SYCL_STAGE_THRESHOLD_PLAIN 1024
+#endif
+constexpr std::size_t stage_threshold_plain = CU2SYCL_STAGE_THRESHOLD_PLAIN;
+template <class T>
+using plain_arg_t =
+    std::conditional_t<(sizeof(T) >= stage_threshold_plain && std::is_trivially_copyable_v<T>), T &, T>;
+template <class T>
+inline auto stage_plain(sycl::queue &q, const T &v) {
+  if constexpr (sizeof(T) >= stage_threshold_plain && std::is_trivially_copyable_v<T>) {
+    return staged<T>{static_cast<const T *>(detail::arena_for(q).put(q, &v, sizeof(T), alignof(T)))};
+  } else {
+    return v;
+  }
+}
+template <class T>
+inline auto stage_plain(sycl::queue *q, const T &v) { return stage_plain(stream(q), v); }
 
 // ---------------------------------------------------------------------------
 // Device symbols: storage for __constant__ / __device__ globals.  T may be an

@@ -203,6 +203,7 @@ class FileTranslator:
         f = self.f
         for fn in self.unit.functions:
             self._signature(fn)
+            self._launch_bounds_helper(fn)
             if fn.body:
                 self.covered_bodies.append(fn.body)
                 self._dependent_template_kw(fn)
@@ -242,6 +243,114 @@ class FileTranslator:
         text = self.rw.render_file()
         text = self._pp_pass(text)
         return text
+
+    # ------------------------------------------------------------------
+    # __launch_bounds__
+    # ------------------------------------------------------------------
+    def _bounds_decl(self, kname: str):
+        """(declaration, [maxThreads, minBlocks?] texts, end token) of the one
+        declaration of kernel 'kname' that carries __launch_bounds__, or None
+        (no bounds, overloads, a member kernel, ...).  The helper
+        '<kname>_lb_()' is emitted after that declaration's end token."""
+        cache = self.proj.__dict__.setdefault("_bounds_cache", {})
+        if kname in cache:
+            return cache[kname]
+        res = None
+        seen, decls = set(), []
+        for d in self.proj.funcs.get(kname, []):
+            key = (str(d.file.path), d.name_p)
+            if d.is_kernel and key not in seen:
+                seen.add(key)
+                decls.append(d)
+        bounded = [d for d in decls if "__launch_bounds__" in d.qual_names]
+        defs = [d for d in decls if d.body]
+        if bounded and len(defs) <= 1 and not any(d.in_class for d in decls):
+            d = next((x for x in bounded if x.body), None) or (bounded[0] if len(bounded) == 1 else None)
+            if d is not None:
+                g = d.file
+                q = next((q for q in d.quals if g.t(q) == "__launch_bounds__" and g.t(q + 1) == "("), None)
+                if q is not None:
+                    parts = [g.text_of(a, b).strip() for a, b in g.split_commas(q + 2, g.close_of(q + 1))]
+                    if d.body:
+                        end = d.body[1]
+                    else:
+                        end = d.rparen
+                        while end < len(g.sig) and g.t(end) != ";":
+                            end += 1
+                    if parts and parts[0] and end < len(g.sig):
+                        res = (d, parts[:2], end)
+        cache[kname] = res
+        return res
+
+    def _launch_bounds_helper(self, fn: Function) -> None:
+        """After the declaration of a kernel with __launch_bounds__(T, B):
+        'constexpr cu2sycl::launch_bounds_t <kernel>_lb_() { return {T, B}; }'
+        (with the kernel's template header), evaluated in the kernel's own
+        scope; launches read it to give the SYCL kernel the same bounds."""
+        if not fn.is_kernel:
+            return
+        b = self._bounds_decl(fn.name)
+        if b is None or b[0] is not fn:
+            return
+        d, parts, end = b
+        f = self.f
+        hdr = f.text_of(fn.decl_start, fn.spec_start).strip()
+        static = "static " if "static" in {f.t(x) for x in range(fn.spec_start, fn.name_p)} else ""
+        mb = parts[1] if len(parts) > 1 else "0"
+        self.rw.insert_after(end, f"\n{hdr + chr(10) if hdr else ''}{static}constexpr cu2sycl::launch_bounds_t "
+                                  f"{fn.name}_lb_() {{ return {{(std::size_t)({parts[0]}), (int)({mb})}}; }}")
+
+    @staticmethod
+    def _targs_complete(d: Function, n: int) -> bool:
+        """Do n explicit template arguments determine every template parameter
+        of declaration d (the rest have defaults, or a pack takes them)?"""
+        g = d.file
+        lt = next((x for x in range(d.decl_start, d.spec_start) if g.t(x) == "<"), None)
+        if lt is None:
+            return False
+        gt, depth, x = None, 0, lt
+        while x < d.spec_start:
+            t = g.t(x)
+            if t in ("(", "[", "{"):
+                x = g.close_of(x)
+            elif t == "<":
+                depth += 1
+            elif t in (">", ">>"):
+                depth -= len(t)
+                if depth <= 0:
+                    gt = x
+                    break
+            x += 1
+        if gt is None:
+            return False
+        parts = g.split_commas(lt + 1, gt)
+        for i, (a, b) in enumerate(parts):
+            toks = [g.t(x) for x in range(a, b)]
+            if "..." in toks:
+                return True
+            if i >= n and "=" not in toks:
+                return False
+        return n <= len(parts)
+
+    def _launch_bounds_ref(self, ln: Launch, kname: str, callee: str):
+        """Text of the '<kernel>_lb_<targs>()' call for this launch, or None
+        when the kernel has no bounds or the helper is not visible here."""
+        b = self._bounds_decl(kname)
+        if b is None:
+            return None
+        d, _, end = b
+        if d.tparams and ln.targs is None:
+            return None                       # deduced template arguments
+        if d.tparams and not self._targs_complete(d, len(ln.targs)):
+            return None                       # trailing ones deduced: moeTopK<TPB>(..., IndType*)
+        if d.file is self.f or d.file.path == self.f.path:
+            if end >= ln.stmt[0]:
+                return None                   # declared after this launch
+        elif d.file.path.suffix.lower() in (".cu", ".cpp", ".cc", ".cxx", ".c"):
+            return None                       # another translation unit
+        base = callee.split("<", 1)[0].strip() if ln.targs is not None else callee
+        targs = "<" + ", ".join(t.strip() for t in ln.targs) + ">" if ln.targs is not None else ""
+        return f"{base}_lb_{targs}()"
 
     def _device_copyable_specializations(self) -> None:
         f = self.f
@@ -339,7 +448,8 @@ class FileTranslator:
                     rw.insert_before(name_p, "&")          # deduced template type: T&
                 else:
                     # by value when small, by reference to the staged copy when large
-                    rw.replace(a, name_p, lambda r, a=a, name_p=name_p: f"cu2sycl::arg_t<{r(a, name_p).strip()}>")
+                    at = "plain_arg_t" if (fn.name, i) in self.proj.ref_plain else "arg_t"
+                    rw.replace(a, name_p, lambda r, a=a, name_p=name_p, at=at: f"cu2sycl::{at}<{r(a, name_p).strip()}>")
         if not fn.is_device_code:
             return
         self._builtin_default_args(fn)
@@ -2046,7 +2156,8 @@ class FileTranslator:
                     # large by-value structs are slow kernel arguments in DPC++: pass a
                     # device copy instead (small ones pass through unchanged)
                     nm = arg_name(i)
-                    hoist.append(f"auto {nm} = cu2sycl::stage({q}, {txt});")
+                    st = "stage_plain" if (kname, i) in self.proj.ref_plain else "stage"
+                    hoist.append(f"auto {nm} = cu2sycl::{st}({q}, {txt});")
                     kargs.append(f"cu2sycl::unstage({nm})")
                 elif self._needs_hoist(a, b2, locals_):
                     nm = arg_name(i)
@@ -2087,9 +2198,15 @@ class FileTranslator:
             if kfd is not None and kfd < n_user:
                 kargs = kargs[:kfd] + kargs[n_user:] + kargs[kfd:n_user]
             callee = r(*ln.callee_range) if kname == ln.callee else kname
+            lb = self._launch_bounds_ref(ln, kname, callee)
             if ln.targs is not None:
                 callee += "<" + ", ".join(t.strip() for t in ln.targs) + ">"
             attr = f" [[sycl::reqd_sub_group_size({sg})]]" if sg else ""
+            lam_open, lam_close = "[=]", "}"
+            if lb:
+                # __launch_bounds__: the kernel functor carries .maxntid / .minnctapersm
+                lam_open = f"cu2sycl::bounded<{1 if linear else D}, {lb}.nt, {lb}.mb, {sg or 0}>([=]"
+                lam_close = "})"
             # the kernel body is inlined into the SYCL kernel: as a separate
             # function its pointer parameters (dynamic shared memory included)
             # are generic, and LLVM can no longer prove which accesses are to
@@ -2110,23 +2227,23 @@ class FileTranslator:
                     lines.append(f"{ind2}cgh.parallel_for(")
                 lines.append(f"{inner}{nd},")
                 if linear:
-                    lines.append(f"{inner}[=](sycl::nd_item<1> it_){attr} {{")
+                    lines.append(f"{inner}{lam_open}(sycl::nd_item<1> it_){attr} {{")
                     lines.append(f"{inner}    const cu2sycl::warp_item<{D}> {lam_item}(it_, wg_, groups_);")
                 else:
-                    lines.append(f"{inner}[=](sycl::nd_item<{D}> {lam_item}){attr} {{")
+                    lines.append(f"{inner}{lam_open}(sycl::nd_item<{D}> {lam_item}){attr} {{")
                 lines.append(f"{inner}    {call}")
-                lines.append(f"{inner}}});")
+                lines.append(f"{inner}{lam_close});")
                 lines.append(f"{indent}}})")
             else:
                 lines = [f"cu2sycl::launch({q}," if self.opts.eventless else f"{q}.parallel_for("]
                 lines.append(f"{ind2}{nd},")
                 if linear:
-                    lines.append(f"{ind2}[=](sycl::nd_item<1> it_){attr} {{")
+                    lines.append(f"{ind2}{lam_open}(sycl::nd_item<1> it_){attr} {{")
                     lines.append(f"{ind2}    const cu2sycl::warp_item<{D}> {lam_item}(it_, wg_, groups_);")
                 else:
-                    lines.append(f"{ind2}[=](sycl::nd_item<{D}> {lam_item}){attr} {{")
+                    lines.append(f"{ind2}{lam_open}(sycl::nd_item<{D}> {lam_item}){attr} {{")
                 lines.append(f"{ind2}    {call}")
-                lines.append(f"{ind2}}})")
+                lines.append(f"{ind2}{lam_close})")
             body = ("\n" + indent).join([lines[0]]) + "\n" + "\n".join(lines[1:])
             if hoist:
                 hs = "".join(f"\n{ind2}{h}" for h in hoist)
@@ -2634,6 +2751,8 @@ def _ref_params(proj: Project, sources: dict[str, str]) -> None:
     classes = {m.group(2) for t in sources.values()
                for m in re.finditer(r"\b(struct|class)\s+([A-Za-z_]\w*)\s*(?:final\s*)?[:{<]", t)}
     out: dict[str, set[int]] = {}
+    plain: set[tuple[str, int]] = set()     # (kernel, param) whose struct has no array member
+    cidx, cmemo = None, {}
     for name, fns in proj.funcs.items():
         defs = [d for d in fns if d.body and d.is_kernel]
         if len(defs) != 1 or len(fns) > 1 and any(d.is_kernel != defs[0].is_kernel for d in fns):
@@ -2667,9 +2786,67 @@ def _ref_params(proj: Project, sources: dict[str, str]) -> None:
             if _modified(f, k.body, pname, proj, set(k.param_names())):
                 continue
             ix.add(i)
+            if base in classes and cidx is None:
+                cidx = _class_index(sources)
+            if base in classes and not _class_has_array(sources, base, cidx, cmemo):
+                plain.add((name, i))
         if ix:
             out[name] = ix
     proj.ref_params = out
+    proj.ref_plain = plain
+
+
+_BRACE = re.compile(r"[{}]")
+_CLASS_HEAD = re.compile(r"\b(?:struct|class)\s+([A-Za-z_]\w*)\b\s*(?:final\s*)?(:[^{;]*)?\{")
+
+
+def _class_index(sources: dict[str, str]) -> dict[str, list[tuple[str, str]]]:
+    """name -> [(base-clause, member text at the class's own brace depth)]
+    for every class definition in the sources (nested braces removed,
+    comments and preprocessor lines blanked)."""
+    idx: dict[str, list[tuple[str, str]]] = {}
+    for t in sources.values():
+        for m in _CLASS_HEAD.finditer(t):
+            depth, pos, parts = 1, m.end(), []
+            for b in _BRACE.finditer(t, m.end()):
+                if depth == 1:
+                    parts.append(t[pos:b.start()])
+                depth += 1 if b.group() == "{" else -1
+                pos = b.end()
+                if depth == 0:
+                    break
+            body = "".join(parts)
+            body = re.sub(r"//[^\n]*|/\*.*?\*/", " ", body, flags=re.S)
+            body = re.sub(r"^\s*#[^\n]*", " ", body, flags=re.M)
+            body = re.sub(r"\[\[.*?\]\]|operator\s*\[\s*\]|\boperator\b[^(]*\(", " ", body)
+            idx.setdefault(m.group(1), []).append((m.group(2) or "", body))
+    return idx
+
+
+def _class_has_array(sources: dict[str, str], name: str, idx=None, memo=None) -> bool:
+    """Does class 'name' (with its bases and class-type members) declare an
+    array data member?  DPC++ copies a by-value kernel struct with an array
+    indexed at run time into per-thread local memory; one without arrays is
+    read from the parameter (constant) bank, which is faster than a staged
+    copy in global memory.  Unknown classes count as having arrays."""
+    if idx is None:
+        idx = _class_index(sources)
+    memo = {} if memo is None else memo
+    if name in memo:
+        return memo[name]
+    memo[name] = False                     # in progress (recursive types)
+    bodies = idx.get(name)
+    res = not bodies
+    for bases, body in bodies or ():
+        if any("[" in d and "(" not in d.split("[", 1)[0] for d in body.split(";")):
+            res = True
+            break
+        words = set(re.findall(r"[A-Za-z_]\w*", bases + " " + body)) & idx.keys()
+        if any(_class_has_array(sources, w, idx, memo) for w in sorted(words - {name})):
+            res = True
+            break
+    memo[name] = res
+    return res
 
 
 _SCALARS = {"int", "unsigned", "long", "short", "char", "float", "double", "bool", "size_t",

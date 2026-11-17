@@ -265,10 +265,20 @@ CU2SYCL_CUB_INLINE T warp_inclusive(const SG &sg, T v, Op op) {
     const unsigned n = (unsigned)sg.get_local_linear_range();
 #pragma unroll
     for (unsigned off = 1; off < 32; off <<= 1) {
+#if defined(__SYCL_DEVICE_ONLY__) && defined(__NVPTX__)
+      // every shuffle outside any branch, as in CUB: ptxas cannot tell that
+      // 'off < n' is uniform in the warp, and a shfl.sync it cannot prove
+      // converged gets a called slow path whose call sites keep every live
+      // value in registers (mamba's scan: 155 instead of nvcc's 128).
+      // lane < n, so 'lane >= off' already implies 'off < n'.
+      const T o = shift<true>(sg, v, off);
+      if (lane >= off) v = op(o, v);
+#else
       if (off < n) {
         const T o = shift<true>(sg, v, off);
         if (lane >= off) v = op(o, v);
       }
+#endif
     }
     for (unsigned off = 32; off < n; off <<= 1) {  // sub-groups wider than 32
       const T o = shift<true>(sg, v, off);
@@ -376,9 +386,19 @@ class BlockScan {
       const auto g = it.get_group();
       const auto sg = it.get_sub_group();
       const unsigned lane = (unsigned)sg.get_local_linear_id();
+#if defined(__SYCL_DEVICE_ONLY__) && defined(__NVPTX__)
+      // NVPTX sub-groups are the 32-wide warps, so the warp geometry of the
+      // BLOCK_THREADS block is known at compile time, as in CUB: the warp
+      // aggregate loop unrolls (and disappears for a one-warp block)
+      constexpr unsigned NW = (BLOCK_THREADS + 31) / 32;
+      const unsigned n = BLOCK_THREADS % 32 == 0 ? 32u : (unsigned)sg.get_local_linear_range();
+      const unsigned w = NW == 1 ? 0u : (unsigned)sg.get_group_linear_id();
+      const unsigned nw = NW;
+#else
       const unsigned n = (unsigned)sg.get_local_linear_range();
       const unsigned w = (unsigned)sg.get_group_linear_id();
       const unsigned nw = (unsigned)sg.get_group_linear_range();
+#endif
       TempStorage &s = *ts_;
       const T incl = detail::warp_inclusive(sg, in, op);
       if (lane == n - 1) s.warp_aggregates[w] = incl;
@@ -386,6 +406,7 @@ class BlockScan {
       // prefix of this warp (aggregates of warps 0..w-1) and the block aggregate
       T agg = s.warp_aggregates[0];
       T wprefix = agg;
+#pragma unroll
       for (unsigned i = 1; i < nw; ++i) {
         if (i == w) wprefix = agg;
         agg = op(agg, s.warp_aggregates[i]);
@@ -522,8 +543,14 @@ class BlockReduce {
           // non-commutative operators); lane 0 holds the warp's partial
           T v = in;
 #pragma unroll
-          for (int off = 1; off < 32; off <<= 1)
+          for (int off = 1; off < 32; off <<= 1) {
+#if defined(__SYCL_DEVICE_ONLY__) && defined(__NVPTX__)
+            const T o = detail::shift<false>(sg, v, (unsigned)off);  // unconditional: see warp_inclusive
+            if (off < n) v = op(v, o);
+#else
             if (off < n) v = op(v, detail::shift<false>(sg, v, (unsigned)off));
+#endif
+          }
           for (int off = 32; off < n; off <<= 1) v = op(v, detail::shift<false>(sg, v, (unsigned)off));
           if (lane == 0) ts_->buf[w] = v;
         } else {
