@@ -65,13 +65,18 @@ Clang installation to run.
 | Topic | Default (faithful) | Alternative |
 |---|---|---|
 | thread indices | `unsigned(item.get_local_id(0))`, the same 32-bit unsigned type and wraparound as CUDA | `--index-type native` (`size_t`) |
-| `__shfl_down_sync` etc. | `cu2sycl::shfl_down`: an out-of-range lane returns its own value (CUDA semantics; SYCL leaves it unspecified), `width` supported | `--warp fast`: raw `sycl::shift_group_left` |
+| `__shfl_down_sync` etc. | `cu2sycl::shfl_down`: an out-of-range lane returns its own value (CUDA semantics; SYCL leaves it unspecified), `width` supported. On NVPTX this is CUDA's own `shfl.sync` with the clamp/segment operand, so it costs nothing extra | `--warp fast`: raw `sycl::shift_group_left` |
 | `__shfl_xor_sync` (full width) | `sycl::permute_group_by_xor`, already exact | — |
 | `__shared__` | `group_local_memory_for_overwrite` (static work-group memory like CUDA's; launches need no handler) | `--shared accessor`: portable `local_accessor` hoisted to the launch |
 | global id idiom | `blockIdx.x*blockDim.x+threadIdx.x` → `item.get_global_id(0)`; with a `(size_t)` cast → native `size_t` | `--no-peephole` |
 | sub-group size | `[[sycl::reqd_sub_group_size(32)]]` only on kernels that (transitively) use warp operations, `warpSize` or tiles | — |
 | launches / async copies | `cu2sycl::launch` / `submit` / `memcpy` / `memset`: `sycl_ext_oneapi_enqueue_functions` (no `sycl::event`) when available, plain SYCL otherwise | `--plain-launch` |
 | constant loops over per-thread arrays | `#pragma unroll`, like nvcc's default unrolling | `--no-unroll` |
+| FMA contraction | `#pragma clang fp contract(fast)`, like nvcc's default `--fmad=true` | `--no-fmad` |
+| `__device__` functions | `__attribute__((always_inline))` unless recursive, `__noinline__` or `SYCL_EXTERNAL` across files (nvcc inlines them; LLVM keeps large ones as calls). Kernels are always inlined into their SYCL lambda | `--no-inline` |
+| reads of kernel `const T* __restrict__` parameters | `cu2sycl::ldg(&p[i])` (`ld.global.nc`), as nvcc does; DPC++ cannot, because SYCL kernel arguments are lambda captures | `--no-ldg` |
+| `sqrtf` / `sqrt(float)` / `__fsqrt_rn` | `cu2sycl::sqrt_rn`: correctly rounded like CUDA (`sycl::sqrt` is `sqrt.approx.f32` on NVIDIA) | — |
+| `fabs`/`fabsf`/floating `abs` in device code | `sycl::fabs` (the library forms become compare-and-select in DPC++ device code) | — |
 
 ## Host side
 
@@ -130,11 +135,15 @@ the CUDA header, and `cuda_fp8.h` maps to `cu2sycl/fp8.hpp` (E4M3/E5M2
 conversions, checked against nvcc). `cooperative_groups::coalesced_threads()` is
 built on the opportunistic group from `sycl_ext_oneapi_non_uniform_groups`.
 
-Three translation steps exist only for performance, because nvcc does them
+Some translation steps exist only for performance, because nvcc does them
 implicitly:
 * `pow` of literals is folded when the result is exactly representable.
 * Small constant loops that index per-thread arrays get `#pragma unroll`.
 * Kernel structs are staged, as described under *Host side*.
+* Launch arguments that are constant macros (`#define MODULUS 17`) stay in the
+  kernel call instead of being hoisted into host variables, so they fold into
+  the kernel like the CUDA program's literal arguments.
+* Inlining, FMA contraction and read-only-cache loads, as in the table above.
 
 ## Known limitations
 
@@ -142,6 +151,8 @@ implicitly:
   CUDA libraries (cuBLAS, cuFFT, thrust, CUB), inline PTX, the driver API,
   `__half`, fp8 arithmetic (only the conversions are supported).
 * There is no full C++ semantic analysis. Overloaded device functions share
-  implicit parameters by name. `__constant__` variable templates aren't
-  translated.
+  implicit parameters by name. A `__constant__`/`__device__` variable template
+  named with a device function's own template parameters (`v<T>` inside
+  `f<T>`) is resolved at the launch assuming the kernel uses the same names
+  (a warning says so).
 * Warp masks are assumed to be full. A partial mask produces a warning.

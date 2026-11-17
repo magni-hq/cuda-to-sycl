@@ -270,6 +270,5 @@ tools/              reproducible toolchain setup (DPC++, OpenCL CPU, SYCLomatic,
 
 The following are not supported: textures, dynamic parallelism, grid-wide
 cooperative groups, CUDA libraries (cuBLAS/thrust/CUB), inline PTX, the driver API,
-`__half` and fp8 arithmetic (fp8 conversions are supported), and `__constant__`
-variable templates. Warp masks are assumed to be full; a partial mask
+and `__half` and fp8 arithmetic (fp8 conversions are supported). Warp masks are assumed to be full; a partial mask
 produces a warning.
