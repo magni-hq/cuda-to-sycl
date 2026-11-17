@@ -264,7 +264,7 @@ def test_dn_lb_gk_reserved_names_launch_bounds_macro_grid_constant():
           "void h(P p) { k<<<1, 128, 16>>>(p); }\n")
     code = code_only(t.text)
     assert "void  k(const P p, const sycl::nd_item<1>& item, cu2sycl::smem_chunk* dyn_smem)" in code
-    assert "char (&dyn_smem_user)[] = *reinterpret_cast<char (*)[]>(dyn_smem);" in code
+    assert "char (&dyn_smem_user)[] = *reinterpret_cast<char (*)[]>(cu2sycl::smem_base(dyn_smem));" in code
     assert "__grid_constant__" not in code
 
 

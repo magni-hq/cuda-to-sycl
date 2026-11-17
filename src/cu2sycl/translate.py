@@ -1356,7 +1356,7 @@ class FileTranslator:
                 # must alias the shared memory, not a local pointer variable
                 dims = "".join(f"[{d}]" for d in sd.dims) if sd.dims else "[]"
                 out.append(f"{vol}{sd.type_text} (&{sd.name}){dims} = "
-                           f"*reinterpret_cast<{vol}{sd.type_text} (*){dims}>(dyn_smem);")
+                           f"*reinterpret_cast<{vol}{sd.type_text} (*){dims}>(cu2sycl::smem_base(dyn_smem));")
             elif sd.key in self.proj.hoisted:
                 continue
             else:
@@ -3150,12 +3150,17 @@ ALWAYS_INLINE_CALL = "[[clang::always_inline]] "   # statement attribute: inline
 
 
 def _all_pointer_params_restrict(fn) -> bool:
-    """Every parameter of kernel `fn` that is a pointer is __restrict__, and
-    there is at least one; a parameter of template-parameter type (maybe a
-    pointer) makes the answer no."""
+    """No two pointer parameters of kernel `fn` may alias (what
+    [[intel::kernel_args_restrict]] asserts), and at least one is __restrict__.
+    That holds when at most one pointer parameter is not __restrict__: C's
+    restrict already forbids every pair that involves a restrict pointer from
+    aliasing (an object a restrict pointer accesses and anything modifies is
+    accessed through that pointer only), so only two plain pointers may alias.
+    A parameter of template-parameter type (maybe a pointer) counts as a plain
+    pointer."""
     f = fn.file
     tnames = {tp.name for tp in fn.tparams}
-    n_ptr = 0
+    n_restrict = n_plain = 0
     for a, b in fn.param_ranges():
         toks = [f.t(x) for x in range(a, b)]
         depth = 0
@@ -3168,12 +3173,12 @@ def _all_pointer_params_restrict(fn) -> bool:
             elif t == "*" and depth == 0:
                 ptr = True
         if ptr:
-            if not {"__restrict__", "__restrict", "restrict"} & set(toks):
-                return False
-            n_ptr += 1
+            restrict = bool({"__restrict__", "__restrict", "restrict"} & set(toks))
+            n_restrict += restrict
+            n_plain += not restrict
         elif any(t in tnames for t in toks[:2]) and "&" not in toks:
-            return False
-    return n_ptr > 0
+            n_plain += 1
+    return n_restrict > 0 and n_plain <= 1
 STRAY_QUALS = {"__host__", "__device__", "__global__", "__forceinline__", "__inline__", "__noinline__",
                "__align__", "__launch_bounds__", "__cluster_dims__", "__maxnreg__"}
 

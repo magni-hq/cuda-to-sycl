@@ -500,8 +500,8 @@ def test_dynamic_shared_memory():
           " dyn[threadIdx.x] = 1; dyn2[0] = 2; o[0] = dyn[0]; }\n"
           "void h(float *o, int n, cudaStream_t s) { k<<<1, 64, n * sizeof(float), s>>>(o, n); }\n")
     assert "cu2sycl::smem_chunk* dyn_smem" in kernel_sig(t.text, "k")
-    assert "float (&dyn)[] = *reinterpret_cast<float (*)[]>(dyn_smem);" in t.text
-    assert "int (&dyn2)[] = *reinterpret_cast<int (*)[]>(dyn_smem);" in t.text
+    assert "float (&dyn)[] = *reinterpret_cast<float (*)[]>(cu2sycl::smem_base(dyn_smem));" in t.text
+    assert "int (&dyn2)[] = *reinterpret_cast<int (*)[]>(cu2sycl::smem_base(dyn_smem));" in t.text
     assert "sycl::local_accessor<cu2sycl::smem_chunk, 1> dyn_smem_acc(sycl::range<1>(((n * sizeof(float)) + 15) / 16), cgh);" in t.text
     assert "cu2sycl::submit(cu2sycl::stream(s), " in t.text
     assert "k(o, n, item, &dyn_smem_acc[0]);" in t.text
@@ -1212,7 +1212,7 @@ def test_memcpy_2d():
 def test_extern_shared_with_align():
     t = T("__global__ void k(unsigned char *o) { extern __shared__ __align__(16) unsigned char raw[]; o[0] = raw[0]; }\n"
           "void h(unsigned char *o) { k<<<1, 1, 16>>>(o); }\n")
-    assert "unsigned char (&raw)[] = *reinterpret_cast<unsigned char (*)[]>(dyn_smem);" in t.text
+    assert "unsigned char (&raw)[] = *reinterpret_cast<unsigned char (*)[]>(cu2sycl::smem_base(dyn_smem));" in t.text
 
 
 def test_extern_shared_array_reinterpreted_as_storage():
@@ -1221,7 +1221,7 @@ def test_extern_shared_array_reinterpreted_as_storage():
           "__global__ void k(float *o) { extern __shared__ char smem_[]; auto &s = reinterpret_cast<S&>(smem_);\n"
           "  float *tail = reinterpret_cast<float *>(smem_ + sizeof(S)); s.a[0] = 1; tail[0] = 2; o[0] = s.a[0]; }\n"
           "void h(float *o) { k<<<1, 1, 512>>>(o); }\n")
-    assert "char (&smem_)[] = *reinterpret_cast<char (*)[]>(dyn_smem);" in t.text
+    assert "char (&smem_)[] = *reinterpret_cast<char (*)[]>(cu2sycl::smem_base(dyn_smem));" in t.text
     assert "auto &s = reinterpret_cast<S&>(smem_);" in t.text
 
 
@@ -1569,8 +1569,25 @@ def test_kernel_args_restrict_when_all_pointers_are_restrict():
           "void h(float *x, float *y) { a<<<1, 32>>>(x, y, 1); b<<<1, 32>>>(x, y, 1); c<<<1, 32>>>(x, y); }\n")
     lams = [ln for ln in t.text.splitlines() if "[=](" in ln]
     assert len(lams) == 3
+    # one plain pointer (or template-typed parameter) next to restrict ones cannot
+    # alias them either: C's restrict already rules every such pair out
+    assert all("kernel_args_restrict" in ln for ln in lams)
+
+
+def test_kernel_args_restrict_needs_at_most_one_plain_pointer():
+    # exllamav2 gemm shape: restrict inputs plus one plain 'const half* r_weights'
+    t = T("__global__ void a(const int * __restrict__ w, const float * __restrict__ s, float * __restrict__ c,\n"
+          "                  const float *r, int n) { c[n] = w[n] * s[n] + (r ? r[n] : 0.f); }\n"
+          "__global__ void b(const float * __restrict__ x, float *y, float *z, int n) { y[n] = x[n]; z[n] = y[n]; }\n"
+          "__global__ void c(float *x, float *y, int n) { y[n] = x[n]; }\n"
+          "template <typename T> __global__ void d(T x, T y, float * __restrict__ o) { o[0] = x[0] + y[0]; }\n"
+          "void h(int *w, float *s, float *x, float *y) { a<<<1, 32>>>(w, s, x, nullptr, 1);\n"
+          "  b<<<1, 32>>>(x, y, y, 1); c<<<1, 32>>>(x, y, 1); d<<<1, 32>>>(x, y, s); }\n")
+    lams = [ln for ln in t.text.splitlines() if "[=](" in ln]
+    assert len(lams) == 4
     assert "kernel_args_restrict" in lams[0]
-    assert "kernel_args_restrict" not in lams[1] and "kernel_args_restrict" not in lams[2]
+    # two plain pointers (b, c) or two template-typed parameters (d) may alias each other
+    assert not any("kernel_args_restrict" in ln for ln in lams[1:])
 
 
 def test_higher_order_device_helper_is_always_inline():

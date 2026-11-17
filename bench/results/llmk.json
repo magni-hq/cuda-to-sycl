@@ -528,30 +528,30 @@
     "built": true,
     "cases": {
      "gptq_q4_gemm_g128_m1_n4096_k4096": {
-      "us": 8.904,
+      "us": 8.914,
       "ok": true,
-      "stream_us": 8.315,
-      "err": "0.0234",
+      "stream_us": 8.294,
+      "err": "0.0229",
       "rounds": 2
      },
      "gptq_q4_gemm_g128_m1_n14336_k4096": {
-      "us": 27.319,
+      "us": 27.078,
       "ok": true,
-      "stream_us": 23.979,
+      "stream_us": 23.705,
       "err": "0.0258",
       "rounds": 2
      },
      "gptq_q4_gemm_g128_m16_n4096_k4096": {
-      "us": 55.415,
+      "us": 53.749,
       "ok": true,
-      "stream_us": 46.406,
+      "stream_us": 44.965,
       "err": "0.0245",
       "rounds": 2
      },
      "gptq_q4_gemm_g128_m16_n14336_k4096": {
-      "us": 179.436,
+      "us": 183.454,
       "ok": true,
-      "stream_us": 151.079,
+      "stream_us": 148.165,
       "err": "0.0283",
       "rounds": 2
      }
@@ -561,36 +561,36 @@
      0
     ],
     "status": "ok",
-    "output": "LLMK case=gptq_q4_gemm_g128_m1_n4096_k4096 us=8.975 err=0.0234 ok=1 stream_us=8.340\nLLMK case=gptq_q4_gemm_g128_m1_n14336_k4096 us=27.319 err=0.0258 ok=1 stream_us=23.979\nLLMK case=gptq_q4_gemm_g128_m16_n4096_k4096 us=55.415 err=0.0245 ok=1 stream_us=48.485\nLLMK case=gptq_q4_gemm_g128_m16_n14336_k4096 us=179.436 err=0.0283 ok=1 stream_us=151.079\nLLMK_DONE fails=0\n"
+    "output": "LLMK case=gptq_q4_gemm_g128_m1_n4096_k4096 us=8.914 err=0.0229 ok=1 stream_us=8.294\nLLMK case=gptq_q4_gemm_g128_m1_n14336_k4096 us=27.078 err=0.0258 ok=1 stream_us=24.145\nLLMK case=gptq_q4_gemm_g128_m16_n4096_k4096 us=53.749 err=0.0245 ok=1 stream_us=46.217\nLLMK case=gptq_q4_gemm_g128_m16_n14336_k4096 us=183.454 err=0.0283 ok=1 stream_us=148.165\nLLMK_DONE fails=0\n"
    },
    "cu2sycl": {
     "built": true,
     "cases": {
      "gptq_q4_gemm_g128_m1_n4096_k4096": {
-      "us": 9.583,
+      "us": 9.305,
       "ok": true,
-      "stream_us": 9.051,
-      "err": "0.0199",
+      "stream_us": 8.648,
+      "err": "0.0276",
       "rounds": 2
      },
      "gptq_q4_gemm_g128_m1_n14336_k4096": {
-      "us": 29.077,
+      "us": 28.357,
       "ok": true,
-      "stream_us": 25.303,
-      "err": "0.0252",
+      "stream_us": 24.314,
+      "err": "0.0211",
       "rounds": 2
      },
      "gptq_q4_gemm_g128_m16_n4096_k4096": {
-      "us": 56.12,
+      "us": 57.495,
       "ok": true,
-      "stream_us": 48.527,
-      "err": "0.0251",
+      "stream_us": 47.253,
+      "err": "0.0245",
       "rounds": 2
      },
      "gptq_q4_gemm_g128_m16_n14336_k4096": {
-      "us": 192.688,
+      "us": 192.769,
       "ok": true,
-      "stream_us": 165.212,
+      "stream_us": 154.622,
       "err": "0.0283",
       "rounds": 2
      }
@@ -600,7 +600,7 @@
      0
     ],
     "status": "ok",
-    "output": "LLMK case=gptq_q4_gemm_g128_m1_n4096_k4096 us=9.583 err=0.0199 ok=1 stream_us=9.060\nLLMK case=gptq_q4_gemm_g128_m1_n14336_k4096 us=29.077 err=0.0252 ok=1 stream_us=25.303\nLLMK case=gptq_q4_gemm_g128_m16_n4096_k4096 us=56.120 err=0.0251 ok=1 stream_us=48.527\nLLMK case=gptq_q4_gemm_g128_m16_n14336_k4096 us=192.688 err=0.0283 ok=1 stream_us=170.329\nLLMK_DONE fails=0\n"
+    "output": "LLMK case=gptq_q4_gemm_g128_m1_n4096_k4096 us=9.305 err=0.0276 ok=1 stream_us=8.671\nLLMK case=gptq_q4_gemm_g128_m1_n14336_k4096 us=28.593 err=0.0211 ok=1 stream_us=26.335\nLLMK case=gptq_q4_gemm_g128_m16_n4096_k4096 us=57.495 err=0.0245 ok=1 stream_us=47.253\nLLMK case=gptq_q4_gemm_g128_m16_n14336_k4096 us=194.824 err=0.0283 ok=1 stream_us=155.650\nLLMK_DONE fails=0\n"
    }
   },
   {
@@ -1306,59 +1306,59 @@
     "built": true,
     "cases": {
      "marlin_g128_m1_k4096_n4096": {
-      "us": 13.386,
+      "us": 12.926,
       "ok": true,
-      "stream_us": 11.866,
+      "stream_us": 11.624,
       "err": "0.00097",
       "rounds": 2
      },
      "marlin_g128_m1_k4096_n14336": {
-      "us": 40.02,
+      "us": 38.798,
       "ok": true,
-      "stream_us": 33.528,
+      "stream_us": 32.297,
       "err": "0.000836",
       "rounds": 2
      },
      "marlin_g128_m16_k4096_n14336": {
-      "us": 44.311,
+      "us": 43.758,
       "ok": true,
-      "stream_us": 36.827,
+      "stream_us": 36.005,
       "err": "0.000997",
       "rounds": 2
      },
      "marlin_g128_m16_k14336_n4096": {
-      "us": 42.258,
+      "us": 42.178,
       "ok": true,
-      "stream_us": 35.529,
+      "stream_us": 37.641,
       "err": "0.00209",
       "rounds": 2
      },
      "marlin_pc_m16_k4096_n4096": {
-      "us": 13.517,
+      "us": 13.345,
       "ok": true,
-      "stream_us": 12.196,
+      "stream_us": 11.984,
       "err": "0.00228",
       "rounds": 2
      },
      "marlin_g128_m512_k4096_n14336": {
-      "us": 942.08,
+      "us": 919.04,
       "ok": false,
-      "stream_us": 771.072,
-      "err": "0.377",
+      "stream_us": 747.008,
+      "err": "0.36",
       "rounds": 2
      },
      "marlin_g128_m1024_k4096_n4096": {
-      "us": 487.424,
+      "us": 477.594,
       "ok": false,
-      "stream_us": 401.818,
-      "err": "0.37",
+      "stream_us": 394.445,
+      "err": "0.347",
       "rounds": 2
      },
      "marlin_g128_m1024_k14336_n4096": {
-      "us": 2073.6,
+      "us": 2041.856,
       "ok": false,
-      "stream_us": 2197.504,
-      "err": "0.408",
+      "stream_us": 1769.472,
+      "err": "0.498",
       "rounds": 2
      }
     },
@@ -1367,65 +1367,65 @@
      1
     ],
     "status": "rc=[1, 1]",
-    "output": "LLMK case=marlin_g128_m1_k4096_n4096 us=13.386 err=0.00097 ok=1 stream_us=11.866\nLLMK case=marlin_g128_m1_k4096_n14336 us=40.035 err=0.000836 ok=1 stream_us=33.528\nLLMK case=marlin_g128_m16_k4096_n14336 us=44.311 err=0.000997 ok=1 stream_us=36.827\nLLMK case=marlin_g128_m16_k14336_n4096 us=42.258 err=0.00209 ok=1 stream_us=35.529\nLLMK case=marlin_pc_m16_k4096_n4096 us=13.517 err=0.00228 ok=1 stream_us=12.196\nLLMK case=marlin_g128_m512_k4096_n14336 us=965.632 err=0.377 ok=0 stream_us=771.072\n  mismatch at 108502 (score 16)\nLLMK case=marlin_g128_m1024_k4096_n4096 us=489.677 err=0.37 ok=0 stream_us=402.022\n  mismatch at 30203 (score 16.8)\nLLMK case=marlin_g128_m1024_k14336_n4096 us=2225.152 err=0.408 ok=0 stream_us=2197.504\n  mismatch at 23274 (score 14.7)\nLLMK_DONE fails=3\n"
+    "output": "LLMK case=marlin_g128_m1_k4096_n4096 us=12.926 err=0.00097 ok=1 stream_us=11.706\nLLMK case=marlin_g128_m1_k4096_n14336 us=39.209 err=0.000836 ok=1 stream_us=35.543\nLLMK case=marlin_g128_m16_k4096_n14336 us=43.758 err=0.000997 ok=1 stream_us=40.631\nLLMK case=marlin_g128_m16_k14336_n4096 us=43.132 err=0.00209 ok=1 stream_us=37.641\nLLMK case=marlin_pc_m16_k4096_n4096 us=13.345 err=0.00228 ok=1 stream_us=11.984\nLLMK case=marlin_g128_m512_k4096_n14336 us=952.832 err=0.36 ok=0 stream_us=747.008\n  mismatch at 89286 (score 15.9)\nLLMK case=marlin_g128_m1024_k4096_n4096 us=477.594 err=0.347 ok=0 stream_us=453.632\n  mismatch at 9894 (score 15.3)\nLLMK case=marlin_g128_m1024_k14336_n4096 us=2131.968 err=0.498 ok=0 stream_us=1793.024\n  mismatch at 30438 (score 14)\nLLMK_DONE fails=3\n"
    },
    "cu2sycl": {
     "built": true,
     "cases": {
      "marlin_g128_m1_k4096_n4096": {
-      "us": 13.608,
+      "us": 12.89,
       "ok": true,
-      "stream_us": 13.043,
+      "stream_us": 12.072,
       "err": "0.00097",
       "rounds": 2
      },
      "marlin_g128_m1_k4096_n14336": {
-      "us": 41.753,
+      "us": 38.435,
       "ok": true,
-      "stream_us": 36.034,
+      "stream_us": 32.91,
       "err": "0.000836",
       "rounds": 2
      },
      "marlin_g128_m16_k4096_n14336": {
-      "us": 45.557,
+      "us": 44.399,
       "ok": true,
-      "stream_us": 40.311,
+      "stream_us": 37.888,
       "err": "0.000997",
       "rounds": 2
      },
      "marlin_g128_m16_k14336_n4096": {
-      "us": 44.771,
+      "us": 41.929,
       "ok": true,
-      "stream_us": 39.091,
+      "stream_us": 35.975,
       "err": "0.00209",
       "rounds": 2
      },
      "marlin_pc_m16_k4096_n4096": {
-      "us": 13.872,
+      "us": 12.66,
       "ok": true,
-      "stream_us": 12.833,
+      "stream_us": 11.839,
       "err": "0.00228",
       "rounds": 2
      },
      "marlin_g128_m512_k4096_n14336": {
-      "us": 965.576,
+      "us": 907.227,
       "ok": false,
-      "stream_us": 771.973,
-      "err": "0.299",
+      "stream_us": 742.92,
+      "err": "0.432",
       "rounds": 2
      },
      "marlin_g128_m1024_k4096_n4096": {
-      "us": 480.591,
+      "us": 472.07,
       "ok": false,
-      "stream_us": 405.517,
-      "err": "0.229",
+      "stream_us": 388.477,
+      "err": "0.346",
       "rounds": 2
      },
      "marlin_g128_m1024_k14336_n4096": {
-      "us": 2067.383,
+      "us": 2092.286,
       "ok": false,
-      "stream_us": 2074.707,
-      "err": "0.166",
+      "stream_us": 1735.351,
+      "err": "0.318",
       "rounds": 2
      }
     },
@@ -1434,7 +1434,7 @@
      1
     ],
     "status": "rc=[1, 1]",
-    "output": "LLMK case=marlin_g128_m1_k4096_n4096 us=13.608 err=0.00097 ok=1 stream_us=13.077\nLLMK case=marlin_g128_m1_k4096_n14336 us=42.235 err=0.000836 ok=1 stream_us=36.536\nLLMK case=marlin_g128_m16_k4096_n14336 us=45.557 err=0.000997 ok=1 stream_us=40.311\nLLMK case=marlin_g128_m16_k14336_n4096 us=45.434 err=0.00209 ok=1 stream_us=39.091\nLLMK case=marlin_pc_m16_k4096_n4096 us=13.872 err=0.00228 ok=1 stream_us=12.847\nLLMK case=marlin_g128_m512_k4096_n14336 us=1001.953 err=0.299 ok=0 stream_us=771.973\n  mismatch at 28848 (score 12.3)\nLLMK case=marlin_g128_m1024_k4096_n4096 us=480.591 err=0.229 ok=0 stream_us=405.517\n  mismatch at 9044 (score 8.52)\nLLMK case=marlin_g128_m1024_k14336_n4096 us=2067.383 err=0.166 ok=0 stream_us=2527.344\n  mismatch at 9693 (score 5.76)\nLLMK_DONE fails=3\n"
+    "output": "LLMK case=marlin_g128_m1_k4096_n4096 us=12.890 err=0.00097 ok=1 stream_us=12.088\nLLMK case=marlin_g128_m1_k4096_n14336 us=38.435 err=0.000836 ok=1 stream_us=32.910\nLLMK case=marlin_g128_m16_k4096_n14336 us=44.399 err=0.000997 ok=1 stream_us=37.888\nLLMK case=marlin_g128_m16_k14336_n4096 us=41.929 err=0.00209 ok=1 stream_us=35.975\nLLMK case=marlin_pc_m16_k4096_n4096 us=12.667 err=0.00228 ok=1 stream_us=11.839\nLLMK case=marlin_g128_m512_k4096_n14336 us=907.227 err=0.432 ok=0 stream_us=742.920\n  mismatch at 57760 (score 18.7)\nLLMK case=marlin_g128_m1024_k4096_n4096 us=477.539 err=0.346 ok=0 stream_us=389.356\n  mismatch at 31585 (score 15.3)\nLLMK case=marlin_g128_m1024_k14336_n4096 us=2122.558 err=0.318 ok=0 stream_us=1769.531\n  mismatch at 16098 (score 13.6)\nLLMK_DONE fails=3\n"
    }
   },
   {
@@ -2293,93 +2293,93 @@
     "built": true,
     "cases": {
      "topk_softmax_bf16_e8k2_t16": {
-      "us": 2.068,
+      "us": 2.058,
       "ok": true,
       "stream_us": 2.652,
       "err": "5.96e-08",
       "rounds": 2
      },
      "topk_softmax_bf16_e8k2_t512": {
-      "us": 2.14,
+      "us": 2.191,
       "ok": true,
-      "stream_us": 2.57,
+      "stream_us": 2.606,
       "err": "5.96e-08",
       "rounds": 2
      },
      "topk_softmax_bf16_e8k2_t4096": {
-      "us": 2.294,
-      "ok": true,
-      "stream_us": 2.575,
-      "err": "5.96e-08",
-      "rounds": 2
-     },
-     "topk_softmax_f32_e8k2_t4096": {
-      "us": 2.386,
+      "us": 2.278,
       "ok": true,
       "stream_us": 2.58,
       "err": "5.96e-08",
       "rounds": 2
      },
-     "topk_softmax_bf16_e64k8_norenorm_t512": {
-      "us": 3.973,
+     "topk_softmax_f32_e8k2_t4096": {
+      "us": 2.335,
       "ok": true,
-      "stream_us": 3.988,
+      "stream_us": 2.606,
+      "err": "5.96e-08",
+      "rounds": 2
+     },
+     "topk_softmax_bf16_e64k8_norenorm_t512": {
+      "us": 3.932,
+      "ok": true,
+      "stream_us": 3.937,
       "err": "7.45e-09",
       "rounds": 2
      },
      "topk_softmax_bf16_e128k8_t16": {
-      "us": 4.378,
+      "us": 4.337,
       "ok": true,
-      "stream_us": 4.403,
+      "stream_us": 4.347,
       "err": "1.49e-08",
       "rounds": 2
      },
      "topk_softmax_bf16_e128k8_t4096": {
-      "us": 11.779,
+      "us": 12.007,
       "ok": true,
-      "stream_us": 11.246,
+      "stream_us": 10.815,
       "err": "2.98e-08",
       "rounds": 2
      },
      "moe_align_small_e8k2_t16_bs64": {
-      "us": 3.476,
+      "us": 3.395,
       "ok": true,
-      "stream_us": 3.61,
+      "stream_us": 3.574,
       "err": "0",
       "rounds": 2
      },
      "moe_align_small_e64k8_t16_bs64": {
-      "us": 9.752,
+      "us": 9.704,
       "ok": true,
-      "stream_us": 9.763,
+      "stream_us": 9.715,
       "err": "0",
       "rounds": 2
      },
      "moe_align_sort_e8k2_t512_bs64": {
-      "us": 6.205,
+      "us": 6.19,
       "ok": true,
-      "stream_us": 6.262,
+      "stream_us": 6.17,
       "err": "0",
       "rounds": 2
      },
      "moe_align_sort_e8k2_t4096_bs64": {
-      "us": 9.945,
+      "us": 9.879,
       "ok": true,
-      "stream_us": 9.995,
+      "stream_us": 9.905,
       "err": "0",
       "rounds": 2
      },
      "moe_align_sort_e64k8_t512_bs64": {
-      "us": 7.562,
+      "us": 7.47,
       "ok": true,
-      "stream_us": 7.629,
+      "stream_us": 7.537,
       "err": "0",
       "rounds": 2
      },
      "moe_align_sort_e64k8_t4096_bs64": {
-      "us": 22.242,
+      "us": 22.187,
       "ok": true,
-      "stream_us": 22.254,
+      "stream_us": 22.222,
       "err": "0",
       "rounds": 2
      }
@@ -2389,99 +2389,99 @@
      0
     ],
     "status": "ok",
-    "output": "LLMK case=topk_softmax_bf16_e8k2_t16 us=2.140 err=5.96e-08 ok=1 stream_us=3.441\nLLMK case=topk_softmax_bf16_e8k2_t512 us=2.140 err=5.96e-08 ok=1 stream_us=3.348\nLLMK case=topk_softmax_bf16_e8k2_t4096 us=2.294 err=5.96e-08 ok=1 stream_us=3.359\nLLMK case=topk_softmax_f32_e8k2_t4096 us=2.442 err=5.96e-08 ok=1 stream_us=3.359\nLLMK case=topk_softmax_bf16_e64k8_norenorm_t512 us=3.973 err=7.45e-09 ok=1 stream_us=3.988\nLLMK case=topk_softmax_bf16_e128k8_t16 us=4.378 err=1.49e-08 ok=1 stream_us=4.403\nLLMK case=topk_softmax_bf16_e128k8_t4096 us=11.779 err=2.98e-08 ok=1 stream_us=11.521\nLLMK case=moe_align_small_e8k2_t16_bs64 us=3.482 err=0 ok=1 stream_us=3.610\nLLMK case=moe_align_small_e64k8_t16_bs64 us=9.752 err=0 ok=1 stream_us=9.763\nLLMK case=moe_align_sort_e8k2_t512_bs64 us=6.205 err=0 ok=1 stream_us=6.830\nLLMK case=moe_align_sort_e8k2_t4096_bs64 us=9.945 err=0 ok=1 stream_us=9.995\nLLMK case=moe_align_sort_e64k8_t512_bs64 us=7.562 err=0 ok=1 stream_us=7.629\nLLMK case=moe_align_sort_e64k8_t4096_bs64 us=22.242 err=0 ok=1 stream_us=22.254\nLLMK_DONE fails=0\n"
+    "output": "LLMK case=topk_softmax_bf16_e8k2_t16 us=2.058 err=5.96e-08 ok=1 stream_us=2.719\nLLMK case=topk_softmax_bf16_e8k2_t512 us=2.191 err=5.96e-08 ok=1 stream_us=2.668\nLLMK case=topk_softmax_bf16_e8k2_t4096 us=2.278 err=5.96e-08 ok=1 stream_us=2.632\nLLMK case=topk_softmax_f32_e8k2_t4096 us=2.335 err=5.96e-08 ok=1 stream_us=2.647\nLLMK case=topk_softmax_bf16_e64k8_norenorm_t512 us=3.932 err=7.45e-09 ok=1 stream_us=3.937\nLLMK case=topk_softmax_bf16_e128k8_t16 us=4.337 err=1.49e-08 ok=1 stream_us=4.347\nLLMK case=topk_softmax_bf16_e128k8_t4096 us=12.132 err=2.98e-08 ok=1 stream_us=11.504\nLLMK case=moe_align_small_e8k2_t16_bs64 us=3.430 err=0 ok=1 stream_us=3.579\nLLMK case=moe_align_small_e64k8_t16_bs64 us=9.704 err=0 ok=1 stream_us=9.715\nLLMK case=moe_align_sort_e8k2_t512_bs64 us=6.190 err=0 ok=1 stream_us=6.170\nLLMK case=moe_align_sort_e8k2_t4096_bs64 us=9.879 err=0 ok=1 stream_us=9.905\nLLMK case=moe_align_sort_e64k8_t512_bs64 us=7.470 err=0 ok=1 stream_us=7.537\nLLMK case=moe_align_sort_e64k8_t4096_bs64 us=22.187 err=0 ok=1 stream_us=22.222\nLLMK_DONE fails=0\n"
    },
    "cu2sycl": {
     "built": true,
     "cases": {
      "topk_softmax_bf16_e8k2_t16": {
-      "us": 2.217,
+      "us": 2.176,
       "ok": true,
-      "stream_us": 4.27,
+      "stream_us": 3.523,
       "err": "5.96e-08",
       "rounds": 2
      },
      "topk_softmax_bf16_e8k2_t512": {
-      "us": 2.263,
+      "us": 2.314,
       "ok": true,
-      "stream_us": 4.152,
+      "stream_us": 3.446,
       "err": "5.96e-08",
       "rounds": 2
      },
      "topk_softmax_bf16_e8k2_t4096": {
-      "us": 2.263,
+      "us": 2.319,
       "ok": true,
-      "stream_us": 4.145,
+      "stream_us": 3.436,
       "err": "5.96e-08",
       "rounds": 2
      },
      "topk_softmax_f32_e8k2_t4096": {
-      "us": 2.514,
+      "us": 2.601,
       "ok": true,
-      "stream_us": 4.178,
+      "stream_us": 3.425,
       "err": "5.96e-08",
       "rounds": 2
      },
      "topk_softmax_bf16_e64k8_norenorm_t512": {
-      "us": 4.326,
+      "us": 4.296,
       "ok": true,
-      "stream_us": 4.332,
+      "stream_us": 4.326,
       "err": "7.45e-09",
       "rounds": 2
      },
      "topk_softmax_bf16_e128k8_t16": {
-      "us": 5.299,
+      "us": 5.274,
       "ok": true,
-      "stream_us": 5.335,
+      "stream_us": 5.309,
       "err": "1.49e-08",
       "rounds": 2
      },
      "topk_softmax_bf16_e128k8_t4096": {
-      "us": 13.273,
+      "us": 13.18,
       "ok": true,
-      "stream_us": 12.408,
+      "stream_us": 12.376,
       "err": "2.98e-08",
       "rounds": 2
      },
      "moe_align_small_e8k2_t16_bs64": {
-      "us": 3.318,
+      "us": 3.297,
       "ok": true,
-      "stream_us": 4.89,
+      "stream_us": 4.239,
       "err": "0",
       "rounds": 2
      },
      "moe_align_small_e64k8_t16_bs64": {
-      "us": 9.411,
+      "us": 9.5,
       "ok": true,
-      "stream_us": 9.455,
+      "stream_us": 9.512,
       "err": "0",
       "rounds": 2
      },
      "moe_align_sort_e8k2_t512_bs64": {
-      "us": 6.421,
+      "us": 6.447,
       "ok": true,
-      "stream_us": 8.928,
+      "stream_us": 7.537,
       "err": "0",
       "rounds": 2
      },
      "moe_align_sort_e8k2_t4096_bs64": {
-      "us": 10.687,
+      "us": 10.678,
       "ok": true,
-      "stream_us": 10.703,
+      "stream_us": 10.71,
       "err": "0",
       "rounds": 2
      },
      "moe_align_sort_e64k8_t512_bs64": {
-      "us": 7.938,
+      "us": 7.844,
       "ok": true,
-      "stream_us": 8.855,
+      "stream_us": 7.931,
       "err": "0",
       "rounds": 2
      },
      "moe_align_sort_e64k8_t4096_bs64": {
-      "us": 23.085,
+      "us": 23.053,
       "ok": true,
-      "stream_us": 23.111,
+      "stream_us": 23.105,
       "err": "0",
       "rounds": 2
      }
@@ -2491,7 +2491,7 @@
      0
     ],
     "status": "ok",
-    "output": "LLMK case=topk_softmax_bf16_e8k2_t16 us=2.258 err=5.96e-08 ok=1 stream_us=4.378\nLLMK case=topk_softmax_bf16_e8k2_t512 us=2.263 err=5.96e-08 ok=1 stream_us=4.910\nLLMK case=topk_softmax_bf16_e8k2_t4096 us=2.263 err=5.96e-08 ok=1 stream_us=4.244\nLLMK case=topk_softmax_f32_e8k2_t4096 us=2.540 err=5.96e-08 ok=1 stream_us=4.275\nLLMK case=topk_softmax_bf16_e64k8_norenorm_t512 us=4.326 err=7.45e-09 ok=1 stream_us=4.332\nLLMK case=topk_softmax_bf16_e128k8_t16 us=5.376 err=1.49e-08 ok=1 stream_us=5.381\nLLMK case=topk_softmax_bf16_e128k8_t4096 us=13.273 err=2.98e-08 ok=1 stream_us=12.414\nLLMK case=moe_align_small_e8k2_t16_bs64 us=3.318 err=0 ok=1 stream_us=5.110\nLLMK case=moe_align_small_e64k8_t16_bs64 us=9.411 err=0 ok=1 stream_us=9.455\nLLMK case=moe_align_sort_e8k2_t512_bs64 us=6.421 err=0 ok=1 stream_us=9.234\nLLMK case=moe_align_sort_e8k2_t4096_bs64 us=10.687 err=0 ok=1 stream_us=10.703\nLLMK case=moe_align_sort_e64k8_t512_bs64 us=7.938 err=0 ok=1 stream_us=9.186\nLLMK case=moe_align_sort_e64k8_t4096_bs64 us=23.085 err=0 ok=1 stream_us=23.111\nLLMK_DONE fails=0\n"
+    "output": "LLMK case=topk_softmax_bf16_e8k2_t16 us=2.176 err=5.96e-08 ok=1 stream_us=3.523\nLLMK case=topk_softmax_bf16_e8k2_t512 us=2.314 err=5.96e-08 ok=1 stream_us=3.446\nLLMK case=topk_softmax_bf16_e8k2_t4096 us=2.319 err=5.96e-08 ok=1 stream_us=3.436\nLLMK case=topk_softmax_f32_e8k2_t4096 us=2.601 err=5.96e-08 ok=1 stream_us=3.425\nLLMK case=topk_softmax_bf16_e64k8_norenorm_t512 us=4.296 err=7.45e-09 ok=1 stream_us=4.332\nLLMK case=topk_softmax_bf16_e128k8_t16 us=5.274 err=1.49e-08 ok=1 stream_us=5.309\nLLMK case=topk_softmax_bf16_e128k8_t4096 us=13.296 err=2.98e-08 ok=1 stream_us=12.376\nLLMK case=moe_align_small_e8k2_t16_bs64 us=3.297 err=0 ok=1 stream_us=4.275\nLLMK case=moe_align_small_e64k8_t16_bs64 us=9.503 err=0 ok=1 stream_us=9.525\nLLMK case=moe_align_sort_e8k2_t512_bs64 us=6.499 err=0 ok=1 stream_us=7.564\nLLMK case=moe_align_sort_e8k2_t4096_bs64 us=10.703 err=0 ok=1 stream_us=10.710\nLLMK case=moe_align_sort_e64k8_t512_bs64 us=7.854 err=0 ok=1 stream_us=7.946\nLLMK case=moe_align_sort_e64k8_t4096_bs64 us=23.091 err=0 ok=1 stream_us=23.143\nLLMK_DONE fails=0\n"
    }
   },
   {

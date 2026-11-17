@@ -225,6 +225,20 @@ inline T from_fp(F f, rmode m) {
 }
 template <class T, class I>
 inline T from_int(I v, rmode m) {
+  if constexpr (sizeof(I) <= 4) {
+    if (m == rn) {
+#if defined(__SYCL_DEVICE_ONLY__)
+      if constexpr (std::is_same_v<T, sycl::half>)
+        // one sitofp/uitofp to f16: cvt.rn.f16.{s,u}32 (I2F.F16), as nvcc emits
+        return sycl::bit_cast<T>(static_cast<_Float16>(v));
+#endif
+      // |v| <= 2^24 converts to float exactly, so the one float -> T rounding is
+      // the correctly rounded result (two instructions instead of the generic
+      // 64-bit path below)
+      const std::int64_t w = static_cast<std::int64_t>(v);
+      if (w >= -(std::int64_t(1) << 24) && w <= (std::int64_t(1) << 24)) return T(float(v));
+    }
+  }
   if constexpr (std::is_signed_v<I>) {
     const bool neg = v < 0;
     const std::uint64_t a = neg ? 0ull - std::uint64_t(std::int64_t(v)) : std::uint64_t(v);

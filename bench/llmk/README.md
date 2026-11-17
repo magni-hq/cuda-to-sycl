@@ -58,3 +58,31 @@ Sources are cloned at the commits pinned in [sources.json](sources.json) under
 - `unit_ptx` is not an upstream kernel: from-scratch semantic tests of the
   inline-PTX features the kernels use (mma.sync f16/bf16/s8, ldmatrix ±trans,
   cp.async with zero fill, prmt/lop3/shfl) and a tensor-core throughput probe.
+
+## Code-generation gaps of the DPC++ CUDA backend
+
+Remaining slowdowns traced to DPC++/LLVM rather than to the translation
+(PTX/SASS of both builds via `tools/dump_isa.sh`, timings with ncu):
+
+- **No induction-variable widening on NVPTX.** For `int idx = k * row + i`
+  inside an unrolled loop, nvcc's PTX addresses `out[idx]`, `out[idx + 1]`, ...
+  as one 64-bit base plus constant offsets. Upstream LLVM keeps
+  `sext(add nsw (or disjoint i, j), k * row)` per element (IndVarSimplify does
+  not widen: the NVPTX cost model rates a 64-bit add at twice a 32-bit one),
+  so alias analysis and ptxas cannot tell the elements apart and a
+  read-modify-write loop serialises its global loads behind the stores. vLLM
+  `topkGating`'s renormalisation loop (`output[idx] *= scale` over k experts)
+  then pays k round trips instead of k/4: 5.92 vs 4.99 us for
+  topk_softmax_bf16_e128k8_t16 under ncu, same instruction mix otherwise.
+- **No read-only (`ld.global.nc`) loads through derived pointers.** SYCL
+  kernels are `weak_odr`, so LLVM does not infer `readonly` on their pointer
+  arguments, and NVPTX emits `ld.global.nc` only for `noalias readonly` kernel
+  arguments. `[[intel::kernel_args_restrict]]` adds `noalias` but not
+  `readonly`; reads through pointers derived from a `const T* __restrict__`
+  parameter (exllamav2's `b_ptr += size_n` walk over the GPTQ weights) stay
+  plain `ld.global` where nvcc uses `LDG.E.128.CONSTANT`. Direct `p[i]` reads
+  of such parameters are translated to `cu2sycl::ldg` and are not affected.
+- **Dynamic shared memory is declared `.align 4`** (worked around): the
+  translation states the 16-byte alignment of its `local_accessor<smem_chunk>`
+  with `cu2sycl::smem_base`, without which Marlin's 16-byte B fragments
+  (`Vec<int, 4>`) load as four `ld.shared.b32`.
