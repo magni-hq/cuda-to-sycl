@@ -196,6 +196,63 @@ Reference: the earlier run of the same `agentmcp` binaries passed 16/16.
 - **Discovery:** the other 15 agents never opened the tool list, so the new instructions and descriptions never reached them. Guidance inside the server only works once an agent asks the server something. With an optional tool, the prompt is what decides whether it gets used.
 - **Correctness and cost:** pass rate, speed, wall time and tokens are within run-to-run noise of the old optional arm. The one new failure is a run-time abort on a launch of more than `INT_MAX` work-items under DPC++'s default `-fsycl-id-queries-fit-in-int`. This is the class the new `ID-RANGE-INT` diagnostic warns about. The agent mentioned the risk in its report but did not add the flag.
 
+## Final evaluation: fresh held-out set, optimised MCP server (cu2sycl-mcp `200f685`, NVIDIA L4, 610.57.04)
+
+16 sealed hold-out programs that nobody had tuned on or looked at, drawn by the procedure in PREREG Amendment 3; the hash of the name list was checked before the run. Run details were pre-registered as Amendment 4.
+- **Server:** cu2sycl-mcp `200f685`.
+- **Translator:** pinned at `ca8624a`, the same translator code as perf/parity. **The translator fixes on `fix/holdout-bug-classes` are not included.**
+- **Run:** all six variants in the same L4 containers, two rounds in reversed order.
+- **Reporting:** aggregates only. Speed is CUDA time divided by variant time, so above 1 means faster than CUDA.
+
+| variant | passes | median speed vs CUDA | geomean speed vs CUDA | failures | post-hoc numeric check of passes (agree / disagree / no result line) |
+|---|---|---|---|---|---|
+| CUDA (nvcc) | 16/16 | 1 | 1 | – | – |
+| native SYCL (HeCBench port) | 16/16 | 0.999× | 1.008× | – | 9 / 3 / 4 |
+| cu2sycl (translator alone) | 14/16 | 1.000× | 1.204× | 2 compile fail | 9 / 1 / 4 |
+| raw agent | 16/16 | 1.000× | 1.172× | – | 9 / 3 / 4 |
+| agent + cu2sycl MCP (optional) | 16/16 | 1.000× | 1.193× | – | 9 / 3 / 4 |
+| agent + cu2sycl MCP (translate first) | 16/16 | 1.000× | 1.172× | – | 9 / 3 / 4 |
+
+On the **14** programs where cu2sycl and all three agent arms pass:
+
+| variant | median vs CUDA | geomean vs CUDA | within ±10% of CUDA |
+|---|---|---|---|
+| cu2sycl (translator alone) | 1.000× | 1.204× | 11/14 |
+| raw agent | 1.000× | 1.213× | 10/14 |
+| agent + cu2sycl MCP (optional) | 1.000× | 1.217× | 10/14 |
+| agent + cu2sycl MCP (translate first) | 1.000× | 1.186× | 10/14 |
+
+| arm | agents calling a cu2sycl tool | agent wall time (median / total) | tokens (median / total) | tool calls (median) | compiler calls (median / max) |
+|---|---|---|---|---|---|
+| raw agent | 0/16 | 2.5 / 41 min | 74,458 / 1,233,792 | 9 | 1 / 2 |
+| agent + cu2sycl MCP (optional) | 2/16 | 2.6 / 42 min | 76,783 / 1,277,438 | 8 | 1 / 2 |
+| agent + cu2sycl MCP (translate first) | 16/16 | 2.1 / 42 min | 79,094 / 1,354,558 | 8 | 1 / 2 |
+| cu2sycl alone | – | 0.4 s / 8 s (no model) | – | – | – |
+
+| arm | ports shipping cu2sycl runtime headers | line share | kept of cu2sycl-written (total) | kept of cu2sycl-written (median port) |
+|---|---|---|---|---|
+| raw agent | 0/16 | 66% | 23% | 25% |
+| agent + cu2sycl MCP (optional) | 0/16 | 68% | 22% | 26% |
+| agent + cu2sycl MCP (translate first) | 8/16 | 93% | 75% | 87% |
+
+Notes:
+- **cu2sycl alone:** both build failures are the same error, a `dim3` launch configuration passed where a `sycl::range<1>` is needed. That is the bug class `fix/holdout-bug-classes` addresses (3a). That branch was not run on these programs, to keep the set clean. In both programs the translate-first agent spotted and fixed the error, and its ports pass.
+- **Geomeans above 1.0:** one program pulls the geomeans of cu2sycl and all three agent arms above 1.0. In it, those ports run 11 to 14× faster than the nvcc build, while the native SYCL port runs at about 1.0×. Without that program the geomeans are: native SYCL (HeCBench port) 1.014×, cu2sycl (translator alone) 1.012×, raw agent 0.991×, agent + cu2sycl MCP (optional) 1.013×, agent + cu2sycl MCP (translate first) 1.007×. Medians are 1.000× throughout.
+- **Optional MCP arm:** 2 of 16 agents touched the server, and both only listed its tools; neither ran a translation. All 16 optional ports are hand-written, as with the earlier server versions (0/16 with `052735c`, 1/16 with `c125997`). The shorter interface did not change that.
+- **Translate-first arm:** all 16 agents translated first. 8 of 16 kept the cu2sycl runtime, against 10/16 on the earlier held-out set. The other 8 rewrote the output as plain SYCL 2020. Their stated reasons were the `sycl::ext::oneapi::group_local_memory_for_overwrite` extension in cu2sycl's shared-memory code (the prompt asks for SYCL 2020) and not wanting to depend on the runtime wrappers. They still kept 75% of the lines cu2sycl wrote (median port 87%), and their median wall time was the lowest of the three arms (2.1 vs 2.5 to 2.6 min), at about 6% more tokens.
+- **Numeric check:** the "disagree" counts in the post-hoc numeric check are float results that differ in the last printed digits. Native SYCL disagrees as often as the agent arms. The harness verdict is the pre-registered pass criterion.
+- **Audits:** the transcript and port audits found only harmless matches: identifiers containing `_work`, the word "results", and one agent's grep of the cu2sycl runtime header for the string `dpct`.
+- **Rule check:** the format check flagged two error-path messages and one printf that is commented out in the CUDA source. None is a rule fail.
+
+**Dev sanity check before the run** (6 tuned-suite programs, CPU compile only, no GPU). Translate-first agents on `200f685` matched `c125997`:
+- tokens: 553k vs 554k total, median 92k vs 93k;
+- file reads: the same median;
+- compiles: 6 vs 6, all successful.
+
+So the compact `translate_project` result, which no longer returns source text, did not make agents read more files. Optional agents on `200f685` made no tool calls (0/6).
+
+**Deviation (mechanical):** the `[mcp]` tool list in the prompt names the two tools the optimised server exposes (`PROMPT_FINAL.md`). Nothing else in the prompt changed.
+
 ## Files
 
 - `bench/agentport/PREREG.md`: pre-registration and amendment.

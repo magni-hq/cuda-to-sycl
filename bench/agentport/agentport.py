@@ -694,6 +694,53 @@ def cmd_amend2(a) -> None:
     print("\n".join(lines))
 
 
+# ------------------------------------------------------------------ final evaluation (Amendments 3-4)
+def cmd_final(a) -> None:
+    """Aggregates-only markdown for the final evaluation (fresh held-out set, cu2sycl-mcp 200f685)."""
+    F = SETS["final"]
+    g = lambda xs: f"{hec.geomean(xs):.3f}×" if xs else "–"
+    md = lambda xs: f"{hec.median(xs):.3f}×" if xs else "–"
+    ovr = json.loads((HERE / "rule_overrides.json").read_text()).get("final", {})
+    data = json.loads(F["results"].read_text())
+    s = summarize(F, {r["name"]: r for r in data["benchmarks"]}, ovr)
+    sess = json.loads(F["sessions"].read_text())
+    tt = json.loads(F["times"].read_text())
+    lines = _agg_lines(F, s)
+    arms_all = ["cu2sycl"] + F["arms"]
+    common = [x for x in s["per"].values() if all(x[v].get("speed") for v in arms_all)]
+    lines += ["", f"On the **{len(common)}** programs where cu2sycl and all three agent arms pass:", "",
+              "| variant | median vs CUDA | geomean vs CUDA | within ±10% of CUDA |", "|---|---|---|---|"]
+    for v in arms_all:
+        xs = [x[v]["speed"] for x in common]
+        lines.append(f"| {LAB[v]} | {md(xs)} | {g(xs)} | {sum(0.9 <= y <= 1.1 for y in xs)}/{len(xs)} |")
+    lines += ["", "| arm | agents calling a cu2sycl tool | agent wall time (median / total) | tokens (median / total) | "
+              "tool calls (median) | compiler calls (median / max) |", "|---|---|---|---|---|---|"]
+    for arm in F["arms"]:
+        xs = [sess[arm][p["name"]] for p in programs(F) if p["name"] in sess.get(arm, {})]
+        w = [x["wall_s"] for x in xs]; t = [x["tokens"] for x in xs]
+        lines.append(f"| {LAB[arm]} | {sum(1 for x in xs if x['mcp_calls'])}/{len(xs)} | "
+                     f"{hec.median(w) / 60:.1f} / {sum(w) / 60:.0f} min | {hec.median(t):,.0f} / {sum(t):,} | "
+                     f"{hec.median([x['tool_calls'] for x in xs]):.0f} | "
+                     f"{hec.median([x['compiles'] for x in xs]):.0f} / {max(x['compiles'] for x in xs)} |")
+    lines.append(f"| cu2sycl alone | – | {hec.median(list(tt.values())):.1f} s / {sum(tt.values()):.0f} s (no model) "
+                 "| – | – | – |")
+    lines += ["", "| arm | ports shipping cu2sycl runtime headers | line share | kept of cu2sycl-written (total) | "
+              "kept of cu2sycl-written (median port) |", "|---|---|---|---|---|"]
+    for arm in F["arms"]:
+        xs = [mcp_share(F, p["name"], arm) for p in programs(F) if (port_dir(F, arm, p["name"]) / "port.json").exists()]
+        lines.append(f"| {LAB[arm]} | {sum(x['runtime_headers'] for x in xs)}/{len(xs)} | "
+                     f"{sum(x['cu2sycl_lines'] for x in xs) / max(1, sum(x['lines'] for x in xs)):.0%} | "
+                     f"{sum(x['kept'] for x in xs) / max(1, sum(x['written'] for x in xs)):.0%} | "
+                     f"{hec.median([x['kept'] / max(1, x['written']) for x in xs]):.0%} |")
+    print("\n".join(lines))
+    # private per-program detail
+    priv = ["| program | " + " | ".join(LAB[v] for v in s["variants"]) + " |", "|---|" + "---|" * len(s["variants"])]
+    for n, x in s["per"].items():
+        priv.append(f"| {n} | " + " | ".join(x[v]["status"] + (f" {x[v]['speed']:.2f}" if x[v].get("speed") else "")
+                                              for v in s["variants"]) + " |")
+    (PRIVATE / "final_detail.md").write_text("\n".join(priv) + "\n", encoding="utf-8", newline="\n")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     sp = ap.add_subparsers(dest="cmd", required=True)
@@ -711,11 +758,12 @@ def main() -> None:
         if name == "fmtcheck":
             p.add_argument("--verbose", action="store_true")
     sp.add_parser("amend2")
+    sp.add_parser("final")
     p = sp.add_parser("report"); p.add_argument("--output"); p.add_argument("--preamble"); p.add_argument("--postamble")
     a = ap.parse_args()
     {"scratch": cmd_scratch, "prompt": cmd_prompt, "collect": cmd_collect, "audit": cmd_audit,
      "fmtcheck": cmd_fmtcheck, "similarity": cmd_similarity, "stage": cmd_stage, "modal": cmd_modal, "report": cmd_report,
-     "amend2": cmd_amend2}[a.cmd](a)
+     "amend2": cmd_amend2, "final": cmd_final}[a.cmd](a)
 
 
 if __name__ == "__main__":
