@@ -15,6 +15,7 @@ from .source import Rewriter, SourceFile
 from .launch_ex import lower_launch_ex
 from .wrappers import inline_launch_wrappers
 from .typeinfer import MATH_D, MATH_F, VEC_RE, Ty, TypeEnv, _norm_base, float_literal
+from .tables import unsupported_lib  # noqa: E402
 from .tables import (ATOMIC_SCOPES, ATOMICS, COMPONENT, CUDA_INCLUDES, DEFAULT_STREAMS, FENCES,
                      INDEX_BUILTINS, INTRINSICS, LEGACY_SHUFFLES, NOOP_APIS, NV_ATOMICS, SHUFFLES, STATUS_APIS,
                      PDL_DEVICE_NOOPS, TYPE_MAP, shim_header)
@@ -1942,6 +1943,11 @@ class FileTranslator:
                     base = hdr.split("/")[-1]
                     local = m.group(1) == '"' and \
                         resolved(self.f.path.parent / hdr) in self.proj.unit_paths()
+                    lib = None if local else unsupported_lib(hdr)
+                    if lib:
+                        self.diags.error(self.f, -1, "UNSUPPORTED-LIB",
+                                         f"<{hdr}>: {lib} has no SYCL mapping in cu2sycl; calls into it are "
+                                         "left untranslated and need a SYCL library (oneMKL, oneDPL, ...) or a port")
                     shim_hdr = shim_header(hdr)
                     if shim_hdr and not local:
                         if not inserted:

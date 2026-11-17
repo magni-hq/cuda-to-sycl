@@ -42,3 +42,16 @@ def test_b2_compute_mode_enumerators_and_attribute():
     code = code_only(t.text)
     assert "device_properties(0).computeMode" in code
     assert "m != 2 && m == 0" in code
+
+
+def test_l1_l2_unsupported_libraries_are_reported():
+    for hdr, lib in (("curand_kernel.h", "cuRAND"), ("cufft.h", "cuFFT"), ("cusolverDn.h", "cuSOLVER"),
+                     ("cusparse.h", "cuSPARSE"), ("thrust/sort.h", "Thrust"), ("mma.h", "WMMA"),
+                     ("cub/device/device_scan.cuh", "CUB device-wide")):
+        t = T(f"#include <{hdr}>\n__global__ void k() {{}}\n")
+        assert "UNSUPPORTED-LIB" in t.codes and lib in str(t.diags.items), hdr
+
+
+def test_nv_nvtx_is_a_no_op_shim():
+    t = T("#include <nvtx3/nvToolsExt.h>\nvoid h() { nvtxRangePush(\"x\"); nvtxRangePop(); }\n")
+    assert '#include "cu2sycl/nvtx.hpp"' in t.text and "nvToolsExt.h" not in t.text

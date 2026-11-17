@@ -95,6 +95,9 @@ SHIM_HEADERS = {
     "cublasLt.h": "cublas.hpp",
     "cub/cub.cuh": "cub.hpp",
     "cuda/iterator": "cub.hpp",
+    "nvToolsExt.h": "nvtx.hpp",
+    "nvToolsExtCuda.h": "nvtx.hpp",
+    "nvToolsExtCudaRt.h": "nvtx.hpp",
 }
 # CUB block-level collectives (cu2sycl/cub.hpp).  They need the work-group, so
 # the translator passes the item as an extra trailing constructor argument.
@@ -104,6 +107,27 @@ CUB_BLOCK_CLASSES = {"BlockScan", "BlockReduce", "BlockLoad", "BlockStore"}
 SHIM_PREFIXES = {
     "cub/": "cub.hpp",
 }
+
+
+# CUDA libraries with no SYCL mapping in cu2sycl (include-path prefixes): the
+# include stays, and the translation reports it instead of leaving calls into
+# the library silently untranslated
+UNSUPPORTED_LIBS = {
+    "curand": "cuRAND", "cufft": "cuFFT", "cusolver": "cuSOLVER", "cusparse": "cuSPARSE",
+    "thrust/": "Thrust", "mma.h": "WMMA (nvcuda::wmma)", "cuda/barrier": "libcu++ cuda::barrier",
+    "cuda/pipeline": "libcu++ cuda::pipeline", "cuda/annotated_ptr": "libcu++ annotated_ptr",
+    "cudnn": "cuDNN", "nccl": "NCCL", "cutensor": "cuTENSOR", "nvrtc": "NVRTC", "npp": "NPP",
+    "nvjpeg": "nvJPEG", "cub/device/": "CUB device-wide algorithms", "cub/agent/": "CUB device-wide algorithms",
+    "cufile": "cuFile", "cudla": "cuDLA", "nvml": "NVML",
+}
+
+
+def unsupported_lib(path: str) -> str | None:
+    base = path.split("/")[-1]
+    for pre, name in UNSUPPORTED_LIBS.items():
+        if path.startswith(pre) or ("/" not in pre and base.startswith(pre)):
+            return name
+    return None
 
 
 def shim_header(path: str) -> str | None:
