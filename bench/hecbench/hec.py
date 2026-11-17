@@ -539,10 +539,11 @@ def syclomatic_lines(g: dict, per_program: bool) -> list[str]:
               f"| {h['faster']} | {h['within3']} | {h['slower']} | {f(h['geomean'])} | {f(h['median'])} |", ""]
     c = g["c2s"]
     times = c["times"]
-    lines += [f"Only cu2sycl passes: {len(g['only_cu2sycl'])} programs. Only SYCLomatic passes: "
-              f"{len(g['only_c2s'])} programs.", "",
+    pl = lambda k: f"{k} program" + ("" if k == 1 else "s")
+    lines += [f"Only cu2sycl passes: {pl(len(g['only_cu2sycl']))}. Only SYCLomatic passes: "
+              f"{pl(len(g['only_c2s']))}.", "",
               f"SYCLomatic diagnostics: {c['warnings']} `DPCT1xxx` warnings in the migrated sources, in "
-              f"{c['with_warnings']} of {n} programs. c2s failed to migrate {c['migrate_fail']} programs; "
+              f"{c['with_warnings']} of {n} programs. c2s exited with an error on {c['migrate_fail']} programs; "
               f"the migrated output of {c['compile_fail']} more did not compile. c2s time per program: median "
               f"{median(times):.1f} s, total {sum(times):.0f} s." if times else "", ""]
     if per_program:
