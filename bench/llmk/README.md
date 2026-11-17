@@ -8,6 +8,7 @@ features and what is in scope is in [catalog.md](catalog.md); results are in
 
 ```
 python bench/llmk/llmk.py stage [--only a,b]                    # copy pinned sources, translate (local, pure Python)
+python -m modal run bench/llmk/llmk_modal.py::stage [--only a,b]  # same, translation in Modal containers (FlashAttention-2 takes ~25 min)
 python -m modal run bench/llmk/llmk_modal.py::main [--only a,b]   # build (CPU) + run (one L4) + report
 python -m modal run bench/llmk/llmk_modal.py::sh --only a --cmd '...'   # probes (PTX dumps, ...) [--gpu]
 ```
