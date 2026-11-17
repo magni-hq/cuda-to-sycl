@@ -82,3 +82,35 @@ def test_align_with_nested_parentheses_in_extern_shared():
            "  float* b = reinterpret_cast<float*>(raw); b[threadIdx.x] = 1.f; p[0] = b[0]; }\n")
     code = code_only(T(src).text)
     assert "char* raw = reinterpret_cast<char*>(dyn_smem);" in code
+
+
+def test_bare_index_builtin_as_dim3_value():
+    src = ("__device__ void h(int* p, const dim3 tid = threadIdx) { p[tid.x + tid.y] = 1; }\n"
+           "__global__ void k(int* p) { const dim3& t = threadIdx; p[t.x] = 0; h(p); }\n"
+           "void run(int* p) { k<<<dim3(2, 2), dim3(4, 4)>>>(p); }\n")
+    code = code_only(T(src).text)
+    assert "const dim3& t = dim3(unsigned(item.get_local_id(1)), unsigned(item.get_local_id(0)), 0u);" in code
+    assert "get_nd_item<2>().get_local_id(1)" in code
+    assert "h(p, item);" in code and "threadIdx" not in code
+
+
+def test_qualifier_macro_makes_device_code():
+    src = ("#ifdef __CUDACC__\n#define HD __host__ __device__\n#else\n#define HD\n#endif\n"
+           "#define FI inline __attribute__((always_inline)) __device__\n"
+           "FI int tid() { return threadIdx.x; }\n"
+           "template <int N> struct S { FI static void put(int* p) { asm volatile(\"mov.b32 %0, 1;\" : \"=r\"(p[tid()])); } };\n"
+           "HD int sq(int x) { return x * x; }\n"
+           "__global__ void k(int* p) { S<1>::put(p); p[1] = sq(2); }\n")
+    code = code_only(T(src).text)
+    assert "int tid(const sycl::nd_item<1>& item) { return unsigned(item.get_local_id(0)); }" in code
+    assert "CU2SYCL_DEVICE_ASM(asm volatile" in code
+    assert "S<1>::put(p, item);" in code
+
+
+def test_function_like_launch_bounds_macro():
+    src = ("#ifdef __CUDACC__\n#define LB(n) __launch_bounds__(n)\n#else\n#define LB(n)\n#endif\n"
+           "template <int B> __global__ LB(B) void k(int* p) { p[threadIdx.x] = 1; }\n"
+           "void run(int* p) { k<128><<<1, 128>>>(p); }\n")
+    code = code_only(T(src).text)
+    assert "template <int B> void k(int* p, const sycl::nd_item<1>& item)" in code
+    assert "k<128>(p, item);" in code

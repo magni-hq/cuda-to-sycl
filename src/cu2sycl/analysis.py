@@ -218,6 +218,14 @@ class Project:
             if f.is_ident(p) and f.t(p) in self.globals and f.t(p + 1) in ("=", ";", ",", "[", "{") and \
                     f.is_ident(p - 1) and f.t(p - 1) not in ("return", "case", "else", "do", "goto", "throw"):
                 locals_.add(f.t(p))
+        # index builtins in default arguments ('const uint32_t tx = threadIdx.x')
+        # are read at the call site, in the caller's work-item: the function
+        # joins the item-taking call graph so it learns the launch's dimensions
+        for p in range(fn.lparen + 1, fn.rparen):
+            if f.t(p) in INDEX_BUILTINS and f.t(p - 1) not in (".", "->", "::"):
+                ff.uses_item = True
+                if f.t(p + 1) == "." and f.t(p + 2) in COMPONENT:
+                    ff.dims_used = max(ff.dims_used, COMPONENT[f.t(p + 2)] + 1)
         init = fn.init_list()
         for p in [*range(*init), *range(lb + 1, rb)] if init else range(lb + 1, rb):
             s = f.t(p)
@@ -248,6 +256,8 @@ class Project:
             if s in INDEX_BUILTINS and f.t(p + 1) == "." and f.t(p + 2) in COMPONENT:
                 ff.uses_item = True
                 ff.dims_used = max(ff.dims_used, COMPONENT[f.t(p + 2)] + 1)
+            elif s in INDEX_BUILTINS and f.t(p + 1) != "." and s not in locals_:
+                ff.uses_item = True                   # 'dim3 t = threadIdx'
             elif s in GROUP_FUNCS:
                 ff.uses_item = True
             elif s in CG_FUNCS:

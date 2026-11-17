@@ -421,12 +421,14 @@ class FileTranslator:
                 continue
             for p in range(eq + 1, b):
                 s = f.t(p)
-                if s in INDEX_BUILTINS and f.t(p + 1) == "." and f.t(p + 2) in COMPONENT \
-                        and f.t(p - 1) not in (".", "->", "::"):
+                if s in INDEX_BUILTINS and f.t(p - 1) not in (".", "->", "::"):
                     if ctx is None:
                         ctx = Ctx(fn, device=True, dims=d,
                                   item=f"sycl::ext::oneapi::this_work_item::get_nd_item<{d}>()")
-                    self.rw.replace(p, p + 3, self._index(ctx, s, f.t(p + 2)))
+                    if f.t(p + 1) == "." and f.t(p + 2) in COMPONENT:
+                        self.rw.replace(p, p + 3, self._index(ctx, s, f.t(p + 2)))
+                    elif f.t(p + 1) != ".":
+                        self.rw.replace(p, p + 1, self._index3(ctx, s))
 
     def _fnptr_decls(self) -> None:
         """Function-pointer declarators in this file whose pointees take
@@ -708,6 +710,13 @@ class FileTranslator:
             self.rw.drop_line_after.add(b - 1)
             self.rw.drop_line_before.add(a)
 
+    def _locals_or_empty(self) -> set[str]:
+        return getattr(self, "_locals", None) or set()
+
+    def _index3(self, ctx: Ctx, builtin: str) -> str:
+        """threadIdx / blockIdx / blockDim / gridDim as a dim3 value."""
+        return "dim3(" + ", ".join(self._index(ctx, builtin, c) for c in ("x", "y", "z")) + ")"
+
     def _index(self, ctx: Ctx, builtin: str, comp: str) -> str:
         c = COMPONENT[comp]
         d = ctx.dims
@@ -852,6 +861,10 @@ class FileTranslator:
         if s in INDEX_BUILTINS and f.t(p + 1) == "." and f.t(p + 2) in COMPONENT:
             rw.replace(p, p + 3, self._index(ctx, s, f.t(p + 2)))
             return p + 3
+        if s in INDEX_BUILTINS and f.t(p + 1) != "." and s not in self._locals_or_empty():
+            # the whole builtin as a value ('const dim3 tid = threadIdx')
+            rw.replace(p, p + 1, self._index3(ctx, s))
+            return p + 1
         if s == "warpSize":
             rw.replace(p, p + 1, str(self.opts.sg_size))
             return p + 1

@@ -22,10 +22,15 @@ __device__ inline Q16 __ldg(const Q16 *p) {
 
 #define LOAD(p) __ldg(p)
 
-// index builtins as default arguments (evaluated in the calling thread)
-__device__ __forceinline__ void publish(float *buf, float v, const unsigned tx = threadIdx.x) {
+// execution-space qualifiers behind a macro
+#define DEV_INLINE inline __attribute__((always_inline)) __device__
+
+// index builtins as default arguments (evaluated in the calling thread),
+// and the whole builtin as a dim3 value
+DEV_INLINE void publish(float *buf, float v, const unsigned tx = threadIdx.x, const dim3 tid = threadIdx) {
   buf[tx] = v;
   __syncthreads();
+  if (tid.x != tx || tid.y != 0) buf[tx] = -1.f;
 }
 
 template <int M>

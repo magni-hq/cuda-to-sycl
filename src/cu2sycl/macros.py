@@ -252,11 +252,63 @@ def expand_text(text: str, macros: dict[str, Macro], sel: set[str], depth: int =
     return "".join(out) if changed else text
 
 
+_QUAL_WORDS = {"inline", "static", "constexpr", "extern", "__forceinline__", "__inline__", "__noinline__",
+               "__device__", "__host__", "__global__", "__attribute__", "__inline", "__launch_bounds__",
+               "__maxnreg__", "__cluster_dims__"}
+
+
+def _qualifier_only(body: str) -> bool:
+    """Body made of declaration specifiers / attributes only."""
+    toks = [t for t in tokenize(body) if t.kind not in (K.WS, K.NEWLINE, K.COMMENT, K.EOF)]
+    depth = 0
+    for t in toks:
+        if t.text == "(":
+            depth += 1
+        elif t.text == ")":
+            depth -= 1
+        elif depth == 0 and not (t.kind is K.IDENT and t.text in _QUAL_WORDS):
+            return False
+    return depth == 0
+
+
+def qualifier_macros(sources: dict[str, str]) -> dict[str, Macro]:
+    """Macros that spell CUDA declaration qualifiers
+    ('#define FI_INLINE inline __attribute__((always_inline)) __device__',
+    '#define HD __host__ __device__', '#define LB(n) __launch_bounds__(n)').
+    Functions declared with them are device code / kernels, which the parser
+    can only see once they are expanded.  When the macro has several
+    (conditional) definitions, all must be qualifier-only with the same
+    parameters; the one naming the CUDA qualifiers is the definition nvcc uses."""
+    defs: dict[str, list[tuple[str | None, str]]] = {}
+    for text in sources.values():
+        for m in DEFINE.finditer(text):
+            body = re.sub(r"\\\r?\n", "\n", m.group(3)).strip()
+            defs.setdefault(m.group(1), []).append((m.group(2), body))
+    out: dict[str, Macro] = {}
+    for name, ds in defs.items():
+        if len({ps for ps, _ in ds}) != 1 or not all(_qualifier_only(b) for _, b in ds):
+            continue
+        cuda = [b for _, b in ds if re.search(r"\b(__device__|__global__|__host__|__launch_bounds__)\b", b)]
+        if not cuda or len(set(cuda)) != 1:
+            continue
+        ps = ds[0][0]
+        params = None
+        if ps is not None:
+            params = [x.strip() for x in ps[1:-1].split(",") if x.strip()]
+            if any(x.endswith("...") for x in params):
+                continue
+        out[name] = Macro(name, params, cuda[0])
+    return out
+
+
 def expand_project(sources: dict[str, str]) -> tuple[dict[str, str], set[str]]:
     """Expand launch/builtin macros at their use sites; drop their #defines.
     Returns (new sources, expanded macro names)."""
     macros = collect(sources)
     sel = to_expand(macros, kernel_names(sources))
+    quals = qualifier_macros(sources)
+    macros.update(quals)
+    sel |= set(quals)
     if not sel:
         return sources, set()
     out = {}
