@@ -218,6 +218,7 @@ def aliases(sources: dict[str, str]) -> dict[str, Macro]:
     older CUDA versions (ggml: '#if CUDART_VERSION < 11020' / '#define
     cublasComputeType_t cudaDataType_t') is not an alias at all."""
     out: dict[str, Macro] = {}
+    pending: dict[str, str] = {}     # object-like macros that may alias an alias
     for text in sources.values():
         dead = _dead_version_lines(text) if _VERSION_RE.search(text) else set()
         for m in DEFINE.finditer(text):
@@ -231,6 +232,22 @@ def aliases(sources: dict[str, str]) -> dict[str, Macro]:
                 body = re.sub(r"/\*.*?\*/|//.*", "", re.sub(r"\\\r?\n", " ", m.group(3))).strip()
                 if _alias_body(body):
                     out[m.group(1)] = Macro(m.group(1), None, body)
+                elif body:
+                    pending.setdefault(m.group(1), body)
+    # an alias of an alias ('#define MAYBE_HD C10_HOST_DEVICE'): the inner
+    # alias's definitions are removed, so the outer one is expanded too, with
+    # the inner names replaced by their CUDA spelling
+    changed = True
+    while changed:
+        changed = False
+        for name, body in list(pending.items()):
+            words = body.split()
+            if name in out or not any(w in out for w in words) or not all(
+                    re.fullmatch(r"[A-Za-z_]\w*", w) and (_cuda_ident(w) or w in out) for w in words):
+                continue
+            out[name] = Macro(name, None, " ".join(out[w].body if w in out else w for w in words))
+            del pending[name]
+            changed = True
     return out
 
 

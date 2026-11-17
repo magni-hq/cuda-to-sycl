@@ -2699,3 +2699,14 @@ def test_linearised_launch_builds_warp_layout_on_host():
     out = code_only(t.text)
     assert "cu2sycl::warp_layout<2> wl_(wg_, groups_);" in out or "cu2sycl::warp_layout<3> wl_(wg_, groups_);" in out
     assert "(it_, wl_)" in out and "(it_, wg_, groups_)" not in out
+
+
+def test_alias_of_an_alias_macro_is_expanded():
+    # '#define MAYBE_HD HD' where HD aliases CUDA qualifiers (defined per backend)
+    t = T("#if defined(__CUDACC__)\n#define HD __host__ __device__\n#else\n#define HD\n#endif\n"
+          "#define MAYBE_HD HD\n"
+          "MAYBE_HD inline float twice(float x) { return 2.f * x; }\n"
+          "__global__ void k(float *o) { o[threadIdx.x] = twice(o[threadIdx.x]); }\n")
+    code = code_only(t.text)
+    assert "MAYBE_HD" not in code and " HD " not in code
+    assert "twice(float x)" in code
