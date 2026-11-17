@@ -479,6 +479,40 @@ def build_translated(tgz: bytes, targets: list[str], extra_defines: list[str], v
     return res
 
 
+@app.function(image=build_image, cpu=8.0, memory=32768, timeout=1800, volumes={VOL: vol})
+def compile_remarks_run(tgz: bytes, src: str, flags: list[str], grep: str) -> dict:
+    """Compile one translated file like the backend build (device only) with
+    optimization remarks; return the remark lines matching `grep`."""
+    import re
+    vol.reload()
+    info = json.loads((pathlib.Path(VOL) / "host" / "info.json").read_text())
+    work = pathlib.Path("/tmp/w")
+    _untar(tgz, work)
+    defines = [d for d in info["cuda_defines"] if not d.startswith(("GGML_USE_NCCL", "GGML_CUDA_USE_GRAPHS"))]
+    cmd = (["clang++", "-fsycl", "-fsycl-targets=nvptx64-nvidia-cuda", f"-Xsycl-target-backend=nvptx64-nvidia-cuda",
+            f"--offload-arch=sm_{SM}", "-fsycl-device-only", "-fno-sycl-rdc", "-fsycl-id-queries-range=size_t",
+            "-O3", "-std=gnu++17", "-w", "-c", "-o", "/tmp/o.bc",
+            f"-I{work}/out/ggml-cuda", f"-I{work}/out", f"-I{work}/out/include", f"-I{work}/llama/ggml/src",
+            f"-I{work}/llama/ggml/include", f"-I{work}/stubs", "-Xsycl-target-frontend", "-ffp-contract=fast",
+            "-Xsycl-target-frontend", "-fgpu-flush-denormals-to-zero"]
+           + [f"-D{d}" for d in defines] + flags + [str(work / "out" / src)])
+    rc, out = _sh(cmd, timeout=1500)
+    lines = [ln for ln in out.splitlines() if re.search(grep, ln)]
+    return {"rc": rc, "lines": lines[:200], "tail": out[-3000:]}
+
+
+@app.local_entrypoint()
+def compile_remarks(src: str = "ggml-cuda/mmvq.cpp", flags: str = "-Rpass-missed=loop-unroll,-Rpass=loop-unroll,-Rpass-analysis=loop-unroll",
+                    grep: str = "mmvq.cpp:9[67][0-9]"):
+    llama = pathlib.Path(os.environ.get("LLAMA_CPP", "../llamacpp-src/llama.cpp"))
+    items = [(WORK / "ggml-sycl-out", "out"), (WORK / "stubs", "stubs"),
+             (llama / "ggml/include", "llama/ggml/include")]
+    items += [(p, f"llama/ggml/src/{p.name}") for p in (llama / "ggml/src").glob("*.h")]
+    res = compile_remarks_run.remote(_tar(items), src, [f for f in flags.split(",") if f], grep)
+    print("rc", res["rc"])
+    print("\n".join(res["lines"]) or res["tail"])
+
+
 def _parse_tbo(text: str) -> dict:
     import re
     from collections import defaultdict

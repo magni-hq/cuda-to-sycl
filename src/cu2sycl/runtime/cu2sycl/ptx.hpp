@@ -28,7 +28,23 @@
 namespace cu2sycl {
 namespace ptx {
 
-#if CU2SYCL_PTX_DP4A
+// clang's NVVM builtins first: inline asm in device code is a convergent call,
+// and LLVM will not runtime-unroll a loop that contains one (ggml's
+// mul_mat_vec_q block loop stayed rolled while nvcc unrolls it 2x).
+#if CU2SYCL_PTX_DP4A && defined(__has_builtin)
+#if __has_builtin(__nvvm_idp4a_s_s) && __has_builtin(__nvvm_idp2a_s_s)
+#define CU2SYCL_PTX_DOT_BUILTINS 1
+#endif
+#endif
+
+#if CU2SYCL_PTX_DP4A && defined(CU2SYCL_PTX_DOT_BUILTINS)
+inline int dp4a(int a, int b, int c) { return __nvvm_idp4a_s_s(a, b, c); }
+inline unsigned int dp4a(unsigned int a, unsigned int b, unsigned int c) { return __nvvm_idp4a_u_u(a, b, c); }
+inline int dp2a_lo(int a, int b, int c) { return __nvvm_idp2a_s_s(a, b, false, c); }
+inline unsigned int dp2a_lo(unsigned int a, unsigned int b, unsigned int c) { return __nvvm_idp2a_u_u(a, b, false, c); }
+inline int dp2a_hi(int a, int b, int c) { return __nvvm_idp2a_s_s(a, b, true, c); }
+inline unsigned int dp2a_hi(unsigned int a, unsigned int b, unsigned int c) { return __nvvm_idp2a_u_u(a, b, true, c); }
+#elif CU2SYCL_PTX_DP4A
 #define CU2SYCL_PTX_DOT(NAME, T, INSN)                                              \
   inline T NAME(T a, T b, T c) {                                                    \
     T r;                                                                            \

@@ -979,20 +979,19 @@ class FileTranslator:
         return False
 
     _RUNTIME_UNROLL = 4
-    _STRIDED_UNROLL = 2
     _STRIDED_MAX_BODY = 400
 
     def _unroll_strided_loops(self, fn: Function) -> None:
-        """'for (int v = a; v < n; v += s)' with a run-time stride s: LLVM cannot
-        compute its trip count, so it never unrolls it, while nvcc unrolls such
-        block loops (ggml's mul_mat_vec_q: 2x).  The loop is rewritten with an
-        explicit trip count, which LLVM can runtime-unroll, and gets
-        '#pragma unroll 2'.  Only medium bodies (an inner '#pragma unroll' loop
-        or a call into device code, at most _STRIDED_MAX_BODY tokens) that leave
-        v, n and s alone and have no break / return / goto; plain grid-stride
-        loops are left to the compiler.  Same iterations as CUDA: none when
-        a >= n; when s <= 0 and a < n the original never ends, and neither does
-        this one (cu2sycl::trip_count is INT_MAX then)."""
+        """nvcc unrolls medium block loops 'for (int v = a; v < n; v += s)' 2x
+        (ggml's mul_mat_vec_q: 32 dp4a per trip vs 16); LLVM keeps them rolled,
+        and '#pragma unroll' does not help once the body holds convergent calls
+        (no remainder loop allowed) or s is a run-time value (not countable).
+        So the translator unrolls them itself: the body becomes an always-inline
+        lambda called twice per trip, plus once for an odd last iteration (the
+        same iterations in the same order).  Only medium bodies (an inner
+        '#pragma unroll' loop or a call into device code, at most
+        _STRIDED_MAX_BODY tokens) that leave v, n and s alone, with no barrier,
+        break, continue, return or goto; plain grid-stride loops are left alone."""
         f = self.f
         lb, rb = fn.body
         for p in range(lb + 1, rb):
@@ -1058,16 +1057,23 @@ class FileTranslator:
             if not medium:
                 continue
             indent = gap[gap.rfind("\n") + 1:]
-            self.rw.insert_before(p, f"#pragma unroll {self._STRIDED_UNROLL}\n" + indent)
+            if "continue" in body:
+                continue                              # not valid inside the body lambda
+            # unrolled in the source: '#pragma unroll' is not enough, LLVM keeps
+            # such loops rolled when they hold convergent calls (no remainder loop)
             self.__dict__.setdefault("_unrolled", set()).add(p)
-            if const_stride:
-                continue                              # countable already: the pragma is enough
             k = len(getattr(self, "_strided", ()))
             self.__dict__.setdefault("_strided", set()).add(p)
-            t, n = f"c2s_t{k}_", f"c2s_n{k}_"
-            self.rw.replace(lp, rp + 1, lambda r, a_rng=a_rng, n_rng=n_rng, s_rng=s_rng, var=var, t=t, n=n:
-                            f"(int {t} = 0, {n} = cu2sycl::trip_count({r(*a_rng)}, {r(*n_rng)}, {r(*s_rng)}), "
-                            f"{var} = {r(*a_rng)}; {t} < {n}; ++{t}, {var} += {r(*s_rng)})")
+            fb = f"c2s_body{k}_"
+            self.rw.replace(p, body_b, lambda r, a_rng=a_rng, n_rng=n_rng, s_rng=s_rng, var=var, fb=fb,
+                            body_a=body_a, body_b=body_b, indent=indent:
+                            f"{{ // cu2sycl: unrolled 2x like nvcc\n"
+                            f"{indent}auto {fb} = [&](int {var}) __attribute__((always_inline)) {r(body_a, body_b)};\n"
+                            f"{indent}int {var} = {r(*a_rng)};\n"
+                            f"{indent}for (; {var} + ({r(*s_rng)}) < ({r(*n_rng)}); {var} += 2 * ({r(*s_rng)})) "
+                            f"{{ {fb}({var}); {fb}({var} + ({r(*s_rng)})); }}\n"
+                            f"{indent}if ({var} < ({r(*n_rng)})) {fb}({var});\n"
+                            f"{indent}}}")
 
     def _unroll_runtime_loops(self, fn: Function) -> None:
         """nvcc runtime-unrolls small innermost counted loops with a run-time trip

@@ -454,35 +454,34 @@ def test_alias_defined_only_for_old_cuda_is_not_expanded():
     assert "const cublasComputeType_t ct = CUBLAS_COMPUTE_32F;" in k
 
 
-def test_strided_block_loop_gets_trip_count_and_unroll():
+def test_strided_block_loop_is_unrolled_2x_in_source():
     # ggml mmvq: 'for (kbx = tid / k; kbx < blocks; kbx += blocks_per_iter)' over a
-    # device call: LLVM cannot count it, nvcc unrolls it 2x
+    # device call: nvcc unrolls it 2x; LLVM keeps it rolled even with a pragma
     t = T("__device__ int dot(const int *x, int k) { return x[k]; }\n"
-          "__global__ void mv(const int *x, float *o, int nb, int per_iter) {\n  float acc = 0;\n"
-          "  for (int kb = threadIdx.x / 2; kb < nb; kb += per_iter) {\n    acc += dot(x, kb);\n  }\n"
-          "  for (int i = blockIdx.x*blockDim.x + threadIdx.x; i < nb; i += blockDim.x*gridDim.x) { o[i] = acc; }\n"
-          "  for (int j = 0; j < nb; j += per_iter) { per_iter = dot(x, j); }\n"
-          "  for (int j = 0; j < nb; j += per_iter) { if (dot(x, j)) break; }\n}\n")
-    assert t.text.count("#pragma unroll 2") == 1
-    assert ("for (int c2s_t0_ = 0, c2s_n0_ = cu2sycl::trip_count(unsigned(item.get_local_id(0)) / 2, nb, per_iter), "
-            "kb = unsigned(item.get_local_id(0)) / 2; c2s_t0_ < c2s_n0_; ++c2s_t0_, kb += per_iter)") in t.text
-    assert "for (int i = " in t.text          # plain grid-stride loop: untouched
-    # constexpr stride (the real mmvq): countable, so only the pragma; a barrier loop: nothing
-    t = T("__device__ int dot(const int *x, int k) { return x[k]; }\n"
-          "template <int nw> __global__ void mv(const int *x, float *o, int nb) {\n"
+          "template <int nw> __global__ void mv(const int *x, float *o, int nb, int s) {\n"
           "  constexpr int per_iter = 2 * nw * 32;\n  float acc = 0;\n"
           "  for (int kb = threadIdx.x / 2; kb < nb; kb += per_iter) {\n    acc += dot(x, kb);\n  }\n"
-          "  for (int kb = threadIdx.x; kb < nb; kb += per_iter) {\n    acc += dot(x, kb); __syncthreads();\n  }\n"
+          "  for (int i = blockIdx.x*blockDim.x + threadIdx.x; i < nb; i += blockDim.x*gridDim.x) { o[i] = acc; }\n"
+          "  for (int j = 0; j < nb; j += s) { s = dot(x, j); }\n"
+          "  for (int j = 0; j < nb; j += s) { if (dot(x, j)) break; }\n"
+          "  for (int j = 0; j < nb; j += s) { if (dot(x, j)) continue; o[j] = 1; }\n"
+          "  for (int j = threadIdx.x; j < nb; j += per_iter) { acc += dot(x, j); __syncthreads(); }\n"
           "  o[threadIdx.x] = acc; }\n"
-          "void h(const int *x, float *o) { mv<4><<<1, 128>>>(x, o, 100); }\n")
-    assert t.text.count("#pragma unroll 2") == 1 and "trip_count" not in t.text
+          "void h(const int *x, float *o) { mv<4><<<1, 128>>>(x, o, 100, 7); }\n")
+    assert t.text.count("unrolled 2x like nvcc") == 1
+    assert "auto c2s_body0_ = [&](int kb) __attribute__((always_inline)) {" in t.text
+    assert "int kb = unsigned(item.get_local_id(0)) / 2;" in t.text
+    assert ("for (; kb + (per_iter) < (nb); kb += 2 * (per_iter)) "
+            "{ c2s_body0_(kb); c2s_body0_(kb + (per_iter)); }") in t.text
+    assert "if (kb < (nb)) c2s_body0_(kb);" in t.text
+    assert "for (int i = " in t.text          # plain grid-stride loop: untouched
     # ggml gated-delta-net-mma: '#pragma unroll' above '#ifdef HIP / for / #else / for'
     t = T("__device__ void st(float *m, int i) { m[i] = 0; }\n"
           "__global__ void k(float *m, int ne) {\n#pragma unroll\n#ifdef GGML_USE_HIP\n"
           "  for (int i = 0; i < ne; ++i) {\n    st(m, i);\n  }\n#else\n"
           "  for (int i = 0; i < ne; i += 2) {\n#pragma unroll\n    for (int j = 0; j < 2; ++j) st(m, i + j);\n  }\n"
           "#endif\n}\n")
-    assert "#pragma unroll 2" not in t.text and "#pragma unroll 4" not in t.text
+    assert "unrolled 2x" not in t.text and "#pragma unroll 4" not in t.text
 
 
 def test_use_fast_math_maps_float_math_to_intrinsics():
