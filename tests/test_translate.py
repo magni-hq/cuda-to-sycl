@@ -2761,3 +2761,13 @@ def test_runtime_bound_loop_annotated_by_pragma_macro_gets_no_second_unroll():
            "}\n")
     out = code_only(T(src).text)
     assert "#pragma unroll" not in out, out
+
+
+def test_function_qualifier_macro_on_device_variable_is_not_part_of_its_type():
+    # CUTLASS: '#define CUTLASS_DEVICE __forceinline__ __device__' also declares a global
+    src = ("#define DEV __forceinline__ __device__\n"
+           "DEV unsigned *log_buf;\n"
+           "DEV void note(unsigned v) { if (log_buf) log_buf[0] = v; }\n"
+           "__global__ void k() { note(threadIdx.x); }\n")
+    out = code_only(T(src).text)
+    assert "__forceinline__ unsigned" not in out and "__forceinline__" not in out, out

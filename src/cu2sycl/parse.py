@@ -559,7 +559,10 @@ def _names(f: SourceFile, a: int, b: int) -> set[str]:
 
 
 _SPEC_SKIP = {"__constant__", "__device__", "__managed__", "__shared__", "extern", "static",
-              "volatile", "__host__", "inline", "constexpr"}
+              "volatile", "__host__", "inline", "constexpr",
+              # a function qualifier macro used on a variable ('CUTLASS_DEVICE uint32_t* buf;'
+              # with CUTLASS_DEVICE = __forceinline__ __device__): not part of its type
+              "__forceinline__", "__noinline__", "__inline__"}
 
 
 def _split_declarators(f: SourceFile, a: int, b: int) -> list[tuple[int, int]]:
