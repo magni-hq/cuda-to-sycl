@@ -866,6 +866,50 @@ class FileTranslator:
             self.rw.drop_line_after.add(b - 1)
             self.rw.drop_line_before.add(a)
 
+    def _function_value_arg(self, ctx: Ctx, p: int) -> bool:
+        """A device function passed by name as a call argument
+        ('explode(Op::fma, a, b)', 'apply(helper, x)'): the callee calls it
+        through a function-pointer parameter, which SYCL device code rejects
+        even when inlining would resolve it.  The name becomes a forwarding
+        generic lambda (a distinct type per function, so the call is direct;
+        a captureless one still converts to a function pointer), which also
+        passes the function's implicit arguments."""
+        f, proj, fn = self.f, self.proj, ctx.fn
+        s = f.t(p)
+        if s not in proj.device_names or f.t(p + 1) not in (",", ")") or s in proj.ctor_names \
+                or any(d.is_kernel or not d.is_device_code for d in proj.funcs.get(s, [])):
+            return False
+        q = p
+        while f.t(q - 1) == "::" and f.is_ident(q - 2):
+            q -= 2
+        if f.t(q - 1) == "::":
+            return False                       # '::f' / 'C<T>::f': left alone
+        if f.t(q - 1) not in ("(", ","):
+            return False
+        # the enclosing parenthesis must be a call's argument list
+        lo = fn.body[0] if fn.body else fn.lparen
+        open_p = q - 1
+        while open_p > lo and not (f.t(open_p) == "(" and f.close_of(open_p) > p):
+            open_p -= 1
+        before = f.t(open_p - 1)
+        if f.t(open_p) != "(" or not (f.is_ident(open_p - 1) or before == ">") or before in (
+                "if", "while", "for", "switch", "return", "sizeof", "decltype", "alignof", "noexcept",
+                "static_assert", "catch", "__attribute__"):
+            return False
+        if q == p:                             # unqualified: not a local or parameter of that name
+            if s in fn.param_names():
+                return False
+            lb, rb = fn.body
+            for x in range(lb + 1, rb):
+                if f.t(x) == s and (f.is_ident(x - 1) or f.t(x - 1) in ("*", "&", ">")) and \
+                        f.t(x - 1) not in ("return", "case") and f.t(x + 1) in ("=", ";", "{", ",", "(", "["):
+                    return False
+        imps = proj.implicit_of(s)
+        extra = "".join(", " + self._imp_arg(fn, i) for i in imps)
+        self.rw.insert_before(q, f"[{'&' if imps else ''}](auto&&... cu2sycl_fa) -> decltype(auto) {{ return ")
+        self.rw.insert_after(p, f"(static_cast<decltype(cu2sycl_fa)&&>(cu2sycl_fa)...{extra}); }}")
+        return True
+
     def _locals_or_empty(self) -> set[str]:
         return getattr(self, "_locals", None) or set()
 
@@ -975,6 +1019,8 @@ class FileTranslator:
                                     "inline PTX is kept verbatim (CU2SYCL_DEVICE_ASM): it is compiled only for "
                                     "NVIDIA GPUs (DPC++ CUDA backend); on other SYCL devices the statement traps")
                 return q + 1                         # operand expressions are translated as usual
+        if ctx.fn is not None and self._function_value_arg(ctx, p):
+            return p + 1
         ct = getattr(proj, "fnptr_calls", {}).get((f, p)) if ctx.fn is not None else None
         if ct is not None and proj.implicit_of(ct.node):     # call through a device function pointer
             extra = ", ".join(self._imp_arg(ctx.fn, i) for i in proj.implicit_of(ct.node))
