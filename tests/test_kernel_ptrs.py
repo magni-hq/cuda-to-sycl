@@ -140,3 +140,21 @@ def test_split_args_template_ids_vs_comparisons():
     lp = 1
     parts = [f.compact(a, b) for a, b in f.split_args(lp + 1, f.close_of(lp))]
     assert parts == ["k<A,B,C>", "a<b", "c>d", "g<T>(x)", "y"]
+
+
+def test_member_named_like_a_kernel_in_another_file_is_not_renamed():
+    from cu2sycl import Options, translate_sources
+    srcs = {
+        "a.cu": "__global__ void scale(float* x) { x[threadIdx.x] *= 2.f; }\n"
+                "void* addr() { return (void*)scale; }\n",
+        "b.cu": "struct Opts { float scale; int n; float twice() const { return scale * 2.f; } };\n"
+                "float get(const Opts& o) { return o.scale + o.twice(); }\n"
+                "void set(Opts& o, float scale) { o.scale = scale; }\n",
+    }
+    results, _ = translate_sources(srcs, Options())
+    out = {r.path.name if hasattr(r.path, "name") else str(r.path): r.text for r in results}
+    a = next(t for p, t in out.items() if p.endswith("a.cpp") or p.endswith("a.cu"))
+    b = next(t for p, t in out.items() if p.endswith("b.cpp") or p.endswith("b.cu"))
+    assert "scale_ptr_" in code_only(a)          # the kernel's address still names its stub
+    assert "scale_ptr_" not in code_only(b)
+    assert "float scale;" in b and "return scale * 2.f;" in b and "o.scale = scale;" in b

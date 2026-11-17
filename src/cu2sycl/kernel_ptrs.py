@@ -189,16 +189,33 @@ def _host_locals(f: SourceFile, fn: Function) -> set[str]:
     return names
 
 
+def _is_var_decl(f: SourceFile, p: int) -> bool:
+    """The identifier at p is declared there as a variable, member or parameter
+    (approximate, as _host_locals)."""
+    if f.t(p + 1) not in _DECL_NEXT or f.t(p + 1) == "(":
+        return False
+    prev = f.t(p - 1)
+    if (f.is_ident(p - 1) and prev not in _NOT_DECL_PREV) or prev in (">", ">>"):
+        return True
+    return prev in ("*", "&", "&&") and (f.is_ident(p - 2) or f.t(p - 2) in (">", "*")) \
+        and f.t(p - 2) not in _NOT_DECL_PREV
+
+
 def _uses(u: Unit, kernels: set[str], name_pos: set[int]) -> list[int]:
     """Sig indices in u where a kernel name is used as a value."""
     f = u.file
     dev = sorted(fn.body for fn in u.functions if fn.body and fn.is_device_code)
     host = [fn for fn in u.functions if fn.body and not fn.is_device_code]
     locals_: dict[int, set[str]] = {}
+    # a kernel name the file also declares as a variable, member or parameter
+    # ('float scale;' next to a kernel 'scale'): its bare uses there may name
+    # that variable (a member inside its class), so they are left alone
+    shadowed = {f.t(p) for p in range(len(f.sig))
+                if f.t(p) in kernels and f.is_ident(p) and p not in name_pos and _is_var_decl(f, p)}
     out = []
     for p in range(len(f.sig)):
         s = f.t(p)
-        if s not in kernels or not f.is_ident(p) or p in name_pos or f.t(p - 1) in (".", "->"):
+        if s not in kernels or s in shadowed or not f.is_ident(p) or p in name_pos or f.t(p - 1) in (".", "->"):
             continue
         q = p
         while f.t(q - 1) == "::" and f.is_ident(q - 2):
