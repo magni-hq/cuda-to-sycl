@@ -1290,13 +1290,16 @@ inline unsigned int ballot(sycl::sub_group sg, bool p) {
 // exactly CUDA warps.  The interface mirrors sycl::nd_item<D>.
 template <int D>
 struct warp_item {
-  sycl::nd_item<1> it;
+  sycl::nd_item<D> it;
   sycl::range<D> lr, gr;
   sycl::id<D> lid, grp;
-  warp_item(const sycl::nd_item<1> &i, const sycl::range<D> &local, const sycl::range<D> &groups)
+  /// i: an item of warp_nd_range(groups, local): the CUDA grid shape with the
+  /// block flattened into the last dimension, so block ids are hardware ids
+  /// and only the thread id is decomposed
+  warp_item(const sycl::nd_item<D> &i, const sycl::range<D> &local, const sycl::range<D> &groups)
       : it(i), lr(local), gr(groups) {
     // 32-bit decomposition: 64-bit division is emulated on GPUs
-    unsigned a = (unsigned)i.get_local_linear_id();
+    unsigned a = (unsigned)i.get_local_id(D - 1);
     if (lr.size() == lr[D - 1]) {  // 1-D block (the common case): no division
       for (int d = 0; d < D - 1; ++d) lid[d] = 0;
       lid[D - 1] = a;
@@ -1306,24 +1309,12 @@ struct warp_item {
         a /= (unsigned)lr[d];
       }
     }
-    std::size_t b = i.get_group_linear_id();
-    if (b <= 0xffffffffu) {
-      unsigned b32 = (unsigned)b;
-      for (int d = D - 1; d >= 0; --d) {
-        grp[d] = b32 % (unsigned)gr[d];
-        b32 /= (unsigned)gr[d];
-      }
-    } else {
-      for (int d = D - 1; d >= 0; --d) {
-        grp[d] = b % gr[d];
-        b /= gr[d];
-      }
-    }
+    for (int d = 0; d < D; ++d) grp[d] = i.get_group(d);
   }
   std::size_t get_local_id(int d) const { return lid[d]; }
   sycl::id<D> get_local_id() const { return lid; }
   std::size_t get_group(int d) const { return grp[d]; }
-  sycl::group<1> get_group() const { return it.get_group(); }
+  sycl::group<D> get_group() const { return it.get_group(); }
   sycl::id<D> get_group_id() const { return grp; }
   std::size_t get_local_range(int d) const { return lr[d]; }
   sycl::range<D> get_local_range() const { return lr; }
@@ -1333,6 +1324,17 @@ struct warp_item {
   std::size_t get_local_linear_id() const { return it.get_local_linear_id(); }
   sycl::sub_group get_sub_group() const { return it.get_sub_group(); }
 };
+
+/// nd_range for warp_item kernels: CUDA's grid of `groups` blocks, each block
+/// of `local` threads flattened into the last (fastest) dimension
+template <int D>
+inline sycl::nd_range<D> warp_nd_range(const sycl::range<D> &groups, const sycl::range<D> &local) {
+  sycl::range<D> g = groups, l = groups;
+  for (int d = 0; d < D; ++d) l[d] = 1;
+  l[D - 1] = local.size();
+  g[D - 1] *= local.size();
+  return sycl::nd_range<D>(g, l);
+}
 
 // --- cooperative groups (thread_block / thread_block_tile) ------------------
 namespace cg {

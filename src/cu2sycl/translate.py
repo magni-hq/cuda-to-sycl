@@ -1586,7 +1586,7 @@ class FileTranslator:
                 if linear:
                     hoist.append(f"const sycl::range<{D}> groups_ = {rg};")
                     hoist.append(f"const sycl::range<{D}> wg_ = {rb_};")
-                    nd = "sycl::nd_range<1>(groups_.size() * wg_.size(), wg_.size())"
+                    nd = "cu2sycl::warp_nd_range(groups_, wg_)"
                 else:
                     nd = f"sycl::nd_range<{D}>({rg} * {rb_}, {rb_})"
             # --- shared memory ------------------------------------------
@@ -1685,7 +1685,7 @@ class FileTranslator:
                     lines.append(f"{ind2}cgh.parallel_for(")
                 lines.append(f"{inner}{nd},")
                 if linear:
-                    lines.append(f"{inner}[=](sycl::nd_item<1> it_){attr} {{")
+                    lines.append(f"{inner}[=](sycl::nd_item<{D}> it_){attr} {{")
                     lines.append(f"{inner}    const cu2sycl::warp_item<{D}> {lam_item}(it_, wg_, groups_);")
                 else:
                     lines.append(f"{inner}[=](sycl::nd_item<{D}> {lam_item}){attr} {{")
@@ -1696,7 +1696,7 @@ class FileTranslator:
                 lines = [f"cu2sycl::launch({q}," if self.opts.eventless else f"{q}.parallel_for("]
                 lines.append(f"{ind2}{nd},")
                 if linear:
-                    lines.append(f"{ind2}[=](sycl::nd_item<1> it_){attr} {{")
+                    lines.append(f"{ind2}[=](sycl::nd_item<{D}> it_){attr} {{")
                     lines.append(f"{ind2}    const cu2sycl::warp_item<{D}> {lam_item}(it_, wg_, groups_);")
                 else:
                     lines.append(f"{ind2}[=](sycl::nd_item<{D}> {lam_item}){attr} {{")

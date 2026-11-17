@@ -430,7 +430,7 @@ def _parse_build_log(text: str) -> dict:
             "errors_by_file": dict(per_file.most_common(80)), "link_errors": link_errors}
 
 
-@app.function(image=build_image, cpu=16.0, memory=32768, timeout=3600, volumes={VOL: vol})
+@app.function(image=build_image, cpu=32.0, memory=65536, timeout=7200, volumes={VOL: vol})
 def build_translated(tgz: bytes, targets: list[str], extra_defines: list[str], variant: str = "cu2sycl") -> dict:
     """DPC++ build of the translated ggml-cuda (and the probe) against the
     host build's libggml-base.so; ninja -k 0 so every failing TU is reported."""
@@ -455,7 +455,7 @@ def build_translated(tgz: bytes, targets: list[str], extra_defines: list[str], v
     res = {"cmake_rc": rc, "cmake_log": out[-3000:], "defines": defines, "targets": {}}
     if rc == 0:
         for t in targets:
-            rc, out = _sh(["ninja", "-C", str(bld), "-k", "0", "-j16", t], log=log, timeout=3000)
+            rc, out = _sh(["ninja", "-C", str(bld), "-k", "0", "-j32", t], log=log, timeout=6600)
             r = {"rc": rc, **_parse_build_log(out), "log_tail": out[-3000:]}
             so = bld / f"lib{t}.so"
             if rc == 0 and so.exists():
