@@ -414,7 +414,8 @@ class FileTranslator:
                     rw.insert_before(name_p, "&")          # deduced template type: T&
                 else:
                     # by value when small, by reference to the staged copy when large
-                    rw.replace(a, name_p, lambda r, a=a, name_p=name_p: f"cu2sycl::arg_t<{r(a, name_p).strip()}>")
+                    at = "plain_arg_t" if (fn.name, i) in self.proj.ref_plain else "arg_t"
+                    rw.replace(a, name_p, lambda r, a=a, name_p=name_p, at=at: f"cu2sycl::{at}<{r(a, name_p).strip()}>")
         if not fn.is_device_code:
             return
         self._builtin_default_args(fn)
@@ -2121,7 +2122,8 @@ class FileTranslator:
                     # large by-value structs are slow kernel arguments in DPC++: pass a
                     # device copy instead (small ones pass through unchanged)
                     nm = arg_name(i)
-                    hoist.append(f"auto {nm} = cu2sycl::stage({q}, {txt});")
+                    st = "stage_plain" if (kname, i) in self.proj.ref_plain else "stage"
+                    hoist.append(f"auto {nm} = cu2sycl::{st}({q}, {txt});")
                     kargs.append(f"cu2sycl::unstage({nm})")
                 elif self._needs_hoist(a, b2, locals_):
                     nm = arg_name(i)
@@ -2715,6 +2717,7 @@ def _ref_params(proj: Project, sources: dict[str, str]) -> None:
     classes = {m.group(2) for t in sources.values()
                for m in re.finditer(r"\b(struct|class)\s+([A-Za-z_]\w*)\s*(?:final\s*)?[:{<]", t)}
     out: dict[str, set[int]] = {}
+    plain: set[tuple[str, int]] = set()     # (kernel, param) whose struct has no array member
     for name, fns in proj.funcs.items():
         defs = [d for d in fns if d.body and d.is_kernel]
         if len(defs) != 1 or len(fns) > 1 and any(d.is_kernel != defs[0].is_kernel for d in fns):
@@ -2748,9 +2751,63 @@ def _ref_params(proj: Project, sources: dict[str, str]) -> None:
             if _modified(f, k.body, pname, proj, set(k.param_names())):
                 continue
             ix.add(i)
+            if base in classes and not _class_has_array(sources, base):
+                plain.add((name, i))
         if ix:
             out[name] = ix
     proj.ref_params = out
+    proj.ref_plain = plain
+
+
+def _class_bodies(sources: dict[str, str], name: str) -> list[tuple[str, str]]:
+    """(base-clause, member text at the class's own brace depth) of every
+    definition of class 'name' in the sources (nested braces removed)."""
+    out = []
+    for t in sources.values():
+        for m in re.finditer(r"\b(?:struct|class)\s+" + re.escape(name) + r"\b\s*(?:final\s*)?(:[^{;]*)?\{", t):
+            depth, i, buf = 1, m.end(), []
+            while i < len(t) and depth:
+                c = t[i]
+                if c == "{":
+                    depth += 1
+                elif c == "}":
+                    depth -= 1
+                elif depth == 1:
+                    buf.append(c)
+                i += 1
+            out.append((m.group(1) or "", "".join(buf)))
+    return out
+
+
+def _class_has_array(sources: dict[str, str], name: str, seen: set[str] | None = None) -> bool:
+    """Does class 'name' (with its bases and class-type members) declare an
+    array data member?  DPC++ copies a by-value kernel struct with an array
+    indexed at run time into per-thread local memory; one without arrays is
+    read from the parameter (constant) bank, which is faster than a staged
+    copy in global memory.  Unknown classes count as having arrays."""
+    seen = seen if seen is not None else set()
+    if name in seen:
+        return False
+    seen.add(name)
+    bodies = _class_bodies(sources, name)
+    if not bodies:
+        return True
+    known = None
+    for bases, body in bodies:
+        body = re.sub(r"//[^\n]*|/\*.*?\*/", " ", body, flags=re.S)
+        body = re.sub(r"^\s*#[^\n]*", " ", body, flags=re.M)
+        body = re.sub(r"\[\[.*?\]\]|operator\s*\[\s*\]|\boperator\b[^(]*\(", " ", body)
+        for decl in body.split(";"):
+            if "[" in decl and "(" not in decl.split("[", 1)[0]:
+                return True
+        words = set(re.findall(r"[A-Za-z_]\w*", bases + " " + body))
+        if known is None:
+            known = {m.group(1) for t in sources.values()
+                     for m in re.finditer(r"\b(?:struct|class)\s+([A-Za-z_]\w*)\s*(?:final\s*)?[:{]", t)}
+        for w in sorted(words & known - {name}):
+            if _class_has_array(sources, w, seen):
+                return True
+    return False
 
 
 _SCALARS = {"int", "unsigned", "long", "short", "char", "float", "double", "bool", "size_t",

@@ -831,12 +831,13 @@ inline void memset(sycl::queue &q, void *p, int v, std::size_t n) { q.memset(p, 
 // [[intel::min_work_groups_per_cu(MB)]] (PTX .minnctapersm MB), so ptxas
 // budgets registers for NT threads x MB blocks per SM as it does for nvcc.
 // SG > 0 carries a required sub-group size (the lambda's attribute would be
-// lost inside the functor).  Without the extensions the lambda runs as is.
+// lost inside the functor).  Without the extensions (or with
+// CU2SYCL_NO_LAUNCH_BOUNDS defined) the lambda runs as is.
 struct launch_bounds_t {   // a kernel's __launch_bounds__(nt, mb), from <kernel>_lb_()
   std::size_t nt;
   int mb;
 };
-#if defined(SYCL_EXT_ONEAPI_KERNEL_PROPERTIES) && defined(__has_cpp_attribute)
+#if defined(SYCL_EXT_ONEAPI_KERNEL_PROPERTIES) && defined(__has_cpp_attribute) && !defined(CU2SYCL_NO_LAUNCH_BOUNDS)
 #if __has_cpp_attribute(intel::min_work_groups_per_cu)
 #define CU2SYCL_HAS_LAUNCH_BOUNDS 1
 #endif
@@ -981,6 +982,28 @@ inline auto stage(sycl::queue &q, const T &v) {
 }
 template <class T>
 inline auto stage(sycl::queue *q, const T &v) { return stage(stream(q), v); }
+
+// A struct the translator saw has no array member: by value, its fields are
+// read from the kernel parameter (constant) bank, as in CUDA, which beats a
+// staged copy in global memory.  Only a very large one is staged, where the
+// per-byte launch cost of DPC++ kernel arguments dominates.
+#ifndef CU2SYCL_STAGE_THRESHOLD_PLAIN
+#define CU2SYCL_STAGE_THRESHOLD_PLAIN 1024
+#endif
+constexpr std::size_t stage_threshold_plain = CU2SYCL_STAGE_THRESHOLD_PLAIN;
+template <class T>
+using plain_arg_t =
+    std::conditional_t<(sizeof(T) >= stage_threshold_plain && std::is_trivially_copyable_v<T>), T &, T>;
+template <class T>
+inline auto stage_plain(sycl::queue &q, const T &v) {
+  if constexpr (sizeof(T) >= stage_threshold_plain && std::is_trivially_copyable_v<T>) {
+    return staged<T>{static_cast<const T *>(detail::arena_for(q).put(q, &v, sizeof(T), alignof(T)))};
+  } else {
+    return v;
+  }
+}
+template <class T>
+inline auto stage_plain(sycl::queue *q, const T &v) { return stage_plain(stream(q), v); }
 
 // ---------------------------------------------------------------------------
 // Device symbols: storage for __constant__ / __device__ globals.  T may be an

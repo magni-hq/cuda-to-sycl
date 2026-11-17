@@ -1268,6 +1268,24 @@ def test_struct_kernel_params_are_staged_by_reference():
     assert "k(cu2sycl::unstage(m_arg), o, item);" in t.text
 
 
+def test_struct_params_without_arrays_use_plain_staging():
+    # no array member (also through a base class or a class-type member):
+    # by value up to the plain threshold; any array keeps the default staging
+    t = T("struct Inner { int v[4]; };\n"
+          "struct Base { long s0; float *p0; };\n"
+          "struct Flat : public Base { int n; double *q; void *r; };\n"
+          "struct Nest { int n; Inner in; };\n"
+          "struct WithOp { int n; __device__ int operator[](int i) const { return n + i; } };\n"
+          "__global__ void k(Flat f, Nest s, WithOp w, float *o) {\n"
+          "  o[threadIdx.x] = f.n + s.in.v[threadIdx.x & 3] + w[threadIdx.x]; }\n"
+          "void h(Flat f, Nest s, WithOp w, float *o) { k<<<1, 32>>>(f, s, w, o); }\n")
+    assert ("void k(cu2sycl::plain_arg_t<Flat> f, cu2sycl::arg_t<Nest> s, cu2sycl::plain_arg_t<WithOp> w, "
+            "float *o, const sycl::nd_item<1>& item)") in t.text
+    assert "auto f_arg = cu2sycl::stage_plain(q, f);" in t.text
+    assert "auto s_arg = cu2sycl::stage(q, s);" in t.text
+    assert "auto w_arg = cu2sycl::stage_plain(q, w);" in t.text
+
+
 def test_modified_or_called_struct_params_stay_by_value():
     t = T("struct S { int n; __device__ int get() { return n; } };\n"
           "__global__ void k1(S s, int *o) { s.n = 3; o[0] = s.n; }\n"
