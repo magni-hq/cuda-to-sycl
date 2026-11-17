@@ -4,30 +4,27 @@ Can cu2sycl translate llama.cpp's CUDA backend (`ggml/src/ggml-cuda/`, the code
 Ollama's NVIDIA path is built on), and how do the translated kernels compare
 with llama.cpp's hand-maintained SYCL backend (`ggml/src/ggml-sycl/`)?
 
-**Update: the whole backend now translates and runs.** After the translator
-work listed in section 6, all 150 objects of the translated ggml-cuda compile
-and link with DPC++ 7.2 into a ggml backend module. It loads into an
-unmodified llama.cpp and runs Qwen2.5-0.5B-Instruct q4_0 on an NVIDIA L4:
+**Update: the whole backend now translates and runs, translated at the GPU's
+own arch (sm_89).** After the translator work in section 6 and
+`bench/results/ggml_gap.md`, all 150 objects of the translated ggml-cuda compile
+with DPC++ 7.2 into a ggml backend module, including ggml's tensor-core MMQ and
+MMA flash-attention kernels (their inline PTX compiles unchanged). It loads
+into an unmodified llama.cpp and runs Qwen2.5-0.5B-Instruct q4_0 on an NVIDIA L4:
 
 | Check (same L4 container) | nvcc CUDA backend | cu2sycl-translated SYCL backend |
 |---|---:|---:|
-| Perplexity, WikiText-2 test, 40 × 512-token chunks | 15.919 ± 0.467 | 15.876 ± 0.466 |
-| `llama-bench` tg128 (tokens/s) | 374 | 334 (0.89x) |
-| `llama-bench` pp512 (tokens/s) | 33,172 | 18,410 (0.55x; was 3,860 before the tensor-core GEMM) |
-| `test-backend-ops -b CUDA0`, all ops | 20,539 / 20,539 pass | 20,485 / 20,485 pass, 0 failures |
-| Ollama v0.40.16, qwen2.5:0.5b Q4_K_M, eval tokens/s (same build options) | 250 | 228 (0.91x) |
+| Perplexity, WikiText-2 test, 40 × 512-token chunks | 15.919 ± 0.467 | 15.939 ± 0.468 |
+| `llama-bench` pp512 (tokens/s) | 32,677 | 27,296 (0.84x; 18,232 with the sm_72 translation) |
+| `llama-bench` tg128 (tokens/s) | 336 ± 15 | 343 (GPU time 0.90x of CUDA's) |
+| `test-backend-ops -b CUDA0`, all ops | 20,539 / 20,539 pass | 20,539 / 20,539 pass |
+| Ollama v0.40.16, qwen2.5:0.5b Q4_K_M, eval tokens/s (same build options) | 293 | 277 (0.94x; prompt eval 25,621 vs 31,099) |
 
-Generation is close to CUDA speed. Prompt processing is slower because the
-translation is pinned to sm_72, so ggml's own tensor-core kernels (MMQ,
-flash-attention mma) are off. Matrix multiplies go through the cuBLAS shim,
-whose f16/bf16 GEMM uses tensor cores via `joint_matrix`; half2 arithmetic is
-native. The remaining prefill gap per run is flash attention (5.3 vs 0.9 ms)
-plus about 4.6 ms of dequantize/convert kernels around the GEMM; see
-`bench/results/ggml_prefill.md` for the per-kernel breakdown. Greedy output
-matches CUDA for the
-first dozen tokens and then diverges, as expected when the matmuls take
-different numeric paths. The perplexity check shows the model quality is
-unchanged.
+The prefill gap is MMQ (9.9 vs 8.3 ms per run) and MMA flash attention (1.7 vs
+1.0 ms); decode spends 10% more GPU time, mostly in `mul_mat_vec_q` (1.29x
+nvcc's instructions) and the flash-attention vec kernel. CUDA's decode number
+is noisy in this container, so the GPU-time ratio is the one to compare.
+`bench/results/ggml_gap.md` has the per-kernel breakdown and what changed;
+`bench/results/ggml_prefill.md` the earlier sm_72 round.
 
 The original feasibility study follows.
 

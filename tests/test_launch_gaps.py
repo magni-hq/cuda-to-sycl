@@ -35,7 +35,9 @@ def test_ldg_in_macro_body_is_translated():
            "struct H { unsigned short x; };\n"
            "__global__ void k(const H* p, H* o) { o[threadIdx.x] = LDG(p + threadIdx.x); }\n")
     code = T(src).text
-    assert "#define LDG(arg) cu2sycl::ldg(arg)" in code
+    # an expression macro around an intrinsic is expanded at its uses
+    assert "o[unsigned(item.get_local_id(0))] = cu2sycl::ldg(p + unsigned(item.get_local_id(0)));" in code
+    assert "__ldg" not in code
 
 
 def test_index_builtin_default_argument_is_passed_by_the_caller():
@@ -114,7 +116,7 @@ def test_function_like_launch_bounds_macro():
            "template <int B> __global__ LB(B) void k(int* p) { p[threadIdx.x] = 1; }\n"
            "void run(int* p) { k<128><<<1, 128>>>(p); }\n")
     code = code_only(T(src).text)
-    assert "template <int B> void k(int* p, const sycl::nd_item<1>& item)" in code
+    assert "template <int B> __attribute__((always_inline)) void k(int* p, const sycl::nd_item<1>& item)" in code
     assert "k<128>(p, item);" in code
 
 

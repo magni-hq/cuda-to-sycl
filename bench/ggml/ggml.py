@@ -208,14 +208,13 @@ def extract(llama: Path, spec: list[tuple[str, list[str]]]) -> str:
 
 
 # __CUDA_ARCH__ level the backend is translated for (cu2sycl --cuda-arch).
-# sm_72 is the highest NVIDIA arch for which ggml compiles no tensor-core code:
-# VOLTA_MMA_AVAILABLE needs exactly 700, TURING_MMA_AVAILABLE / AMPERE_MMA_AVAILABLE /
-# CP_ASYNC_AVAILABLE need >= 750 / 800.  It still gets the dp4a, fast-fp16 and
-# 16-byte-copy paths, and the host predicates (turing_mma_available(cc), ...) agree
-# because the runtime reports the same level as the compute capability.  Ampere
-# (800) would add only __reduce_add_sync and __bfloat1622float2, both equivalent
-# to the paths taken here, but would also turn on mma.sync / ldmatrix / cp.async PTX.
-CUDA_ARCH = 720
+# sm_89 is the L4 itself, so device code takes the same paths as nvcc's build:
+# TURING_MMA_AVAILABLE / AMPERE_MMA_AVAILABLE / CP_ASYNC_AVAILABLE turn on ggml's
+# mma.sync / ldmatrix / cp.async inline PTX, which DPC++ compiles unchanged for
+# NVPTX (tensor-core MMQ and the MMA flash-attention kernel).  The host predicates
+# (turing_mma_available(cc), ...) agree because the runtime reports the same level
+# as the compute capability.  Use 720 (no tensor-core PTX) for non-NVIDIA targets.
+CUDA_ARCH = 890
 
 
 def prepare(llama: Path) -> None:
@@ -398,7 +397,7 @@ def coverage(llama: Path, cuda_arch: int = CUDA_ARCH) -> None:
     # under GGML_COMMON_DECL_CUDA, so it is translated together with the backend
     r = subprocess.run([sys.executable, "-m", "cu2sycl", str(llama / "ggml/src/ggml-cuda"),
                         str(llama / "ggml/src/ggml-common.h"), "-o", str(out), "--report", str(rep), "-q",
-                        "--cuda-arch", str(cuda_arch)],
+                        "--cuda-arch", str(cuda_arch), "--use-fast-math"],  # ggml-cuda builds with -use_fast_math
                        cwd=ROOT, env={**os.environ, "PYTHONPATH": str(ROOT / "src")}, capture_output=True, text=True)
     tr = json.loads(rep.read_text())
     # CUDA library headers the translated tree still includes get empty stand-ins

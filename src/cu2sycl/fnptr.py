@@ -213,9 +213,14 @@ def link(proj) -> None:
             t = FnPtrType("", nm, f, lp, rp, _norm_ret(ret), _param_list(f, lp, rp), alias)
             if alias:
                 t.node = f"fnptr:{nm}"
-                if nm in aliases:                       # same typedef seen twice (header + copy)
-                    continue
-                aliases[nm] = t
+                if nm in aliases:
+                    # the same typedef in another header (or a copy of it): one type node,
+                    # but every declarator is rewritten
+                    if aliases[nm].file is f and aliases[nm].lparen == lp:
+                        continue
+                    t.dup = True
+                else:
+                    aliases[nm] = t
             else:
                 t.node = f"fnptr:{nm}@{f.path.name}:{f.line_of(p)}"
                 t.kind = _decl_kind(f, p, ctx, start)
