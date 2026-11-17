@@ -394,3 +394,55 @@ def test_b7_cxx20_sources_get_a_note():
     t = T("#include <concepts>\ntemplate <typename T>\nconcept Arith = std::integral<T> || std::floating_point<T>;\n"
           "template <Arith T> __global__ void k(T *o) { o[0] = 1; }\n")
     assert [d.code for d in t.diags.items if d.code == "CXX20"] == ["CXX20"]
+
+
+# ---- build-coverage batch (wild HeCBench + standard suites) ----
+
+def test_bc_programs_sharing_a_helper_header_stay_separate():
+    from cu2sycl import translate_sources
+    prog = ('#include "../common/helper.h"\n__constant__ float c_{v}[{n}];\n'
+            "__global__ void init(float *o) {{ o[threadIdx.x] = c_{v}[0] + twice(1.0f); }}\n"
+            "int main() {{ float *d; cudaMalloc(&d, 64); init<<<1, 16>>>(d); return 0; }}\n")
+    res, _ = translate_sources({
+        "cfd/a.cu": prog.format(v="a", n=4), "cfd/b.cu": prog.format(v="b", n=8),
+        "common/helper.h": "#pragma once\n__device__ inline float twice(float x) { return 2 * x; }\n",
+        "common/timer.cpp": "#include <chrono>\ndouble now() { return 0.0; }\n"})
+    out = {str(r.out_path).replace("\\", "/"): r.text for r in res}
+    assert "float (&c_a)[4]" in out["cfd/a.cpp"] and "c_b" not in out["cfd/a.cpp"]
+    assert "float (&c_b)[8]" in out["cfd/b.cpp"] and "c_a" not in out["cfd/b.cpp"]
+    assert "common/timer.cpp" in out
+
+
+def test_bc_member_call_with_explicit_template_arguments_gets_the_item():
+    t = T("template <int N> struct W { template <bool A, bool B> __device__ void transform(float *o) "
+          "{ o[threadIdx.x] = A + B + N; } };\n"
+          "__global__ void k(float *o) { W<4> w; w.transform<true, false>(o); }\n")
+    assert "w.transform<true, false>(o, item)" in code_only(t.text)
+
+
+def test_bc_cuda_only_math_and_casts_in_host_code():
+    t = T("#include <cmath>\nfloat h(int n, double d) { return rsqrtf(n) + erfinvf(0.5f); }\n"
+          "__global__ void k(int *o, double x) { o[0] = __double2hiint(x) ^ __double2loint(x) ^ __float_as_int(x); }\n")
+    code = code_only(t.text)
+    assert "sycl::rsqrt(n)" in code and "cu2sycl::nv_erfinvf(" in code
+    assert "sycl::bit_cast<int>(static_cast<float>(x))" in code and "__double2loint" not in code
+
+
+def test_bc_const_constant_scalars_are_plain_constants():
+    t = T("static __constant__ __const__ unsigned char mask = 15;\n__constant__ const int tab[2] = {1, 2};\n"
+          "__global__ void k(int *o) { o[0] = tab[threadIdx.x & 1] & mask; }\nint h() { return mask << 4; }\n"
+          "int main() { int *d; cudaMalloc(&d, 8); k<<<1, 2>>>(d); return h(); }\n")
+    code = code_only(t.text)
+    assert "static const unsigned char mask = 15;" in code and "const int tab[2] = {1, 2};" in code
+    assert "symbol<" not in code and "void k(int *o, const sycl::nd_item<1>& item)" in code
+
+
+def test_bc_api_calls_in_capture_less_lambdas_and_aliases_in_macro_bodies():
+    t = T("#include <cstdio>\n#ifdef HIP\n#define gpuSuccess hipSuccess\n#else\n#define gpuSuccess cudaSuccess\n#endif\n"
+          "#define CHECK(x) do { if ((x) != gpuSuccess) printf(\"err\\n\"); } while (0)\n"
+          "int main() { auto alloc = [](size_t n) { float *p; CHECK(cudaMalloc(&p, n)); return p; };\n"
+          " float *x = alloc(16); cudaFree(x); return 0; }\n")
+    code = code_only(t.text)
+    assert "!= 0) printf" in code and "gpuSuccess" not in code.split("#define CHECK")[1]
+    assert "cu2sycl::malloc_device(&p, n, cu2sycl::default_queue())" in code
+    assert "cudaErrorAssert" not in T("int f(int e) { return e == cudaErrorAssert; }\n").text
