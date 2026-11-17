@@ -523,7 +523,9 @@ class FileTranslator:
                 return f"{vol}{sd.type_text} (&{name}){''.join('[' + d + ']' for d in sd.dims)}"
             return f"{vol}{sd.type_text}& {name}"
         g = imp.sym
-        const = "const " if g.space == "constant" else ""
+        # __constant__ is read-only, unless the program takes a non-const pointer
+        # into it (CUDA allows 'unsigned *base = &c_Table[i][0];')
+        const = "const " if g.space == "constant" and g.name not in self._nonconst_syms() else ""
         name = imp.param_name(fn.qualname)
         ty, dims = g.type_text, g.dims
         if imp.targs is not None:                     # variable template: substitute its arguments
@@ -541,6 +543,28 @@ class FileTranslator:
             return g.name
         fq = getattr(ctx.fn, "qualname", "") or ""
         return g.name if fq.startswith(q) else f"{q}{g.name}"
+
+    def _nonconst_syms(self) -> set[str]:
+        cache = getattr(self.proj, "_nonconst_syms_cache", None)
+        if cache is None:
+            cache = set()
+            consts = {n for n, g in self.proj.globals.items() if g.space == "constant"}
+            for u in self.proj.units:
+                f = u.file
+                for p in range(1, len(f.sig)):
+                    if f.t(p) not in consts or f.t(p - 1) not in ("&", "=") or f.t(p - 2) in (".", "->"):
+                        continue
+                    q = p - 1 if f.t(p - 1) == "=" else p - 2
+                    if f.t(q) != "=":
+                        continue
+                    r = q - 1
+                    while r > 0 and f.t(r) not in (";", "{", "}", "(", ","):
+                        r -= 1
+                    head = [f.t(x) for x in range(r + 1, q)]
+                    if "*" in head and "const" not in head[:head.index("*")]:
+                        cache.add(f.t(p))
+            self.proj._nonconst_syms_cache = cache
+        return cache
 
     def _vt_dependent(self, imp: Implicit) -> bool:
         """Do the arguments of a variable-template symbol use template
@@ -824,7 +848,14 @@ class FileTranslator:
             else:
                 vol = "volatile " if sd.is_volatile else ""
                 dims = "".join(f"[{d}]" for d in sd.dims)
-                if dims:
+                if sd.align:
+                    # 'alignas(16) float s[..]': the alignment rides on a wrapper type
+                    st = f"cu2sycl_aligned_{sd.name}"
+                    out.append(f"struct alignas({sd.align}) {st} {{ {sd.type_text} v{dims}; }};")
+                    ref = f"(&{sd.name}){dims}" if dims else f"&{sd.name}"
+                    out.append(f"{vol}{sd.type_text} {ref} = "
+                               f"{EXT_LOCAL}<{st}>({ctx.item}.get_group())->v;")
+                elif dims:
                     out.append(f"{vol}{sd.type_text} (&{sd.name}){dims} = "
                                f"*{EXT_LOCAL}<{sd.type_text}{dims}>({ctx.item}.get_group());")
                 else:

@@ -276,3 +276,12 @@ def test_er_cr_ka_struct_return_cg_reduce_fn_op_auto_kernel_alias():
     assert "void k(float *o, const sycl::nd_item<1>& item)" in code
     assert "cg::reduce(w, o[0], [](auto a_, auto b_) { return op(a_, b_); })" in code
     assert "fill<int>(e, item);" in code
+
+
+def test_shared_alignas_and_nonconst_pointer_into_constant():
+    t = T("__constant__ unsigned int c_Table[2][4];\n__constant__ float coef[4];\n"
+          "__global__ void k(unsigned *o, float *f) { __shared__ alignas(alignof(float4)) float s[2][32];\n"
+          " unsigned int *base = &c_Table[threadIdx.x][0]; s[0][threadIdx.x] = coef[0]; o[0] = base[0] + s[0][0]; }\n")
+    code = code_only(t.text)
+    assert "struct alignas(alignof(float4)) cu2sycl_aligned_s { float v[2][32]; };" in code
+    assert "unsigned int (&c_Table)[2][4]" in code and "const float (&coef)[4]" in code

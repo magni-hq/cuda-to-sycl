@@ -145,6 +145,7 @@ class SharedDecl:
     is_extern: bool
     is_volatile: bool
     multi: bool = False       # part of a multi-declarator statement
+    align: str | None = None  # alignas(..) / __align__(..) expression
 
     @property
     def key(self) -> str:
@@ -675,9 +676,10 @@ def _shared_decl(f: SourceFile, fn: Function, p: int) -> list[SharedDecl]:
             continue
         name, type_text, dims, _init, dims_toks = r
         type_text = type_text.replace("volatile ", "").replace("volatile", "").strip()
+        align = _align_expr(f.text_of(a, b))
         type_text = _strip_align(type_text)
         out.append(SharedDecl(fn, name, type_text, dims, dims_toks, (a, b + 1), is_extern,
-                              is_volatile, multi=len(parts) > 1))
+                              is_volatile, multi=len(parts) > 1, align=align))
     return out
 
 
@@ -704,9 +706,29 @@ def _decl_commas(f: SourceFile, a: int, b: int) -> list[tuple[int, int]]:
     return parts
 
 
-def _strip_align(t: str) -> str:
+def _align_span(t: str):
     import re
-    return re.sub(r"(__align__|alignas)\s*\(\s*[^)]*\)\s*", "", t).strip()
+    m = re.search(r"\b(__align__|alignas)\s*\(", t)
+    if not m:
+        return None
+    depth, i = 1, m.end()
+    while i < len(t) and depth:
+        depth += (t[i] == "(") - (t[i] == ")")
+        i += 1
+    return m.start(), m.end(), i
+
+
+def _align_expr(t: str) -> str | None:
+    sp = _align_span(t)
+    return t[sp[1]:sp[2] - 1].strip() if sp else None
+
+
+def _strip_align(t: str) -> str:
+    sp = _align_span(t)
+    while sp:
+        t = (t[:sp[0]] + t[sp[2]:]).strip()
+        sp = _align_span(t)
+    return t.strip()
 
 
 def _launch(f: SourceFile, fn: Function, p: int) -> Launch | None:
