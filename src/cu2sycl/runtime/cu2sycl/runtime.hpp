@@ -991,6 +991,31 @@ inline auto max(A a, B b) -> std::common_type_t<A, B> {
   return C(a) < C(b) ? C(b) : C(a);
 }
 
+// abs/fabs of an argument whose type the translator cannot see (template
+// parameter, macro): floating point goes to sycl::fabs (the C library forms
+// become compare-and-select in DPC++ device code), anything else keeps the
+// library overload set (integers, user types found by ADL).
+template <class T>
+inline auto abs_any(T x) {
+  if constexpr (std::is_floating_point_v<T> || std::is_same_v<T, sycl::half>) {
+    return sycl::fabs(x);
+  } else {
+    using std::abs;
+    return abs(x);
+  }
+}
+template <class T>
+inline auto fabs_any(T x) {
+  if constexpr (std::is_floating_point_v<T> || std::is_same_v<T, sycl::half>) {
+    return sycl::fabs(x);
+  } else if constexpr (std::is_integral_v<T>) {
+    return sycl::fabs(static_cast<double>(x));
+  } else {
+    using std::fabs;
+    return fabs(x);
+  }
+}
+
 // 'long' atomics are routed through 'long long' (same width on LP64): some
 // backends only provide the long long builtins.
 template <class T>

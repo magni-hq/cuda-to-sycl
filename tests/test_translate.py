@@ -1970,6 +1970,20 @@ def test_cuda_version_guard_warns():
     assert "cu2sycl::nv_atomic_load_n(p, __NV_ATOMIC_RELAXED)" in t.text   # both branches are valid SYCL
 
 
+def test_device_abs_fabs_use_sycl_fabs():
+    # C/C++ library fabs and floating abs become compare-and-select in DPC++ device code
+    t = T("template <typename T> __device__ T g(T v) { return fabs(v) + abs(v) + std::fabs(v); }\n"
+          "__global__ void k(float *o, const float *d, double *e, int n) {\n"
+          " o[0] = abs(d[0]) + std::abs(d[1]) + fabs(d[2]) + g(d[3]); e[0] = fabs(e[1]); o[1] = abs(n) + std::abs(n); }\n"
+          "void h(float x) { float y = abs(x); }\n")
+    code = code_only(t.text)
+    assert "return cu2sycl::fabs_any(v) + cu2sycl::abs_any(v) + cu2sycl::fabs_any(v);" in code
+    assert "o[0] = sycl::fabs(d[0]) + sycl::fabs(d[1]) + sycl::fabs(d[2]) + g(d[3]);" in code
+    assert "e[0] = sycl::fabs(e[1]);" in code
+    assert "o[1] = abs(n) + std::abs(n);" in code          # integer abs stays
+    assert "float y = abs(x);" in code                     # host code untouched
+
+
 def test_f_suffixed_math_in_templates_qualified():
     # bug class 3d: an f-suffixed C math call whose argument type the type
     # inference cannot see (template parameter) stayed unqualified; it is now
@@ -1979,7 +1993,10 @@ def test_f_suffixed_math_in_templates_qualified():
           "void h(float *a) { k<float><<<1, 1>>>(a); }\n")
     assert "sycl::sqrt(static_cast<float>(x))" in t.text
     assert "sycl::exp(static_cast<float>(a[1]))" in t.text
-    t = T("__global__ void k(double *a) { a[0] = sqrtf(a[1]); }\n")
-    assert "sqrtf(a[1])" in t.text and "static_cast" not in t.text   # non-template code unchanged
+    t = T("__global__ void k(double *a, int n) { a[0] = sqrtf(a[1]) + fabsf(n); }\n")
+    # any non-float argument converts to float, as C does (fabsf left as is is slow on DPC++)
+    assert "sycl::sqrt(static_cast<float>(a[1]))" in t.text and "sycl::fabs(static_cast<float>(n))" in t.text
+    t = T("#define W 0.5f\n__global__ void k(float *a) { a[0] = fabsf(W * a[1]); }\n")
+    assert "sycl::fabs(static_cast<float>(W * a[1]))" in t.text          # type the inference cannot see
     t = T("__global__ void k(float *a) { a[0] = sqrtf(a[1]); }\n")
     assert "sycl::sqrt(a[1])" in t.text                            # provably float: no cast

@@ -14,7 +14,7 @@ from .parse import Function, GlobalVar, Launch, SharedDecl, TYPE_KEYWORDS, Unit,
 from .source import Rewriter, SourceFile
 from .launch_ex import lower_launch_ex
 from .wrappers import inline_launch_wrappers
-from .typeinfer import MATH_D, MATH_F, Ty, TypeEnv, _norm_base, float_literal
+from .typeinfer import MATH_D, MATH_F, VEC_RE, Ty, TypeEnv, _norm_base, float_literal
 from .tables import (ATOMIC_SCOPES, ATOMICS, COMPONENT, CUDA_INCLUDES, DEFAULT_STREAMS, FENCES,
                      INDEX_BUILTINS, INTRINSICS, LEGACY_SHUFFLES, NOOP_APIS, NV_ATOMICS, SHUFFLES, STATUS_APIS,
                      PDL_DEVICE_NOOPS, TYPE_MAP, shim_header)
@@ -818,7 +818,8 @@ class FileTranslator:
         if proj.is_cub_block(f, p):
             self._cub_ctor(ctx, p)
             return p + 1
-        if f.t(p - 1) in (".", "->") or (f.t(p - 1) == "::" and f.t(p - 2) not in ("",)):
+        if f.t(p - 1) in (".", "->") or (f.t(p - 1) == "::" and f.t(p - 2) not in ("",)) and \
+                not (s in ("abs", "fabs") and f.t(p - 2) == "std" and f.t(p - 3) != "::" and f.t(p + 1) == "("):
             return p + 1
         if s in INDEX_BUILTINS and f.t(p + 1) == "." and f.t(p + 2) in COMPONENT:
             rw.replace(p, p + 3, self._index(ctx, s, f.t(p + 2)))
@@ -930,6 +931,21 @@ class FileTranslator:
             if folded is not None:
                 rw.replace(p, rp + 1, folded)
                 return rp + 1
+        if s in ("abs", "fabs") and len(args) == 1 and ctx.device and ctx.env is not None \
+                and s not in proj.device_names and s not in proj.user_macros \
+                and (f.t(p - 1) != "::" or (f.t(p - 2) == "std" and f.t(p - 3) != "::")):
+            # DPC++ lowers C/C++ library fabs and floating-point abs in device code
+            # to compare, negate and select (wrong for -0.0); sycl::fabs is abs.f32
+            t = ctx.env.infer(*args[0])
+            kind = t.scalar_kind if t is not None else None
+            a0 = p - 2 if f.t(p - 1) == "::" else p
+            if kind in ("float", "double"):
+                rw.replace(a0, rp + 1, lambda r: f"sycl::fabs({r(*args[0])})")
+            elif t is None or (not t.ptr and kind is None and not VEC_RE.match(t.base or "")):
+                rw.replace(a0, rp + 1, lambda r, s=s: f"cu2sycl::{s}_any({r(*args[0])})")
+            elif s == "fabs" and a0 == p:
+                return p + 1                        # integer argument: (double) overload, leave it
+            return lp
         if (s in MATH_F or s in MATH_D) and f.t(p - 1) != "::" and ctx.env is not None \
                 and s not in proj.device_names and s not in proj.user_macros and args:
             self._math(ctx, p, s, lp, rp, args)
@@ -988,13 +1004,15 @@ class FileTranslator:
                 lits[i] = f.t(a)
                 continue
             t = ctx.env.infer(a, b)
+            if want == "float" and not (t is not None and (t.ptr or VEC_RE.match(t.base or ""))) and \
+                    (t is None or t.scalar_kind != "float"):
+                # 'sqrtf' takes a float: whatever the argument (unknown type from a
+                # template parameter or macro, an int, a double) 'sqrtf(x)' is exactly
+                # 'sycl::sqrt(static_cast<float>(x))'.  A C math call left as is
+                # compiles to slower device-library code (fabsf: compare and select)
+                cast.add(i)
+                continue
             if t is None or t.scalar_kind not in ("float", "double"):
-                if want == "float" and not (t is not None and t.ptr) and ctx.fn is not None and \
-                        getattr(ctx.fn, "tparams", None):
-                    # unknown type (template parameter, macro, ...): 'sqrtf(x)' is
-                    # exactly 'sycl::sqrt(static_cast<float>(x))'
-                    cast.add(i)
-                    continue
                 return
             kinds.append(t.scalar_kind)
         if want is None:
