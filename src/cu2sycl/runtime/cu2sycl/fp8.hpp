@@ -71,7 +71,48 @@ inline __nv_fp8_storage_t cvt_to_fp8(double x, __nv_saturation_t sat, __nv_fp8_i
 }
 }  // namespace cu2sycl
 
+// sm_89+ NVPTX: the conversions CUDA's cuda_fp8.hpp does in hardware there
+// (cvt.rn.satfinite.{e4m3x2,e5m2x2}.{f32,f16x2}, cvt.rn.f16x2.{e4m3x2,e5m2x2});
+// the software path above runs through double, which is 1/64 rate on Ada.
+#if CU2SYCL_PTX && defined(__SYCL_CUDA_ARCH__) && __SYCL_CUDA_ARCH__ >= 890
+#define CU2SYCL_PTX_FP8 1
+#else
+#define CU2SYCL_PTX_FP8 0
+#endif
+namespace cu2sycl {
+#if CU2SYCL_PTX_FP8
+// lo -> low byte, hi -> high byte (PTX: the first source goes to the upper half)
+inline unsigned short ptx_cvt_f32x2_to_fp8x2(float lo, float hi, __nv_fp8_interpretation_t fmt) {
+  unsigned short r;
+  if (fmt == __NV_E4M3)
+    asm("cvt.rn.satfinite.e4m3x2.f32 %0, %1, %2;" : "=h"(r) : "f"(hi), "f"(lo));
+  else
+    asm("cvt.rn.satfinite.e5m2x2.f32 %0, %1, %2;" : "=h"(r) : "f"(hi), "f"(lo));
+  return r;
+}
+inline unsigned short ptx_cvt_f16x2_to_fp8x2(unsigned int h2, __nv_fp8_interpretation_t fmt) {
+  unsigned short r;
+  if (fmt == __NV_E4M3)
+    asm("cvt.rn.satfinite.e4m3x2.f16x2 %0, %1;" : "=h"(r) : "r"(h2));
+  else
+    asm("cvt.rn.satfinite.e5m2x2.f16x2 %0, %1;" : "=h"(r) : "r"(h2));
+  return r;
+}
+inline unsigned int ptx_cvt_fp8x2_to_f16x2(unsigned short x, __nv_fp8_interpretation_t fmt) {
+  unsigned int r;
+  if (fmt == __NV_E4M3)
+    asm("cvt.rn.f16x2.e4m3x2 %0, %1;" : "=r"(r) : "h"(x));
+  else
+    asm("cvt.rn.f16x2.e5m2x2 %0, %1;" : "=r"(r) : "h"(x));
+  return r;
+}
+#endif
+}  // namespace cu2sycl
+
 inline __nv_fp8_storage_t __nv_cvt_float_to_fp8(float x, __nv_saturation_t sat, __nv_fp8_interpretation_t fmt) {
+#if CU2SYCL_PTX_FP8
+  if (sat == __NV_SATFINITE) return (__nv_fp8_storage_t)(cu2sycl::ptx_cvt_f32x2_to_fp8x2(x, 0.f, fmt) & 0xFFu);
+#endif
   return cu2sycl::cvt_to_fp8((double)x, sat, fmt);
 }
 inline __nv_fp8_storage_t __nv_cvt_double_to_fp8(double x, __nv_saturation_t sat, __nv_fp8_interpretation_t fmt) {
@@ -82,14 +123,24 @@ inline __nv_fp8x2_storage_t __nv_cvt_double2_to_fp8x2(double2 x, __nv_saturation
   return (__nv_fp8x2_storage_t)(cu2sycl::cvt_to_fp8(x.x, sat, fmt) | (cu2sycl::cvt_to_fp8(x.y, sat, fmt) << 8));
 }
 inline __nv_fp8x2_storage_t __nv_cvt_float2_to_fp8x2(float2 x, __nv_saturation_t sat, __nv_fp8_interpretation_t fmt) {
+#if CU2SYCL_PTX_FP8
+  if (sat == __NV_SATFINITE) return cu2sycl::ptx_cvt_f32x2_to_fp8x2(x.x, x.y, fmt);
+#endif
   return (__nv_fp8x2_storage_t)(cu2sycl::cvt_to_fp8((double)x.x, sat, fmt) |
                                 (cu2sycl::cvt_to_fp8((double)x.y, sat, fmt) << 8));
 }
 inline __nv_fp8_storage_t __nv_cvt_halfraw_to_fp8(__half_raw x, __nv_saturation_t sat, __nv_fp8_interpretation_t fmt) {
+#if CU2SYCL_PTX_FP8
+  if (sat == __NV_SATFINITE) return (__nv_fp8_storage_t)(cu2sycl::ptx_cvt_f16x2_to_fp8x2(x.x, fmt) & 0xFFu);
+#endif
   return cu2sycl::cvt_to_fp8((double)float(sycl::half(x)), sat, fmt);
 }
 inline __nv_fp8x2_storage_t __nv_cvt_halfraw2_to_fp8x2(__half2_raw x, __nv_saturation_t sat,
                                                       __nv_fp8_interpretation_t fmt) {
+#if CU2SYCL_PTX_FP8
+  if (sat == __NV_SATFINITE)
+    return cu2sycl::ptx_cvt_f16x2_to_fp8x2((unsigned)x.x | ((unsigned)x.y << 16), fmt);
+#endif
   return (__nv_fp8x2_storage_t)(__nv_cvt_halfraw_to_fp8(__half_raw{x.x}, sat, fmt) |
                                 (__nv_cvt_halfraw_to_fp8(__half_raw{x.y}, sat, fmt) << 8));
 }
@@ -107,6 +158,9 @@ inline __nv_fp8x2_storage_t __nv_cvt_bfloat16raw2_to_fp8x2(__nv_bfloat162_raw x,
 }
 
 inline __half_raw __nv_cvt_fp8_to_halfraw(__nv_fp8_storage_t x, __nv_fp8_interpretation_t fmt) {
+#if CU2SYCL_PTX_FP8
+  return {(unsigned short)(cu2sycl::ptx_cvt_fp8x2_to_f16x2((unsigned short)x, fmt) & 0xFFFFu)};
+#endif
   if (fmt == __NV_E5M2) return {(unsigned short)((unsigned)x << 8)};
   const unsigned sign = ((unsigned)x & 0x80u) << 8;
   const unsigned absx = (unsigned)x & 0x7Fu;
@@ -125,6 +179,10 @@ inline __half_raw __nv_cvt_fp8_to_halfraw(__nv_fp8_storage_t x, __nv_fp8_interpr
   return {(unsigned short)(sign | (e - 7 + 15) << 10 | m << 7)};
 }
 inline __half2_raw __nv_cvt_fp8x2_to_halfraw2(__nv_fp8x2_storage_t x, __nv_fp8_interpretation_t fmt) {
+#if CU2SYCL_PTX_FP8
+  const unsigned int r = cu2sycl::ptx_cvt_fp8x2_to_f16x2(x, fmt);
+  return {(unsigned short)(r & 0xFFFFu), (unsigned short)(r >> 16)};
+#endif
   return {__nv_cvt_fp8_to_halfraw((__nv_fp8_storage_t)(x & 0xFFu), fmt).x,
           __nv_cvt_fp8_to_halfraw((__nv_fp8_storage_t)(x >> 8), fmt).x};
 }
