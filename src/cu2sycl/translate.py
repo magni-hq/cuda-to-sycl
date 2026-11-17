@@ -11,6 +11,7 @@ from .diagnostics import Diagnostics
 from .lexer import K
 from .macros import DEFINE, defined_names, expand_project
 from .parse import Function, GlobalVar, Launch, SharedDecl, TYPE_KEYWORDS, Unit, parse, set_qualifier_macros
+from .parse import _stmt_start as parse_stmt_start
 from .source import Rewriter, SourceFile
 from . import inline_asm
 from .inline_asm import ASM_KEYWORDS
@@ -1375,6 +1376,25 @@ class FileTranslator:
             return                                       # written, or a member / element of it
         if f.t(start - 1) in ("&", "++", "--"):
             return
+        if f.t(start - 1) == "=" and f.t(end) == ";":
+            # 'lhs = <read>;' -> 'cu2sycl::vassign(lhs, ptr + (i));': the value lands
+            # through memcpy, so lhs may be a punned local array ('reinterpret_cast<
+            # int4 (&)[1]>(bytes)[0] = ...', read back as bytes) as nvcc tolerates
+            a = parse_stmt_start(f, start - 1, 0)
+            lhs = list(range(a, start - 1))
+            decl = any((f.is_ident(x) or f.t(x) in (">", "*", "&")) and f.is_ident(x + 1) and
+                       f.t(x) not in ("return", "else") for x in lhs[:-1]) or \
+                (lhs and f.t(lhs[0]) in TYPE_KEYWORDS)
+            if lhs and not decl:
+                rw.insert_before(a, "cu2sycl::vassign(")
+                rw.replace(start - 1, start, ",")
+                if e is not None:
+                    rw.replace(c + 1, c + 2, " + (")
+                    rw.replace(e, e + 1, "))")
+                else:
+                    rw.replace(p - 1, p, "")
+                    rw.insert_after(c, ")")
+                return
         if e is not None:
             rw.insert_before(p, "cu2sycl::vload(")
             rw.replace(c + 1, c + 2, " + (")

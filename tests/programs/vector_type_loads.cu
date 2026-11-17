@@ -18,8 +18,11 @@ __global__ void unpack(const unsigned char *packed, const float *a, int *out, in
   reinterpret_cast<float4 &>(f) = *reinterpret_cast<const float4 *>(a + 4 * t);
   int2 half_pair = reinterpret_cast<const int2 *>(packed)[2 * t + 1];
   float2 fp = reinterpret_cast<const float2 *>(a)[2 * t];
+  unsigned short shorts[8];
+  reinterpret_cast<int4(&)[1]>(shorts)[0] = reinterpret_cast<const int4 *>(packed)[t];
   int s = 0;
   for (int i = 0; i < 16; ++i) s += (bytes[i] >> 4) * 3 + (bytes[i] & 15);
+  for (int i = 0; i < 8; ++i) s += shorts[i] * (i + 1);
   out[t * 4 + 0] = s;
   out[t * 4 + 1] = (int)(f[0] + 2 * f[1] + 3 * f[2] + 4 * f[3]);
   out[t * 4 + 2] = half_pair.x ^ half_pair.y;
@@ -42,6 +45,7 @@ int main() {
   for (int t = 0; t < n16; ++t) {
     int s = 0;
     for (int i = 0; i < 16; ++i) s += (p[16 * t + i] >> 4) * 3 + (p[16 * t + i] & 15);
+    for (int i = 0; i < 8; ++i) s += (p[16 * t + 2 * i] | (p[16 * t + 2 * i + 1] << 8)) * (i + 1);
     const float *f = &a[4 * t];
     const int *w = reinterpret_cast<const int *>(&p[16 * t]);
     const int *hp = reinterpret_cast<const int *>(&p[16 * t + 8]);

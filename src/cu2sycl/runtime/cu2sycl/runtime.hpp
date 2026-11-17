@@ -1041,6 +1041,18 @@ inline V vload(const V *p) {
   else
     return *p;
 }
+// 'lhs = reinterpret_cast<int4 *>(p)[i];': the vector load lands in lhs by
+// memcpy, so a punned local array (read back as bytes / halves) stays valid
+// under strict aliasing, as with nvcc.
+template <class L, class V>
+inline void vassign(L &dst, const V *p) {
+  if constexpr (std::is_same_v<std::remove_cv_t<L>, V> && std::is_trivially_copyable_v<V>) {
+    const V tmp = vload(p);
+    __builtin_memcpy(&dst, &tmp, sizeof(V));
+  } else {
+    dst = vload(p);
+  }
+}
 
 // ---------------------------------------------------------------------------
 // Device-side helpers
