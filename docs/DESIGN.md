@@ -72,6 +72,7 @@ Clang installation to run.
 | sub-group size | `[[sycl::reqd_sub_group_size(32)]]` only on kernels that (transitively) use warp operations, `warpSize` or tiles | — |
 | launches / async copies | `cu2sycl::launch` / `submit` / `memcpy` / `memset`: `sycl_ext_oneapi_enqueue_functions` (no `sycl::event`) when available, plain SYCL otherwise | `--plain-launch` |
 | constant loops over per-thread arrays | `#pragma unroll`, like nvcc's default unrolling | `--no-unroll` |
+| innermost counted loops with a run-time trip count (`for (j = 0; j < n; j++)`, step 1, no early exit, short body) | `#pragma unroll 4`, nvcc's runtime unroll factor; LLVM's NVPTX heuristics stop at 2 or 1 | `--no-unroll` |
 | FMA contraction | `#pragma clang fp contract(fast)`, like nvcc's default `--fmad=true` | `--no-fmad` |
 | `__device__` functions | `__attribute__((always_inline))` unless recursive, `__noinline__` or `SYCL_EXTERNAL` across files (nvcc inlines them; LLVM keeps large ones as calls). Kernels are always inlined into their SYCL lambda | `--no-inline` |
 | reads of kernel `const T* __restrict__` parameters | `cu2sycl::ldg(&p[i])` (`ld.global.nc`), as nvcc does; DPC++ cannot, because SYCL kernel arguments are lambda captures | `--no-ldg` |
@@ -139,6 +140,7 @@ Some translation steps exist only for performance, because nvcc does them
 implicitly:
 * `pow` of literals is folded when the result is exactly representable.
 * Small constant loops that index per-thread arrays get `#pragma unroll`.
+* Small innermost loops with a run-time trip count get `#pragma unroll 4`, nvcc's factor.
 * Kernel structs are staged, as described under *Host side*.
 * Launch arguments that are constant macros (`#define MODULUS 17`) stay in the
   kernel call instead of being hoisted into host variables, so they fold into

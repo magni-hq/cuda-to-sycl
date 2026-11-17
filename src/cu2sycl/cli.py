@@ -92,7 +92,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--no-nd-inference", action="store_true", help="always use 3-D nd_items")
     ap.add_argument("--no-comments", action="store_true", help="do not emit diagnostic comments")
     ap.add_argument("--no-unroll", action="store_true",
-                    help="do not add '#pragma unroll' to constant loops over per-thread arrays")
+                    help="do not add nvcc-like '#pragma unroll' hints (constant loops over per-thread arrays, small run-time loops)")
     ap.add_argument("--no-fmad", action="store_true",
                     help="no FMA contraction across statements (nvcc --fmad=false)")
     ap.add_argument("--no-inline", action="store_true",

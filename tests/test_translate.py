@@ -1269,6 +1269,28 @@ def test_constant_loops_over_register_arrays_are_unrolled():
     assert "  #pragma unroll\n  for (int i = 0; i < N; i++)" in t.text
 
 
+def test_runtime_trip_innermost_loops_get_nvccs_unroll_factor():
+    t = T("__global__ void k(const float *x, float *o, int n) {\n  float s = 0;\n"
+          "  for (int j = 0; j < n; j++) {\n    s += x[j] * x[j];\n  }\n"
+          "  for (int j = 0; j < n; j++) {\n    if (x[j] < 0) break;\n    s += 1;\n  }\n"
+          "  for (int i = threadIdx.x; i < n; i += blockDim.x) {\n    o[i] = s;\n  }\n"
+          "  for (int i = 0; i < n; i++) {\n    for (int j = 0; j < n; j++) {\n      s += x[j];\n    }\n  }\n"
+          "  o[0] = s;\n}\n")
+    # only the plain counted loops (the first, and the innermost of the nest); not
+    # one with an early exit, a block-stride loop, or an outer loop
+    assert t.text.count("#pragma unroll 4") == 2
+    assert "  #pragma unroll 4\n  for (int j = 0; j < n; j++) {\n    s += x[j] * x[j];" in t.text
+    assert "    #pragma unroll 4\n    for (int j = 0; j < n; j++) {\n      s += x[j];" in t.text
+    t = T("#define N 64\n__global__ void k(float *o) {\n  for (int j = 0; j < N; j++) {\n    o[j] = 0;\n  }\n}\n")
+    assert "#pragma unroll" not in t.text                   # constant trips are LLVM's own
+    t = T("template <int S>\n__global__ void k(float *o) {\n  for (int i = 0; i < S; i++) {\n    o[0] += o[i];\n  }\n}\n"
+          "template __global__ void k<8>(float *);\n")
+    assert "#pragma unroll" not in t.text                   # a template bound is constant too
+    t = T("__global__ void k(const float *x, float *o) {\n  const int m = 9;\n  float r[m];\n"
+          "  for (int i = 0; i < m; i++) {\n    r[i] = x[i];\n  }\n  o[0] = r[3];\n}\n")
+    assert t.text.count("#pragma unroll") == 1              # the register-array rule's only
+
+
 def test_existing_unroll_pragmas_are_kept():
     t = T("__global__ void k(float *o) {\n  float a[8];\n  #pragma unroll 2\n  for (int i = 0; i < 8; i++)\n"
           "    a[i] = o[i];\n  o[0] = a[3];\n}\n")

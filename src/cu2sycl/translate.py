@@ -714,6 +714,7 @@ class FileTranslator:
             skip.append((a, b))
         if self.opts.unroll:
             self._unroll_register_loops(fn)
+            self._unroll_runtime_loops(fn)
         p = lb + 1
         init = fn.init_list()
         if init:                                     # constructor member-initializer list
@@ -819,6 +820,8 @@ class FileTranslator:
                     close = f.close_of(close + 1)
                 if f.t(close + 1) in (";", ",", "=", ")"):
                     arrays.add(f.t(p))
+        self._loop_consts = consts
+        self._unrolled: set[int] = set()
         if not arrays:
             return
 
@@ -881,6 +884,62 @@ class FileTranslator:
             if uses:
                 indent = gap[gap.rfind("\n") + 1:]
                 self.rw.insert_before(p, "#pragma unroll\n" + indent)
+                self._unrolled.add(p)
+
+    _RUNTIME_UNROLL = 4
+
+    def _unroll_runtime_loops(self, fn: Function) -> None:
+        """nvcc runtime-unrolls small innermost counted loops with a run-time trip
+        count by 4 (and a remainder loop); LLVM's NVPTX heuristics stop at 2 or 1.
+        Such loops ('for (j = 0; j < n; j++)' over particles) get
+        '#pragma unroll 4'.  Only innermost loops stepping by 1 with no annotation,
+        no early exits and a short body are touched."""
+        f = self.f
+        lb, rb = fn.body
+        consts = getattr(self, "_loop_consts", set())     # template / const / constexpr names
+        for p in range(lb + 1, rb):
+            if f.t(p) != "for" or f.t(p + 1) != "(" or p in getattr(self, "_unrolled", ()):
+                continue
+            gap = f.text[f.tok(p - 1).end:f.tok(p).start]
+            if "\n" not in gap or re.search(r"^[ \t]*#[ \t]*pragma", gap, re.M):
+                continue
+            lp, rp = p + 1, f.close_of(p + 1)
+            semis = [x for x in range(lp + 1, rp) if f.t(x) == ";" and not f.in_brackets(x, lp + 1, rp)]
+            if len(semis) != 2:
+                continue
+            init, cond, step = (lp + 1, semis[0]), (semis[0] + 1, semis[1]), (semis[1] + 1, rp)
+            eq = next((x for x in range(*init) if f.t(x) == "="), None)
+            if eq is None or not f.is_ident(eq - 1):
+                continue
+            var = f.t(eq - 1)
+            if f.t(cond[0]) != var or f.t(cond[0] + 1) not in ("<", "<=", "!="):
+                continue
+            # the bound must be a run-time value (constant trips are LLVM's to unroll)
+            if all(f.kind(x) is K.NUMBER or f.t(x) in ("+", "-", "*", "/", "(", ")") or
+                   (f.is_ident(x) and (f.t(x).isupper() or f.t(x) in self.proj.int_consts or f.t(x) in consts))
+                   or f.t(x) == "sizeof" or f.t(x - 1) == "sizeof"
+                   for x in range(cond[0] + 2, cond[1])):
+                continue
+            st = [f.t(x) for x in range(*step)]
+            if st not in ([var, "++"], ["++", var], [var, "+=", "1"]):
+                continue
+            body_a = rp + 1
+            if f.t(body_a) != "{":
+                continue
+            body_b = f.close_of(body_a) + 1
+            if body_b - body_a > 300:
+                continue
+            body = {f.t(x) for x in range(body_a, body_b)}
+            if body & {"for", "while", "do", "break", "return", "goto", "continue", "__syncthreads",
+                       "__syncwarp", "asm", "switch"}:
+                continue
+            if any(f.t(x) in self.proj.device_names and f.t(x + 1) == "(" for x in range(body_a, body_b)):
+                continue                          # calls into user device code: size unknown
+            if any(f.t(x) == var and f.t(x + 1) in ("=", "+=", "-=", "++", "--") or
+                   f.t(x) in ("++", "--") and f.t(x + 1) == var for x in range(body_a, body_b)):
+                continue                          # the body changes the induction variable
+            indent = gap[gap.rfind("\n") + 1:]
+            self.rw.insert_before(p, f"#pragma unroll {self._RUNTIME_UNROLL}\n" + indent)
 
     def _shared_stmt(self, ctx: Ctx, a: int, b: int, sds: list[SharedDecl]) -> None:
         out = []
