@@ -551,12 +551,57 @@ class Project:
             q -= 1
         return False
 
+    def block_is_1d(self, ln: Launch) -> bool:
+        """Is the launch's block provably 1-D: a scalar, `dim3(x)` / `dim3(x, 1, 1)`,
+        or a local dim3 whose every declaration has literal 1s after x and
+        that is never reassigned?"""
+        if len(ln.cfg) < 2:
+            return False
+        f = ln.file
+        a, b = ln.cfg[1]
+        d3 = self._dim3_names(f)
+        # a scalar block: no name that is declared a dim3 anywhere in the file
+        # (launch_dims() calls an undeclared or parameter dim3 1-D, which only
+        # means "needs no more than the grid")
+        if self.launch_dims(ln, 1) == 1 and not any(
+                f.is_ident(p) and f.t(p) in d3 and f.t(p - 1) not in (".", "->") and
+                not (f.t(p + 1) == "." and f.t(p + 2) == "x") for p in range(a, b)):
+            return True
+
+        def ones_after_x(p: int) -> bool:  # p: '(' / '{' of a dim3 constructor
+            c = f.close_of(p)
+            args = f.split_commas(p + 1, c)
+            return bool(args) and all(f.text_of(x, y).strip() == "1" for x, y in args[1:])
+
+        if f.t(a) in ("dim3", "cu2sycl::dim3") and f.t(a + 1) in ("(", "{") and f.close_of(a + 1) == b - 1:
+            return ones_after_x(a + 1)
+        if b - a != 1 or not self.dim3_at(ln, f.t(a)):
+            return False
+        name, fn = f.t(a), ln.func
+        lo, hi = (fn.body if fn and fn.body else (0, len(f.sig)))
+        found = False
+        for p in range(lo, hi):
+            if f.t(p) != name or f.t(p - 1) in (".", "->"):
+                continue
+            if f.t(p - 1) in ("dim3", ",") and f.t(p + 1) in ("(", "{"):
+                if f.t(p - 1) == "," and not self._in_dim3_decl(f, p):
+                    continue
+                if not ones_after_x(p + 1):
+                    return False
+                found = True
+            elif f.t(p + 1) in ("=", "+=", "-=", "*=", "/=") or (
+                    f.t(p + 1) == "." and f.t(p + 2) in ("y", "z")):
+                return False
+        return found
+
     def _dimensions(self) -> None:
         # kernel launch requirements
         launch_need: dict[str, int] = {}
+        block1: dict[str, bool] = {}  # every launch of the kernel has a 1-D block
         for ln in self.launches:
             d = max(self.launch_dims(ln, 0), self.launch_dims(ln, 1))
             launch_need[ln.callee] = max(launch_need.get(ln.callee, 1), d)
+            block1[ln.callee] = block1.get(ln.callee, True) and self.block_is_1d(ln)
         # usage requirement, transitive
         usage: dict[str, int] = {}
         for name, ff in self.facts.items():
@@ -582,16 +627,23 @@ class Project:
             need = max(usage.get(name, 0), launch_need.get(name, 1 if name in self.kernel_names else 0))
             comp[r] = max(comp.get(r, 1), need)
         comp_sg: dict[str, bool] = {}
+        # a component may keep a plain nd_item<N> with warp ops only if all its
+        # kernels are launched (and only launched) with 1-D blocks: sub-groups
+        # are then slices of the x dimension, exactly CUDA's warps
+        comp_b1: dict[str, bool] = {}
         for name in self.facts:
             r = find(name)
             comp_sg[r] = comp_sg.get(r, False) or bool(self.sg_required.get(name))
+            if name in self.kernel_names:
+                comp_b1[r] = comp_b1.get(r, True) and block1.get(name, False)
         for name in self.facts:
             d = comp[find(name)]
             if not self.opts.nd1:
                 d = 3
             self.dims[name] = max(1, min(3, d))
             # warp ops + multi-dimensional blocks: launch 1-D, rebuild N-D ids
-            if self.dims[name] > 1 and comp_sg[find(name)] and                     any(i.kind == "item" for i in self.implicits.get(name, [])):
+            if self.dims[name] > 1 and comp_sg[find(name)] and not comp_b1.get(find(name), False) and \
+                    any(i.kind == "item" for i in self.implicits.get(name, [])):
                 self.linear.add(name)
         # kernels without device facts (empty bodies etc.)
         for k in self.kernel_names:

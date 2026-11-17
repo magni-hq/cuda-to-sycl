@@ -17,14 +17,46 @@ using __nv_bfloat16 = sycl::ext::oneapi::bfloat16;
 using nv_bfloat16 = __nv_bfloat16;
 
 namespace cu2sycl {
+#if defined(__SYCL_DEVICE_ONLY__) && defined(__NVPTX__)
+// NVPTX device code: half pairs as a native <2 x half> vector, so +, -, * and
+// fma lower to add/sub/mul/fma.rn.f16x2 like CUDA's half2 intrinsics.  The
+// results are bit-identical to the float path below: float has 24 >= 2*11+2
+// significand bits, so rounding a half +, -, * through float and then to half
+// equals rounding it to half directly.
+#define CU2SYCL_HALF2_NATIVE 1
+typedef _Float16 half2_vec __attribute__((ext_vector_type(2)));
+#endif
+
 template <class T>
 struct alignas(2 * sizeof(T)) pair2 {
   T x, y;
   pair2() = default;
   constexpr pair2(T a, T b) : x(a), y(b) {}
-  friend pair2 operator+(pair2 a, pair2 b) { return {T(float(a.x) + float(b.x)), T(float(a.y) + float(b.y))}; }
-  friend pair2 operator-(pair2 a, pair2 b) { return {T(float(a.x) - float(b.x)), T(float(a.y) - float(b.y))}; }
-  friend pair2 operator*(pair2 a, pair2 b) { return {T(float(a.x) * float(b.x)), T(float(a.y) * float(b.y))}; }
+#ifdef CU2SYCL_HALF2_NATIVE
+  static constexpr bool native = std::is_same<T, sycl::half>::value;
+  static half2_vec v(pair2 a) { return __builtin_bit_cast(half2_vec, a); }
+  static pair2 p(half2_vec a) { return __builtin_bit_cast(pair2, a); }
+#else
+  static constexpr bool native = false;
+#endif
+  friend pair2 operator+(pair2 a, pair2 b) {
+#ifdef CU2SYCL_HALF2_NATIVE
+    if constexpr (native) return p(v(a) + v(b));
+#endif
+    return {T(float(a.x) + float(b.x)), T(float(a.y) + float(b.y))};
+  }
+  friend pair2 operator-(pair2 a, pair2 b) {
+#ifdef CU2SYCL_HALF2_NATIVE
+    if constexpr (native) return p(v(a) - v(b));
+#endif
+    return {T(float(a.x) - float(b.x)), T(float(a.y) - float(b.y))};
+  }
+  friend pair2 operator*(pair2 a, pair2 b) {
+#ifdef CU2SYCL_HALF2_NATIVE
+    if constexpr (native) return p(v(a) * v(b));
+#endif
+    return {T(float(a.x) * float(b.x)), T(float(a.y) * float(b.y))};
+  }
   friend pair2 operator/(pair2 a, pair2 b) { return {T(float(a.x) / float(b.x)), T(float(a.y) / float(b.y))}; }
   friend pair2 operator-(pair2 a) { return {T(-float(a.x)), T(-float(a.y))}; }
   pair2 &operator+=(pair2 b) { return *this = *this + b; }
@@ -138,7 +170,13 @@ inline __half2 __hmul2(__half2 a, __half2 b) { return a * b; }
 inline __half2 __h2div(__half2 a, __half2 b) { return a / b; }
 inline __half2 __hneg2(__half2 a) { return -a; }
 inline __half2 __habs2(__half2 a) { return {__habs(a.x), __habs(a.y)}; }
-inline __half2 __hfma2(__half2 a, __half2 b, __half2 c) { return {__hfma(a.x, b.x, c.x), __hfma(a.y, b.y, c.y)}; }
+inline __half2 __hfma2(__half2 a, __half2 b, __half2 c) {
+#ifdef CU2SYCL_HALF2_NATIVE
+  return __half2::p(__builtin_elementwise_fma(__half2::v(a), __half2::v(b), __half2::v(c)));
+#else
+  return {__hfma(a.x, b.x, c.x), __hfma(a.y, b.y, c.y)};
+#endif
+}
 inline __half2 __hmax2(__half2 a, __half2 b) { return {__hmax(a.x, b.x), __hmax(a.y, b.y)}; }
 inline __half2 __hmin2(__half2 a, __half2 b) { return {__hmin(a.x, b.x), __hmin(a.y, b.y)}; }
 inline float2 __half22float2(__half2 a) { return {float(a.x), float(a.y)}; }

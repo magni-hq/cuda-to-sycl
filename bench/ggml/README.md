@@ -19,7 +19,11 @@ unmodified llama.cpp and runs Qwen2.5-0.5B-Instruct q4_0 on an NVIDIA L4:
 
 Generation is close to CUDA speed. Prompt processing is slower because the
 translation is pinned to sm_72, so ggml's tensor-core kernels are off, and
-GEMMs run on the portable cuBLAS shim. Greedy output matches CUDA for the
+GEMMs run on the portable cuBLAS shim. **Prefill update:** with a tensor-core
+(`joint_matrix`) GEMM in the cuBLAS shim and native half2 arithmetic, pp512
+is 18,410 t/s vs CUDA's 33,172 (0.55x) in one container, with unchanged
+perplexity (15.875 vs 15.919); see `bench/results/ggml_prefill.md` for the
+per-kernel breakdown. Greedy output matches CUDA for the
 first dozen tokens and then diverges, as expected when the matmuls take
 different numeric paths. The perplexity check shows the model quality is
 unchanged.

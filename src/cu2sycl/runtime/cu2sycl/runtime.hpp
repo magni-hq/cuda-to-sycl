@@ -1142,9 +1142,14 @@ struct warp_item {
       : it(i), lr(local), gr(groups) {
     // 32-bit decomposition: 64-bit division is emulated on GPUs
     unsigned a = (unsigned)i.get_local_linear_id();
-    for (int d = D - 1; d >= 0; --d) {
-      lid[d] = a % (unsigned)lr[d];
-      a /= (unsigned)lr[d];
+    if (lr.size() == lr[D - 1]) {  // 1-D block (the common case): no division
+      for (int d = 0; d < D - 1; ++d) lid[d] = 0;
+      lid[D - 1] = a;
+    } else {
+      for (int d = D - 1; d >= 0; --d) {
+        lid[d] = a % (unsigned)lr[d];
+        a /= (unsigned)lr[d];
+      }
     }
     std::size_t b = i.get_group_linear_id();
     if (b <= 0xffffffffu) {
