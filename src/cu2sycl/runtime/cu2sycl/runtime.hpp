@@ -1226,7 +1226,23 @@ inline T atomic_cas(T *p, U expected, V desired) {
                                          static_cast<unsigned long long>(static_cast<T>(desired))));
   } else
 #endif
-  {
+  if constexpr (sizeof(T) == 2) {
+    // 16-bit CAS (SYCL atomic_ref has no 16-bit types): a 32-bit CAS on the
+    // aligned word that contains the value, leaving the other half unchanged
+    const auto addr = reinterpret_cast<std::uintptr_t>(p);
+    auto *w = reinterpret_cast<unsigned int *>(addr & ~std::uintptr_t(3));
+    const unsigned sh = static_cast<unsigned>(addr & 2) * 8;
+    const unsigned short e16 = sycl::bit_cast<unsigned short>(static_cast<T>(expected));
+    const unsigned short d16 = sycl::bit_cast<unsigned short>(static_cast<T>(desired));
+    auto r = aref<S, Sc>(w);
+    unsigned int old = r.load();
+    for (;;) {
+      const unsigned short cur = static_cast<unsigned short>((old >> sh) & 0xFFFFu);
+      if (cur != e16) return sycl::bit_cast<T>(cur);
+      const unsigned int nw = (old & ~(0xFFFFu << sh)) | (static_cast<unsigned int>(d16) << sh);
+      if (r.compare_exchange_weak(old, nw)) return sycl::bit_cast<T>(cur);
+    }
+  } else {
     atomic_t<T> e = static_cast<atomic_t<T>>(static_cast<T>(expected));
     aref<S, Sc>(p).compare_exchange_strong(e, static_cast<atomic_t<T>>(static_cast<T>(desired)));
     return static_cast<T>(e);
