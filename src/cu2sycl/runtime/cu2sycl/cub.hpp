@@ -219,6 +219,31 @@ struct group_ref {
 #endif
 constexpr int max_warps(int threads) { return (threads + CU2SYCL_CUB_MIN_WARP - 1) / CU2SYCL_CUB_MIN_WARP; }
 
+/// Sub-group shifts of any trivially copyable T.  Structs (float2, key-value
+/// pairs, ...) move as 32-bit words through registers, like CUB's ShuffleUp /
+/// ShuffleDown, instead of SYCL's generic path (which goes through a stack
+/// temporary).
+template <class T>
+inline constexpr bool word_shuffle = !std::is_arithmetic_v<T> && sizeof(T) % 4 == 0 && sizeof(T) <= 64 &&
+                                     std::is_trivially_copyable_v<T>;
+template <bool UP, class SG, class T>
+CU2SYCL_CUB_INLINE T shift1(const SG &sg, const T &v, unsigned d) {
+  if constexpr (UP) return sycl::shift_group_right(sg, v, d);
+  else return sycl::shift_group_left(sg, v, d);
+}
+template <bool UP, class SG, class T>
+CU2SYCL_CUB_INLINE T shift(const SG &sg, const T &v, unsigned d) {
+  if constexpr (word_shuffle<T>) {
+    struct words { unsigned w[sizeof(T) / 4]; };
+    words a = sycl::bit_cast<words>(v), r;
+#pragma unroll
+    for (unsigned i = 0; i < sizeof(T) / 4; ++i) r.w[i] = shift1<UP>(sg, a.w[i], d);
+    return sycl::bit_cast<T>(r);
+  } else {
+    return shift1<UP>(sg, v, d);
+  }
+}
+
 /// Inclusive scan within the sub-group, any associative op and any trivially
 /// copyable T (Kogge-Stone over shuffles; SYCL's sub-group scan for arithmetic
 /// sum / max / min).
@@ -232,12 +257,12 @@ CU2SYCL_CUB_INLINE T warp_inclusive(const SG &sg, T v, Op op) {
 #pragma unroll
     for (unsigned off = 1; off < 32; off <<= 1) {
       if (off < n) {
-        const T o = sycl::shift_group_right(sg, v, off);
+        const T o = shift<true>(sg, v, off);
         if (lane >= off) v = op(o, v);
       }
     }
     for (unsigned off = 32; off < n; off <<= 1) {  // sub-groups wider than 32
-      const T o = sycl::shift_group_right(sg, v, off);
+      const T o = shift<true>(sg, v, off);
       if (lane >= off) v = op(o, v);
     }
     return v;
@@ -364,7 +389,7 @@ class BlockScan {
       if constexpr (INCL) {
         local = w == 0 ? incl : op(wprefix, incl);
       } else {
-        const T wexcl = sycl::shift_group_right(sg, incl, 1);  // undefined in lane 0
+        const T wexcl = detail::shift<true>(sg, incl, 1);  // undefined in lane 0
         if (lane == 0) {
           has_local = w != 0;
           local = wprefix;
@@ -531,7 +556,7 @@ class WarpReduce {
       T v = in;
 #pragma unroll
       for (int off = 1; off < LOGICAL_WARP_THREADS; off <<= 1) {
-        const T o = sycl::shift_group_left(sg, v, off);
+        const T o = detail::shift<false>(sg, v, off);
         if (lane + off < valid_items) v = op(v, o);
       }
       return v;
