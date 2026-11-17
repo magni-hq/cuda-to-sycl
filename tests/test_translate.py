@@ -1255,6 +1255,18 @@ def test_simd_word_intrinsics():
     assert "__v" not in t.text and "__trap" not in t.text
 
 
+def test_forceinline_is_always_inline():
+    # nvcc always inlines __forceinline__; without the attribute DPC++ may keep
+    # ggml's big MMQ helpers out of line and their tile arrays on the stack
+    t = T("static __device__ __forceinline__ int f(int x) { return x + 1; }\n"
+          "__device__ inline __forceinline__ int g(int x) { return f(x); }\n"
+          "__device__ __inline__ int h(int x) { return g(x); }\n"
+          "__global__ void k(int *y) { y[0] = h(y[1]); }\n")
+    assert "static __attribute__((always_inline)) inline int f(int x)" in t.text
+    assert "inline __attribute__((always_inline)) int g(int x)" in t.text
+    assert "inline int h(int x)" in t.text and "__forceinline__" not in t.text
+
+
 def test_cvta_generic_to_shared():
     t = T("__global__ void k(unsigned *o) {\n  __shared__ int s[32];\n"
           "  o[0] = (unsigned) __cvta_generic_to_shared(s + 1);\n}\n")
