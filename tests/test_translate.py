@@ -127,6 +127,16 @@ def test_launch_bounds_skipped_when_not_expressible():
     assert "d_lb_" in t.text and "late_lb_" in t.text and "ov_lb_" not in t.text
 
 
+def test_launch_bounds_with_partly_deduced_template_arguments():
+    # moeTopK<TPB>(..., IndType *) deduces its last parameter: no helper call;
+    # a defaulted trailing parameter is fine
+    t = T("template <int TPB, typename I> __global__ __launch_bounds__(TPB) void m(I *a) { a[0] = 0; }\n"
+          "template <int TPB, typename I = int> __global__ __launch_bounds__(TPB) void n(I *a) { a[0] = 0; }\n"
+          "void h(int *a) { m<64><<<1, 64>>>(a); n<64><<<1, 64>>>(a); }\n")
+    assert "m_lb_<64>" not in t.text
+    assert "cu2sycl::bounded<1, n_lb_<64>().nt, n_lb_<64>().mb, 0>" in t.text
+
+
 def test_launch_bounds_with_subgroup_kernel():
     # a kernel needing the 32-wide sub-group passes the size to the functor
     t = T("__global__ void __launch_bounds__(128, 4) w(int *a) {\n"

@@ -300,6 +300,38 @@ class FileTranslator:
         self.rw.insert_after(end, f"\n{hdr + chr(10) if hdr else ''}{static}constexpr cu2sycl::launch_bounds_t "
                                   f"{fn.name}_lb_() {{ return {{(std::size_t)({parts[0]}), (int)({mb})}}; }}")
 
+    @staticmethod
+    def _targs_complete(d: Function, n: int) -> bool:
+        """Do n explicit template arguments determine every template parameter
+        of declaration d (the rest have defaults, or a pack takes them)?"""
+        g = d.file
+        lt = next((x for x in range(d.decl_start, d.spec_start) if g.t(x) == "<"), None)
+        if lt is None:
+            return False
+        gt, depth, x = None, 0, lt
+        while x < d.spec_start:
+            t = g.t(x)
+            if t in ("(", "[", "{"):
+                x = g.close_of(x)
+            elif t == "<":
+                depth += 1
+            elif t in (">", ">>"):
+                depth -= len(t)
+                if depth <= 0:
+                    gt = x
+                    break
+            x += 1
+        if gt is None:
+            return False
+        parts = g.split_commas(lt + 1, gt)
+        for i, (a, b) in enumerate(parts):
+            toks = [g.t(x) for x in range(a, b)]
+            if "..." in toks:
+                return True
+            if i >= n and "=" not in toks:
+                return False
+        return n <= len(parts)
+
     def _launch_bounds_ref(self, ln: Launch, kname: str, callee: str):
         """Text of the '<kernel>_lb_<targs>()' call for this launch, or None
         when the kernel has no bounds or the helper is not visible here."""
@@ -309,6 +341,8 @@ class FileTranslator:
         d, _, end = b
         if d.tparams and ln.targs is None:
             return None                       # deduced template arguments
+        if d.tparams and not self._targs_complete(d, len(ln.targs)):
+            return None                       # trailing ones deduced: moeTopK<TPB>(..., IndType*)
         if d.file is self.f or d.file.path == self.f.path:
             if end >= ln.stmt[0]:
                 return None                   # declared after this launch
