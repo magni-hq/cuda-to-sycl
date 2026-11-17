@@ -1,5 +1,5 @@
 {
- "gpu": "NVIDIA L4, 610.57.04",
+ "gpu": "NVIDIA L4, 620.70.06",
  "rounds": 2,
  "kernels": [
   {
@@ -609,51 +609,51 @@
     "built": true,
     "cases": {
      "prefill_causal_b1_q2048_k2048_splits1": {
-      "us": 615.424,
+      "us": 628.053,
       "ok": true,
-      "stream_us": 504.149,
+      "stream_us": 507.904,
       "err": "3.14e-05",
       "rounds": 2
      },
      "prefill_causal_b4_q512_k512_splits1": {
-      "us": 179.988,
+      "us": 153.514,
       "ok": true,
-      "stream_us": 149.504,
+      "stream_us": 149.898,
       "err": "8.22e-05",
       "rounds": 2
      },
      "prefill_causal_b1_q4096_k4096_splits1": {
-      "us": 2478.08,
+      "us": 2450.432,
       "ok": true,
-      "stream_us": 2541.568,
+      "stream_us": 2625.536,
       "err": "1.94e-05",
       "rounds": 2
      },
      "prefill_b1_q2048_k2048_splits1": {
-      "us": 1023.488,
+      "us": 1068.032,
       "ok": true,
-      "stream_us": 860.16,
+      "stream_us": 873.984,
       "err": "1.83e-05",
       "rounds": 2
      },
      "decode_b1_q1_k4096_splits11": {
-      "us": 27.108,
+      "us": 27.518,
       "ok": true,
-      "stream_us": 26.795,
+      "stream_us": 27.042,
       "err": "1.12e-05",
       "rounds": 2
      },
      "decode_b8_q1_k2048_splits8": {
-      "us": 282.039,
+      "us": 281.746,
       "ok": true,
-      "stream_us": 281.161,
+      "stream_us": 280.722,
       "err": "1.98e-05",
       "rounds": 2
      },
      "decode_b16_q1_k4096_splits1": {
-      "us": 1161.216,
+      "us": 1158.176,
       "ok": true,
-      "stream_us": 1154.048,
+      "stream_us": 1128.448,
       "err": "1.45e-05",
       "rounds": 2
      }
@@ -663,57 +663,57 @@
      0
     ],
     "status": "ok",
-    "output": "LLMK case=prefill_causal_b1_q2048_k2048_splits1 us=626.347 err=3.14e-05 ok=1 stream_us=504.149\nLLMK case=prefill_causal_b4_q512_k512_splits1 us=184.084 err=8.22e-05 ok=1 stream_us=171.166\nLLMK case=prefill_causal_b1_q4096_k4096_splits1 us=2478.080 err=1.94e-05 ok=1 stream_us=2684.928\nLLMK case=prefill_b1_q2048_k2048_splits1 us=1045.504 err=1.83e-05 ok=1 stream_us=1001.472\nLLMK case=decode_b1_q1_k4096_splits11 us=27.129 err=1.12e-05 ok=1 stream_us=26.898\nLLMK case=decode_b8_q1_k2048_splits8 us=282.624 err=1.98e-05 ok=1 stream_us=281.307\nLLMK case=decode_b16_q1_k4096_splits1 us=1161.216 err=1.45e-05 ok=1 stream_us=1154.048\nLLMK_DONE fails=0\n"
+    "output": "LLMK case=prefill_causal_b1_q2048_k2048_splits1 us=636.245 err=3.14e-05 ok=1 stream_us=509.205\nLLMK case=prefill_causal_b4_q512_k512_splits1 us=153.514 err=8.22e-05 ok=1 stream_us=152.576\nLLMK case=prefill_causal_b1_q4096_k4096_splits1 us=2450.432 err=1.94e-05 ok=1 stream_us=2710.528\nLLMK case=prefill_b1_q2048_k2048_splits1 us=1068.032 err=1.83e-05 ok=1 stream_us=970.752\nLLMK case=decode_b1_q1_k4096_splits11 us=27.518 err=1.12e-05 ok=1 stream_us=27.100\nLLMK case=decode_b8_q1_k2048_splits8 us=281.746 err=1.98e-05 ok=1 stream_us=280.869\nLLMK case=decode_b16_q1_k4096_splits1 us=1169.408 err=1.45e-05 ok=1 stream_us=1153.024\nLLMK_DONE fails=0\n"
    },
    "cu2sycl": {
     "built": true,
     "cases": {
      "prefill_causal_b1_q2048_k2048_splits1": {
-      "us": 784.729,
+      "us": 647.512,
       "ok": true,
-      "stream_us": 620.544,
+      "stream_us": 523.265,
       "err": "3.14e-05",
       "rounds": 2
      },
      "prefill_causal_b4_q512_k512_splits1": {
-      "us": 310.013,
+      "us": 196.604,
       "ok": true,
-      "stream_us": 237.434,
+      "stream_us": 159.039,
       "err": "8.22e-05",
       "rounds": 2
      },
      "prefill_causal_b1_q4096_k4096_splits1": {
-      "us": 2778.076,
+      "us": 2560.059,
       "ok": true,
-      "stream_us": 2861.084,
+      "stream_us": 2630.616,
       "err": "1.94e-05",
       "rounds": 2
      },
      "prefill_b1_q2048_k2048_splits1": {
-      "us": 1197.021,
+      "us": 1050.598,
       "ok": true,
-      "stream_us": 1025.024,
+      "stream_us": 861.695,
       "err": "1.83e-05",
       "rounds": 2
      },
      "decode_b1_q1_k4096_splits11": {
-      "us": 54.874,
+      "us": 29.315,
       "ok": true,
-      "stream_us": 55.054,
+      "stream_us": 28.673,
       "err": "1.12e-05",
       "rounds": 2
      },
      "decode_b8_q1_k2048_splits8": {
-      "us": 315.714,
+      "us": 282.75,
       "ok": true,
-      "stream_us": 307.536,
+      "stream_us": 281.878,
       "err": "1.98e-05",
       "rounds": 2
      },
      "decode_b16_q1_k4096_splits1": {
-      "us": 1330.078,
+      "us": 1163.575,
       "ok": true,
-      "stream_us": 1301.27,
+      "stream_us": 1145.996,
       "err": "1.45e-05",
       "rounds": 2
      }
@@ -723,7 +723,7 @@
      0
     ],
     "status": "ok",
-    "output": "LLMK case=prefill_causal_b1_q2048_k2048_splits1 us=784.729 err=3.14e-05 ok=1 stream_us=620.544\nLLMK case=prefill_causal_b4_q512_k512_splits1 us=310.013 err=8.22e-05 ok=1 stream_us=237.434\nLLMK case=prefill_causal_b1_q4096_k4096_splits1 us=2778.076 err=1.94e-05 ok=1 stream_us=2861.084\nLLMK case=prefill_b1_q2048_k2048_splits1 us=1231.812 err=1.83e-05 ok=1 stream_us=1041.381\nLLMK case=decode_b1_q1_k4096_splits11 us=54.903 err=1.12e-05 ok=1 stream_us=55.082\nLLMK case=decode_b8_q1_k2048_splits8 us=316.773 err=1.98e-05 ok=1 stream_us=307.536\nLLMK case=decode_b16_q1_k4096_splits1 us=1330.078 err=1.45e-05 ok=1 stream_us=1301.270\nLLMK_DONE fails=0\n"
+    "output": "LLMK case=prefill_causal_b1_q2048_k2048_splits1 us=647.512 err=3.14e-05 ok=1 stream_us=525.309\nLLMK case=prefill_causal_b4_q512_k512_splits1 us=196.604 err=8.22e-05 ok=1 stream_us=169.983\nLLMK case=prefill_causal_b1_q4096_k4096_splits1 us=2560.059 err=1.94e-05 ok=1 stream_us=2649.109\nLLMK case=prefill_b1_q2048_k2048_splits1 us=1086.975 err=1.83e-05 ok=1 stream_us=865.784\nLLMK case=decode_b1_q1_k4096_splits11 us=29.315 err=1.12e-05 ok=1 stream_us=28.673\nLLMK case=decode_b8_q1_k2048_splits8 us=282.785 err=1.98e-05 ok=1 stream_us=281.878\nLLMK case=decode_b16_q1_k4096_splits1 us=1172.852 err=1.45e-05 ok=1 stream_us=1146.973\nLLMK_DONE fails=0\n"
    }
   },
   {
