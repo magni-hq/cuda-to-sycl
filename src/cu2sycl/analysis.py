@@ -178,6 +178,7 @@ class Project:
         self.kernel_names = {n for n, fs in self.funcs.items() if any(f.is_kernel for f in fs)}
         self.facts: dict[str, FnFacts] = {}
         self.implicits: dict[str, list[Implicit]] = {}
+        self.op_item: set[str] = set()   # operators that query the item themselves
         self.dims: dict[str, int] = {}          # function name -> nd_item dimensionality
         self.sg_required: dict[str, bool] = {}  # function name -> needs sub-group size 32
         self.hoisted: set[str] = set()          # SharedDecl keys hoisted to local_accessor
@@ -413,13 +414,16 @@ class Project:
             own[name] = lst
             self.sg_required[name] = ff.uses_sg
         result = {n: list(v) for n, v in own.items()}
+        op_free = {n for n in own if n.startswith("operator") and self._operator_without_item_param(n)}
         changed = True
         while changed:
             changed = False
             for name, ff in self.facts.items():
                 keys = {i.key for i in result[name]}
                 for c in sorted(ff.calls):
-                    for imp in result.get(c, []):
+                    # op_free operators fetch the item / sub-group themselves (op_item),
+                    # but their callers' kernels still need 32-wide sub-groups
+                    for imp in ([] if c in op_free else result.get(c, [])):
                         if imp.key not in keys:
                             result[name].append(imp)
                             keys.add(imp.key)
@@ -428,6 +432,17 @@ class Project:
                         self.sg_required[name] = True
                         changed = True
         order = {"item": 0, "smem": 1, "dyn": 2, "sym": 3}
+        # Operators other than operator() (conversions, operator== ...) cannot take
+        # an extra parameter, and all same-spelled operators of a project share one
+        # name here, so one warp-reducing functor would spread the item to every
+        # functor.  Such operators (see _operator_without_item_param) get no item
+        # parameter; one whose body uses warp operations queries its sub-group
+        # (or, for a non-call operator using indices, its item) itself.
+        for name, lst in result.items():
+            if name in op_free:
+                if any(i.kind == "item" for i in lst):
+                    self.op_item.add(name)
+                lst[:] = [i for i in lst if i.kind != "item"]
         for name, lst in result.items():
             lst.sort(key=lambda i: (order[i.kind], i.key))
             self.implicits[name] = lst
@@ -708,6 +723,22 @@ class Project:
             self.dims.setdefault(k, 3 if not self.opts.nd1 else max(1, launch_need.get(k, 1)))
 
     # ------------------------------------------------------------------
+    def _operator_without_item_param(self, name: str) -> bool:
+        """Operators that get no implicit item parameter: every non-call
+        operator, and operator() when no definition uses thread / block indices
+        or barriers (warp operations only need the sub-group, which a free
+        query provides without knowing the kernel's dimensionality)."""
+        if name != "operator()":
+            return True
+        idx = {"threadIdx", "blockIdx", "blockDim", "gridDim", "__syncthreads", "__syncthreads_count",
+               "__syncthreads_and", "__syncthreads_or", "this_thread_block", "this_grid"}
+        for fn in self.funcs.get(name, []):
+            if fn.body and fn.is_device_code:
+                f = fn.file
+                if any(f.t(x) in idx for x in range(fn.body[0], fn.body[1])):
+                    return False
+        return True
+
     def implicit_of(self, name: str) -> list[Implicit]:
         return self.implicits.get(name, [])
 

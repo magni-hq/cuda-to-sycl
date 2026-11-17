@@ -1083,6 +1083,24 @@ def test_class_template_with_device_member_and_call_operator():
     assert "op(1, p, item);" in t.text
 
 
+def test_warp_only_operators_query_their_sub_group():
+    # a warp-reducing functor must not give every other functor (or conversion
+    # operator) of the project an item parameter: it queries its sub-group
+    t = T("struct R { __device__ float operator()(float v) const { return __shfl_xor_sync(0xffffffff, v, 1); } };\n"
+          "struct T2 { __device__ float operator()(float v) const { return 2.f * v; } };\n"
+          "struct C { float x; __device__ operator float() const { return x; } "
+          "__device__ bool operator==(const C &o) const { return x == o.x; } };\n"
+          "template <class Op> __device__ float apply(Op op, float v) { return op(v); }\n"
+          "template <class Op> __global__ void k(float *o, Op op) { o[0] = apply(op, float(C{o[1]})); }\n"
+          "void h(float *o) { k<<<1, 32>>>(o, R{}); k<<<1, 32>>>(o, T2{}); }\n")
+    n = t.norm()
+    assert "float operator()(float v) const { const cu2sycl::sg_item item{};" in n
+    assert "float operator()(float v) const { return 2.f * v; }" in n
+    assert "operator float() const { return x; }" in n
+    assert "bool operator==(const C &o) const { return x == o.x; }" in n
+    assert "float apply(Op op, float v) { return op(v); }" in n
+
+
 def test_device_constructor_gets_implicit_args():
     t = T("struct L { int x; __device__ L(int p) { x = threadIdx.x + p; } };\n"
           "__global__ void k(int *o) { const L l(2); o[0] = l.x; }\nvoid h(int *o) { k<<<1, 1>>>(o); }\n")

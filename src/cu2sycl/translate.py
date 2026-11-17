@@ -613,6 +613,13 @@ class FileTranslator:
         if self.opts.unroll:
             self._unroll_register_loops(fn)
         p = lb + 1
+        if fn.name in proj.op_item and self._uses_device_state(lb, rb):
+            # see Project.op_item: the operator obtains what it needs itself
+            if self._uses_device_state(lb, rb, index_only=True):
+                D = proj.dims.get(fn.name, 3)
+                self.rw.insert_after(lb, f" const auto {ctx.item} = sycl::ext::oneapi::this_work_item::get_nd_item<{D}>();")
+            else:
+                self.rw.insert_after(lb, f" const cu2sycl::sg_item {ctx.item}{{}};")
         init = fn.init_list()
         if init:                                     # constructor member-initializer list
             q = init[0]
@@ -628,6 +635,14 @@ class FileTranslator:
             if jumped:
                 continue
             p = self._device_token(ctx, p)
+
+    def _uses_device_state(self, a: int, b: int, index_only: bool = False) -> bool:
+        """Does the token range use thread-index / group (/ warp) builtins?"""
+        f = self.f
+        if index_only:
+            return any(f.t(x) in INDEX_BUILTINS or f.t(x) in GROUP_FUNCS for x in range(a, b))
+        return any(f.t(x) in INDEX_BUILTINS or f.t(x) in GROUP_FUNCS or f.t(x) in WARP_FUNCS
+                   or f.t(x) in ("warpSize", "__syncthreads", "__syncwarp") for x in range(a, b))
 
     def _unroll_register_loops(self, fn: Function) -> None:
         """nvcc fully unrolls small constant-trip loops, which keeps per-thread

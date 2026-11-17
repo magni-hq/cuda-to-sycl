@@ -88,3 +88,12 @@ inline unsigned int __funnelshift_rc(unsigned int lo, unsigned int hi, unsigned 
   const unsigned long long v = (static_cast<unsigned long long>(hi) << 32) | lo;
   return static_cast<unsigned int>(v >> (shift < 32u ? shift : 32u));
 }
+
+namespace cu2sycl {
+/// The calling work-item's sub-group from the free-function query: what an
+/// operator that uses warp operations (and nothing dimension-dependent) needs
+/// when it cannot take the kernel's item as a parameter.
+struct sg_item {
+  sycl::sub_group get_sub_group() const { return sycl::ext::oneapi::this_work_item::get_sub_group(); }
+};
+}  // namespace cu2sycl
