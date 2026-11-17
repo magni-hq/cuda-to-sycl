@@ -4,7 +4,7 @@
 // (cumsum.cu, f32 in place and f16), ExclusiveSum, DeviceRadixSort::SortPairs
 // (+Descending, argsort.cu nrows == 1), SortKeys with a bit range,
 // DeviceSegmentedRadixSort / DeviceSegmentedSort::SortPairs(+Descending)
-// with offsets from a kernel (argsort.cu).
+// with offsets from a kernel (argsort.cu), and DeviceSelect::Flagged / If.
 #include <cuda_runtime.h>
 #include <cuda_fp16.h>
 #include <cub/cub.cuh>
@@ -19,6 +19,10 @@ using namespace cub;
 static int failures = 0;
 #define CHECK(c) do { if (!(c)) { printf("check failed line %d: %s\n", __LINE__, #c); ++failures; } } while (0)
 #define CUDA_CHECK(x) do { cudaError_t e_ = (x); if (e_ != cudaSuccess) { printf("line %d: error %d\n", __LINE__, (int)e_); ++failures; } } while (0)
+
+struct IsOdd {
+  __host__ __device__ bool operator()(const int x) const { return x & 1; }
+};
 
 static __global__ void init_offsets(int *offsets, const int ncols, const int nrows) {
   const int idx = blockIdx.x * blockDim.x + threadIdx.x;
@@ -246,6 +250,36 @@ int main() {
       CHECK(check_sorted(keys.data() + r * ncols, k.data() + r * ncols, v.data() + r * ncols, ncols, desc,
                          radix ? "segmented radix" : "segmented sort"));
     cudaFree(temp_keys); cudaFree(temp_keys_out); cudaFree(temp_indices); cudaFree(dst); cudaFree(offsets);
+  }
+
+  // DeviceSelect::Flagged / If: stable compaction, count in device memory
+  for (int n : {1, 1000, 5000}) {
+    std::vector<int> h(n);
+    std::vector<char> fl(n);
+    for (int i = 0; i < n; ++i) { h[i] = (i * 7919) % 1013; fl[i] = (i % 3) == 0; }
+    int *d = to_dev(h), *out = nullptr, *nsel = nullptr;
+    char *dfl = to_dev(fl);
+    cudaMalloc(&out, n * sizeof(int));
+    cudaMalloc(&nsel, sizeof(int));
+    for (int mode = 0; mode < 2; ++mode) {
+      size_t bytes = 0;
+      void *tmp = nullptr;
+      for (int phase = 0; phase < 2; ++phase) {
+        if (phase) cudaMalloc(&tmp, bytes);
+        if (mode == 0) CUDA_CHECK(DeviceSelect::Flagged(tmp, bytes, d, dfl, out, nsel, n, stream));
+        else CUDA_CHECK(cub::DeviceSelect::If(tmp, bytes, d, out, nsel, n, IsOdd(), stream));
+      }
+      cudaStreamSynchronize(stream);
+      cudaFree(tmp);
+      std::vector<int> want;
+      for (int i = 0; i < n; ++i)
+        if (mode == 0 ? fl[i] != 0 : (h[i] & 1) != 0) want.push_back(h[i]);
+      int got_n = from_dev(nsel, 1)[0];
+      CHECK(got_n == (int)want.size());
+      std::vector<int> got = from_dev(out, want.size());
+      CHECK(got == want);
+    }
+    cudaFree(d); cudaFree(dfl); cudaFree(out); cudaFree(nsel);
   }
 
   cudaStreamDestroy(stream);
