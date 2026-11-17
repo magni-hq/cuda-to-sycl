@@ -2676,6 +2676,21 @@ def test_nvcc_identity_guards_hold():
     assert "#if 1 /* __NVCC__ */ && X  // c" in t.text
 
 
+def test_multi_backend_header_keeps_its_sycl_port():
+    # a type with conversions per compiler (CUDA, HIP, SYCL): the CUDA ones are
+    # dead here (no __CUDACC__), so the library's own SYCL branch must stay live
+    t = T("struct H { unsigned short x;\n"
+          "#if defined(__CUDACC__) || defined(__HIPCC__)\n  __host__ __device__ operator __half() const;\n#endif\n"
+          "#ifdef SYCL_LANGUAGE_VERSION\n  operator sycl::half() const;\n#endif\n};\n"
+          "#if defined(__SYCL_DEVICE_ONLY__)\nint d = 1;\n#endif\n"
+          "__global__ void k() {}\nvoid h() { k<<<1, 1>>>(); }\n")
+    assert "#ifdef SYCL_LANGUAGE_VERSION\n  operator sycl::half() const;" in t.text
+    assert "#if defined(__SYCL_DEVICE_ONLY__)\nint d = 1;" in t.text
+    # a source without its own CUDA / HIP tests: its SYCL branches stay dead
+    u = T("#ifdef SYCL_LANGUAGE_VERSION\nint b = 1;\n#endif\n__global__ void k() {}\n")
+    assert "#if 0 /* cu2sycl: ifdef SYCL_LANGUAGE_VERSION" in u.text
+
+
 def test_linearised_launch_builds_warp_layout_on_host():
     # warp ops + 2-D block: launched 1-D; the id divisors are prepared on the host
     t = T("__global__ void k(int *o) { o[threadIdx.y * blockDim.x + threadIdx.x] =\n"

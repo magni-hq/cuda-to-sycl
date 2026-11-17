@@ -183,6 +183,9 @@ VT_SUFFIX = "__cu2sycl_vt"
 _SYCL_GUARD = re.compile(r"\b(SYCL_LANGUAGE_VERSION|CL_SYCL_LANGUAGE_VERSION|__SYCL_DEVICE_ONLY__|SYCL_EXTERNAL)\b")
 
 
+_PORTABLE_GUARD = re.compile(r"^[ \t]*#[ \t]*(?:if|ifdef|ifndef|elif)\b[^\n]*\b(?:__CUDACC__|__HIPCC__)\b", re.M)
+
+
 def _dead_sycl_guard(line: str) -> str:
     """'#if defined(SYCL_LANGUAGE_VERSION)' in a CUDA source: false under nvcc."""
     m = re.match(r"(\s*#\s*)(ifdef|ifndef)(\s+)(\w+)(.*)", line, re.S)
@@ -2903,6 +2906,11 @@ class FileTranslator:
         uses_arch = "__CUDA_ARCH_LIST__" in text
         arch_noted = False
         is_cu = self.f.path.suffix.lower() in (".cu", ".cuh")
+        # a header that also tells the CUDA / HIP compilers apart itself is a
+        # multi-backend library: its SYCL branches are its own port for a SYCL
+        # compiler (c10::Half's sycl::half conversions stand in for the
+        # __half ones it declares under __CUDACC__), so they keep their meaning
+        own_sycl_port = _PORTABLE_GUARD.search(self.f.text) is not None
         i = 0
         while i < len(lines):
             line = lines[i]
@@ -2956,7 +2964,7 @@ class FileTranslator:
                             tgt = Path(hdr + (".hpp" if hdr.endswith(".cuh") else ".cpp"))
                         new = str(out_name(tgt) if tgt.suffix in (".cu", ".cuh") else tgt).replace("\\", "/")
                         full = full.replace(hdr, new, 1)
-                elif re.match(r"#\s*(if|ifdef|ifndef|elif)\b", st) and _SYCL_GUARD.search(st):
+                elif re.match(r"#\s*(if|ifdef|ifndef|elif)\b", st) and _SYCL_GUARD.search(st) and not own_sycl_port:
                     # the CUDA source's own SYCL branches are dead under nvcc; keep them dead
                     full = _dead_sycl_guard(full)
                 elif re.match(r"#\s*(if|ifdef|ifndef|elif)\b", st) and "__CUDA_ARCH__" in st:
