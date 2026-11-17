@@ -844,7 +844,7 @@ class FileTranslator:
             nargs = len(set(re.findall(r"\{(\d)\}", tmpl)))
             if len(args) < nargs:
                 return lp
-            if s.startswith("__ld"):
+            if s.startswith("__ld") and s != "__ldg":
                 arg = f.text_of(*args[0]).strip()
                 a0, b0 = args[0]
                 if f.t(a0) == "&" and all(f.t(x) not in ("+", "-", "*", "/", "?", "<<", ">>")
@@ -1286,7 +1286,8 @@ class FileTranslator:
         if name == "cudaGetSymbolAddress" and n >= 2:
             return (lambda r: f"cu2sycl::get_symbol_address({A(r, 0)}, {A(r, 1)})"), True
         if name == "cudaMemPrefetchAsync" and n >= 2:
-            q, _ = self._stream(ctx, f, stream_arg(3))
+            # CUDA 12.2+: (ptr, size, cudaMemLocation, flags, stream); older: (ptr, size, device, stream)
+            q, _ = self._stream(ctx, f, stream_arg(4) if n >= 5 else stream_arg(3))
             return (lambda r: f"{q}.prefetch({A(r, 0)}, {A(r, 1)})"), True
         if name in ("cudaDeviceSynchronize", "cudaThreadSynchronize"):
             return (lambda r: "cu2sycl::device_synchronize()"), True
@@ -1343,8 +1344,8 @@ class FileTranslator:
             if a1.startswith("cudaDevAttr") and a1[len("cudaDevAttr"):] in DEV_ATTRS:
                 field_ = DEV_ATTRS[a1[len("cudaDevAttr"):]]
                 return (lambda r: f"{_deref(A(r, 0))} = cu2sycl::device_properties({A(r, 2)}).{field_}"), True
-            self.diags.warn(f, p, "UNSUPPORTED-API", f"device attribute '{a1}' is not supported")
-            return None
+            self.diags.warn(f, p, "DEVICE-ATTR", f"device attribute '{a1}' has no SYCL equivalent; reported as 0")
+            return (lambda r: f"{_deref(A(r, 0))} = 0"), True
         self.diags.warn(f, p, "UNSUPPORTED-API", f"CUDA runtime API '{name}' is not translated")
         return None
 
@@ -1844,6 +1845,7 @@ DEV_ATTRS = {
     "GlobalL1CacheSupported": "globalL1CacheSupported", "LocalL1CacheSupported": "localL1CacheSupported",
     "MemoryPoolsSupported": "memoryPoolsSupported", "ClusterLaunch": "clusterLaunch",
     "ReservedSharedMemoryPerBlock": "reservedSharedMemPerBlock",
+    "GpuOverlap": "deviceOverlap",
 }
 
 

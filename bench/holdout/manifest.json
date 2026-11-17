@@ -1,0 +1,876 @@
+{
+ "origin": {
+  "repo": "https://github.com/zjin-lcf/HeCBench",
+  "commit": "4426c9fbdbb5e54b3776bf04a72774f8da4973b3"
+ },
+ "hecbench_commit": "4426c9fbdbb5e54b3776bf04a72774f8da4973b3",
+ "policy": "sealed hold-out; see bench/holdout/README.md",
+ "benchmarks": [
+  {
+   "name": "abacus",
+   "args": "100",
+   "cuda_sources": [
+    "main.cpp",
+    "ylm.cu",
+    "neighborlist.cu",
+    "reference.cpp"
+   ],
+   "sycl_sources": [
+    "../abacus-cuda/main.cpp",
+    "ylm.cpp",
+    "neighborlist.cpp",
+    "../abacus-cuda/reference.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../abacus-cuda"
+   ],
+   "ldflags": [],
+   "extract": [],
+   "deps": []
+  },
+  {
+   "name": "aobench",
+   "args": "100",
+   "cuda_sources": [
+    "ao.cu"
+   ],
+   "sycl_sources": [
+    "ao.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "extract": [],
+   "deps": []
+  },
+  {
+   "name": "aop",
+   "args": "-runs 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "extract": [],
+   "deps": []
+  },
+  {
+   "name": "atan2",
+   "args": "10000000 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [
+    "--expt-relaxed-constexpr"
+   ],
+   "sycl_flags": [],
+   "ldflags": [],
+   "extract": [],
+   "deps": []
+  },
+  {
+   "name": "black-scholes",
+   "args": "100",
+   "cuda_sources": [
+    "blackScholesAnalyticEngine.cu"
+   ],
+   "sycl_sources": [
+    "blackScholesAnalyticEngine.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "extract": [],
+   "deps": []
+  },
+  {
+   "name": "bonds",
+   "args": "100",
+   "cuda_sources": [
+    "bondsEngine.cu"
+   ],
+   "sycl_sources": [
+    "bondsEngine.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "extract": [],
+   "deps": []
+  },
+  {
+   "name": "boxfilter",
+   "args": "../boxfilter-sycl/data/lenaRGB.ppm 10000",
+   "cuda_sources": [
+    "main.cu",
+    "../boxfilter-sycl/shrUtils.cpp",
+    "../boxfilter-sycl/cmd_arg_reader.cpp",
+    "../boxfilter-sycl/reference.cpp"
+   ],
+   "sycl_sources": [
+    "main.cpp",
+    "shrUtils.cpp",
+    "cmd_arg_reader.cpp",
+    "reference.cpp"
+   ],
+   "cuda_flags": [
+    "-I../boxfilter-sycl"
+   ],
+   "sycl_flags": [],
+   "ldflags": [],
+   "extract": [],
+   "deps": []
+  },
+  {
+   "name": "cobahh",
+   "args": "1000000 10",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../cobahh-cuda"
+   ],
+   "ldflags": [],
+   "extract": [],
+   "deps": []
+  },
+  {
+   "name": "collision",
+   "args": "1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "extract": [],
+   "deps": []
+  },
+  {
+   "name": "colorwheel",
+   "args": "10 4096 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../include"
+   ],
+   "ldflags": [],
+   "extract": [],
+   "deps": [
+    "include"
+   ]
+  },
+  {
+   "name": "condor",
+   "args": "--nx 128 --ny 128 --nz 128 --nodes 512 --iters 1000 --warmup 1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../condor-cuda"
+   ],
+   "ldflags": [],
+   "extract": [],
+   "deps": []
+  },
+  {
+   "name": "depixel",
+   "args": "2048 2048 10",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "extract": [],
+   "deps": []
+  },
+  {
+   "name": "distort",
+   "args": "1024 1024 0.001 1000",
+   "cuda_sources": [
+    "main.cu",
+    "distort.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp",
+    "distort.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "extract": [],
+   "deps": []
+  },
+  {
+   "name": "doh",
+   "args": "480 640 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "extract": [],
+   "deps": []
+  },
+  {
+   "name": "eikonal",
+   "args": "-s 512",
+   "cuda_sources": [
+    "kernel.cu",
+    "fim.cu",
+    "timer.cpp",
+    "main.cpp",
+    "StructuredEikonal.cu"
+   ],
+   "sycl_sources": [
+    "kernel.cpp",
+    "fim.cpp",
+    "../eikonal-cuda/timer.cpp",
+    "main.cpp",
+    "StructuredEikonal.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../eikonal-cuda"
+   ],
+   "ldflags": [],
+   "extract": [],
+   "deps": []
+  },
+  {
+   "name": "extrema",
+   "args": "100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../extrema-cuda"
+   ],
+   "ldflags": [],
+   "extract": [],
+   "deps": []
+  },
+  {
+   "name": "fdtd3d",
+   "args": "--dimx=192 --dimy=184 --timesteps=90",
+   "cuda_sources": [
+    "main.cu",
+    "FDTD3dReference.cu",
+    "FDTD3dGPU.cu",
+    "shrUtils.cu",
+    "cmd_arg_reader.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp",
+    "FDTD3dReference.cpp",
+    "FDTD3dGPU.cpp",
+    "shrUtils.cpp",
+    "cmd_arg_reader.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "extract": [],
+   "deps": []
+  },
+  {
+   "name": "gc",
+   "args": "../mis-cuda/internet.egr 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [
+    "-I../mis-cuda"
+   ],
+   "sycl_flags": [
+    "-I../mis-cuda"
+   ],
+   "ldflags": [],
+   "extract": [],
+   "deps": [
+    "mis-cuda"
+   ]
+  },
+  {
+   "name": "geodesic",
+   "args": "../geodesic-cuda/locations.txt 1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "extract": [],
+   "deps": []
+  },
+  {
+   "name": "gis",
+   "args": "3 288841 96 339700 100 8",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../gis-cuda"
+   ],
+   "ldflags": [],
+   "extract": [],
+   "deps": []
+  },
+  {
+   "name": "hausdorff",
+   "args": "100000 100000 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [
+    "--expt-relaxed-constexpr"
+   ],
+   "sycl_flags": [
+    "-I../hausdorff-cuda",
+    "-I../include"
+   ],
+   "ldflags": [],
+   "extract": [],
+   "deps": [
+    "include"
+   ]
+  },
+  {
+   "name": "haversine",
+   "args": "../geodesic-cuda/locations.txt 100",
+   "cuda_sources": [
+    "main.cu",
+    "distance.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../haversine-cuda/"
+   ],
+   "ldflags": [],
+   "extract": [],
+   "deps": [
+    "geodesic-cuda"
+   ]
+  },
+  {
+   "name": "heat",
+   "args": "4096 1000",
+   "cuda_sources": [
+    "heat.cu"
+   ],
+   "sycl_sources": [
+    "heat.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "extract": [],
+   "deps": []
+  },
+  {
+   "name": "hypterm",
+   "args": "100",
+   "cuda_sources": [
+    "main.cpp",
+    "reference.cpp",
+    "kernels.cu"
+   ],
+   "sycl_sources": [
+    "../hypterm-cuda/main.cpp",
+    "../hypterm-cuda/reference.cpp",
+    "kernels.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "extract": [],
+   "deps": []
+  },
+  {
+   "name": "inversek2j",
+   "args": "../inversek2j-sycl/coord_in.txt 100000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "extract": [],
+   "deps": []
+  },
+  {
+   "name": "lda",
+   "args": "100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "extract": [],
+   "deps": []
+  },
+  {
+   "name": "libor",
+   "args": "100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../include"
+   ],
+   "ldflags": [],
+   "extract": [],
+   "deps": [
+    "include"
+   ]
+  },
+  {
+   "name": "log2",
+   "args": "../log2-cuda/log2_parameters.config",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "extract": [],
+   "deps": []
+  },
+  {
+   "name": "lr",
+   "args": "100000 0",
+   "cuda_sources": [
+    "main.cu",
+    "linear_iter.cu",
+    "linear_par.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp",
+    "linear_iter.cpp",
+    "linear_par.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../include"
+   ],
+   "ldflags": [],
+   "extract": [],
+   "deps": [
+    "include"
+   ]
+  },
+  {
+   "name": "lrn",
+   "args": "10",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "extract": [],
+   "deps": []
+  },
+  {
+   "name": "medianfilter",
+   "args": "../medianfilter-sycl/data/SierrasRGB.ppm 1000",
+   "cuda_sources": [
+    "main.cu",
+    "../boxfilter-sycl/shrUtils.cpp",
+    "MedianFilterHost.cpp"
+   ],
+   "sycl_sources": [
+    "main.cpp",
+    "../boxfilter-sycl/shrUtils.cpp",
+    "../medianfilter-cuda/MedianFilterHost.cpp"
+   ],
+   "cuda_flags": [
+    "-I../boxfilter-sycl"
+   ],
+   "sycl_flags": [
+    "-I../boxfilter-sycl",
+    "-I../medianfilter-cuda"
+   ],
+   "ldflags": [],
+   "extract": [],
+   "deps": [
+    "boxfilter-sycl"
+   ]
+  },
+  {
+   "name": "michalewicz",
+   "args": "100000000 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "extract": [],
+   "deps": []
+  },
+  {
+   "name": "ne",
+   "args": "8192 8192 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "extract": [],
+   "deps": []
+  },
+  {
+   "name": "nms",
+   "args": "../nms-cuda/detections.txt output.txt 1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "extract": [],
+   "deps": []
+  },
+  {
+   "name": "particles",
+   "args": "10000",
+   "cuda_sources": [
+    "main.cu",
+    "bitonicSort.cu",
+    "particles.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp",
+    "bitonicSort.cpp",
+    "particles.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "extract": [],
+   "deps": []
+  },
+  {
+   "name": "quantBnB",
+   "args": "16777216 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../quantBnB-cuda"
+   ],
+   "ldflags": [],
+   "extract": [],
+   "deps": []
+  },
+  {
+   "name": "rsbench",
+   "args": "-s large -m event",
+   "cuda_sources": [
+    "main.cu",
+    "simulation.cu",
+    "io.cu",
+    "init.cu",
+    "material.cu",
+    "utils.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp",
+    "simulation.cpp",
+    "io.cpp",
+    "init.cpp",
+    "material.cpp",
+    "utils.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [
+    "-lm"
+   ],
+   "extract": [],
+   "deps": []
+  },
+  {
+   "name": "rsc",
+   "args": "-f ../rsc-cuda/input/vectors.csv -g 512",
+   "cuda_sources": [
+    "main.cu",
+    "model_eval.cu",
+    "model_fitting.cpp"
+   ],
+   "sycl_sources": [
+    "main.cpp",
+    "model_eval.cpp",
+    "../rsc-cuda/model_fitting.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../rsc-cuda"
+   ],
+   "ldflags": [
+    "-lpthread"
+   ],
+   "extract": [],
+   "deps": []
+  },
+  {
+   "name": "rushlarsen",
+   "args": "100 100000",
+   "cuda_sources": [
+    "main.cu",
+    "reference.cu",
+    "utils.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp",
+    "reference.cpp",
+    "utils.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "extract": [],
+   "deps": []
+  },
+  {
+   "name": "simpleSpmv",
+   "args": "16777216 10240 100",
+   "cuda_sources": [
+    "main.cpp",
+    "kernels.cu",
+    "utils.cpp"
+   ],
+   "sycl_sources": [
+    "../simpleSpmv-cuda/main.cpp",
+    "kernels.cpp",
+    "../simpleSpmv-cuda/utils.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../simpleSpmv-cuda"
+   ],
+   "ldflags": [],
+   "extract": [],
+   "deps": []
+  },
+  {
+   "name": "simplemoc",
+   "args": "-s 5000000 -e 128 -n 10",
+   "cuda_sources": [
+    "init.cu",
+    "io.cu",
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "init.cpp",
+    "io.cpp",
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "extract": [],
+   "deps": []
+  },
+  {
+   "name": "sptrsv",
+   "args": "../sptrsv-sycl/lp1.mtx 2000",
+   "cuda_sources": [
+    "../sptrsv-sycl/main.cpp",
+    "sptrsv_syncfree.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp",
+    "sptrsv_syncfree.cpp"
+   ],
+   "cuda_flags": [
+    "-DWARP_SIZE=32",
+    "-DWARP_PER_BLOCK=8",
+    "-DVALUE_TYPE=double",
+    "-I../sptrsv-sycl"
+   ],
+   "sycl_flags": [
+    "-I../include",
+    "-DWARP_PER_BLOCK=8",
+    "-DVALUE_TYPE=double",
+    "-DBENCH_REPEAT=100",
+    "-DWARP_SIZE=32"
+   ],
+   "ldflags": [],
+   "extract": [
+    "sptrsv-sycl/lp1.mtx.tgz"
+   ],
+   "deps": [
+    "include"
+   ]
+  },
+  {
+   "name": "thomas",
+   "args": "1024 16384 64 100",
+   "cuda_sources": [
+    "main.cu",
+    "cuThomasBatch.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../thomas-cuda"
+   ],
+   "ldflags": [],
+   "extract": [],
+   "deps": []
+  },
+  {
+   "name": "tqs",
+   "args": "-f ../tqs-cuda/input/patternsNP100NB512FB25.txt",
+   "cuda_sources": [
+    "main.cu",
+    "kernel.cu",
+    "host_task.cpp"
+   ],
+   "sycl_sources": [
+    "main.cpp",
+    "kernel.cpp",
+    "host_task.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [
+    "-I../tqs-cuda"
+   ],
+   "ldflags": [],
+   "extract": [],
+   "deps": []
+  },
+  {
+   "name": "tsp",
+   "args": "../tsp-cuda/d493.tsp 24 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "extract": [],
+   "deps": []
+  },
+  {
+   "name": "vmc",
+   "args": "100",
+   "cuda_sources": [
+    "vmc2.cu"
+   ],
+   "sycl_sources": [
+    "vmc2.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "extract": [],
+   "deps": []
+  },
+  {
+   "name": "zmddft",
+   "args": "100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "sycl_sources": [
+    "main.cpp"
+   ],
+   "cuda_flags": [],
+   "sycl_flags": [],
+   "ldflags": [],
+   "extract": [],
+   "deps": []
+  }
+ ]
+}

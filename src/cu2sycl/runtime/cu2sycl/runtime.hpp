@@ -10,6 +10,9 @@
 #pragma once
 
 #include <sycl/sycl.hpp>
+#if __has_include(<sycl/ext/oneapi/experimental/cuda/builtins.hpp>)
+#include <sycl/ext/oneapi/experimental/cuda/builtins.hpp>
+#endif
 #if __has_include(<sycl/ext/oneapi/experimental/profiling_tag.hpp>)
 #include <sycl/ext/oneapi/experimental/profiling_tag.hpp>
 #endif
@@ -302,7 +305,7 @@ inline device_prop device_properties(int dev = -1) {
   p.asyncEngineCount = 2;
   p.deviceOverlap = 1;
   p.canMapHostMemory = d.has(sycl::aspect::usm_host_allocations);
-  p.integrated = d.is_gpu() && d.get_info<sycl::info::device::host_unified_memory>();
+  p.integrated = d.is_cpu();   // host and device share memory (CPU devices)
   p.memPitch = 0x7fffffff;
   p.sharedMemPerMultiprocessor = p.sharedMemPerBlockOptin;
   p.regsPerMultiprocessor = 65536;
@@ -405,6 +408,12 @@ inline int occupancy_max_active_blocks(int *n, int block_size, std::size_t dyn_s
 // Errors (SYCL reports errors through exceptions; status codes are always 0)
 // ---------------------------------------------------------------------------
 inline const char *error_string(int e) { return e == 0 ? "no error" : "cu2sycl error"; }
+
+enum mem_location_type { mem_location_invalid = 0, mem_location_device = 1, mem_location_host = 2 };
+struct mem_location {   // cudaMemLocation (prefetch / advise targets)
+  mem_location_type type;
+  int id;
+};
 
 enum memcpy_kind {
   memcpy_host_to_host = 0,
@@ -770,6 +779,18 @@ inline void memcpy_auto(sycl::queue &q, void *dst, const void *src, std::size_t 
     q.memcpy(dst, src, n).wait();
 }
 inline void memset(sycl::queue *q, void *p, int v, std::size_t n) { memset(stream(q), p, v, n); }
+
+// __ldg: read through the read-only data cache where the backend has it
+// (sycl_ext_oneapi_cuda_tex_cache_read emits ld.global.nc on NVPTX).
+template <class T>
+inline T ldg(const T *p) {
+#if defined(SYCL_EXT_ONEAPI_CUDA_TEX_CACHE_READ)
+  if constexpr (std::is_arithmetic_v<T>)
+    return sycl::ext::oneapi::experimental::cuda::ldg(p);
+  else
+#endif
+    return *p;
+}
 
 // ---------------------------------------------------------------------------
 // Staged kernel arguments.  DPC++ launch cost grows with the byte size of the

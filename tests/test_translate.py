@@ -312,7 +312,7 @@ def test_threadfence():
 def test_shared_hoisted_to_local_accessor():
     t = T("__global__ void k(float *o) { __shared__ float t[64]; __shared__ int s;"
           " t[threadIdx.x] = o[0]; s = 1; __syncthreads(); o[threadIdx.x] = t[0] + s; }\n"
-          "void h(float *o) { k<<<1, 64>>>(o); }\n")
+          "void h(float *o) { k<<<1, 64>>>(o); }\n", shared="accessor")
     assert "__shared__" not in t.text
     sig = kernel_sig(t.text, "k")
     assert "float (&t)[64]" in sig and "int& s" in sig
@@ -324,7 +324,7 @@ def test_shared_hoisted_to_local_accessor():
 
 def test_shared_multi_declarator_and_2d():
     t = T("__global__ void k(float *o) { __shared__ float a[8], b[4][16]; a[0] = b[1][2]; o[0] = a[0]; }\n"
-          "void h(float *o) { k<<<1, 1>>>(o); }\n")
+          "void h(float *o) { k<<<1, 1>>>(o); }\n", shared="accessor")
     sig = kernel_sig(t.text, "k")
     assert "float (&a)[8]" in sig and "float (&b)[4][16]" in sig
     assert "sycl::local_accessor<float, 1> b_acc(sycl::range<1>(4 * 16), cgh);" in t.text
@@ -333,7 +333,7 @@ def test_shared_multi_declarator_and_2d():
 
 def test_volatile_shared():
     t = T("__global__ void k(int *o) { volatile __shared__ int vs[32]; vs[threadIdx.x] = 1; o[0] = vs[0]; }\n"
-          "void h(int *o) { k<<<1, 32>>>(o); }\n")
+          "void h(int *o) { k<<<1, 32>>>(o); }\n", shared="accessor")
     assert "volatile int (&vs)[32]" in kernel_sig(t.text, "k")
     assert "sycl::local_accessor<int, 1> vs_acc" in t.text
     assert "*reinterpret_cast<volatile int(*)[32]>(&vs_acc[0])" in t.text
@@ -348,7 +348,7 @@ def test_group_local_option():
 
 def test_templated_kernel_explicit_args_sizes_accessor():
     t = T("template <int BS> __global__ void tk(float *o) { __shared__ float t[BS * 2]; t[threadIdx.x] = 1; o[0] = t[0]; }\n"
-          "void h(float *a) { tk<128><<<1, 128>>>(a); tk<32><<<1, 32>>>(a); }\n")
+          "void h(float *a) { tk<128><<<1, 128>>>(a); tk<32><<<1, 32>>>(a); }\n", shared="accessor")
     assert "float (&t)[BS * 2]" in kernel_sig(t.text, "tk")
     assert "sycl::local_accessor<float, 1> t_acc(sycl::range<1>(128 * 2), cgh);" in t.text
     assert "sycl::local_accessor<float, 1> t_acc(sycl::range<1>(32 * 2), cgh);" in t.text
@@ -358,14 +358,14 @@ def test_templated_kernel_explicit_args_sizes_accessor():
 
 def test_templated_kernel_type_param_substituted():
     t = T("template <typename T, int N> __global__ void tk(T *o) { __shared__ T t[N]; t[0] = o[0]; o[0] = t[0]; }\n"
-          "void h(double *a) { tk<double, 16><<<1, 16>>>(a); }\n")
+          "void h(double *a) { tk<double, 16><<<1, 16>>>(a); }\n", shared="accessor")
     assert "sycl::local_accessor<double, 1> t_acc(sycl::range<1>(16), cgh);" in t.text
     assert "*reinterpret_cast<double(*)[16]>(&t_acc[0])" in t.text
 
 
 def test_deduced_template_kernel_falls_back_to_group_local():
     t = T("template <typename T> __global__ void dk(T *o) { __shared__ T t[256]; t[threadIdx.x] = o[0]; o[0] = t[0]; }\n"
-          "void h(int *b) { dk<<<1, 256>>>(b); }\n")
+          "void h(int *b) { dk<<<1, 256>>>(b); }\n", shared="accessor")
     assert "T (&t)[256] = *sycl::ext::oneapi::group_local_memory_for_overwrite<T[256]>(item.get_group());" in t.text
     assert "local_accessor" not in t.text
     assert "SHM-GROUPLOCAL" in t.codes
@@ -376,7 +376,7 @@ def test_device_function_owning_shared_is_hoisted_through_callers():
     t = T("__device__ float helper() { __shared__ float buf[64]; buf[threadIdx.x] = 1; __syncthreads(); return buf[0]; }\n"
           "__device__ float mid() { return helper() * 2; }\n"
           "__global__ void k(float *o) { o[threadIdx.x] = mid(); }\n"
-          "void h(float *f) { k<<<2, 64>>>(f); }\n")
+          "void h(float *f) { k<<<2, 64>>>(f); }\n", shared="accessor")
     assert "float helper(const sycl::nd_item<1>& item, float (&buf)[64])" in t.text
     assert "float mid(const sycl::nd_item<1>& item, float (&helper_buf)[64])" in t.text
     assert "return helper(item, helper_buf) * 2;" in t.text
@@ -415,7 +415,7 @@ def test_shared_kernel_launched_from_other_tu_uses_group_local():
     res, diags = translate_sources({
         "k.cu": "__global__ void k(float *o) { __shared__ float t[8]; t[0] = 1; o[0] = t[0]; }\n",
         "main.cu": "__global__ void k(float *o);\nvoid h(float *o) { k<<<1, 8>>>(o); }\n",
-    }, Options())
+    }, Options(shared="accessor"))
     kt = next(r.text for r in res if r.path.name == "k.cu")
     assert "group_local_memory_for_overwrite<float[8]>" in kt
     assert any(d.code == "SHM-GROUPLOCAL" for d in diags.items)
@@ -549,7 +549,7 @@ def test_scoped_atomics():
 def test_ldg_address_of_element():
     t = T("__global__ void k(const float *a, float *o, int i) { o[0] = __ldg(&a[i]) + __ldg(a + i) + __ldg(&a[i + 1]); }\n"
           "void h(const float *a, float *o) { k<<<1,1>>>(a, o, 0); }\n")
-    assert "o[0] = a[i] + *(a + i) + a[i + 1];" in t.text
+    assert "o[0] = cu2sycl::ldg(&a[i]) + cu2sycl::ldg(a + i) + cu2sycl::ldg(&a[i + 1]);" in t.text
 
 
 def test_min_max_device_and_host():
@@ -1001,7 +1001,7 @@ def test_extern_shared_with_align():
 
 def test_shared_struct_atomic_member():
     t = T("struct C { int n; };\n__global__ void k(int *o) { __shared__ C c; atomicAdd(&c.n, 1); o[0] = c.n; }\n"
-          "void h(int *o) { k<<<1, 1>>>(o); }\n")
+          "void h(int *o) { k<<<1, 1>>>(o); }\n", shared="accessor")
     assert "cu2sycl::atomic_add<sycl::access::address_space::local_space, sycl::memory_scope::work_group>(&c.n, 1);" in t.text
     assert "C& c" in kernel_sig(t.text, "k")
 
@@ -1360,7 +1360,7 @@ def test_launch_wrapper_inlined_with_template_kernel():
           "void run(float * x, int n, cudaStream_t st) {\n"
           "    const lparams lp(dim3((n + 255) / 256), dim3(256), 0, st);\n"
           "    klaunch(scale<float, 256>, lp, x, 2.0f, n);\n"
-          "}\n")
+          "}\n", shared="accessor")
     code = code_only(t.text)
     # direct launch: implicit item and the hoisted __shared__ array are passed
     assert "scale<float, 256>(x, 2.0f, n, item, *reinterpret_cast<float(*)[256]>(&buf_acc[0]));" in code
@@ -1420,7 +1420,7 @@ def test_launch_wrapper_inside_macro():
           "      klaunch(scale<T, B>, lp, x, (T) 2, n); }\n"
           "void run(float * x, int n, cudaStream_t st) {\n"
           "    LAUNCH(float, 128)\n"
-          "}\n")
+          "}\n", shared="accessor")
     code = code_only(t.text)
     assert "scale<float, 128>(x, (float) 2, n, item," in code
 
@@ -1842,3 +1842,8 @@ def test_fp8_header_and_types_used_in_kernel():
     assert '#include "cu2sycl/fp8.hpp"' in t.text
     assert "v.__x = q[unsigned(item.get_local_id(2))];" in t.text or "v.__x = q[" in t.text
     assert "__nv_cvt_fp8x2_to_halfraw2(" in t.text
+def test_shared_default_is_group_local_memory():
+    t = T("__global__ void k(float *o) { __shared__ float t[64]; t[threadIdx.x] = o[threadIdx.x];\n"
+          "  __syncthreads(); o[threadIdx.x] = t[63 - threadIdx.x]; }\nvoid h(float *o) { k<<<1, 64>>>(o); }\n")
+    assert "group_local_memory_for_overwrite<float[64]>(item.get_group())" in t.text
+    assert "local_accessor" not in t.text and "cu2sycl::launch(q," in t.text

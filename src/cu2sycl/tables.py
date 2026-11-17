@@ -68,6 +68,13 @@ TYPE_MAP = {
     "cudaStreamCaptureModeGlobal": "0",
     "cudaStreamCaptureModeThreadLocal": "1",
     "cudaStreamCaptureModeRelaxed": "2",
+    "cudaMemAttachHost": "0",
+    "cudaMemLocation": "cu2sycl::mem_location",
+    "cudaMemLocationType": "cu2sycl::mem_location_type",
+    "cudaMemLocationTypeDevice": "cu2sycl::mem_location_device",
+    "cudaMemLocationTypeHost": "cu2sycl::mem_location_host",
+    "cudaMemLocationTypeInvalid": "cu2sycl::mem_location_invalid",
+    "cudaCpuDeviceId": "(-1)",
 }
 
 DEFAULT_STREAMS = {"0", "0u", "NULL", "nullptr", "cudaStreamDefault", "cudaStreamLegacy",
@@ -210,7 +217,7 @@ INTRINSICS = {
     "__umul64hi": "sycl::mul_hi({0}, {1})",
     "__mul64hi": "sycl::mul_hi({0}, {1})",
     "__usad": "sycl::abs_diff({0}, {1}) + ({2})",
-    "__ldg": "*({0})",
+    "__ldg": "cu2sycl::ldg({0})",
     "__ldcg": "*({0})",
     "__ldca": "*({0})",
     "__ldcs": "*({0})",

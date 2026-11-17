@@ -37,8 +37,8 @@ RESULTS = ROOT / "bench" / "results" / "hecbench.json"
 EXCLUDE_RE = re.compile(
     r"cublas|thrust|cub/|cub::|curand|cufft|cusparse|cusolver|nvrtc|cudnn|nvml|cuda_fp16|cuda_bf16|"
     r"__half|__nv_bfloat|asm\s*\(|asm volatile|tex[123]D|cudaTexture|cudaArray|this_grid|wmma|"
-    r"cuda::|<cuda/|cudaGraph|cudaLaunchCooperative|cudaMallocAsync|nvcuda|cuda_runtime_api|__ldg|"
-    r"cudaMemAdvise|cudaMemPrefetch|cudaFuncSetAttribute|cudaOccupancy|clock64|__nanosleep|"
+    r"cuda::|<cuda/|cudaGraph|cudaLaunchCooperative|cudaMallocAsync|nvcuda|"
+    r"cudaOccupancy|clock64|__nanosleep|"
     r"mpi.h|PeerAccess|nccl"
 )
 DATA_RE = re.compile(r"\.\./|\$\(|\.(txt|bin|dat|csv|bmp|ppm|pgm|raw|gz|graph|egr|mtx|jpg|png|in|xyz|obj|pdb)\b|^\s*$")
@@ -273,7 +273,8 @@ def higher_is_better(label: str) -> bool:
 
 
 FAIL_RE = re.compile(r"(?i)\b(fail|failed|failure|mismatch|incorrect|wrong)\b|error opening|cannot be opened|"
-                     r"illegal|aborted|terminate called|segmentation")
+                     r"illegal|aborted|terminate called|segmentation|"
+                     r"(?:^|\n)\s*usage:|invalid (?:infile|input|argument)")
 PASS_RE = re.compile(r"(?i)\b(pass|passed|success|successful|correct|ok)\b")
 
 
@@ -397,6 +398,11 @@ def cmd_report(a) -> None:
               "| | vs CUDA | vs native SYCL |", "|---|---|---|",
               f"| native SYCL | {g([t[1] for t in trip])}× | 1 |",
               f"| cu2sycl | {g([t[2] for t in trip])}× | {g(c2s)}× |", "",
+              f"Median speed vs CUDA: native SYCL {median([t[1] for t in trip]):.3f}×, cu2sycl "
+              f"{median([t[2] for t in trip]):.3f}×. cu2sycl is within ±10% of CUDA on "
+              f"{sum(0.9 <= t[2] <= 1.1 for t in trip)}, slower on {sum(t[2] < 0.9 for t in trip)}, faster on "
+              f"{sum(t[2] > 1.1 for t in trip)}; counting nothing above 1.1× (every win capped), the geomean is "
+              f"{g([min(t[2], 1.1) for t in trip])}×.", "",
               f"cu2sycl vs native SYCL: faster on {sum(x > 1.03 for x in c2s)}, within ±3% on "
               f"{sum(abs(x - 1) <= 0.03 for x in c2s)}, slower on {sum(x < 0.97 for x in c2s)}.", "",
               "Ratios come from the timing lines each program prints (kernel / region timers); "
@@ -411,6 +417,72 @@ def cmd_report(a) -> None:
     print("\n".join(lines[:22]))
 
 
+def median(xs):
+    xs = sorted(x for x in xs if x)
+    if not xs:
+        return float("nan")
+    m = len(xs) // 2
+    return xs[m] if len(xs) % 2 else (xs[m - 1] + xs[m]) / 2
+
+
+GPU_PRICE_NOTE = "L4, A10G, A100, H100, L40S, T4"
+
+
+def summarize(path: Path) -> dict:
+    data = json.loads(path.read_text())
+    rows = data["benchmarks"]
+    trip = []
+    for r in rows:
+        a2, _ = compare(r, "cuda", "cu2sycl")
+        a1, _ = compare(r, "cuda", "sycl")
+        if a1 and a2 and verdict(r, "sycl"):
+            trip.append((a1, a2))
+    out = {"gpu": data.get("gpu", "?"), "n": len(rows), "trip": len(trip)}
+    for v in ("cuda", "sycl", "cu2sycl"):
+        out[v + "_pass"] = sum(verdict(r, v) for r in rows)
+    out["sycl_geo"], out["c2s_geo"] = geomean([t[0] for t in trip]), geomean([t[1] for t in trip])
+    out["sycl_med"], out["c2s_med"] = median([t[0] for t in trip]), median([t[1] for t in trip])
+    out["c2s_within10"] = sum(0.9 <= t[1] <= 1.1 for t in trip)
+    out["c2s_capped"] = geomean([min(t[1], 1.1) for t in trip])
+    return out
+
+
+def cmd_gpus(a) -> None:
+    """Run the same suite on several GPU types (one Modal run each, binaries
+    built for each GPU's SM) and write a cross-GPU summary."""
+    gpus = [g.strip() for g in a.gpus.split(",") if g.strip()]
+    for gpu in gpus:
+        if a.summary_only:
+            break
+        env = dict(os.environ, CU2SYCL_MODAL_GPU=gpu, PYTHONIOENCODING="utf-8")
+        cmd = [sys.executable, "-m", "modal", "run", str(HERE / "hec_modal.py") + "::main",
+               "--shards", str(a.shards), "--rounds", str(a.rounds)]
+        if a.only:
+            cmd += ["--only", a.only]
+        print(f"== {gpu}: {' '.join(cmd[3:])}", flush=True)
+        log = WORK / f"modal_{gpu}.log"
+        with open(log, "w", encoding="utf-8") as fh:
+            subprocess.run(cmd, cwd=ROOT, env=env, stdout=fh, stderr=subprocess.STDOUT)
+    lines = ["# HeCBench across GPUs", "",
+             "Same suite, translator and harness on each GPU type; every program's three variants run in "
+             "one container. Speed is relative to CUDA on that GPU, over programs where all three pass.", "",
+             "| GPU | CUDA passes | native SYCL passes | cu2sycl passes | all pass | native geomean | "
+             "native median | cu2sycl geomean | cu2sycl median | cu2sycl capped at 1.1× | cu2sycl within ±10% |",
+             "|---|---|---|---|---|---|---|---|---|---|---|"]
+    for gpu in gpus:
+        path = RESULTS.with_name("hecbench.json" if gpu == "L4" else f"hecbench_{gpu.replace('-', '_')}.json")
+        if not path.exists():
+            continue
+        x = summarize(path)
+        lines.append(f"| {x['gpu']} | {x['cuda_pass']}/{x['n']} | {x['sycl_pass']}/{x['n']} | "
+                     f"{x['cu2sycl_pass']}/{x['n']} | {x['trip']} | {x['sycl_geo']:.3f}× | {x['sycl_med']:.3f}× | "
+                     f"{x['c2s_geo']:.3f}× | {x['c2s_med']:.3f}× | {x['c2s_capped']:.3f}× | "
+                     f"{x['c2s_within10']}/{x['trip']} |")
+    out = RESULTS.with_name("hecbench_gpus.md")
+    out.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+    print("\n".join(lines))
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     sp = ap.add_subparsers(dest="cmd", required=True)
@@ -419,8 +491,13 @@ def main() -> None:
     p = sp.add_parser("translate"); p.add_argument("--fast", action="store_true")
     p = sp.add_parser("local"); p.add_argument("--only"); p.add_argument("--jobs", type=int, default=8)
     p = sp.add_parser("report"); p.add_argument("--input"); p.add_argument("--output")
+    p = sp.add_parser("gpus", help="run the suite on several GPU types and summarize")
+    p.add_argument("--gpus", default="L4,A10G,A100"); p.add_argument("--only")
+    p.add_argument("--shards", type=int, default=6); p.add_argument("--rounds", type=int, default=2)
+    p.add_argument("--summary-only", action="store_true")
     a = ap.parse_args()
-    {"prepare": cmd_prepare, "translate": cmd_translate, "local": cmd_local, "report": cmd_report}[a.cmd](a)
+    {"prepare": cmd_prepare, "translate": cmd_translate, "local": cmd_local, "report": cmd_report,
+     "gpus": cmd_gpus}[a.cmd](a)
 
 
 if __name__ == "__main__":

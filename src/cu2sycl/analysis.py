@@ -33,7 +33,7 @@ CG_FUNCS = {"this_thread_block", "tiled_partition", "thread_block", "thread_bloc
 class Options:
     index_type: str = "faithful"     # 'faithful' (unsigned int, CUDA wraparound) | 'native' (size_t)
     warp: str = "faithful"           # 'faithful' (CUDA-exact shuffles) | 'fast' (raw SYCL)
-    shared: str = "accessor"         # 'accessor' (hoist to local_accessor) | 'group-local'
+    shared: str = "group-local"      # 'group-local' (static work-group memory) | 'accessor' (local_accessor, portable)
     peephole: bool = True            # global-id / global-range idiom recognition
     nd1: bool = True                 # infer 1-D/2-D nd_ranges when possible
     sg_size: int = 32
