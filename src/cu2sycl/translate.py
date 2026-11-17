@@ -1218,8 +1218,8 @@ class FileTranslator:
         elif s == "__syncwarp":
             rw.replace(p, rp + 1, f"sycl::group_barrier({sg})")
         elif s == "__activemask":
-            self.diags.warn(f, p, "ACTIVEMASK", "__activemask() assumed to be a full warp")
-            rw.replace(p, rp + 1, "0xffffffffu")
+            # NVIDIA: the hardware mask (activemask.b32); other devices: a full warp
+            rw.replace(p, rp + 1, "cu2sycl::activemask()")
         elif s.startswith("__reduce_") and s.endswith("_sync"):
             op = s[len("__reduce_"):-len("_sync")]
             fo = {"add": "sycl::plus<>()", "min": "sycl::minimum<>()", "max": "sycl::maximum<>()",
@@ -1407,6 +1407,11 @@ class FileTranslator:
             # estimate from the block size and dynamic shared memory; the kernel
             # itself (its registers / static shared memory) is not inspected
             return (lambda r: f"cu2sycl::occupancy_max_active_blocks({A(r, 0)}, {A(r, 2)}, {A(r, 3)})"), True
+        if name == "cudaFuncSetAttribute" and n >= 3:
+            if f.compact(*args[1]) in ("cudaFuncAttributeMaxDynamicSharedMemorySize", "8"):
+                # the backend opts kernels in by itself; fail like CUDA past the device limit
+                return (lambda r: f"cu2sycl::func_set_max_dynamic_smem({A(r, 2)})"), False
+            return (lambda r: "0"), False
         if name == "cudaGetErrorString" or name == "cudaGetErrorName":
             fn = "error_name" if name == "cudaGetErrorName" else "error_string"
             return (lambda r, fn=fn: f"cu2sycl::{fn}({A(r, 0)})"), False
@@ -1559,6 +1564,8 @@ class FileTranslator:
                 return (lambda r: f"{_deref(A(r, 0))} = cu2sycl::device_properties({A(r, 2)}).{field_}"), True
             self.diags.warn(f, p, "DEVICE-ATTR", f"device attribute '{a1}' has no SYCL equivalent; reported as 0")
             return (lambda r: f"{_deref(A(r, 0))} = 0"), True
+        if name in self.proj.funcs or name in self.proj.user_macros:
+            return None                           # the program's own 'cudaCheck' etc.
         self.diags.warn(f, p, "UNSUPPORTED-API", f"CUDA runtime API '{name}' is not translated")
         return None
 
@@ -1915,7 +1922,7 @@ class FileTranslator:
             if f.is_ident(a):
                 # an object-like macro for a constant ('#define M 17') stays in the
                 # kernel call, where DPC++ can fold it as nvcc folds a literal argument
-                return f.t(a) not in locals_ and f.t(a) not in ("true", "false", "nullptr") \
+                return f.t(a) not in locals_ and f.t(a) not in ("true", "false", "nullptr", "NULL") \
                     and f.t(a) not in self.proj.const_macros
         if f.t(b - 1) == "...":
             return False  # pack expansion: cannot be bound to one variable

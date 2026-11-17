@@ -657,8 +657,8 @@ def test_votes():
     assert t.has("cu2sycl::ballot(item.get_sub_group(), o[1] > 0)",
                  "sycl::any_of_group(item.get_sub_group(), o[2])",
                  "sycl::all_of_group(item.get_sub_group(), o[3])",
-                 "0xffffffffu", "sycl::group_barrier(item.get_sub_group())")
-    assert "ACTIVEMASK" in t.codes
+                 "cu2sycl::activemask()", "sycl::group_barrier(item.get_sub_group())")
+    assert "ACTIVEMASK" not in t.codes                      # the hardware mask on NVIDIA
 
 
 def test_partial_mask_warns():

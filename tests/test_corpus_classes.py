@@ -125,3 +125,19 @@ def test_xt_same_fnptr_typedef_in_two_headers():
     for r in res:
         if "red_t" in r.text:
             assert "using red_t = float (*)(float, const sycl::nd_item<1>& item);" in r.text, r.out_path
+
+
+def test_fa_nk_dg_func_attribute_null_arg_and_user_cuda_names():
+    t = T("#define cudaCheck(e) check_((e))\nvoid check_(int e);\n"
+          "template <class T> void cudaFreeCheck(T **p) { cudaCheck(cudaFree(*p)); }\n"
+          "__global__ void big(float *o, float *p) { extern __shared__ float s[]; o[0] = s[0]; }\n"
+          "int main() { float *d; auto st = cudaFuncSetAttribute(big, cudaFuncAttributeMaxDynamicSharedMemorySize, 1 << 17);\n"
+          " big<<<1, 32, 1 << 17>>>(d, NULL); cudaFreeCheck(&d); }\n")
+    code = code_only(t.text)
+    assert "st = cu2sycl::func_set_max_dynamic_smem(1 << 17);" in code
+    assert "big(d, NULL, &dyn_smem_acc[0])" in code
+    assert "UNSUPPORTED-API" not in t.codes
+
+
+def test_f14_activemask_is_the_hardware_mask():
+    assert "cu2sycl::activemask()" in T("__global__ void k(unsigned *o) { if (threadIdx.x < 3) o[0] = __activemask(); }\n").text

@@ -296,7 +296,7 @@ FENCES = {
 # Host functions that are no-ops in SYCL (returning success).
 NOOP_APIS = {
     "cudaDeviceReset", "cudaDeviceSetCacheConfig", "cudaFuncSetCacheConfig",
-    "cudaDeviceSetSharedMemConfig", "cudaFuncSetAttribute", "cudaSetDeviceFlags",
+    "cudaDeviceSetSharedMemConfig", "cudaSetDeviceFlags",
     "cudaProfilerStart", "cudaProfilerStop", "cudaMemAdvise",
     "cudaDeviceSetLimit", "cudaFuncSetSharedMemConfig",
     "cudaThreadSetCacheConfig", "cudaCtxResetPersistingL2Cache",

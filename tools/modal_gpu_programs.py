@@ -1,6 +1,6 @@
 """Run the semantic test programs (tests/programs/*.cu) on an NVIDIA GPU.
 
-    python -m modal run tools/modal_gpu_programs.py [--only a,b] [--gpu L4]
+    python -m modal run tools/modal_gpu_programs.py [--only a,b] [--dir DIR]
 
 tests/test_programs.py runs the translations on the SYCL CPU device; this
 builds them for the CUDA backend instead (DPC++ nvptx64), so NVIDIA-only
@@ -69,8 +69,11 @@ def run(tgz: bytes, names: list[str]) -> dict:
 
 
 @app.local_entrypoint()
-def main(only: str = ""):
-    progs = sorted(p.stem for p in (ROOT / "tests" / "programs").glob("*.cu"))
+def main(only: str = "", dir: str = ""):
+    """--dir runs every single-file *.cu program under DIR instead (OK or PASS = success)."""
+    src_dir = pathlib.Path(dir) if dir else ROOT / "tests" / "programs"
+    files = {p.stem: p for p in sorted(src_dir.rglob("*.cu") if dir else src_dir.glob("*.cu"))}
+    progs = sorted(files)
     if only:
         progs = [p for p in progs if p in set(only.split(","))]
     env = dict(os.environ, PYTHONPATH=str(ROOT / "src"))
@@ -78,7 +81,7 @@ def main(only: str = ""):
     with tarfile.open(fileobj=buf, mode="w:gz") as t:
         t.add(ROOT / "src" / "cu2sycl" / "runtime", arcname="runtime")
         for n in progs:
-            src = ROOT / "tests" / "programs" / f"{n}.cu"
+            src = files[n]
             r = subprocess.run([sys.executable, "-m", "cu2sycl", str(src), "--stdout", "-q"], env=env,
                                capture_output=True, text=True, encoding="utf-8")
             data = r.stdout.encode()
@@ -92,7 +95,7 @@ def main(only: str = ""):
         line = []
         for v in ("cuda", "sycl"):
             x = r[v]
-            ok = x.get("rc") == 0 and "OK" in x.get("out", "")
+            ok = x.get("rc") == 0 and ("OK" in x.get("out", "") or "PASS" in x.get("out", ""))
             bad += v == "sycl" and not ok
             line.append(f"{v}={'OK' if ok else ('BUILD-FAIL' if 'build_rc' in x else 'FAIL rc=%s' % x.get('rc'))}")
             if not ok:

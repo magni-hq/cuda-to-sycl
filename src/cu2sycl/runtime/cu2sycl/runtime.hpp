@@ -1143,6 +1143,24 @@ inline float sqrt_rn(float x) {
 #endif
 }
 
+/// __activemask(): the lanes executing this instruction
+inline unsigned activemask() {
+#if defined(__SYCL_DEVICE_ONLY__) && defined(__NVPTX__)
+  unsigned m;
+  asm volatile("activemask.b32 %0;" : "=r"(m));
+  return m;
+#else
+  return 0xffffffffu;
+#endif
+}
+/// cudaFuncSetAttribute(f, cudaFuncAttributeMaxDynamicSharedMemorySize, n):
+/// cudaErrorInvalidValue past what a block of the current device can opt in to
+inline int func_set_max_dynamic_smem(long long n) {
+  auto &s = detail::state::get();
+  const sycl::device &d = s.devices[detail::current_device()];
+  return n < 0 || (unsigned long long)n > d.get_info<sycl::info::device::local_mem_size>() ? 1 : 0;
+}
+
 // __funnelshift_*: the 64-bit value hi:lo shifted, high (l) or low (r) word kept;
 // the plain forms take the shift mod 32, the 'c' forms clamp it to 32
 inline unsigned funnelshift_l(unsigned lo, unsigned hi, unsigned s) {
@@ -1527,6 +1545,7 @@ inline T shfl(sycl::sub_group sg, T v, int src, int width = 32) {
 template <class T>
 inline T shfl_down(sycl::sub_group sg, T v, unsigned d, int width = 32) {
   CU2SYCL_PTX_SHFL(detail::shfl_down_, d)
+  d &= 31u;                                       // shfl uses the low 5 bits, like PTX
   unsigned lane = sg.get_local_linear_id();
   T r = sycl::shift_group_left(sg, v, d);
   if (width == 32) return (lane + d < 32u) ? r : v;
@@ -1536,6 +1555,7 @@ inline T shfl_down(sycl::sub_group sg, T v, unsigned d, int width = 32) {
 template <class T>
 inline T shfl_up(sycl::sub_group sg, T v, unsigned d, int width = 32) {
   CU2SYCL_PTX_SHFL(detail::shfl_up_, d)
+  d &= 31u;
   unsigned lane = sg.get_local_linear_id();
   T r = sycl::shift_group_right(sg, v, d);
   unsigned seg = lane & (unsigned)(width - 1);
@@ -1544,6 +1564,7 @@ inline T shfl_up(sycl::sub_group sg, T v, unsigned d, int width = 32) {
 template <class T>
 inline T shfl_xor(sycl::sub_group sg, T v, unsigned m, int width = 32) {
   CU2SYCL_PTX_SHFL(detail::shfl_bfly, m)
+  m &= 31u;
   if (width == 32) return sycl::permute_group_by_xor(sg, v, m);
   unsigned lane = sg.get_local_linear_id();
   unsigned dst = lane ^ m;
