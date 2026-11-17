@@ -2439,8 +2439,8 @@ class FileTranslator:
                 k[0] += 1
                 # the bounds are evaluated in the device pass only (host: placeholders)
                 hoist.append(f"struct {tag} {{ "
-                             f"static constexpr int threads() {{ return CU2SYCL_DEVICE_VALUE(({lbs[0]}), 1024); }} "
-                             f"static constexpr int blocks() {{ return CU2SYCL_DEVICE_VALUE(({lbs[1]}), 1); }} }};")
+                             f"static constexpr int c2s_threads() {{ return CU2SYCL_DEVICE_VALUE(({lbs[0]}), 1024); }} "
+                             f"static constexpr int c2s_blocks() {{ return CU2SYCL_DEVICE_VALUE(({lbs[1]}), 1); }} }};")
                 wrap_open = f"cu2sycl::bounded<{tag}, {D}{', ' + str(sg) if sg else ''}>("
                 wrap_close = ")"
                 attr = attr.replace(f" [[sycl::reqd_sub_group_size({sg})]]", "")

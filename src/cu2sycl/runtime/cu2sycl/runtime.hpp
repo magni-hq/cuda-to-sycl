@@ -963,8 +963,8 @@ inline int peek_at_last_error() { return detail::last_error(); }
 // __launch_bounds__(maxThreads, minBlocks): ptxas fits registers to it, so a
 // kernel whose bounds are dropped can use far more registers than nvcc's
 // build (ggml's MMA flash attention: 255 vs 144-180) and run fewer blocks per
-// SM.  The kernel lambda is wrapped in bounded<Tag, D, SG>: Tag::threads()
-// becomes .maxntid (max_linear_work_group_size) and Tag::blocks()
+// SM.  The kernel lambda is wrapped in bounded<Tag, D, SG>: Tag::c2s_threads()
+// becomes .maxntid (max_linear_work_group_size) and Tag::c2s_blocks()
 // .minnctapersm ([[intel::min_work_groups_per_cu]], NVPTX only).  Tag is a
 // local struct at the launch whose values are the bounds in the device pass
 // and placeholders on the host, so the kernel's type is the same in both.
@@ -985,7 +985,7 @@ inline int peek_at_last_error() { return detail::last_error(); }
 #define CU2SYCL_BOUNDS_PROPS                                                                 \
   auto get(sycl::ext::oneapi::experimental::properties_tag) const {                          \
     return sycl::ext::oneapi::experimental::properties{                                      \
-        sycl::ext::oneapi::experimental::max_linear_work_group_size<Tag::threads()>};        \
+        sycl::ext::oneapi::experimental::max_linear_work_group_size<Tag::c2s_threads()>};        \
   }
 #else
 #define CU2SYCL_BOUNDS_PROPS
@@ -993,7 +993,7 @@ inline int peek_at_last_error() { return detail::last_error(); }
 template <class Tag, int D, int SG, class F>
 struct bounded_kernel {            // SG > 0: the launch required that sub-group size
   F f;
-  CU2SYCL_MIN_BLOCKS(Tag::blocks()) [[sycl::reqd_sub_group_size(SG)]] void operator()(sycl::nd_item<D> it) const {
+  CU2SYCL_MIN_BLOCKS(Tag::c2s_blocks()) [[sycl::reqd_sub_group_size(SG)]] void operator()(sycl::nd_item<D> it) const {
     f(it);
   }
   CU2SYCL_BOUNDS_PROPS
@@ -1001,7 +1001,7 @@ struct bounded_kernel {            // SG > 0: the launch required that sub-group
 template <class Tag, int D, class F>
 struct bounded_kernel<Tag, D, 0, F> {
   F f;
-  CU2SYCL_MIN_BLOCKS(Tag::blocks()) void operator()(sycl::nd_item<D> it) const { f(it); }
+  CU2SYCL_MIN_BLOCKS(Tag::c2s_blocks()) void operator()(sycl::nd_item<D> it) const { f(it); }
   CU2SYCL_BOUNDS_PROPS
 };
 #undef CU2SYCL_BOUNDS_PROPS
