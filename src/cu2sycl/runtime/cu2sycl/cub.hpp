@@ -332,6 +332,72 @@ class BlockReduce {
 };
 
 // ---------------------------------------------------------------------------
+// KeyValuePair / ArgMax / ArgMin / Traits
+// ---------------------------------------------------------------------------
+template <class K, class V>
+struct KeyValuePair {
+  using Key = K;
+  using Value = V;
+  K key;
+  V value;
+  KeyValuePair() = default;
+  KeyValuePair(const K &k, const V &v) : key(k), value(v) {}
+};
+/// the pair with the larger (smaller) value; the lower key on ties, like CUB
+struct ArgMax {
+  template <class K, class V>
+  KeyValuePair<K, V> operator()(const KeyValuePair<K, V> &a, const KeyValuePair<K, V> &b) const {
+    return (b.value > a.value || (b.value == a.value && b.key < a.key)) ? b : a;
+  }
+};
+struct ArgMin {
+  template <class K, class V>
+  KeyValuePair<K, V> operator()(const KeyValuePair<K, V> &a, const KeyValuePair<K, V> &b) const {
+    return (b.value < a.value || (b.value == a.value && b.key < a.key)) ? b : a;
+  }
+};
+template <class T>
+struct Traits {
+  using UnsignedBits = std::conditional_t<sizeof(T) == 1, unsigned char,
+                       std::conditional_t<sizeof(T) == 2, unsigned short,
+                       std::conditional_t<sizeof(T) == 4, unsigned int, unsigned long long>>>;
+  static constexpr bool PRIMITIVE = std::is_arithmetic_v<T>;
+  static T Max() { return std::numeric_limits<T>::max(); }
+  static T Lowest() { return std::numeric_limits<T>::lowest(); }
+};
+
+// ---------------------------------------------------------------------------
+// WarpReduce (a logical warp of N <= 32 lanes; the result reaches every lane,
+// CUB defines it for lane 0)
+// ---------------------------------------------------------------------------
+template <class T, int LOGICAL_WARP_THREADS = 32, int LEGACY_PTX_ARCH = 0>
+class WarpReduce {
+ public:
+  struct TempStorage {};
+  template <class Item>
+  WarpReduce(TempStorage &, const Item &it) : sg_(it.get_sub_group()) {}
+  template <class Item>
+  explicit WarpReduce(const Item &it) : sg_(it.get_sub_group()) {}
+  T Sum(T in) { return Reduce(in, cub::Sum()); }
+  T Sum(T in, int valid) { return Reduce(in, cub::Sum(), valid); }
+  template <class Op> T Reduce(T in, Op op) { return Reduce(in, op, LOGICAL_WARP_THREADS); }
+  template <class Op>
+  T Reduce(T in, Op op, int valid) {
+    constexpr int N = LOGICAL_WARP_THREADS;
+    const int lane = (int)sg_.get_local_linear_id() % N;
+    T v = in;
+    for (int off = 1; off < N; off *= 2) {   // tree in lane order, invalid lanes skipped
+      const T o = cu2sycl::shfl_down(sg_, v, (unsigned)off, N);
+      if (lane % (2 * off) == 0 && lane + off < valid) v = op(v, o);
+    }
+    return cu2sycl::shfl(sg_, v, 0, N);
+  }
+
+ private:
+  sycl::sub_group sg_;
+};
+
+// ---------------------------------------------------------------------------
 // BlockLoad / BlockStore
 // ---------------------------------------------------------------------------
 enum BlockLoadAlgorithm {
