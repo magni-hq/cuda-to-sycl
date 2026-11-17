@@ -476,6 +476,13 @@ def test_strided_block_loop_gets_trip_count_and_unroll():
           "  o[threadIdx.x] = acc; }\n"
           "void h(const int *x, float *o) { mv<4><<<1, 128>>>(x, o, 100); }\n")
     assert t.text.count("#pragma unroll 2") == 1 and "trip_count" not in t.text
+    # ggml gated-delta-net-mma: '#pragma unroll' above '#ifdef HIP / for / #else / for'
+    t = T("__device__ void st(float *m, int i) { m[i] = 0; }\n"
+          "__global__ void k(float *m, int ne) {\n#pragma unroll\n#ifdef GGML_USE_HIP\n"
+          "  for (int i = 0; i < ne; ++i) {\n    st(m, i);\n  }\n#else\n"
+          "  for (int i = 0; i < ne; i += 2) {\n#pragma unroll\n    for (int j = 0; j < 2; ++j) st(m, i + j);\n  }\n"
+          "#endif\n}\n")
+    assert "#pragma unroll 2" not in t.text and "#pragma unroll 4" not in t.text
 
 
 def test_use_fast_math_maps_float_math_to_intrinsics():

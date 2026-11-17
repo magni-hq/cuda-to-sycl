@@ -941,6 +941,35 @@ class FileTranslator:
                 self.rw.insert_before(p, "#pragma unroll\n" + indent)
                 self._unrolled.add(p)
 
+    def _pragma_before(self, p: int) -> bool:
+        """A '#pragma' applies to the loop at sig index p: directly before it, or
+        before the '#if' whose #else/#elif branch it starts (ggml:
+        '#pragma unroll / #ifdef GGML_USE_HIP / for .. / #else / for ..')."""
+        f = self.f
+        start = f.tok(p).start
+        gap = f.text[f.tok(p - 1).end:start]
+        if re.search(r"^[ \t]*#[ \t]*pragma", gap, re.M):
+            return True
+        if not re.search(r"^[ \t]*#[ \t]*(else|elif)\b", gap, re.M):
+            return False
+        # the opening #if of this conditional: scan back keeping the nesting depth
+        lines = f.text[:start].splitlines()
+        depth = 0
+        for i in range(len(lines) - 1, -1, -1):
+            m = re.match(r"[ \t]*#[ \t]*(if|ifdef|ifndef|endif)\b", lines[i])
+            if not m:
+                continue
+            if m.group(1) == "endif":
+                depth += 1
+            elif depth:
+                depth -= 1
+            else:
+                j = i - 1
+                while j >= 0 and not lines[j].strip():
+                    j -= 1
+                return j >= 0 and re.match(r"[ \t]*#[ \t]*pragma", lines[j]) is not None
+        return False
+
     _RUNTIME_UNROLL = 4
     _STRIDED_UNROLL = 2
     _STRIDED_MAX_BODY = 400
@@ -962,7 +991,7 @@ class FileTranslator:
             if f.t(p) != "for" or f.t(p + 1) != "(" or p in getattr(self, "_unrolled", ()):
                 continue
             gap = f.text[f.tok(p - 1).end:f.tok(p).start]
-            if "\n" not in gap or re.search(r"^[ \t]*#[ \t]*pragma", gap, re.M):
+            if "\n" not in gap or self._pragma_before(p):
                 continue
             lp, rp = p + 1, f.close_of(p + 1)
             semis = [x for x in range(lp + 1, rp) if f.t(x) == ";" and not f.in_brackets(x, lp + 1, rp)]
@@ -1045,7 +1074,7 @@ class FileTranslator:
             if f.t(p) != "for" or f.t(p + 1) != "(" or p in getattr(self, "_unrolled", ()):
                 continue
             gap = f.text[f.tok(p - 1).end:f.tok(p).start]
-            if "\n" not in gap or re.search(r"^[ \t]*#[ \t]*pragma", gap, re.M):
+            if "\n" not in gap or self._pragma_before(p):
                 continue
             lp, rp = p + 1, f.close_of(p + 1)
             semis = [x for x in range(lp + 1, rp) if f.t(x) == ";" and not f.in_brackets(x, lp + 1, rp)]
