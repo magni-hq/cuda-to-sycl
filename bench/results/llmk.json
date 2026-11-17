@@ -1,5 +1,5 @@
 {
- "gpu": "NVIDIA L4, 610.57.04",
+ "gpu": "NVIDIA L4, 620.70.06",
  "rounds": 2,
  "kernels": [
   {
@@ -1007,37 +1007,37 @@
     "built": true,
     "cases": {
      "single_prefill_f16_causal_q512_kv512": {
-      "us": 51.445,
+      "us": 53.015,
       "ok": true,
-      "stream_us": 43.498,
+      "stream_us": 45.287,
       "err": "0.000341",
       "rounds": 2
      },
      "single_prefill_f16_causal_q2048_kv2048": {
-      "us": 598.016,
+      "us": 558.096,
       "ok": true,
-      "stream_us": 514.304,
+      "stream_us": 487.936,
       "err": "0.000267",
       "rounds": 2
      },
      "single_prefill_f16_full_q512_kv512": {
-      "us": 88.694,
+      "us": 89.836,
       "ok": true,
-      "stream_us": 76.721,
+      "stream_us": 74.004,
       "err": "0.000136",
       "rounds": 2
      },
      "single_prefill_f16_causal_q128_kv2048": {
-      "us": 82.767,
+      "us": 77.436,
       "ok": true,
       "stream_us": 68.961,
       "err": "0.000106",
       "rounds": 2
      },
      "single_prefill_bf16_causal_q2048_kv2048": {
-      "us": 583.936,
+      "us": 572.16,
       "ok": true,
-      "stream_us": 497.656,
+      "stream_us": 522.488,
       "err": "0.00213",
       "rounds": 2
      }
@@ -1047,43 +1047,43 @@
      0
     ],
     "status": "ok",
-    "output": "LLMK case=single_prefill_f16_causal_q512_kv512 us=51.445 err=0.000341 ok=1 stream_us=43.498\nLLMK case=single_prefill_f16_causal_q2048_kv2048 us=603.819 err=0.000267 ok=1 stream_us=525.995\nLLMK case=single_prefill_f16_full_q512_kv512 us=89.718 err=0.000136 ok=1 stream_us=76.721\nLLMK case=single_prefill_f16_causal_q128_kv2048 us=82.767 err=0.000106 ok=1 stream_us=68.996\nLLMK case=single_prefill_bf16_causal_q2048_kv2048 us=583.936 err=0.00213 ok=1 stream_us=519.936\nLLMK_DONE fails=0\n"
+    "output": "LLMK case=single_prefill_f16_causal_q512_kv512 us=53.321 err=0.000341 ok=1 stream_us=45.812\nLLMK case=single_prefill_f16_causal_q2048_kv2048 us=558.096 err=0.000267 ok=1 stream_us=487.936\nLLMK case=single_prefill_f16_full_q512_kv512 us=89.836 err=0.000136 ok=1 stream_us=74.043\nLLMK case=single_prefill_f16_causal_q128_kv2048 us=83.438 err=0.000106 ok=1 stream_us=68.961\nLLMK case=single_prefill_bf16_causal_q2048_kv2048 us=572.160 err=0.00213 ok=1 stream_us=525.056\nLLMK_DONE fails=0\n"
    },
    "cu2sycl": {
     "built": true,
     "cases": {
      "single_prefill_f16_causal_q512_kv512": {
-      "us": 60.972,
+      "us": 59.96,
       "ok": true,
-      "stream_us": 54.272,
+      "stream_us": 53.789,
       "err": "0.000341",
       "rounds": 2
      },
      "single_prefill_f16_causal_q2048_kv2048": {
-      "us": 614.42,
+      "us": 601.074,
       "ok": true,
-      "stream_us": 549.235,
+      "stream_us": 520.549,
       "err": "0.000267",
       "rounds": 2
      },
      "single_prefill_f16_full_q512_kv512": {
-      "us": 95.133,
+      "us": 88.477,
       "ok": true,
-      "stream_us": 79.956,
+      "stream_us": 76.631,
       "err": "0.000136",
       "rounds": 2
      },
      "single_prefill_f16_causal_q128_kv2048": {
-      "us": 89.168,
+      "us": 84.886,
       "ok": true,
-      "stream_us": 74.181,
+      "stream_us": 71.834,
       "err": "0.000106",
       "rounds": 2
      },
      "single_prefill_bf16_causal_q2048_kv2048": {
-      "us": 622.721,
+      "us": 562.5,
       "ok": true,
-      "stream_us": 531.576,
+      "stream_us": 515.951,
       "err": "0.00213",
       "rounds": 2
      }
@@ -1093,7 +1093,7 @@
      0
     ],
     "status": "ok",
-    "output": "LLMK case=single_prefill_f16_causal_q512_kv512 us=62.552 err=0.000341 ok=1 stream_us=54.272\nLLMK case=single_prefill_f16_causal_q2048_kv2048 us=614.420 err=0.000267 ok=1 stream_us=549.235\nLLMK case=single_prefill_f16_full_q512_kv512 us=96.130 err=0.000136 ok=1 stream_us=81.950\nLLMK case=single_prefill_f16_causal_q128_kv2048 us=89.168 err=0.000106 ok=1 stream_us=74.181\nLLMK case=single_prefill_bf16_causal_q2048_kv2048 us=629.883 err=0.00213 ok=1 stream_us=531.576\nLLMK_DONE fails=0\n"
+    "output": "LLMK case=single_prefill_f16_causal_q512_kv512 us=60.386 err=0.000341 ok=1 stream_us=54.009\nLLMK case=single_prefill_f16_causal_q2048_kv2048 us=616.455 err=0.000267 ok=1 stream_us=520.549\nLLMK case=single_prefill_f16_full_q512_kv512 us=91.455 err=0.000136 ok=1 stream_us=76.631\nLLMK case=single_prefill_f16_causal_q128_kv2048 us=84.886 err=0.000106 ok=1 stream_us=71.871\nLLMK case=single_prefill_bf16_causal_q2048_kv2048 us=562.500 err=0.00213 ok=1 stream_us=515.951\nLLMK_DONE fails=0\n"
    }
   },
   {
@@ -1225,30 +1225,30 @@
     "built": true,
     "cases": {
      "selective_scan_fwd_f16_b1_d5120_l512_n16_z_softplus": {
-      "us": 145.792,
+      "us": 148.058,
       "ok": true,
-      "stream_us": 121.216,
+      "stream_us": 116.495,
       "err": "0.000976",
       "rounds": 2
      },
      "selective_scan_fwd_f16_b1_d5120_l2048_n16_z_softplus": {
-      "us": 776.533,
+      "us": 743.765,
       "ok": true,
-      "stream_us": 635.904,
+      "stream_us": 614.72,
       "err": "0.000977",
       "rounds": 2
      },
      "selective_scan_fwd_f16_b8_d5120_l512_n16_z_softplus": {
-      "us": 1538.048,
+      "us": 1594.368,
       "ok": true,
-      "stream_us": 1226.752,
+      "stream_us": 1283.072,
       "err": "0.000977",
       "rounds": 2
      },
      "selective_scan_fwd_f16_b8_d5120_l2048_n16_z_softplus": {
-      "us": 6628.352,
+      "us": 6288.384,
       "ok": true,
-      "stream_us": 7527.424,
+      "stream_us": 7182.336,
       "err": "0.000977",
       "rounds": 2
      }
@@ -1258,36 +1258,36 @@
      0
     ],
     "status": "ok",
-    "output": "LLMK case=selective_scan_fwd_f16_b1_d5120_l512_n16_z_softplus us=151.552 err=0.000976 ok=1 stream_us=121.216\nLLMK case=selective_scan_fwd_f16_b1_d5120_l2048_n16_z_softplus us=776.533 err=0.000977 ok=1 stream_us=649.557\nLLMK case=selective_scan_fwd_f16_b8_d5120_l512_n16_z_softplus us=1576.960 err=0.000977 ok=1 stream_us=1226.752\nLLMK case=selective_scan_fwd_f16_b8_d5120_l2048_n16_z_softplus us=6628.352 err=0.000977 ok=1 stream_us=7527.424\nLLMK_DONE fails=0\n"
+    "output": "LLMK case=selective_scan_fwd_f16_b1_d5120_l512_n16_z_softplus us=148.058 err=0.000976 ok=1 stream_us=118.784\nLLMK case=selective_scan_fwd_f16_b1_d5120_l2048_n16_z_softplus us=743.765 err=0.000977 ok=1 stream_us=614.720\nLLMK case=selective_scan_fwd_f16_b8_d5120_l512_n16_z_softplus us=1594.368 err=0.000977 ok=1 stream_us=1328.128\nLLMK case=selective_scan_fwd_f16_b8_d5120_l2048_n16_z_softplus us=6288.384 err=0.000977 ok=1 stream_us=7182.336\nLLMK_DONE fails=0\n"
    },
    "cu2sycl": {
     "built": true,
     "cases": {
      "selective_scan_fwd_f16_b1_d5120_l512_n16_z_softplus": {
-      "us": 165.375,
+      "us": 134.385,
       "ok": true,
-      "stream_us": 133.559,
+      "stream_us": 113.845,
       "err": "0.000976",
       "rounds": 2
      },
      "selective_scan_fwd_f16_b1_d5120_l2048_n16_z_softplus": {
-      "us": 972.809,
+      "us": 772.441,
       "ok": true,
-      "stream_us": 860.687,
+      "stream_us": 639.669,
       "err": "0.000977",
       "rounds": 2
      },
      "selective_scan_fwd_f16_b8_d5120_l512_n16_z_softplus": {
-      "us": 1715.088,
+      "us": 1589.234,
       "ok": true,
-      "stream_us": 1591.308,
+      "stream_us": 1162.231,
       "err": "0.000977",
       "rounds": 2
      },
      "selective_scan_fwd_f16_b8_d5120_l2048_n16_z_softplus": {
-      "us": 8287.109,
+      "us": 6593.75,
       "ok": true,
-      "stream_us": 8665.039,
+      "stream_us": 7079.102,
       "err": "0.000977",
       "rounds": 2
      }
@@ -1297,7 +1297,7 @@
      0
     ],
     "status": "ok",
-    "output": "LLMK case=selective_scan_fwd_f16_b1_d5120_l512_n16_z_softplus us=165.815 err=0.000976 ok=1 stream_us=133.559\nLLMK case=selective_scan_fwd_f16_b1_d5120_l2048_n16_z_softplus us=987.122 err=0.000977 ok=1 stream_us=919.555\nLLMK case=selective_scan_fwd_f16_b8_d5120_l512_n16_z_softplus us=1761.230 err=0.000977 ok=1 stream_us=1702.881\nLLMK case=selective_scan_fwd_f16_b8_d5120_l2048_n16_z_softplus us=8287.109 err=0.000977 ok=1 stream_us=8671.387\nLLMK_DONE fails=0\n"
+    "output": "LLMK case=selective_scan_fwd_f16_b1_d5120_l512_n16_z_softplus us=138.842 err=0.000976 ok=1 stream_us=114.085\nLLMK case=selective_scan_fwd_f16_b1_d5120_l2048_n16_z_softplus us=772.441 err=0.000977 ok=1 stream_us=639.669\nLLMK case=selective_scan_fwd_f16_b8_d5120_l512_n16_z_softplus us=1590.210 err=0.000977 ok=1 stream_us=1260.620\nLLMK case=selective_scan_fwd_f16_b8_d5120_l2048_n16_z_softplus us=6593.750 err=0.000977 ok=1 stream_us=7165.039\nLLMK_DONE fails=0\n"
    }
   },
   {

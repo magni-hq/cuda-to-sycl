@@ -1,4 +1,4 @@
-# LLM kernels through cu2sycl (NVIDIA L4, 610.57.04)
+# LLM kernels through cu2sycl (NVIDIA L4, 620.70.06)
 
 Ratio = CUDA time / cu2sycl time (>1 means the SYCL translation is faster). Device time: a batch of launches enqueued behind a busy kernel, so the GPU runs them back to back (host submission excluded, as with CUDA graphs); stream time: the same batch on an idle GPU (includes per-launch host submission). Median of 25 batches per case; variants run back to back in one container, order alternating per round (best round kept). Pass = the cu2sycl result matches the driver's CPU reference; '(CUDA ✗)' marks cases where the nvcc build itself fails that check.
 
@@ -12,9 +12,9 @@ Ratio = CUDA time / cu2sycl time (>1 means the SYCL translation is faster). Devi
 | flash_attn2 | 0/7 | nan | nan |
 | flashinfer_decode | 7/7 | 1.013 | 0.961 |
 | flashinfer_misc | 13/13 | 0.964 | 0.882 |
-| flashinfer_prefill | 5/5 | 0.922 | 0.844 |
+| flashinfer_prefill | 5/5 | 0.950 | 0.884 |
 | ft_mmha | 7/7 | 0.973 | 0.886 |
-| mamba_scan | 4/4 | 0.843 | 0.798 |
+| mamba_scan | 4/4 | 1.004 | 0.954 |
 | marlin | 5/8 | 1.011 | 0.986 |
 | megatron_softmax | 7/7 | 0.995 | 0.967 |
 | unit_ptx | 8/8 | 0.999 | nan |
@@ -93,11 +93,11 @@ Ratio = CUDA time / cu2sycl time (>1 means the SYCL translation is faster). Devi
 | flashinfer_misc | top_p_sampling_f32_b1_v128256_p0.90 | ✓ | 29.44 | 33.25 | 0.885 | 30.34 | 35.55 | 0.854 |
 | flashinfer_misc | top_p_sampling_f32_b16_v128256_p0.90 | ✓ | 53.30 | 59.88 | 0.890 | 53.36 | 60.04 | 0.889 |
 | flashinfer_misc | top_p_sampling_f32_b16_v128256_p0.50 | ✓ | 121.86 | 138.18 | 0.882 | 122.05 | 138.53 | 0.881 |
-| flashinfer_prefill | single_prefill_f16_causal_q512_kv512 | ✓ | 51.45 | 60.97 | 0.844 | 43.50 | 54.27 | 0.801 |
-| flashinfer_prefill | single_prefill_f16_causal_q2048_kv2048 | ✓ | 598.02 | 614.42 | 0.973 | 514.30 | 549.24 | 0.936 |
-| flashinfer_prefill | single_prefill_f16_full_q512_kv512 | ✓ | 88.69 | 95.13 | 0.932 | 76.72 | 79.96 | 0.960 |
-| flashinfer_prefill | single_prefill_f16_causal_q128_kv2048 | ✓ | 82.77 | 89.17 | 0.928 | 68.96 | 74.18 | 0.930 |
-| flashinfer_prefill | single_prefill_bf16_causal_q2048_kv2048 | ✓ | 583.94 | 622.72 | 0.938 | 497.66 | 531.58 | 0.936 |
+| flashinfer_prefill | single_prefill_f16_causal_q512_kv512 | ✓ | 53.02 | 59.96 | 0.884 | 45.29 | 53.79 | 0.842 |
+| flashinfer_prefill | single_prefill_f16_causal_q2048_kv2048 | ✓ | 558.10 | 601.07 | 0.928 | 487.94 | 520.55 | 0.937 |
+| flashinfer_prefill | single_prefill_f16_full_q512_kv512 | ✓ | 89.84 | 88.48 | 1.015 | 74.00 | 76.63 | 0.966 |
+| flashinfer_prefill | single_prefill_f16_causal_q128_kv2048 | ✓ | 77.44 | 84.89 | 0.912 | 68.96 | 71.83 | 0.960 |
+| flashinfer_prefill | single_prefill_bf16_causal_q2048_kv2048 | ✓ | 572.16 | 562.50 | 1.017 | 522.49 | 515.95 | 1.013 |
 | ft_mmha | mmha_f16_b1_t16_rope | ✓ | 5.04 | 5.24 | 0.963 | 5.04 | 5.29 | 0.953 |
 | ft_mmha | mmha_f16_b1_t1024_rope | ✓ | 24.34 | 27.48 | 0.886 | 24.36 | 27.52 | 0.885 |
 | ft_mmha | mmha_f16_b1_t4096_rope | ✓ | 268.14 | 271.66 | 0.987 | 268.14 | 272.10 | 0.985 |
@@ -105,10 +105,10 @@ Ratio = CUDA time / cu2sycl time (>1 means the SYCL translation is faster). Devi
 | ft_mmha | mmha_f16_b16_t1024_rope | ✓ | 1053.70 | 1057.62 | 0.996 | 1055.74 | 1060.06 | 0.996 |
 | ft_mmha | mmha_f16_b16_t4096 | ✓ | 4124.67 | 4134.77 | 0.998 | 4126.72 | 4139.65 | 0.997 |
 | ft_mmha | mmha_bf16_b8_t2048 | ✓ | 1041.41 | 1045.90 | 0.996 | 1043.46 | 1048.83 | 0.995 |
-| mamba_scan | selective_scan_fwd_f16_b1_d5120_l512_n16_z_softplus | ✓ | 145.79 | 165.38 | 0.882 | 121.22 | 133.56 | 0.908 |
-| mamba_scan | selective_scan_fwd_f16_b1_d5120_l2048_n16_z_softplus | ✓ | 776.53 | 972.81 | 0.798 | 635.90 | 860.69 | 0.739 |
-| mamba_scan | selective_scan_fwd_f16_b8_d5120_l512_n16_z_softplus | ✓ | 1538.05 | 1715.09 | 0.897 | 1226.75 | 1591.31 | 0.771 |
-| mamba_scan | selective_scan_fwd_f16_b8_d5120_l2048_n16_z_softplus | ✓ | 6628.35 | 8287.11 | 0.800 | 7527.42 | 8665.04 | 0.869 |
+| mamba_scan | selective_scan_fwd_f16_b1_d5120_l512_n16_z_softplus | ✓ | 148.06 | 134.38 | 1.102 | 116.50 | 113.84 | 1.023 |
+| mamba_scan | selective_scan_fwd_f16_b1_d5120_l2048_n16_z_softplus | ✓ | 743.76 | 772.44 | 0.963 | 614.72 | 639.67 | 0.961 |
+| mamba_scan | selective_scan_fwd_f16_b8_d5120_l512_n16_z_softplus | ✓ | 1594.37 | 1589.23 | 1.003 | 1283.07 | 1162.23 | 1.104 |
+| mamba_scan | selective_scan_fwd_f16_b8_d5120_l2048_n16_z_softplus | ✓ | 6288.38 | 6593.75 | 0.954 | 7182.34 | 7079.10 | 1.015 |
 | marlin | marlin_g128_m1_k4096_n4096 | ✓ | 12.93 | 12.89 | 1.003 | 11.62 | 12.07 | 0.963 |
 | marlin | marlin_g128_m1_k4096_n14336 | ✓ | 38.80 | 38.44 | 1.009 | 32.30 | 32.91 | 0.981 |
 | marlin | marlin_g128_m16_k4096_n14336 | ✓ | 43.76 | 44.40 | 0.986 | 36.01 | 37.89 | 0.950 |
