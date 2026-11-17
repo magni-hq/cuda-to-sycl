@@ -692,12 +692,26 @@ def _launch(f: SourceFile, fn: Function, p: int) -> Launch | None:
             r -= 1
         targs = [f.text_of(x, y) for x, y in f.split_commas(r + 1, q)]
         q = r - 1
+    complex_ = False
+    end_q = q
+    if targs is None:
+        # 'table[i]<<<...>>>' / 'ops.k<<<...>>>': a kernel pointer in an array or member
+        while f.t(q) == "]" and q in f.match and f.match[q] > fn.body[0]:
+            q = f.match[q] - 1
+            complex_ = True
     if not f.is_ident(q):
         return None
     cs = q
-    while f.t(cs - 1) == "::" and f.is_ident(cs - 2):
-        cs -= 2
-    callee = f.t(q)
+    while True:
+        if f.t(cs - 1) == "::" and f.is_ident(cs - 2):
+            cs -= 2
+        elif f.t(cs - 1) in (".", "->") and f.is_ident(cs - 2):
+            cs -= 2
+            complex_ = True
+        else:
+            break
+    callee = f.compact(cs, end_q + 1) if complex_ else f.t(q)
+    q = end_q
     # config: find adjacent '>>' '>'
     r = p + 2
     end = None

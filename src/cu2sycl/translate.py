@@ -15,6 +15,7 @@ from .source import Rewriter, SourceFile
 from . import inline_asm
 from .inline_asm import ASM_KEYWORDS
 from .launch_ex import lower_launch_ex
+from .kernel_ptrs import lower_kernel_ptrs
 from .wrappers import inline_launch_wrappers
 from .typeinfer import MATH_D, MATH_F, Ty, TypeEnv, _norm_base, float_literal
 from .tables import (ATOMIC_SCOPES, ATOMICS, COMPONENT, CUDA_INCLUDES, DEFAULT_STREAMS, FENCES,
@@ -229,11 +230,6 @@ class FileTranslator:
             p = self._host_token(ctx, p)
         if self.proj.device_copyable:
             self._device_copyable_specializations()
-        if self.proj.ptr_kernels:
-            # 'kernel == &copy' with 'copy' now overloaded (device kernel + host stub)
-            for p in range(2, len(f.sig) - 1):
-                if f.t(p) == "&" and f.t(p + 1) in self.proj.ptr_kernels and f.t(p - 1) in ("==", "!=")                         and f.is_ident(p - 2) and not self.rw.covered(p):
-                    self.rw.replace(p, p + 2, f"static_cast<decltype({f.t(p - 2)})>(&{f.t(p + 1)})")
         for name, sp in self.unit.plain_protos:
             if name in getattr(self.proj, "externals", ()):
                 self._sycl_external(sp)
@@ -339,10 +335,6 @@ class FileTranslator:
                 else:
                     # by value when small, by reference to the staged copy when large
                     rw.replace(a, name_p, lambda r, a=a, name_p=name_p: f"cu2sycl::arg_t<{r(a, name_p).strip()}>")
-        if fn.is_kernel and fn.body and not fn.tparams and fn.name in self.proj.ptr_kernels:
-            orig = f.text_of(fn.lparen + 1, fn.rparen)
-            rw.insert_after(fn.body[1], f"\n// address-only host stub: '{fn.name}' is launched through a kernel pointer\n"
-                                        f"inline void {fn.name}({orig}) {{}}")
         if not fn.is_device_code:
             return
         imps = self.proj.implicit_of(fn.name)
@@ -1229,6 +1221,10 @@ class FileTranslator:
             # estimate from the block size and dynamic shared memory; the kernel
             # itself (its registers / static shared memory) is not inspected
             return (lambda r: f"cu2sycl::occupancy_max_active_blocks({A(r, 0)}, {A(r, 2)}, {A(r, 3)})"), True
+        if name == "cudaLaunchKernel" and n >= 4:
+            # 'func' is a kernel's host launch stub (kernel_ptrs.py), found by its address
+            return (lambda r: f"cu2sycl::launch_kernel({A(r, 0)}, {A(r, 1)}, {A(r, 2)}, {A(r, 3)}, "
+                              f"{A(r, 4) if n > 4 else '0'}, {A(r, 5) if n > 5 else 'nullptr'})"), False
         if name == "cudaGetErrorString" or name == "cudaGetErrorName":
             return (lambda r: f"cu2sycl::error_string({A(r, 0)})"), False
         if name in ("cudaMalloc", "cudaMallocManaged", "cudaMallocHost", "cudaHostAlloc", "cudaMallocAsync") and n >= 2:
@@ -1405,25 +1401,48 @@ class FileTranslator:
 
     def _launch(self, ctx: Ctx, ln: Launch) -> None:
         f, rw, proj = self.f, self.rw, self.proj
-        targets = proj.kernel_ptrs.get(ln.callee) if ln.callee not in proj.funcs else None
-        if targets:
-            # launch through a kernel pointer: dispatch on the host to each kernel
-            # the pointer is ever assigned (SYCL kernels can't be called indirectly)
-            ptr = ln.callee
-            gens = [(k, self._launch_gen(ctx, ln, k)) for k in targets]
-            indent = f.line_indent(ln.stmt[0])
+        if ln.callee not in proj.funcs and self._is_ptr_var(ln):
+            # launch through a kernel pointer: it holds a kernel's host launch
+            # stub (kernel_ptrs.py), which receives the configuration this way
+            cfg = ln.cfg
+            has_semi = f.t(ln.stmt[1]) == ";"
 
             def gen(r):
-                parts = [f"if ({ptr} == static_cast<decltype({ptr})>(&{k})) {g(r)}" for k, g in gens]
-                return f"\n{indent}else ".join(parts)
-            has_semi = f.t(ln.stmt[1]) == ";"
+                c = [r(*x) for x in cfg] + ["1", "1", "0", "nullptr"][len(cfg):]
+                callee = r(*ln.callee_range)
+                if ln.targs is not None:
+                    callee += "<" + ", ".join(t.strip() for t in ln.targs) + ">"
+                args = "".join(", " + r(*a) for a in ln.args)
+                return f"cu2sycl::launch_ptr({callee}, {c[0]}, {c[1]}, {c[2]}, {c[3]}{args})" + (";" if has_semi else "")
             rw.replace(ln.stmt[0], ln.stmt[1] + 1 if has_semi else ln.stmt[1], gen)
+            if len(ln.cfg) < 2:
+                self.diags.error(f, ln.stmt[0], "LAUNCH-CONFIG", "kernel launch without grid/block configuration")
             return
         gen = self._launch_gen(ctx, ln, ln.callee)
         end = ln.stmt[1] + 1 if f.t(ln.stmt[1]) == ";" else ln.stmt[1]
         rw.replace(ln.stmt[0], end, gen)
         if not ln.cfg or len(ln.cfg) < 2:
             self.diags.error(f, ln.stmt[0], "LAUNCH-CONFIG", "kernel launch without grid/block configuration")
+
+    def _is_ptr_var(self, ln: Launch) -> bool:
+        """Is the launch callee a variable (a kernel pointer): a parameter,
+        local or template parameter of the launching function, or a variable
+        declared at file scope?"""
+        f, fn, name = self.f, ln.func, ln.callee
+        if not name.isidentifier():
+            return True                      # 'table[i]', 'ops.kernel'
+        if fn is not None:
+            if name in {tp.name for tp in fn.tparams} or name in self._local_names(fn):
+                return True
+            lb = fn.body[0] if fn.body else ln.stmt[0]
+            for p in range(lb, ln.stmt[0]):       # 'void (*name)(...) = ...' declarator
+                if f.t(p) == name and f.t(p - 1) in ("*", "const") and f.t(p + 1) == ")" and f.t(p + 2) == "(":
+                    return True
+        for p in range(len(f.sig) - 1):
+            if f.t(p) == name and f.t(p + 1) in ("=", ";", ",", "{") and f.t(p - 1) not in (".", "->", "::") and \
+                    (f.is_ident(p - 1) or f.t(p - 1) in ("*", ">", ")")) and f.t(p - 1) not in ("return", "case"):
+                return True
+        return False
 
     _WIDE_TYPES = {"size_t", "long", "int64_t", "uint64_t", "ssize_t", "ptrdiff_t", "intptr_t", "uintptr_t",
                    "longlong", "ulonglong"}
@@ -2012,13 +2031,16 @@ def translate_sources(sources: dict[str, str], opts: Options | None = None,
     sources, expanded = expand_project(sources)
     files = [SourceFile(p, t) for p, t in sources.items()]
     units = [parse(f) for f in files]
+    changed = lower_kernel_ptrs(units, diags)
+    if changed:
+        files = [SourceFile(f.path, changed[str(f.path)]) if str(f.path) in changed else f for f in files]
+        units = [parse(f) if str(f.path) in changed else u for f, u in zip(files, units)]
     proj = Project(units, opts, diags)
     proj.user_macros = defined_names(sources) - expanded
     _device_allocs(proj)
     _device_setters(proj)
     _int_consts(proj, sources)
     _device_copyable(proj)
-    _kernel_ptrs(proj)
     _ref_params(proj, sources)
     _macro_facts(proj)
     proj.run()
@@ -2067,28 +2089,6 @@ def _device_copyable(proj: Project) -> None:
             if re.search(rf"~\s*{n}\s*\(|\b{n}\s*&\s*operator\s*=|\b{n}\s*\(\s*const\s+{n}\s*&", t):
                 found.add(n)
     proj.device_copyable = found
-
-
-def _kernel_ptrs(proj: Project) -> None:
-    """Launches through a pointer variable ('kernel<<<g, b>>>(...)' after
-    'kernel = &copy;'): map pointer name -> kernels assigned to it."""
-    kernels = {n for n, fs in proj.funcs.items() if any(fn.is_kernel for fn in fs)}
-    ptrs: dict[str, list[str]] = {}
-    for u in proj.units:
-        f = u.file
-        for ln in u.launches:
-            if ln.callee in proj.funcs or ln.callee in ptrs:
-                continue
-            cands: list[str] = []
-            for p in range(len(f.sig) - 2):
-                if f.t(p) == ln.callee and f.t(p + 1) == "=" and f.t(p - 1) not in (".", "->"):
-                    q = p + 2 + (f.t(p + 2) == "&")
-                    if f.t(q) in kernels and f.t(q + 1) == ";" and f.t(q) not in cands:
-                        cands.append(f.t(q))
-            if cands:
-                ptrs[ln.callee] = cands
-    proj.kernel_ptrs = ptrs
-    proj.ptr_kernels = {k for ks in ptrs.values() for k in ks}
 
 
 def _int_consts(proj: Project, sources: dict[str, str]) -> None:

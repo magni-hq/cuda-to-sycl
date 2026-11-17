@@ -1167,14 +1167,14 @@ def test_macro_with_component_parameter_is_expanded():
     assert "get_global_id(0)" in t.text and "get_global_id(1)" in t.text
 
 
-def test_kernel_pointer_launch_dispatches_on_host():
+def test_kernel_pointer_launch_goes_through_host_stubs():
     t = T("__global__ void a(float *o) { o[threadIdx.x] = 1; }\n"
           "__global__ void b(float *o) { o[threadIdx.x] = 2; }\n"
           "void h(float *o, int w) { void (*kernel)(float *); if (w) kernel = &a; else kernel = &b;\n"
           "  if (kernel == &a) w = 3;\n  kernel<<<1, 32>>>(o); }\n")
-    assert "inline void a(float *o) {}" in t.text and "inline void b(float *o) {}" in t.text
-    assert "if (kernel == static_cast<decltype(kernel)>(&a)) cu2sycl::launch(q," in t.text
-    assert "else if (kernel == static_cast<decltype(kernel)>(&b))" in t.text
+    assert "void a_ptr_(float *o) {" in t.text and "void b_ptr_(float *o) {" in t.text
+    assert "kernel = &a_ptr_; else kernel = &b_ptr_;" in t.text and "if (kernel == &a_ptr_)" in t.text
+    assert "cu2sycl::launch_ptr(kernel, 1, 32, 0, nullptr, o);" in t.text
 
 
 def test_coalesced_threads_maps_to_runtime():
