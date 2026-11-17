@@ -63,6 +63,25 @@ def rename_internal(sources: dict[str, str]) -> dict[str, str]:
     return out
 
 
+# identifiers the translation itself introduces: a program's own variable of
+# that name is renamed; '__grid_constant__' (a CUDA-only parameter attribute)
+# is dropped
+_RESERVED = {"dyn_smem": "dyn_smem_user", "dyn_smem_acc": "dyn_smem_acc_user"}
+
+
+def reserve_names(sources: dict[str, str]) -> dict[str, str]:
+    out = {}
+    for path, text in sources.items():
+        if not any(n in text for n in (*_RESERVED, "__grid_constant__")):
+            out[path] = text
+            continue
+        text = re.sub(r"\b__grid_constant__\s*", "", text)
+        for a, b in _RESERVED.items():
+            text = re.sub(rf"\b{a}\b", b, text)
+        out[path] = text
+    return out
+
+
 _ANON_SHARED = re.compile(r"__shared__(\s+(?:volatile\s+|static\s+)*)(union|struct)(\s*)\{")
 
 

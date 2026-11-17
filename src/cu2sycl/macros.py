@@ -92,6 +92,10 @@ def to_expand(macros: dict[str, Macro]) -> set[str]:
     # function-like macros around device intrinsics ('#define LDG(a, n) __ldg(a + n)'):
     # the intrinsic's translation depends on the use site
     sel |= {n for n, m in macros.items() if m.params is not None and _uses_intrinsics(m.body)}
+    # 'void LAUNCH_BOUNDS(128, 1) k(..)': a function-like macro between the return
+    # type and the kernel name, empty or a __launch_bounds__
+    sel |= {n for n, m in macros.items() if m.params is not None and
+            (not m.body.strip() or re.fullmatch(r"__launch_bounds__\s*\(.*\)", m.body.strip(), re.S))}
     # 'blockIdx.c' where c is a macro parameter: the component is only known at the use
     sel |= {n for n, m in macros.items()
             if m.params and any(c in m.params for c in _COMPONENT.findall(m.body))}

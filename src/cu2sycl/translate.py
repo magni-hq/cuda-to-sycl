@@ -19,7 +19,7 @@ from .nvmath_table import NVMATH as _NVMATH  # noqa: E402
 from .tables import DEVICE_FUNCS  # noqa: E402
 NVMATH = {**_NVMATH, **DEVICE_FUNCS}
 from .tables import unsupported_lib  # noqa: E402
-from .internal_names import name_anonymous_shared, rename_internal  # noqa: E402
+from .internal_names import name_anonymous_shared, rename_internal, reserve_names  # noqa: E402
 from .tables import (ATOMIC_SCOPES, ATOMICS, COMPONENT, CUDA_INCLUDES, DEFAULT_STREAMS, FENCES,
                      INDEX_BUILTINS, INTRINSICS, LEGACY_SHUFFLES, NOOP_APIS, NV_ATOMICS, SHUFFLES, STATUS_APIS,
                      PDL_DEVICE_NOOPS, TYPE_MAP, shim_header)
@@ -2364,7 +2364,7 @@ def translate_sources(sources: dict[str, str], opts: Options | None = None,
     sources = inline_launch_wrappers(sources, diags)
     sources, expanded = expand_project(sources)
     sources = rename_internal(sources)
-    sources = name_anonymous_shared(sources)
+    sources = name_anonymous_shared(reserve_names(sources))
     files = [SourceFile(p, t) for p, t in sources.items()]
     units = [parse(f) for f in files]
     proj = Project(units, opts, diags)

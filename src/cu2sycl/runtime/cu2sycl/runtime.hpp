@@ -1093,6 +1093,9 @@ struct dim3 {
   unsigned int x, y, z;
   constexpr dim3(unsigned int x_ = 1, unsigned int y_ = 1, unsigned int z_ = 1)
       : x(x_), y(y_), z(z_) {}
+  /// from uint3 / int3 ('grid = make_uint3(8, 1, 1);'), as CUDA's dim3 converts
+  template <class V, class = decltype(std::declval<const V &>().z), class = decltype(std::declval<const V &>().y)>
+  constexpr dim3(const V &v) : x((unsigned)v.x), y((unsigned)v.y), z((unsigned)v.z) {}
   operator sycl::range<3>() const { return sycl::range<3>(z, y, x); }
 };
 

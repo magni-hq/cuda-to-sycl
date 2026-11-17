@@ -251,3 +251,13 @@ def test_sb_headers_from_include_dirs_are_translated(tmp_path):
     assert r.returncode == 0, r.stderr
     assert "lane_id(const sycl::nd_item<1>& item)" in (out / "common.hpp").read_text()
     assert '#include "common.hpp"' in (out / "main.cpp").read_text()
+
+
+def test_dn_lb_gk_reserved_names_launch_bounds_macro_grid_constant():
+    t = T("#define LAUNCH_BOUNDS(t, b)\nstruct P { int *o; };\n"
+          "__global__ void LAUNCH_BOUNDS(128, 1) k(const __grid_constant__ P p) {\n"
+          "  extern __shared__ char dyn_smem[]; dyn_smem[0] = 1; p.o[threadIdx.x] = dyn_smem[0]; }\n"
+          "void h(P p) { k<<<1, 128, 16>>>(p); }\n")
+    code = code_only(t.text)
+    assert "void  k(const P p, const sycl::nd_item<1>& item, cu2sycl::smem_chunk* dyn_smem)" in code
+    assert "char* dyn_smem_user = reinterpret_cast<char*>(dyn_smem);" in code and "__grid_constant__" not in code
