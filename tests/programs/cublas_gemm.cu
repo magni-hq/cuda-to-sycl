@@ -343,7 +343,25 @@ static void test_status_and_lt(cublasHandle_t h) {
   cudaFree(d);
 }
 
+// ggml's teardown: the handle's stream is destroyed before the handle
+static void test_destroy_stream_first() {
+  cudaStream_t s;
+  cudaStreamCreate(&s);
+  cublasHandle_t h2;
+  CB(cublasCreate(&h2));
+  CB(cublasSetStream(h2, s));
+  float *d = nullptr;
+  cudaMalloc(&d, 16 * sizeof(float));
+  cudaMemset(d, 0, 16 * sizeof(float));
+  const float one = 1.f, zero = 0.f;
+  CB(cublasSgemm(h2, CUBLAS_OP_N, CUBLAS_OP_N, 4, 4, 4, &one, d, 4, d, 4, &zero, d, 4));
+  cudaStreamDestroy(s);
+  CB(cublasDestroy(h2));
+  cudaFree(d);
+}
+
 int main() {
+  test_destroy_stream_first();
   cublasHandle_t h;
   CB(cublasCreate(&h));
   test_sgemm(h);

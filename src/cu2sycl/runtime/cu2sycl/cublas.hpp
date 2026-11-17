@@ -420,7 +420,9 @@ inline cublasStatus_t cublasCreate(cublasHandle_t *handle) {
 inline cublasStatus_t cublasCreate_v2(cublasHandle_t *handle) { return cublasCreate(handle); }
 inline cublasStatus_t cublasDestroy(cublasHandle_t handle) {
   if (!handle) return CUBLAS_STATUS_NOT_INITIALIZED;
-  try { cu2sycl::stream(handle->stream).wait(); } catch (...) {}
+  // Like cuBLAS, synchronize the device rather than the handle's stream: the
+  // stream may already have been destroyed (ggml destroys its streams first).
+  try { cu2sycl::device_synchronize(); } catch (...) {}
   delete handle;
   return CUBLAS_STATUS_SUCCESS;
 }
