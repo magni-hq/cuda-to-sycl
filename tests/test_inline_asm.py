@@ -37,6 +37,8 @@ def test_device_asm_is_guarded_and_verbatim():
     assert '"mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 "' in body
     assert '"=f"(c[3])' in body and '"r"(b[1])' in body
     assert out.count("CU2SYCL_DEVICE_ASM(") == 1
+    t = T(MMA)
+    assert t.codes.count("INLINE-PTX") == 1   # diagnosed once per file
 
 
 def test_asm_operands_are_translated():

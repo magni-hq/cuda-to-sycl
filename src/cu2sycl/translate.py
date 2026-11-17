@@ -10,7 +10,7 @@ from .analysis import GROUP_FUNCS, WARP_FUNCS, Implicit, Options, Project, globa
 from .diagnostics import Diagnostics
 from .lexer import K
 from .macros import DEFINE, defined_names, expand_project
-from .parse import Function, GlobalVar, Launch, SharedDecl, TYPE_KEYWORDS, Unit, parse
+from .parse import Function, GlobalVar, Launch, SharedDecl, TYPE_KEYWORDS, Unit, parse, set_qualifier_macros
 from .source import Rewriter, SourceFile
 from . import inline_asm
 from .inline_asm import ASM_KEYWORDS
@@ -598,6 +598,16 @@ class FileTranslator:
             stmts.setdefault(sd.stmt, []).append(sd)
         skip: list[tuple[int, int]] = []
         for (a, b), sds in stmts.items():
+            if sds[0].class_def is not None:
+                # '__shared__ union [Tag] { ... } x;' -> 'union Tag { ... }; Tag& x = ...;'
+                # (the members are translated as usual)
+                key_p, _cl, cr = sds[0].class_def
+                self.rw.replace(a, key_p, "")
+                if sds[0].anon_tag:
+                    self.rw.insert_after(key_p, " " + sds[0].type_text)
+                self._shared_stmt(ctx, cr + 1, b, sds, lead=";\n" + self.f.line_indent(a))
+                skip.extend([(a, key_p), (cr + 1, b)])
+                continue
             self._shared_stmt(ctx, a, b, sds)
             skip.append((a, b))
         if self.opts.unroll:
@@ -708,18 +718,16 @@ class FileTranslator:
                 indent = gap[gap.rfind("\n") + 1:]
                 self.rw.insert_before(p, "#pragma unroll\n" + indent)
 
-    def _shared_stmt(self, ctx: Ctx, a: int, b: int, sds: list[SharedDecl]) -> None:
+    def _shared_stmt(self, ctx: Ctx, a: int, b: int, sds: list[SharedDecl], lead: str = "") -> None:
         out = []
         for sd in sds:
             if sd.is_extern:
                 vol = "volatile " if sd.is_volatile else ""
-                inner = "".join(f"[{d}]" for d in sd.dims[1:])
-                if inner:
-                    # 'extern __shared__ T a[][N];': a pointer to rows of N
-                    out.append(f"{vol}{sd.type_text} (*{sd.name}){inner} = "
-                               f"reinterpret_cast<{vol}{sd.type_text} (*){inner}>(dyn_smem);")
-                else:
-                    out.append(f"{vol}{sd.type_text}* {sd.name} = reinterpret_cast<{vol}{sd.type_text}*>(dyn_smem);")
+                # an array (of unknown bound), as in CUDA: 'reinterpret_cast<T&>(smem)'
+                # must alias the shared memory, not a local pointer variable
+                dims = "".join(f"[{d}]" for d in sd.dims) if sd.dims else "[]"
+                out.append(f"{vol}{sd.type_text} (&{sd.name}){dims} = "
+                           f"*reinterpret_cast<{vol}{sd.type_text} (*){dims}>(dyn_smem);")
             elif sd.key in self.proj.hoisted:
                 continue
             else:
@@ -732,8 +740,8 @@ class FileTranslator:
                     out.append(f"{vol}{sd.type_text}& {sd.name} = *{EXT_LOCAL}<{sd.type_text}>({ctx.item}.get_group());")
         indent = self.f.line_indent(a)
         text = ("\n" + indent).join(out)
-        self.rw.replace(a, b, text)
-        if not out:
+        self.rw.replace(a, b, lead + text if out else ";" if lead else text)
+        if not out and not lead:
             self._remove_line_if_empty(a, b)
 
     def _remove_line_if_empty(self, a: int, b: int) -> None:
@@ -850,6 +858,11 @@ class FileTranslator:
             q = inline_asm.asm_paren(f, p)
             if q is not None:
                 inline_asm.guard(rw, f, p, q)
+                if not getattr(self, "_asm_noted", False):
+                    self._asm_noted = True
+                    self.diags.warn(f, p, "INLINE-PTX",
+                                    "inline PTX is kept verbatim (CU2SYCL_DEVICE_ASM): it is compiled only for "
+                                    "NVIDIA GPUs (DPC++ CUDA backend); on other SYCL devices the statement traps")
                 return q + 1                         # operand expressions are translated as usual
         ct = getattr(proj, "fnptr_calls", {}).get((f, p)) if ctx.fn is not None else None
         if ct is not None and proj.implicit_of(ct.node):     # call through a device function pointer
@@ -1973,12 +1986,18 @@ class FileTranslator:
                         i = j + 1
                         continue
                     if (base in CUDA_INCLUDES or hdr.startswith("cooperative_groups")) and not local:
+                        if base == "mma.h" and re.search(r"\bwmma\b", self.f.text):
+                            self.diags.error(self.f, -1, "UNSUPPORTED-WMMA",
+                                             "nvcuda::wmma (<mma.h>) is not supported")
                         if not inserted:
                             out.extend(self._include_lines())
                             inserted = True
                         i = j + 1
                         continue
-                    if m.group(1) == '"' and (hdr.endswith(".cuh") or hdr.endswith(".cu")):
+                    if (hdr.endswith(".cuh") or hdr.endswith(".cu")) and \
+                            (m.group(1) == '"' or self._project_header(hdr)):
+                        # '<ops.cuh>' found through an include directory is a project
+                        # header too (it is translated to ops.hpp)
                         new = str(out_name(Path(hdr))).replace("\\", "/")
                         full = full.replace(hdr, new, 1)
                 elif re.match(r"#\s*(if|ifdef|ifndef|elif)\b", st) and "__CUDA_ARCH__" in st:
@@ -2026,6 +2045,14 @@ class FileTranslator:
                 k += 1
             out[k:k] = arch_prologue(self.opts.cuda_arch)
         return "\n".join(out)
+
+    def _project_header(self, hdr: str) -> bool:
+        """Is '<hdr>' (an angle-bracket include) one of the project's files, as
+        found through an include directory?  Matched on trailing path components."""
+        want = tuple(p for p in hdr.split("/") if p not in ("", "."))
+        if not want or ".." in want:
+            return False
+        return any(path.parts[-len(want):] == want for path in self.proj.unit_paths())
 
     def _include_lines(self) -> list[str]:
         lines = ["#include <sycl/sycl.hpp>"]
@@ -2173,14 +2200,14 @@ def translate_fragment(text: str, proj: Project) -> str:
     while p < len(f.sig):
         s = f.t(p)
         if s in ("__device__", "__host__", "__global__", "__forceinline__", "__noinline__"):
-            ft.rw.replace(p, p + 1, "" if s != "__forceinline__" else "inline")
+            ft.rw.replace(p, p + 1, "" if s != "__forceinline__" else f"{ALWAYS_INLINE} inline")
             p += 1
         elif s.startswith("cuda") or s in TYPE_MAP or s in ("cuGetErrorString", "cuGetErrorName"):
             p = ft._host_token(ctx_h, p)
         elif has_device:
             p = ft._device_token(ctx_d, p)
         elif s in ("__device__", "__host__", "__global__", "__forceinline__"):
-            ft.rw.replace(p, p + 1, "" if s != "__forceinline__" else "inline")
+            ft.rw.replace(p, p + 1, "" if s != "__forceinline__" else f"{ALWAYS_INLINE} inline")
             p += 1
         else:
             p += 1
@@ -2206,6 +2233,7 @@ def translate_sources(sources: dict[str, str], opts: Options | None = None,
     sources = lower_launch_ex(sources, diags)
     sources = inline_launch_wrappers(sources, diags)
     sources, expanded = expand_project(sources)
+    set_qualifier_macros(sources)
     files = [SourceFile(p, t) for p, t in sources.items()]
     units = [parse(f) for f in files]
     changed = lower_kernel_ptrs(units, diags)

@@ -125,6 +125,31 @@ def _configure(text: str, defs: dict) -> str:
     return re.sub(r"^#cmakedefine\s+(\w+).*$", rep, text, flags=re.M)
 
 
+_INCLUDE_RE = re.compile(r'^\s*#\s*include\s*[<"]([^>"]+)[>"]', re.M)
+
+
+def _include_closure(root: Path, starts: list[str], incdirs: list[str]) -> set[str]:
+    """Files under root reachable through #include from the start files (every
+    #include line counts, whatever #if it sits in: a superset of what any
+    configuration compiles).  Paths relative to root, '/'-separated."""
+    seen: set[str] = set()
+    todo = [s for s in starts if (root / s).is_file()]
+    dirs = [root / d for d in incdirs] + [root]
+    while todo:
+        rel = todo.pop()
+        if rel in seen:
+            continue
+        seen.add(rel)
+        p = root / rel
+        for inc in _INCLUDE_RE.findall(p.read_text(encoding="utf-8", errors="replace")):
+            for base in [p.parent, *dirs]:
+                q = (base / inc).resolve()
+                if q.is_file() and root.resolve() in q.parents:
+                    todo.append(str(q.relative_to(root.resolve())).replace("\\", "/"))
+                    break
+    return seen
+
+
 def _copy_sources(sources: list[dict], cdir: Path, srcs: dict) -> list[dict]:
     """Copy upstream files from the pinned clones into cdir; their provenance."""
     prov = []
@@ -173,6 +198,14 @@ def stage_one(k: dict, srcs: dict) -> Path:
             shutil.copy2(p, cdir / p.relative_to(k["dir"]))
     shutil.copytree(HERE / "common", cdir / "common")
     prov = _copy_sources(k.get("sources", []), cdir, srcs)
+    if k.get("prune_unreachable"):
+        kept = _include_closure(cdir, ["main.cu", *k.get("units", [])], k.get("includes", []))
+        staged = {e["staged_as"].replace("\\", "/") for e in prov}
+        for p in list(cdir.rglob("*")):
+            rel = str(p.relative_to(cdir)).replace("\\", "/")
+            if p.is_file() and rel in staged and rel not in kept:
+                p.unlink()
+        prov = [e for e in prov if e["staged_as"].replace("\\", "/") in kept]
     (cdir / "PROVENANCE.json").write_text(json.dumps(prov, indent=1) + "\n")
     return cdir
 
@@ -202,7 +235,7 @@ def translate_one(k: dict, cdir: Path) -> dict:
     r = subprocess.run([sys.executable, "-m", "cu2sycl", str(cdir), "-o", str(out), "-q",
                         "--cuda-arch", str(k.get("cuda_arch", 890)),
                         "--report", str(STAGE / f"{n}.report.json"), *k.get("cu2sycl_args", [])],
-                       env=env, capture_output=True, text=True, timeout=600)
+                       env=env, capture_output=True, text=True, timeout=3600)
     out.mkdir(parents=True, exist_ok=True)
     for p in cdir.rglob("*"):  # non-source files (provenance, data) next to the translation
         rel = p.relative_to(cdir)
@@ -220,11 +253,23 @@ def build_commands(k: dict) -> dict[str, str]:
     ldf = " ".join(k.get("ldflags", []))
     nv = " ".join(k.get("nvcc_flags", []))
     sy = " ".join(k.get("sycl_flags", []))
-    return {
-        "cuda": f"cd {n}-cuda && nvcc -O3 -std=c++17 -w -arch=sm_$CU2SYCL_SM -lineinfo {nv} {nvinc} {inc} {defs} main.cu -o main {ldf}",
-        "cu2sycl": f"cd {n}-cu2sycl && $CU2SYCL_SYCLCXX $SYCL_CUDA_FLAGS -O3 -std=c++17 -w -Iinclude {sy} {inc} {defs} "
-                   f"main.cpp -o main {ldf}",
-    }
+    nvcc = f"nvcc -O3 -std=c++17 -w -arch=sm_$CU2SYCL_SM -lineinfo {nv} {nvinc} {inc} {defs}"
+    sycl = f"$CU2SYCL_SYCLCXX $SYCL_CUDA_FLAGS -O3 -std=c++17 -w -Iinclude {sy} {inc} {defs}"
+    units = k.get("units", [])
+    if not units:
+        return {"cuda": f"cd {n}-cuda && {nvcc} main.cu -o main {ldf}",
+                "cu2sycl": f"cd {n}-cu2sycl && {sycl} main.cpp -o main {ldf}"}
+    # separately compiled translation units (as upstream builds them), in parallel, then linked
+
+    def par(compiler, srcs, ext):
+        objs = [f"u{i}.o" for i in range(len(srcs))]
+        jobs = " ".join(f"( {compiler} -c {s} -o {o} || echo FAIL > {o}.fail ) &" for s, o in zip(srcs, objs))
+        return f"{{ {jobs} wait; }} && ! ls *.o.fail >/dev/null 2>&1 && {compiler.split()[0]} " + \
+               ("" if ext == "cu" else "$SYCL_CUDA_FLAGS ") + f"{' '.join(objs)} -o main {ldf}"
+    cu = ["main.cu", *units]
+    cpp = [re.sub(r"\.cu$", ".cpp", s) for s in cu]
+    return {"cuda": f"cd {n}-cuda && rm -f *.o *.o.fail && " + par(nvcc, cu, "cu"),
+            "cu2sycl": f"cd {n}-cu2sycl && rm -f *.o *.o.fail && " + par(sycl, cpp, "cpp")}
 
 
 LINE_RE = re.compile(r"^LLMK case=(\S+) us=([\d.eE+-]+|nan|inf) err=(\S+) ok=(\d)(?: stream_us=([\d.eE+-]+))?")

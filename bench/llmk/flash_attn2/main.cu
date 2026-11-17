@@ -5,15 +5,15 @@
 //    as mha_fwd does, split-KV kernels + combine when the heuristic splits.
 // Parameter setup mirrors flash_api.cpp (mha_fwd :369-525, set_params_fprop
 // :45-178, set_params_splitkv :318-348, num_splits_heuristic :282-316,
-// run_mha_fwd :262-274).  The upstream instantiation .cu files are included
-// as is (unity build).
+// run_mha_fwd :262-274).  The upstream instantiation .cu files are compiled
+// as separate translation units, as FlashAttention's own build does
+// (kernel.json "units"); this file only sees the declarations in flash.h.
 #include <cmath>
 
 #include "common/llmk.cuh"
-#include "flash_attn/src/flash_fwd_hdim128_fp16_causal_sm80.cu"
-#include "flash_attn/src/flash_fwd_hdim128_fp16_sm80.cu"
-#include "flash_attn/src/flash_fwd_split_hdim128_fp16_sm80.cu"
-#include "flash_attn/src/flash_fwd_split_align_hdim128_fp16_sm80.cu"
+#include <cutlass/numeric_types.h>
+
+#include "flash_attn/src/flash.h"
 
 using namespace FLASH_NAMESPACE;
 

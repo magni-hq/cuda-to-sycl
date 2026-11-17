@@ -811,13 +811,18 @@ inline void submit(sycl::queue &q, F &&cgf) { q.submit(std::forward<F>(cgf)); }
 inline void memcpy(sycl::queue &q, void *dst, const void *src, std::size_t n) { q.memcpy(dst, src, n); }
 inline void memset(sycl::queue &q, void *p, int v, std::size_t n) { q.memset(p, v, n); }
 #endif
-// A queue reached through a by-copy lambda capture (`[=] { kernel<<<..>>>(); }`
-// with `sycl::queue &q` in scope) is const.  sycl::queue is a reference-counted
-// handle, so a copy addresses the same queue.
+// A queue captured by copy in a non-mutable lambda (`auto run = [=] { kernel<<<g, b, 0, s>>>(); }`)
+// is const there; sycl::queue is a shared handle, so submit through a copy.
 template <int D, class K>
-inline void launch(const sycl::queue &q, const sycl::nd_range<D> &r, const K &k) { sycl::queue c = q; launch(c, r, k); }
+inline void launch(const sycl::queue &q, const sycl::nd_range<D> &r, const K &k) {
+  sycl::queue c = q;
+  launch(c, r, k);
+}
 template <class F>
-inline void submit(const sycl::queue &q, F &&cgf) { sycl::queue c = q; submit(c, std::forward<F>(cgf)); }
+inline void submit(const sycl::queue &q, F &&cgf) {
+  sycl::queue c = q;
+  submit(c, std::forward<F>(cgf));
+}
 inline void memcpy(const sycl::queue &q, void *dst, const void *src, std::size_t n) { sycl::queue c = q; memcpy(c, dst, src, n); }
 inline void memset(const sycl::queue &q, void *p, int v, std::size_t n) { sycl::queue c = q; memset(c, p, v, n); }
 inline void memcpy(sycl::queue *q, void *dst, const void *src, std::size_t n) { memcpy(stream(q), dst, src, n); }
@@ -1246,7 +1251,23 @@ inline T atomic_cas(T *p, U expected, V desired) {
                                          static_cast<unsigned long long>(static_cast<T>(desired))));
   } else
 #endif
-  {
+  if constexpr (sizeof(T) == 2) {
+    // 16-bit CAS (SYCL atomic_ref has no 16-bit types): a 32-bit CAS on the
+    // aligned word that contains the value, leaving the other half unchanged
+    const auto addr = reinterpret_cast<std::uintptr_t>(p);
+    auto *w = reinterpret_cast<unsigned int *>(addr & ~std::uintptr_t(3));
+    const unsigned sh = static_cast<unsigned>(addr & 2) * 8;
+    const unsigned short e16 = sycl::bit_cast<unsigned short>(static_cast<T>(expected));
+    const unsigned short d16 = sycl::bit_cast<unsigned short>(static_cast<T>(desired));
+    auto r = aref<S, Sc>(w);
+    unsigned int old = r.load();
+    for (;;) {
+      const unsigned short cur = static_cast<unsigned short>((old >> sh) & 0xFFFFu);
+      if (cur != e16) return sycl::bit_cast<T>(cur);
+      const unsigned int nw = (old & ~(0xFFFFu << sh)) | (static_cast<unsigned int>(d16) << sh);
+      if (r.compare_exchange_weak(old, nw)) return sycl::bit_cast<T>(cur);
+    }
+  } else {
     atomic_t<T> e = static_cast<atomic_t<T>>(static_cast<T>(expected));
     aref<S, Sc>(p).compare_exchange_strong(e, static_cast<atomic_t<T>>(static_cast<T>(desired)));
     return static_cast<T>(e);

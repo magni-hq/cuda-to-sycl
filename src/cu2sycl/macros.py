@@ -272,9 +272,9 @@ def _qualifier_only(body: str) -> bool:
 
 
 def qualifier_macros(sources: dict[str, str]) -> dict[str, Macro]:
-    """Macros that spell CUDA declaration qualifiers
-    ('#define FI_INLINE inline __attribute__((always_inline)) __device__',
-    '#define HD __host__ __device__', '#define LB(n) __launch_bounds__(n)').
+    """Function-like macros that spell CUDA declaration qualifiers
+    ('#define LB(n) __launch_bounds__(n)', between '__global__' and the return
+    type).
     Functions declared with them are device code / kernels, which the parser
     can only see once they are expanded.  When the macro has several
     (conditional) definitions, all must be qualifier-only with the same
@@ -288,6 +288,8 @@ def qualifier_macros(sources: dict[str, str]) -> dict[str, Macro]:
     for name, ds in defs.items():
         if len({ps for ps, _ in ds}) != 1 or not all(_qualifier_only(b) for _, b in ds):
             continue
+        if ds[0][0] is None:
+            continue    # object-like ones stay: parse.set_qualifier_macros reads them
         cuda = [b for _, b in ds if re.search(r"\b(__device__|__global__|__host__|__launch_bounds__)\b", b)]
         if not cuda or len(set(cuda)) != 1:
             continue

@@ -58,7 +58,7 @@ def _tar(root: pathlib.Path, paths: list[str]) -> bytes:
     return buf.getvalue()
 
 
-@app.function(cpu=8.0, memory=32768, timeout=3600, volumes={"/bins": VOL})
+@app.function(cpu=16.0, memory=65536, timeout=3600, volumes={"/bins": VOL})
 def build(src_tgz: bytes, jobs: list[dict]) -> dict:
     import shutil
     import subprocess
@@ -120,7 +120,7 @@ def run(names: list[str], rounds: int, timeout_s: int = 300) -> dict:
     return out
 
 
-@app.function(cpu=8.0, memory=32768, timeout=3600, volumes={"/bins": VOL})
+@app.function(cpu=16.0, memory=65536, timeout=3600, volumes={"/bins": VOL})
 def shell(src_tgz: bytes, cmd: str) -> str:
     import subprocess
     import tempfile
@@ -176,7 +176,7 @@ def check(only: str, variants: str = "cu2sycl", run: bool = False, errors: int =
                 d = f"{k['name']}-{v}"
                 exe = f"(cd {d} && ./main 2>&1 | grep -E 'LLMK|mismatch|ERROR|error' | head -60)" if run else "true"
                 cmds.append(f"echo '##### {d}'; ( {c} ) > /tmp/{d}.log 2>&1 && {{ echo BUILD OK; {exe}; }} || "
-                            f"{{ echo BUILD FAILED; grep -E 'error' /tmp/{d}.log | head -{errors}; }}")
+                            f"{{ echo BUILD FAILED; grep -E 'error|undefined reference' /tmp/{d}.log | head -{errors}; }}")
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w:gz") as t:
         for k in ks:
