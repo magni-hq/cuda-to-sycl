@@ -1603,9 +1603,32 @@ inline unsigned long long ptx_cas_b64(void *p, unsigned long long e, unsigned lo
 #define CU2SYCL_PTX_SCOPED_U32 CU2SYCL_PTX_SCOPED
 #endif
 
+/// 16-bit atomics (__half, __nv_bfloat16, short): sycl::atomic_ref has no 16-bit
+/// types, so the update is a compare-exchange loop on the aligned 32-bit word
+/// holding the value.  Returns the old value, like CUDA.
+template <sycl::access::address_space S, sycl::memory_scope Sc, class T, class F>
+inline T atomic16_rmw(T *p, F f) {
+  static_assert(sizeof(T) == 2, "16-bit atomics only");
+  const std::uintptr_t addr = reinterpret_cast<std::uintptr_t>(p);
+  unsigned int *w = reinterpret_cast<unsigned int *>(addr & ~std::uintptr_t(3));
+  const unsigned sh = (addr & 2) ? 16u : 0u;
+  sycl::atomic_ref<unsigned int, sycl::memory_order::relaxed, Sc, S> a(*w);
+  unsigned int old = a.load();
+  while (true) {
+    const T ov = sycl::bit_cast<T>(static_cast<unsigned short>(old >> sh));
+    const unsigned short n16 = sycl::bit_cast<unsigned short>(static_cast<T>(f(ov)));
+    const unsigned int nw = (old & ~(0xFFFFu << sh)) | (static_cast<unsigned int>(n16) << sh);
+    if (a.compare_exchange_weak(old, nw)) return ov;
+  }
+}
+
 template <sycl::access::address_space S = sycl::access::address_space::generic_space,
           sycl::memory_scope Sc = sycl::memory_scope::device, class T, class U>
 inline T atomic_add(T *p, U v) {
+  if constexpr (sizeof(T) == 2) {
+    const T x = static_cast<T>(v);
+    return atomic16_rmw<S, Sc>(p, [x](T o) { return static_cast<T>(o + x); });
+  } else
 #if defined(__SYCL_DEVICE_ONLY__) && defined(__NVPTX__)
   if constexpr (std::is_same_v<std::remove_cv_t<T>, float>) {
     if constexpr (S == sycl::access::address_space::local_space)
@@ -1622,6 +1645,12 @@ inline T atomic_add(T *p, U v) {
 template <sycl::access::address_space S = sycl::access::address_space::generic_space,
           sycl::memory_scope Sc = sycl::memory_scope::device, class T, class U, class V>
 inline T atomic_cas(T *p, U expected, V desired) {
+  if constexpr (sizeof(T) == 2) {
+    const T e = static_cast<T>(expected), d = static_cast<T>(desired);
+    return atomic16_rmw<S, Sc>(p, [e, d](T o) {
+      return sycl::bit_cast<unsigned short>(o) == sycl::bit_cast<unsigned short>(e) ? d : o;
+    });
+  } else
 #if defined(__SYCL_DEVICE_ONLY__) && defined(__NVPTX__)
   if constexpr (sizeof(T) == 8 && std::is_integral_v<T>) {
     return static_cast<T>(ptx_cas_b64<Sc>(p, static_cast<unsigned long long>(static_cast<T>(expected)),
