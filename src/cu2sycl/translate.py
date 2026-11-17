@@ -306,15 +306,46 @@ class FileTranslator:
     # ------------------------------------------------------------------
     # signatures
     # ------------------------------------------------------------------
+    def _inline_device(self, fn: Function) -> bool:
+        """nvcc inlines __device__ functions almost always (and __forceinline__
+        ones always); LLVM's inliner keeps large ones out of line, as calls with
+        stack-passed arguments.  Force it for device functions that can be:
+        not recursive, not __noinline__, not SYCL_EXTERNAL across files."""
+        if fn.is_kernel or "__device__" not in fn.qual_names or "__noinline__" in fn.qual_names:
+            return False
+        if fn.name in getattr(self.proj, "externals", ()) or not self.f.is_ident(fn.name_p):
+            return False
+        cache = self.proj.__dict__.setdefault("_recursive", {})
+        if fn.name not in cache:
+            facts = self.proj.facts
+            seen, stack, rec = set(), list(getattr(facts.get(fn.name), "calls", ())), False
+            while stack:
+                n = stack.pop()
+                if n == fn.name:
+                    rec = True
+                    break
+                if n in seen:
+                    continue
+                seen.add(n)
+                stack.extend(getattr(facts.get(n), "calls", ()))
+            cache[fn.name] = rec
+        return not cache[fn.name]
+
     def _signature(self, fn: Function) -> None:
         f, rw = self.f, self.rw
         if fn.name in getattr(self.proj, "externals", ()) and not fn.tparams:
             self._sycl_external(fn.spec_start)
+        force = self.opts.inline and self._inline_device(fn)
         for q in fn.quals:
             s = f.t(q)
             if s in ("__launch_bounds__", "__cluster_dims__", "__maxnreg__") and f.t(q + 1) == "(":
                 rw.replace(q, f.close_of(q + 1) + 1, "")
                 self._eat_space_after(f.close_of(q + 1))
+            elif s == "__device__" and force:
+                rw.replace(q, q + 1, "__attribute__((always_inline))")
+                force = False                          # once per declaration
+            elif s == "__noinline__":
+                rw.replace(q, q + 1, "__attribute__((noinline))")
             elif s in ("__forceinline__", "__inline__"):
                 has_inline = "inline" in {f.t(x) for x in range(fn.spec_start, fn.name_p)}
                 rw.replace(q, q + 1, "" if has_inline else "inline")

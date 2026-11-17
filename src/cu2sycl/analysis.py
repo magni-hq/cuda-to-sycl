@@ -41,6 +41,7 @@ class Options:
     eventless: bool = True           # launches/async copies via cu2sycl::launch etc. (no sycl::event)
     unroll: bool = True              # '#pragma unroll' on constant loops over per-thread arrays (nvcc-like)
     ldg: bool = True                 # kernel 'const T* __restrict__' reads via the read-only cache (nvcc-like)
+    inline: bool = True              # always_inline for non-recursive __device__ functions (nvcc-like)
     cuda_arch: int = 800             # __CUDA_ARCH__ of device code (see translate.arch_prologue)
 
 

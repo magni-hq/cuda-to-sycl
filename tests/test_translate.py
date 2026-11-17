@@ -81,8 +81,9 @@ def test_qualifiers_removed():
         assert q not in t.text
     # kernels are inlined into their SYCL kernel lambdas
     assert re.search(r"^__attribute__\(\(always_inline\)\) void k\(int \*a\)", t.text, re.M)
-    assert re.search(r"^int d\(\)", t.text, re.M)
-    assert re.search(r"^int hd\(\)", t.text, re.M)
+    # device functions are inlined like nvcc does
+    assert re.search(r"^__attribute__\(\(always_inline\)\) int d\(\)", t.text, re.M)
+    assert re.search(r"^__attribute__\(\(always_inline\)\) int hd\(\)", t.text, re.M)
 
 
 def test_launch_bounds_removed():
@@ -94,11 +95,29 @@ def test_launch_bounds_removed():
 def test_forceinline_and_inline():
     t = T("__forceinline__ __device__ float sq(float x) { return x * x; }\n"
           "static __device__ __inline__ float cu(float x) { return x; }\n"
-          "__device__ inline __forceinline__ float q(float x) { return x; }\n")
+          "__device__ inline __forceinline__ float q(float x) { return x; }\n", inline=False)
     assert "__forceinline__" not in t.text and "__inline__" not in t.text
     assert re.search(r"inline\s+float sq\(float x\)", t.text)
     assert re.search(r"static inline\s+float cu", t.text)
     assert not re.search(r"inline\s+inline", t.text)
+
+
+def test_device_functions_inlined_like_nvcc():
+    t = T("__device__ float sq(float x) { return x * x; }\n"
+          "__device__ int fact(int n) { return n < 2 ? 1 : n * fact(n - 1); }\n"
+          "__device__ int ev(int n);\n__device__ int od(int n) { return n ? ev(n - 1) : 0; }\n"
+          "__device__ int ev(int n) { return n ? od(n - 1) : 1; }\n"
+          "__device__ __noinline__ float big(float x) { return x; }\n"
+          "__forceinline__ __device__ float f1(float x) { return x; }\n"
+          "struct S { __device__ float get() const { return 1.f; } };\n")
+    code = code_only(t.text)
+    assert "__attribute__((always_inline)) float sq(float x)" in code
+    assert "__attribute__((always_inline)) float get() const" in code
+    assert "inline __attribute__((always_inline)) float f1(float x)" in code
+    assert "__attribute__((noinline)) float big(float x)" in code
+    for name in ("fact", "od", "ev"):                    # recursion stays a call
+        assert re.search(r"^int " + name + r"\(int n\)", code, re.M)
+    assert "always_inline" not in code_only(T("__device__ float sq(float x) { return x; }\n", inline=False).text)
 
 
 def test_cuda_arch_ifdef():
@@ -1002,7 +1021,8 @@ def test_same_shared_name_in_sibling_scopes():
 
 def test_templated_device_function_gets_item():
     t = T("template <typename T> __device__ T addtid(T x) { return x + threadIdx.x; }\n"
-          "__global__ void k(float *o) { o[0] = addtid<float>(o[0]) + addtid(1.0f); }\nvoid h(float *o) { k<<<1, 1>>>(o); }\n")
+          "__global__ void k(float *o) { o[0] = addtid<float>(o[0]) + addtid(1.0f); }\nvoid h(float *o) { k<<<1, 1>>>(o); }\n",
+          inline=False)
     assert "template <typename T> T addtid(T x, const sycl::nd_item<1>& item)" in t.text
     assert "addtid<float>(o[0], item) + addtid(1.0f, item)" in t.text
 
@@ -1254,7 +1274,7 @@ def test_implicit_item_through_class_template_static_member():
           "  static __device__ T reduce(T v) { return v + __shfl_xor_sync(0xffffffff, v, 1); }\n"
           "};\n"
           "template <M m, typename T> __device__ T red(T v) { return pol<m, T>::reduce(v); }\n"
-          "__global__ void k(float *y) { y[threadIdx.x] = red<M::SUM>(y[threadIdx.x]); }\n")
+          "__global__ void k(float *y) { y[threadIdx.x] = red<M::SUM>(y[threadIdx.x]); }\n", inline=False)
     assert "pol<m, T>::reduce(v, item)" in t.text
     assert re.search(r"static T reduce\(T v, const sycl::nd_item<1>& item\)", t.text)
 
@@ -1680,7 +1700,7 @@ FNPTR_TABLE = (
 
 
 def test_fnptr_constexpr_table_threads_item():
-    t = T(FNPTR_TABLE)
+    t = T(FNPTR_TABLE, inline=False)
     n = t.norm()
     assert "typedef void (*load_t)(int *x, int i, const sycl::nd_item<1>& item);" in n
     assert "void load_b(int *x, int i, const sycl::nd_item<1>& item)" in n     # same type as load_a
