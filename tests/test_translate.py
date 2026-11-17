@@ -523,7 +523,7 @@ void h(float **pp, int n) { float *d; CUDA_CHECK(cudaMalloc(&d, n * sizeof(float
     assert "cu2sycl::error_string(e)" in t.text
     assert "CUDA_CHECK(cu2sycl::malloc_device(&d, n * sizeof(float), q));" in t.text
     assert "CUDA_CHECK((cu2sycl::device_synchronize(), 0));" in t.text
-    assert "CUDA_CHECK(0);" in t.text
+    assert "CUDA_CHECK(cu2sycl::get_last_error());" in t.text
     assert "sycl::queue& q = cu2sycl::default_queue();" in t.text
 
 

@@ -370,6 +370,11 @@ class FileTranslator:
 
     def _signature(self, fn: Function) -> None:
         f, rw = self.f, self.rw
+        if fn.is_device_code and fn.in_class and not fn.is_host_device and (
+                "virtual" in {f.t(x) for x in range(fn.spec_start, fn.name_p)}
+                or f.t(fn.rparen + 1) in ("override", "final") or f.t(fn.rparen + 2) in ("override", "final")):
+            self.diags.error(f, fn.name_p, "DEVICE-VIRTUAL", f"virtual device function '{fn.qualname}': SYCL "
+                             "device code has no virtual dispatch; calls through a base pointer do not work")
         if fn.name in getattr(self.proj, "externals", ()) and not fn.tparams:
             self._sycl_external(fn.spec_start)
         force = self.opts.inline and self._inline_device(fn)
@@ -1511,6 +1516,9 @@ class FileTranslator:
             q = self._q(ctx)
             return (lambda r: f"cu2sycl::usm_free({A(r, 0)}, {q})"), False
         if name == "cudaHostGetDevicePointer" and n >= 2:
+            self.diags.warn(f, p, "HOST-MAPPED", "cudaHostGetDevicePointer: pageable host memory is device "
+                            "accessible only where the device supports system USM; elsewhere the call fails "
+                            "(check its status) - allocate with cudaHostAlloc/cudaMallocHost instead")
             return (lambda r: f"cu2sycl::host_get_device_pointer(reinterpret_cast<void**>({A(r, 0)}), "
                               f"{A(r, 1)}, {A(r, 2) if n > 2 else '0'})"), False
         if name == "cudaHostRegister" and n >= 2:
@@ -1787,6 +1795,10 @@ class FileTranslator:
     def _launch_gen(self, ctx: Ctx, ln: Launch, kname: str):
         f, rw, proj = self.f, self.rw, self.proj
         self._check_id_range(ln, kname)
+        if re.search(r"^[ \t]*#", f.text_of(*ln.stmt), re.M):
+            self.diags.warn(f, ln.stmt[0], "LAUNCH-PP", f"preprocessor directives inside the launch of '{kname}': "
+                            "the translation keeps every argument as written; check the inactive branch "
+                            "did not shift the arguments")
         D = proj.dims.get(kname, 3)
         imps = proj.implicit_of(kname)
         kdef = next((d for d in proj.funcs.get(kname, []) if d.body), None)

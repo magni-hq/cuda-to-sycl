@@ -316,7 +316,7 @@ NOOP_APIS = {
 # Device-side programmatic-dependent-launch calls: no-ops (in-order queues
 # already order a kernel after its predecessor).
 PDL_DEVICE_NOOPS = {"cudaGridDependencySynchronize", "cudaTriggerProgrammaticLaunchCompletion"}
-STATUS_APIS = {"cudaGetLastError": "0", "cudaPeekAtLastError": "0"}
+STATUS_APIS = {"cudaGetLastError": "cu2sycl::get_last_error()", "cudaPeekAtLastError": "cu2sycl::peek_at_last_error()"}
 
 INTRINSICS.update({
     # cache-hinted loads and stores: the hint has no SYCL spelling, the access does

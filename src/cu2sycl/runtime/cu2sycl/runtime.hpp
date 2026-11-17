@@ -892,14 +892,41 @@ inline void stream_wait_event(sycl::queue *s, event_t e) {
 // sycl_ext_oneapi_enqueue_functions skips it (about 1.3 us per launch on the
 // CUDA backend).  Plain SYCL is used where the extension is unavailable.
 // ---------------------------------------------------------------------------
+// cudaGetLastError / cudaPeekAtLastError: a launch SYCL rejects (a block
+// larger than the device allows, ...) records cudaErrorInvalidConfiguration
+// and the program continues, as in CUDA.
+namespace detail {
+inline int &last_error() {
+  static thread_local int e = 0;
+  return e;
+}
+}  // namespace detail
+inline int get_last_error() {
+  const int e = detail::last_error();
+  detail::last_error() = 0;
+  return e;
+}
+inline int peek_at_last_error() { return detail::last_error(); }
 #if defined(SYCL_EXT_ONEAPI_ENQUEUE_FUNCTIONS)
 namespace syclex_ = sycl::ext::oneapi::experimental;
 template <int D, class K>
-inline void launch(sycl::queue &q, const sycl::nd_range<D> &r, const K &k) { syclex_::nd_launch(q, r, k); }
+inline void launch(sycl::queue &q, const sycl::nd_range<D> &r, const K &k) {
+  try {
+    syclex_::nd_launch(q, r, k);
+  } catch (const sycl::exception &) {
+    detail::last_error() = 9;
+  }
+}
 template <int D, class K>
 inline void launch(sycl::handler &h, const sycl::nd_range<D> &r, const K &k) { syclex_::nd_launch(h, r, k); }
 template <class F>
-inline void submit(sycl::queue &q, F &&cgf) { syclex_::submit(q, std::forward<F>(cgf)); }
+inline void submit(sycl::queue &q, F &&cgf) {
+  try {
+    syclex_::submit(q, std::forward<F>(cgf));
+  } catch (const sycl::exception &) {
+    detail::last_error() = 9;
+  }
+}
 inline void memcpy(sycl::queue &q, void *dst, const void *src, std::size_t n) { syclex_::memcpy(q, dst, src, n); }
 inline void memset(sycl::queue &q, void *p, int v, std::size_t n) { syclex_::memset(q, p, v, n); }
 #else

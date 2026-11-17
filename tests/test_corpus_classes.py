@@ -225,3 +225,12 @@ def test_x1_x5_f8_pitched_3d_memory_host_funcs_occupancy_pools():
               "device_get_default_mem_pool(&mp, 0)", "mem_pool_set_attribute(mp"):
         assert f"cu2sycl::{f}" in code, f
     assert "UNSUPPORTED-API" not in t.codes
+
+
+def test_f21_f17_hr_last_error_virtual_and_mapped_host_memory():
+    t = T("struct B { __device__ virtual int f(int x) const { return x; } };\n"
+          "__global__ void k(int *p) { p[threadIdx.x] = 1; }\n"
+          "int main() { int *d; k<<<1, 2048>>>(d); int e = cudaGetLastError(); int f = cudaPeekAtLastError();\n"
+          " float *a, *da; cudaHostGetDevicePointer((void **)&da, a, 0); }\n")
+    assert "int e = cu2sycl::get_last_error(); int f = cu2sycl::peek_at_last_error();" in t.text
+    assert "DEVICE-VIRTUAL" in t.codes and "HOST-MAPPED" in t.codes
