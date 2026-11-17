@@ -204,7 +204,7 @@ def build_commands(k: dict) -> dict[str, str]:
     }
 
 
-LINE_RE = re.compile(r"^LLMK case=(\S+) us=([\d.eE+-]+|nan|inf) err=(\S+) ok=(\d)")
+LINE_RE = re.compile(r"^LLMK case=(\S+) us=([\d.eE+-]+|nan|inf) err=(\S+) ok=(\d)(?: stream_us=([\d.eE+-]+))?")
 
 
 def parse(out: str) -> dict[str, dict]:
@@ -212,7 +212,8 @@ def parse(out: str) -> dict[str, dict]:
     for ln in out.splitlines():
         m = LINE_RE.match(ln.strip())
         if m:
-            res[m.group(1)] = {"us": float(m.group(2)), "err": m.group(3), "ok": m.group(4) == "1"}
+            res[m.group(1)] = {"us": float(m.group(2)), "err": m.group(3), "ok": m.group(4) == "1",
+                               "stream_us": float(m.group(5)) if m.group(5) else None}
     return res
 
 
@@ -239,7 +240,8 @@ def geomean(xs):
 
 def cmd_report(a) -> None:
     res = json.loads(Path(a.input).read_text())
-    rows = ["| kernel | case | pass | CUDA µs | cu2sycl µs | ratio (CUDA/cu2sycl) |", "|---|---|---|---:|---:|---:|"]
+    rows = ["| kernel | case | pass | CUDA µs | cu2sycl µs | ratio | CUDA stream µs | cu2sycl stream µs | stream ratio |",
+            "|---|---|---|---:|---:|---:|---:|---:|---:|"]
     per_kernel = []
     for k in res["kernels"]:
         c = k.get("cuda", {}).get("cases", {})
@@ -256,17 +258,22 @@ def cmd_report(a) -> None:
                 continue
             r = cv["us"] / sv["us"] if sv["us"] > 0 else float("nan")
             ratios.append(r if sv["ok"] else None)
-            rows.append(f"| {k['name']} | {case} | {'✓' if sv['ok'] and cv['ok'] else '✗'} | {cv['us']:.2f} | "
-                        f"{sv['us']:.2f} | {r:.3f} |")
+            cs, ss = cv.get("stream_us"), sv.get("stream_us")
+            sr = f"{cs / ss:.3f}" if cs and ss else "–"
+            rows.append(f"| {k['name']} | {case} | {'✓' if sv['ok'] else '✗'}{'' if cv['ok'] else ' (CUDA ✗)'} | "
+                        f"{cv['us']:.2f} | {sv['us']:.2f} | {r:.3f} | {cs or 0:.2f} | {ss or 0:.2f} | {sr} |")
         ok = [r for r in ratios if r is not None]
         per_kernel.append((k["name"], len(ok), len(ratios), geomean(ok), min(ok) if ok else float("nan")))
     summ = ["| kernel | cases passed | geomean ratio | worst case |", "|---|---|---:|---:|"]
     for n, p, t, g, w in per_kernel:
         summ.append(f"| {n} | {p}/{t} | {g:.3f} | {w:.3f} |")
     md = [f"# LLM kernels through cu2sycl ({res.get('gpu', '?')})", "",
-          "Ratio = CUDA time / cu2sycl time (>1 means the SYCL translation is faster). "
-          "Median of 25 timed batches per case; variants run back to back in one container, order alternating per round "
-          "(best round kept).", "", *summ, "", "## Per case", "", *rows, ""]
+          "Ratio = CUDA time / cu2sycl time (>1 means the SYCL translation is faster). Device time: a batch of "
+          "launches enqueued behind a busy kernel, so the GPU runs them back to back (host submission excluded, as "
+          "with CUDA graphs); stream time: the same batch on an idle GPU (includes per-launch host submission). "
+          "Median of 25 batches per case; variants run back to back in one container, order alternating per "
+          "round (best round kept). Pass = the cu2sycl result matches the driver's CPU reference; "
+          "'(CUDA ✗)' marks cases where the nvcc build itself fails that check.", "", *summ, "", "## Per case", "", *rows, ""]
     Path(a.output).write_text("\n".join(md), encoding="utf-8", newline="\n")
     print("\n".join(summ))
 

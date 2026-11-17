@@ -234,6 +234,8 @@ def main(only: str = "", rounds: int = 3, build_only: bool = False, skip_build: 
                         per.setdefault(c, []).append(m)
                 # best (lowest) time over rounds; a case passes only if every round passed
                 ent["cases"] = {c: {"us": min(m["us"] for m in ms), "ok": all(m["ok"] for m in ms),
+                                    "stream_us": min((m["stream_us"] for m in ms if m.get("stream_us")),
+                                                     default=None),
                                     "err": ms[-1]["err"], "rounds": len(ms)} for c, ms in per.items()}
                 ent["rc"] = [x["rc"] for x in runs]
                 ent["status"] = "ok" if all(x["rc"] == 0 for x in runs) else f"rc={ent['rc']}"
