@@ -86,6 +86,62 @@ class SourceFile:
     def line_of(self, p: int) -> int:
         return self.text.count("\n", 0, self.tok(p).start) + 1
 
+    def pp_condition(self, p: int) -> str | None:
+        """The preprocessor condition under which sig token p is compiled, as an
+        '#if' expression ('defined(A) && !(B > 1)'), or None when p is not
+        inside a conditional branch.  Include guards ('#ifndef X' directly
+        followed by '#define X') are not conditions."""
+        ti = self.sig[p]
+        frames: list[list[str]] = []   # per open #if: the branch conditions so far (last = current)
+        i, n = 0, len(self.toks)
+        while i < n and i < ti:
+            t = self.toks[i]
+            if t.kind is not K.PP_BEGIN:
+                i += 1
+                continue
+            j, words = i + 1, []
+            while j < n and self.toks[j].kind is not K.PP_END:
+                if not self.toks[j].trivia:
+                    words.append(self.toks[j].text)
+                j += 1
+            d, arg = (words[0] if words else ""), " ".join(words[1:])
+            if d in ("if", "ifdef", "ifndef"):
+                c = {"if": f"({arg})", "ifdef": f"defined({arg})", "ifndef": f"!defined({arg})"}[d]
+                if d == "ifndef" and self._defines_next(j, arg):
+                    c = ""                                  # include guard
+                frames.append([c])
+            elif d == "elif" and frames:
+                frames[-1].append(f"({arg})")
+            elif d == "else" and frames:
+                frames[-1].append("")
+            elif d == "endif" and frames:
+                frames.pop()
+            i = j
+        conds = []
+        for fr in frames:
+            *prev, cur = fr
+            neg = [f"!({c})" for c in prev if c]
+            if not cur and not neg:
+                continue
+            conds.append(" && ".join(([cur] if cur else []) + neg))
+        conds = [c for c in conds if c]
+        return " && ".join(f"({c})" for c in conds) if conds else None
+
+    def _defines_next(self, j: int, name: str) -> bool:
+        """The directive after token j is '#define name' (an include guard)."""
+        n = len(self.toks)
+        while j < n and self.toks[j].kind is not K.PP_BEGIN:
+            if not self.toks[j].trivia and self.toks[j].kind is not K.PP_END:
+                return False
+            j += 1
+        words = []
+        j += 1
+        while j < n and self.toks[j].kind is not K.PP_END:
+            if not self.toks[j].trivia:
+                words.append(self.toks[j].text)
+            j += 1
+        return words[:2] == ["define", name]
+
     # -- brackets ---------------------------------------------------------
     def _match_brackets(self) -> None:
         stack: list[int] = []

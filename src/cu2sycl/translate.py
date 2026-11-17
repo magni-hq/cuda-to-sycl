@@ -854,6 +854,18 @@ class FileTranslator:
             return f"{const}{ty} (&{name}){''.join('[' + d + ']' for d in dims)}"
         return f"{const}{ty}& {name}"
 
+    def _sym_condition(self, g) -> str | None:
+        """The '#if' condition a device symbol is declared under (None when
+        unconditional, or when the condition depends on the compilation pass:
+        __CUDA_ARCH__ / SYCL tests are not evaluated the same at a host launch)."""
+        try:
+            cond = g.file.pp_condition(g.decl[0])
+        except (IndexError, AttributeError):
+            return None
+        if not cond or re.search(r"__CUDA_ARCH__|SYCL|__CUDACC_RTC__", cond):
+            return None
+        return _nvcc_directive("#if " + cond)[4:]
+
     def _sym_ref(self, g, ctx: Ctx) -> str:
         """A symbol as named at a launch: qualified unless the launching function
         is in the same namespace ('ns::coef' from main, 'coef' inside ns)."""
@@ -2829,7 +2841,19 @@ class FileTranslator:
                     pn = imp.param_name(kname)
                     nm = f"{pn}_ptr"
                     if imp.targs is None:
-                        hoist.append(f"auto* {nm} = {self._sym_ref(imp.sym, ctx)}.ptr();")
+                        cond = self._sym_condition(imp.sym)
+                        if cond:
+                            # declared only under '#if C' (CUTLASS's synclog_buf under
+                            # CUTLASS_ENABLE_SYNCLOG): the kernel's uses sit under the same
+                            # condition, so without it there is no symbol and nothing to pass
+                            t = imp.sym.type_text + "".join(f"[{d}]" for d in imp.sym.dims)
+                            hoist.append(f"\n#if {cond}")
+                            hoist.append(f"auto* {nm} = {self._sym_ref(imp.sym, ctx)}.ptr();")
+                            hoist.append(f"\n#else")
+                            hoist.append(f"std::add_pointer_t<{t}> {nm} = nullptr;")
+                            hoist.append(f"\n#endif")
+                        else:
+                            hoist.append(f"auto* {nm} = {self._sym_ref(imp.sym, ctx)}.ptr();")
                     elif not self._vt_dependent(imp):
                         hoist.append(f"auto* {nm} = {imp.sym.name}<{', '.join(imp.targs)}>.ptr();")
                     else:

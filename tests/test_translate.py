@@ -2771,3 +2771,18 @@ def test_function_qualifier_macro_on_device_variable_is_not_part_of_its_type():
            "__global__ void k() { note(threadIdx.x); }\n")
     out = code_only(T(src).text)
     assert "__forceinline__ unsigned" not in out and "__forceinline__" not in out, out
+
+
+def test_conditionally_declared_device_symbol_is_passed_under_its_condition():
+    # CUTLASS synclog: the symbol exists only with ENABLE_LOG, as do the kernel's uses
+    src = ("#ifndef LOG_H\n#define LOG_H\n#if defined(ENABLE_LOG)\n__device__ unsigned *log_buf;\n#endif\n"
+           "__global__ void k(float *o) {\n#if defined(ENABLE_LOG)\n  if (log_buf) log_buf[0] = 1;\n#endif\n"
+           "  o[threadIdx.x] = 1.f;\n}\nvoid run(float *o) { k<<<1, 32>>>(o); }\n#endif\n")
+    out = T(src, name="log.cu").text
+    run = out[out.find("void run"):]
+    assert re.search(r"#if \(\(defined \( ENABLE_LOG \)\)\)\s*\n\s*auto\* log_buf_ptr = log_buf\.ptr\(\);", run), run
+    assert "std::add_pointer_t<unsigned*> log_buf_ptr = nullptr;" in run
+    assert "LOG_H" not in run                      # the include guard is not a condition
+    # unconditional symbols are unchanged
+    plain = T("__device__ int g;\n__global__ void k(int *o) { o[0] = g; }\nvoid run(int *o) { k<<<1, 1>>>(o); }\n").text
+    assert "auto* g_ptr = g.ptr();" in plain and "#if" not in plain[plain.find("void run"):]
