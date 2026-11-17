@@ -2430,6 +2430,20 @@ class FileTranslator:
             for j in reversed(range(len(packs))):
                 call = f"std::apply([&](auto... p{j}_) {{ {call} }}, pk{j}_);"
             ind2 = indent + "    "
+            lbs = _launch_bounds(kdef, tmap) if kdef is not None else None
+            wrap_open = wrap_close = ""
+            if lbs is not None:
+                # __launch_bounds__ -> .maxntid / .minnctapersm (cu2sycl::bounded)
+                k = self.__dict__.setdefault("_lb_count", [0])
+                tag = f"c2s_lb{k[0]}_"
+                k[0] += 1
+                # the bounds are evaluated in the device pass only (host: placeholders)
+                hoist.append(f"struct {tag} {{ "
+                             f"static constexpr int threads() {{ return CU2SYCL_DEVICE_VALUE(({lbs[0]}), 1024); }} "
+                             f"static constexpr int blocks() {{ return CU2SYCL_DEVICE_VALUE(({lbs[1]}), 1); }} }};")
+                wrap_open = f"cu2sycl::bounded<{tag}, {D}{', ' + str(sg) if sg else ''}>("
+                wrap_close = ")"
+                attr = attr.replace(f" [[sycl::reqd_sub_group_size({sg})]]", "")
             if cg:
                 inner = ind2 + "    "
                 if self.opts.eventless:
@@ -2442,23 +2456,23 @@ class FileTranslator:
                     lines.append(f"{ind2}cgh.parallel_for(")
                 lines.append(f"{inner}{nd},")
                 if linear:
-                    lines.append(f"{inner}[=](sycl::nd_item<{D}> it_){attr} {{")
+                    lines.append(f"{inner}{wrap_open}[=](sycl::nd_item<{D}> it_){attr} {{")
                     lines.append(f"{inner}    const cu2sycl::warp_item<{D}> {lam_item}(it_, wg_, groups_);")
                 else:
-                    lines.append(f"{inner}[=](sycl::nd_item<{D}> {lam_item}){attr} {{")
+                    lines.append(f"{inner}{wrap_open}[=](sycl::nd_item<{D}> {lam_item}){attr} {{")
                 lines.append(f"{inner}    {call}")
-                lines.append(f"{inner}}});")
+                lines.append(f"{inner}}}{wrap_close});")
                 lines.append(f"{indent}}})")
             else:
                 lines = [f"cu2sycl::launch({q}," if self.opts.eventless else f"{q}.parallel_for("]
                 lines.append(f"{ind2}{nd},")
                 if linear:
-                    lines.append(f"{ind2}[=](sycl::nd_item<{D}> it_){attr} {{")
+                    lines.append(f"{ind2}{wrap_open}[=](sycl::nd_item<{D}> it_){attr} {{")
                     lines.append(f"{ind2}    const cu2sycl::warp_item<{D}> {lam_item}(it_, wg_, groups_);")
                 else:
-                    lines.append(f"{ind2}[=](sycl::nd_item<{D}> {lam_item}){attr} {{")
+                    lines.append(f"{ind2}{wrap_open}[=](sycl::nd_item<{D}> {lam_item}){attr} {{")
                 lines.append(f"{ind2}    {call}")
-                lines.append(f"{ind2}}})")
+                lines.append(f"{ind2}}}{wrap_close})")
             body = ("\n" + indent).join([lines[0]]) + "\n" + "\n".join(lines[1:])
             if hoist:
                 hs = "".join(f"\n{ind2}{h}" for h in hoist)
@@ -2710,6 +2724,26 @@ def _arch_value_uses(full: str) -> tuple[str, bool]:
 
 
 ALWAYS_INLINE = "__attribute__((always_inline))"
+
+
+def _launch_bounds(fn, tmap: dict[str, str]) -> tuple[str, str] | None:
+    """The kernel's '__launch_bounds__(maxThreads[, minBlocks])' with its
+    template parameters replaced by the launch's arguments; None when it has
+    none, or uses a template parameter the launch does not name."""
+    f = fn.file
+    q = next((x for x in fn.quals if f.t(x) == "__launch_bounds__" and f.t(x + 1) == "("), None)
+    if q is None:
+        return None
+    parts = f.split_commas(q + 2, f.close_of(q + 1))
+    if not parts or not 1 <= len(parts) <= 3:
+        return None
+    tnames = {tp.name for tp in fn.tparams}
+    texts = []
+    for a, b in parts[:2]:
+        if any(f.is_ident(x) and f.t(x) in tnames and f.t(x) not in tmap for x in range(a, b)):
+            return None
+        texts.append(subst_words(f.text_of(a, b).strip(), tmap))
+    return texts[0], (texts[1] if len(texts) > 1 else "1")
 
 
 def _all_pointer_params_restrict(fn) -> bool:

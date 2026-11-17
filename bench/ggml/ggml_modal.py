@@ -844,12 +844,14 @@ def gpu_programs_run(src_tgz: bytes, names: list[str], flags: str = "") -> dict:
                            env={**os.environ, "SYCL_DUMP_IMAGES": "1"})
         sass = subprocess.run("for f in *.bin; do cuobjdump -sass $f; done", shell=True, cwd=img,
                               capture_output=True, text=True).stdout
+        dirs = subprocess.run("for f in *.bin; do cuobjdump -ptx $f; done | grep -oE '[.](maxntid|minnctapersm|maxnreg|reqntid)[^;]*' | sort -u | tr '\n' ' '",
+                              shell=True, cwd=img, capture_output=True, text=True).stdout.strip()
         regs = subprocess.run("for f in *.bin; do cuobjdump -res-usage $f; done | grep -o 'REG:[0-9]*' | sort -u | tr '\n' ' '",
                               shell=True, cwd=img, capture_output=True, text=True).stdout.strip()
         res[n] = {"build_rc": 0, "rc": r.returncode, "out": (r.stdout + r.stderr).decode(errors="replace")[-2000:],
                   "ldg": sass.count("LDG.E"), "ldg_constant": sass.count("CONSTANT"),
                   "mufu": sass.count("MUFU"), "ftz": sass.count(".FTZ"), "ffma": sass.count("FFMA"),
-                  "sass_lines": sass.count("/*0"), "regs": regs}
+                  "sass_lines": sass.count("/*0"), "regs": regs + " " + dirs}
     return res
 
 

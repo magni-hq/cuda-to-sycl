@@ -960,6 +960,54 @@ inline int get_last_error() {
   return e;
 }
 inline int peek_at_last_error() { return detail::last_error(); }
+// __launch_bounds__(maxThreads, minBlocks): ptxas fits registers to it, so a
+// kernel whose bounds are dropped can use far more registers than nvcc's
+// build (ggml's MMA flash attention: 255 vs 144-180) and run fewer blocks per
+// SM.  The kernel lambda is wrapped in bounded<Tag, D, SG>: Tag::threads()
+// becomes .maxntid (max_linear_work_group_size) and Tag::blocks()
+// .minnctapersm ([[intel::min_work_groups_per_cu]], NVPTX only).  Tag is a
+// local struct at the launch whose values are the bounds in the device pass
+// and placeholders on the host, so the kernel's type is the same in both.
+#if defined(SYCL_EXT_ONEAPI_KERNEL_PROPERTIES)
+#define CU2SYCL_LAUNCH_BOUNDS 1
+#endif
+#ifdef __SYCL_DEVICE_ONLY__
+#define CU2SYCL_DEVICE_VALUE(dev, host) (dev)
+#else
+#define CU2SYCL_DEVICE_VALUE(dev, host) (host)
+#endif
+#if defined(__SYCL_DEVICE_ONLY__) && defined(__NVPTX__)
+#define CU2SYCL_MIN_BLOCKS(n) [[intel::min_work_groups_per_cu(n)]]
+#else
+#define CU2SYCL_MIN_BLOCKS(n)
+#endif
+#ifdef CU2SYCL_LAUNCH_BOUNDS
+#define CU2SYCL_BOUNDS_PROPS                                                                 \
+  auto get(sycl::ext::oneapi::experimental::properties_tag) const {                          \
+    return sycl::ext::oneapi::experimental::properties{                                      \
+        sycl::ext::oneapi::experimental::max_linear_work_group_size<Tag::threads()>};        \
+  }
+#else
+#define CU2SYCL_BOUNDS_PROPS
+#endif
+template <class Tag, int D, int SG, class F>
+struct bounded_kernel {            // SG > 0: the launch required that sub-group size
+  F f;
+  CU2SYCL_MIN_BLOCKS(Tag::blocks()) [[sycl::reqd_sub_group_size(SG)]] void operator()(sycl::nd_item<D> it) const {
+    f(it);
+  }
+  CU2SYCL_BOUNDS_PROPS
+};
+template <class Tag, int D, class F>
+struct bounded_kernel<Tag, D, 0, F> {
+  F f;
+  CU2SYCL_MIN_BLOCKS(Tag::blocks()) void operator()(sycl::nd_item<D> it) const { f(it); }
+  CU2SYCL_BOUNDS_PROPS
+};
+#undef CU2SYCL_BOUNDS_PROPS
+template <class Tag, int D, int SG = 0, class F>
+inline bounded_kernel<Tag, D, SG, F> bounded(F f) { return {f}; }
+
 #if defined(SYCL_EXT_ONEAPI_ENQUEUE_FUNCTIONS)
 namespace syclex_ = sycl::ext::oneapi::experimental;
 template <int D, class K>

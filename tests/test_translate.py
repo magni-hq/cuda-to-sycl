@@ -454,6 +454,20 @@ def test_alias_defined_only_for_old_cuda_is_not_expanded():
     assert "const cublasComputeType_t ct = CUBLAS_COMPUTE_32F;" in k
 
 
+def test_launch_bounds_become_maxntid_and_minnctapersm():
+    # ggml mmq.cuh: '__launch_bounds__(get_nthreads(type, J), get_occupancy(type, J))'
+    t = T("template <int nt, int occ> __global__ void __launch_bounds__(nt, occ) k(float *y) { y[threadIdx.x] = 1; }\n"
+          "__global__ void __launch_bounds__(256) k2(float *y) { y[threadIdx.x] = 2; }\n"
+          "__global__ void k3(float *y) { y[threadIdx.x] = 3; }\n"
+          "void h(float *y) { k<128, 2><<<4, 128>>>(y); k2<<<4, 256>>>(y); k3<<<1, 32>>>(y); }\n")
+    assert ("struct c2s_lb0_ { static constexpr int threads() { return CU2SYCL_DEVICE_VALUE((128), 1024); } "
+            "static constexpr int blocks() { return CU2SYCL_DEVICE_VALUE((2), 1); } };") in t.text
+    assert "cu2sycl::bounded<c2s_lb0_, 1>([=](sycl::nd_item<1> item) {" in t.text
+    assert "CU2SYCL_DEVICE_VALUE((256), 1024)" in t.text and "CU2SYCL_DEVICE_VALUE((1), 1)" in t.text
+    assert t.text.count("cu2sycl::bounded<") == 2          # k3 has no bounds
+    assert "__launch_bounds__" not in t.text
+
+
 def test_strided_block_loop_is_unrolled_2x_in_source():
     # ggml mmvq: 'for (kbx = tid / k; kbx < blocks; kbx += blocks_per_iter)' over a
     # device call: nvcc unrolls it 2x; LLVM keeps it rolled even with a pragma
