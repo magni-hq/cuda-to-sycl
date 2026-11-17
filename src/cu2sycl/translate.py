@@ -2116,6 +2116,7 @@ DEV_ATTRS = {
     "CooperativeLaunch": "cooperativeLaunch", "Integrated": "integrated",
     "PciBusId": "pciBusID", "PciDeviceId": "pciDeviceID", "PciDomainId": "pciDomainID",
     "TotalConstantMemory": "totalConstMem", "MaxRegistersPerBlock": "regsPerBlock",
+    "ComputeMode": "computeMode",
     "MaxRegistersPerMultiprocessor": "regsPerMultiprocessor", "CanMapHostMemory": "canMapHostMemory",
     "AsyncEngineCount": "asyncEngineCount", "ComputeMode": "computeMode", "EccEnabled": "ECCEnabled",
     "MaxBlocksPerMultiprocessor": "maxBlocksPerMultiProcessor",

@@ -26,6 +26,8 @@ TYPE_MAP = {
         "HostMemoryAlreadyRegistered": 712, "HostMemoryNotRegistered": 713, "LaunchFailure": 719,
         "CooperativeLaunchTooLarge": 720, "NotSupported": 801, "StreamCaptureUnsupported": 900,
         "Unknown": 999}.items()},
+    "cudaComputeModeDefault": "0", "cudaComputeModeExclusive": "1",
+    "cudaComputeModeProhibited": "2", "cudaComputeModeExclusiveProcess": "3",
     "cudaStreamPerThread": "nullptr",   # the current device's default queue (in-order)
     "cudaStreamLegacy": "nullptr",
     "cudaFuncAttributes": "cu2sycl::func_attributes",

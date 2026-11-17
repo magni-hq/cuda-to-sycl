@@ -53,6 +53,25 @@
 #ifndef CUDART_VERSION
 #define CUDART_VERSION 12000
 #endif
+#ifndef CUDA_VERSION
+#define CUDA_VERSION CUDART_VERSION
+#endif
+// The CUDA headers this runtime replaces are "included": code guarded by their
+// include guards (cuda-samples' helper_cuda.h: '#ifdef __DRIVER_TYPES_H__')
+// stays visible, and a CUDA header kept by the program does not pull in
+// vector_types.h a second time (its float4 would clash with cu2sycl's).
+#ifndef __CUDA_RUNTIME_H__
+#define __CUDA_RUNTIME_H__
+#endif
+#ifndef __CUDA_RUNTIME_API_H__
+#define __CUDA_RUNTIME_API_H__
+#endif
+#ifndef __DRIVER_TYPES_H__
+#define __DRIVER_TYPES_H__
+#endif
+#ifndef __VECTOR_TYPES_H__
+#define __VECTOR_TYPES_H__
+#endif
 
 namespace cu2sycl {
 
@@ -274,6 +293,26 @@ inline bool pci_address(const sycl::device &d, unsigned *dom, unsigned *bus, uns
 }
 }  // namespace detail
 
+namespace detail {
+inline bool nvidia_cc(const sycl::device &d, int &major, int &minor) {
+#if defined(SYCL_EXT_ONEAPI_DEVICE_ARCHITECTURE)
+  namespace ae = sycl::ext::oneapi::experimental;
+  try {
+    const auto a = d.get_info<ae::info::device::architecture>();
+#define CU2SYCL_SM(MA, MI) \
+    if (a == ae::architecture::nvidia_gpu_sm_##MA##MI) { major = MA; minor = MI; return true; }
+    CU2SYCL_SM(5, 0) CU2SYCL_SM(5, 2) CU2SYCL_SM(5, 3) CU2SYCL_SM(6, 0) CU2SYCL_SM(6, 1)
+    CU2SYCL_SM(6, 2) CU2SYCL_SM(7, 0) CU2SYCL_SM(7, 2) CU2SYCL_SM(7, 5) CU2SYCL_SM(8, 0)
+    CU2SYCL_SM(8, 6) CU2SYCL_SM(8, 7) CU2SYCL_SM(8, 9) CU2SYCL_SM(9, 0)
+#undef CU2SYCL_SM
+  } catch (...) {
+  }
+#endif
+  (void)d, (void)major, (void)minor;
+  return false;
+}
+}  // namespace detail
+
 inline device_prop device_properties(int dev = -1) {
   auto &s = detail::state::get();
   const sycl::device &d = s.devices[dev < 0 ? detail::current_device() : dev];
@@ -300,15 +339,17 @@ inline device_prop device_properties(int dev = -1) {
   p.maxGridSize[1] = p.maxGridSize[2] = 65535;
   p.clockRate = (int)d.get_info<sycl::info::device::max_clock_frequency>() * 1000;
   p.multiProcessorCount = (int)d.get_info<sycl::info::device::max_compute_units>();
+  // the compute capability of the device itself, as CUDA reports it; devices
+  // without one report the level device code was translated for (--cuda-arch)
+  if (!detail::nvidia_cc(d, p.major, p.minor)) {
 #ifdef CU2SYCL_CUDA_ARCH_LEVEL
-  // report the arch level device code was translated for (cu2sycl --cuda-arch),
-  // so host dispatch on the compute capability matches the device #if branches
-  p.major = CU2SYCL_CUDA_ARCH_LEVEL / 100;
-  p.minor = CU2SYCL_CUDA_ARCH_LEVEL % 100 / 10;
+    p.major = CU2SYCL_CUDA_ARCH_LEVEL / 100;
+    p.minor = CU2SYCL_CUDA_ARCH_LEVEL % 100 / 10;
 #else
-  p.major = 8;
-  p.minor = 0;
+    p.major = 8;
+    p.minor = 0;
 #endif
+  }
   p.l2CacheSize = (int)d.get_info<sycl::info::device::global_mem_cache_size>();
   p.maxThreadsPerMultiProcessor = p.maxThreadsPerBlock;
   p.concurrentKernels = 1;
