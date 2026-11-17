@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from types import SimpleNamespace
 
-from .analysis import GROUP_FUNCS, WARP_FUNCS, Implicit, Options, Project, global_scope, qualifier, resolved
+from .analysis import CG_FUNCS, GROUP_FUNCS, WARP_FUNCS, Implicit, Options, Project, global_scope, qualifier, resolved
 from .diagnostics import Diagnostics
 from .lexer import K
 from .macros import DEFINE, defined_names, expand_project
@@ -550,7 +550,7 @@ class FileTranslator:
 
     def _imp_arg(self, caller: Function, imp: Implicit) -> str:
         if imp.kind == "item":
-            return self.item_name(caller.name)
+            return self._item_expr.get(id(caller), self.item_name(caller.name))
         if imp.kind == "smem":
             return imp.param_name(caller.qualname)
         if imp.kind == "dyn":
@@ -617,13 +617,23 @@ class FileTranslator:
         if self.opts.unroll:
             self._unroll_register_loops(fn)
         p = lb + 1
-        if fn.name in proj.op_item and self._uses_device_state(lb, rb):
-            # see Project.op_item: the operator obtains what it needs itself
-            if self._uses_device_state(lb, rb, index_only=True):
+        if fn.name in proj.op_item:
+            # see Project.op_item: the function obtains what it needs itself
+            # (the whole nd_item from the free query, whose dimensionality the
+            # analysis made that of every kernel reaching it, or its sub-group)
+            # A constexpr function cannot define a variable of non-literal type
+            # (before C++23): it spells the query at each use instead.
+            if self._needs_nd_item(fn):
                 D = proj.dims.get(fn.name, 3)
-                self.rw.insert_after(lb, f" const auto {ctx.item} = sycl::ext::oneapi::this_work_item::get_nd_item<{D}>();")
-            else:
-                self.rw.insert_after(lb, f" const cu2sycl::sg_item {ctx.item}{{}};")
+                if self._is_constexpr(fn):
+                    ctx.item = self._item_expr[id(fn)] = f"cu2sycl::this_nd_item<{D}>()"
+                else:
+                    self.rw.insert_after(lb, f" const sycl::nd_item<{D}> {ctx.item} = cu2sycl::this_nd_item<{D}>();")
+            elif self._uses_device_state(lb, rb):
+                if self._is_constexpr(fn):
+                    ctx.item = self._item_expr[id(fn)] = "cu2sycl::sg_item{}"
+                else:
+                    self.rw.insert_after(lb, f" const cu2sycl::sg_item {ctx.item}{{}};")
         init = fn.init_list()
         if init:                                     # constructor member-initializer list
             q = init[0]
@@ -639,6 +649,49 @@ class FileTranslator:
             if jumped:
                 continue
             p = self._device_token(ctx, p)
+
+    @property
+    def _item_expr(self) -> dict[int, str]:
+        """Functions (by id) whose item is the free-query expression itself."""
+        if not hasattr(self, "_item_exprs"):
+            self._item_exprs: dict[int, str] = {}
+        return self._item_exprs
+
+    def _is_constexpr(self, fn: Function) -> bool:
+        f = self.f
+        return any(f.t(x) in ("constexpr", "consteval") for x in range(fn.spec_start, fn.name_p))
+
+    def _needs_nd_item(self, fn: Function) -> bool:
+        """Does this definition of a function that queries its item itself
+        (Project.op_item) need the whole nd_item: thread indices, barriers,
+        cooperative groups, CUB collectives, work-group local memory, macros
+        using those, or a call to a function taking the item as a parameter?
+        (Only such bodies get the query: a constexpr function must not.)"""
+        proj, f = self.proj, self.f
+        if fn.name not in proj.self_nd:
+            return False
+        lb, rb = fn.body
+        if any(sd.owner is fn for sd in self.unit.shared):
+            return True
+
+        def takes_item(n: str | None) -> bool:
+            return n is not None and any(i.kind == "item" for i in proj.implicit_of(n))
+
+        params = set(fn.param_names())
+        macros = getattr(proj, "builtin_macros", set())
+        for x in range(lb + 1, rb):
+            s = f.t(x)
+            if not f.is_ident(x):
+                continue
+            if s in INDEX_BUILTINS or s in GROUP_FUNCS or s in CG_FUNCS or s in macros:
+                return True
+            if proj.is_cub_block(f, x):
+                return True
+            if s != fn.name and (takes_item(s) or takes_item(proj.type_alias.get(s))):
+                return True
+            if s in params and f.t(x + 1) == "(" and takes_item("operator()"):
+                return True
+        return False
 
     def _uses_device_state(self, a: int, b: int, index_only: bool = False) -> bool:
         """Does the token range use thread-index / group (/ warp) builtins?"""
@@ -712,7 +765,7 @@ class FileTranslator:
             if f.t(p) != "for" or f.t(p + 1) != "(":
                 continue
             gap = f.text[f.tok(p - 1).end:f.tok(p).start]
-            if "\n" not in gap or "#pragma" in gap:
+            if "\n" not in gap or "#pragma" in gap or f.t(p - 1) in self._pragma_macros():
                 continue                          # not first on its line, or annotated
             lp, rp = p + 1, f.close_of(p + 1)
             semis = [x for x in range(lp + 1, rp) if f.t(x) == ";" and not f.in_brackets(x, lp + 1, rp)]
@@ -770,6 +823,20 @@ class FileTranslator:
                 indent = gap[gap.rfind("\n") + 1:]
                 self.rw.insert_before(p, "#pragma unroll\n" + indent)
 
+    def _pragma_macros(self) -> set[str]:
+        """Project macros expanding to a pragma ('#define UNROLL #pragma unroll',
+        '_Pragma("unroll")'): a loop they annotate gets no second '#pragma unroll'
+        (clang rejects duplicate loop directives)."""
+        s = getattr(self.proj, "_pragma_macro_names", None)
+        if s is None:
+            s = set()
+            for u in self.proj.units:
+                for m in re.finditer(r"^[ \t]*#[ \t]*define[ \t]+([A-Za-z_]\w*)[ \t]+(?:#[ \t]*pragma|_Pragma)\b",
+                                     u.file.text, re.M):
+                    s.add(m.group(1))
+            self.proj._pragma_macro_names = s
+        return s
+
     def _shared_stmt(self, ctx: Ctx, a: int, b: int, sds: list[SharedDecl], lead: str = "") -> None:
         out = []
         for sd in sds:
@@ -809,6 +876,47 @@ class FileTranslator:
                 self.rw.drop_line_before = set()
             self.rw.drop_line_after.add(b - 1)
             self.rw.drop_line_before.add(a)
+
+    def _function_value_arg(self, ctx: Ctx, p: int) -> bool:
+        """A device function passed by qualified name as a call argument
+        ('explode(Op::fma, a, b)', 'apply(ns::helper, x)'): the callee calls it
+        through a function-pointer parameter, which SYCL device code rejects
+        even when inlining would resolve it.  The name becomes a forwarding
+        generic lambda (a distinct type per function, so the call is direct;
+        a captureless one still converts to a function pointer), which also
+        passes the function's implicit arguments."""
+        f, proj, fn = self.f, self.proj, ctx.fn
+        s = f.t(p)
+        if s not in proj.device_names or f.t(p + 1) not in (",", ")") or s in proj.ctor_names \
+                or any(d.is_kernel or not d.is_device_code for d in proj.funcs.get(s, [])):
+            return False
+        if any(s in t.pointees for t in getattr(proj, "fnptr_types", [])):
+            return False                       # a typed function pointer's target (see fnptr)
+        q = p
+        while f.t(q - 1) == "::" and f.is_ident(q - 2):
+            q -= 2
+        if f.t(q - 1) == "::" or q == p:
+            # '::f' / 'C<T>::f' are left alone, and so are unqualified names: a
+            # name like 'x' or 'shape' passed as an argument is far more often a
+            # same-named local (lambda parameters included) than a function
+            return False
+        if f.t(q - 1) not in ("(", ","):
+            return False
+        # the enclosing parenthesis must be a call's argument list
+        lo = fn.body[0] if fn.body else fn.lparen
+        open_p = q - 1
+        while open_p > lo and not (f.t(open_p) == "(" and f.close_of(open_p) > p):
+            open_p -= 1
+        before = f.t(open_p - 1)
+        if f.t(open_p) != "(" or not (f.is_ident(open_p - 1) or before == ">") or before in (
+                "if", "while", "for", "switch", "return", "sizeof", "decltype", "alignof", "noexcept",
+                "static_assert", "catch", "__attribute__"):
+            return False
+        imps = proj.implicit_of(s)
+        extra = "".join(", " + self._imp_arg(fn, i) for i in imps)
+        self.rw.insert_before(q, f"[{'&' if imps else ''}](auto&&... cu2sycl_fa) -> decltype(auto) {{ return ")
+        self.rw.insert_after(p, f"(static_cast<decltype(cu2sycl_fa)&&>(cu2sycl_fa)...{extra}); }}")
+        return True
 
     def _locals_or_empty(self) -> set[str]:
         return getattr(self, "_locals", None) or set()
@@ -919,6 +1027,8 @@ class FileTranslator:
                                     "inline PTX is kept verbatim (CU2SYCL_DEVICE_ASM): it is compiled only for "
                                     "NVIDIA GPUs (DPC++ CUDA backend); on other SYCL devices the statement traps")
                 return q + 1                         # operand expressions are translated as usual
+        if ctx.fn is not None and self._function_value_arg(ctx, p):
+            return p + 1
         ct = getattr(proj, "fnptr_calls", {}).get((f, p)) if ctx.fn is not None else None
         if ct is not None and proj.implicit_of(ct.node):     # call through a device function pointer
             extra = ", ".join(self._imp_arg(ctx.fn, i) for i in proj.implicit_of(ct.node))
@@ -939,7 +1049,8 @@ class FileTranslator:
             self.diags.warn(f, p, "COOP-GRID", f"cooperative_groups::{s} has no SYCL 2020 equivalent; "
                             "grid-wide sync() traps at run time")
             return p + 1
-        if f.t(p + 1) == "(" and s in proj.implicits and (
+        if (f.t(p + 1) == "(" or f.t(p + 1) == "<" and f.t(p - 1) == "::" and call_parts(f, p)) and \
+                s in proj.implicits and (
                 (f.t(p - 1) == "::" and qualifier(f, p) and
                  any(d.qualname.endswith(f"{qualifier(f, p)}::{s}") for d in proj.funcs.get(s, [])))
                 or (global_scope(f, p) and s in proj.device_names)
@@ -1652,6 +1763,11 @@ class FileTranslator:
             return gen, True
         if name == "cudaGetDeviceCount" and n >= 1:
             return (lambda r: f"{_deref(A(r, 0))} = cu2sycl::device_count()"), True
+        if name in ("cudaGetDriverEntryPoint", "cudaGetDriverEntryPointByVersion") and n >= 2:
+            # there is no CUDA driver: every symbol is reported missing
+            st = n - 1 if n >= (5 if name.endswith("ByVersion") else 4) else None
+            return (lambda r: f"cu2sycl::get_driver_entry_point({A(r, 0)}, {A(r, 1)}, "
+                              f"{A(r, st) if st is not None else 'nullptr'})"), False
         if name == "cudaGetDevice" and n >= 1:
             return (lambda r: f"{_deref(A(r, 0))} = cu2sycl::get_device()"), True
         if name == "cudaSetDevice" and n >= 1:
@@ -2081,6 +2197,9 @@ class FileTranslator:
                 j += 1
                 full += "\n" + lines[j]
             st = full.lstrip()
+            if re.match(r"#\s*(if|ifdef|ifndef|elif)\b", st) and "__NVCC__" in st:
+                full = _nvcc_directive(full)
+                st = full.lstrip()
             if st.startswith("#"):
                 m = re.match(r"#\s*include\s*([<\"])([^>\"]+)[>\"]", st)
                 if m:
@@ -2121,6 +2240,14 @@ class FileTranslator:
                                         f"__CUDA_ARCH__ comparisons resolve to {self.opts.cuda_arch} in device code "
                                         f"(--cuda-arch; undefined on the host)")
                     uses_arch |= arch_value
+                elif re.match(r"#\s*define\s+[A-Za-z_]\w*\s+#\s*pragma\b", st) and "\n" not in full:
+                    # '#define UNROLL #pragma unroll': nvcc's front end expands the
+                    # directive, clang rejects a '#' in an object-like macro body
+                    # ("expected expression"); _Pragma is the portable spelling
+                    mp = re.match(r"(\s*#\s*define\s+[A-Za-z_]\w*\s+)#\s*pragma\s+(.*?)\s*(//.*)?$", full)
+                    if mp:
+                        arg = mp.group(2).replace("\\", "\\\\").replace('"', '\\"')
+                        full = f'{mp.group(1)}_Pragma("{arg}"){"  " + mp.group(3) if mp.group(3) else ""}'
                 elif re.match(r"#\s*(if|ifdef|ifndef|elif)\b", st) and \
                         re.search(r"\b(CUDA_VERSION|CUDART_VERSION|__CUDACC_VER_MAJOR__|__CUDACC_VER_MINOR__)\b", st):
                     self.diags.warn(self.f, -1, "VERSION-GUARD",
@@ -2224,6 +2351,22 @@ def arch_prologue(level: int) -> list[str]:
 def _split_comment(line: str) -> tuple[str, str]:
     i = line.find("//")
     return (line, "") if i < 0 else (line[:i], line[i:])
+
+
+def _nvcc_directive(full: str) -> str:
+    """'#if defined(__NVCC__)' asks "is this the CUDA compiler?", mostly to
+    gate inline-PTX features (ldmatrix, cvta) and nvcc-only attributes.  The
+    translation is the code nvcc would compile, its inline PTX kept for the
+    NVIDIA backend, so the test holds (in both passes, as for nvcc); without
+    it such code falls into 'unsupported' branches that trap at run time."""
+    out = []
+    for ln in full.split("\n"):
+        code, com = _split_comment(ln)
+        code = re.sub(r"^(\s*#\s*)ifdef\s+__NVCC__\b", r"\1if 1 /* __NVCC__ */", code)
+        code = re.sub(r"^(\s*#\s*)ifndef\s+__NVCC__\b", r"\1if 0 /* !__NVCC__ */", code)
+        code = re.sub(r"\bdefined\s*\(\s*__NVCC__\s*\)|\bdefined\s+__NVCC__\b", "1 /* __NVCC__ */", code)
+        out.append(code + com)
+    return "\n".join(out)
 
 
 def _arch_directive(full: str) -> tuple[str, bool]:
@@ -2667,7 +2810,7 @@ def _macro_facts(proj: Project) -> None:
         lb, rb = fn.body
         for p in range(lb + 1, rb):
             if f.t(p) in mac_builtin:
-                ff.uses_item = True
+                ff.uses_item = ff.uses_nd = True     # (translated with the 3-D 'item')
                 ff.dims_used = 3
                 if f.t(p) in mac_warp:
                     ff.uses_sg = True

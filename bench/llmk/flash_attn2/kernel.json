@@ -51,9 +51,10 @@
   "-U__CUDA_NO_BFLOAT16_CONVERSIONS__"
  ],
  "sycl_flags": [
-  "-ffast-math"
+  "-ffast-math",
+  "-fno-finite-math-only"
  ],
- "_note": "nvcc flags as in flash-attention setup.py:357-367 (--use_fast_math); the SYCL build gets DPC++'s equivalent -ffast-math",
+ "_note": "nvcc flags as in flash-attention setup.py:357-367 (--use_fast_math); the SYCL build gets DPC++'s -ffast-math, minus the finite-math assumption nvcc's flag does not make (the softmax tests max == -INFINITY for fully masked causal rows)",
  "units": [
   "flash_attn/src/flash_fwd_hdim128_fp16_causal_sm80.cu",
   "flash_attn/src/flash_fwd_hdim128_fp16_sm80.cu",

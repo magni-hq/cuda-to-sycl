@@ -460,9 +460,53 @@ def test_device_function_without_builtins_unchanged():
     assert "k(o);" in t.text  # no nd_item needed at all
 
 
-def test_host_device_with_device_state_warns():
+def test_host_device_queries_item_itself():
+    # no implicit item parameter: host code calls it with its CUDA arguments
     t = T("__host__ __device__ int tid() { return threadIdx.x; }\n__global__ void k(int *o) { o[0] = tid(); }\n"
-          "void h(int *o) { k<<<1, 1>>>(o); }\n")
+          "void h(int *o) { k<<<1, 1>>>(o); int x = tid(); }\n")
+    assert "HD-IMPLICIT" not in t.codes
+    n = t.norm()
+    assert "int tid() { const sycl::nd_item<1> item = cu2sycl::this_nd_item<1>();" in t.text
+    assert "o[0] = tid();" in n and "int x = tid();" in n
+
+
+def test_host_device_item_via_callee_and_macro_qualifier():
+    t = T("#define HD __host__ __device__\n"
+          "__device__ int lane() { return threadIdx.x; }\n"
+          "HD int twice() { return 2 * lane(); }\n"
+          "__device__ int outer() { return twice() + 1; }\n"
+          "__global__ void k(int *o) { o[0] = outer(); }\nvoid h(int *o) { k<<<1, 1>>>(o); }\n")
+    n = t.norm()
+    assert "int lane(const sycl::nd_item<1>& item)" in n
+    assert "HD int twice() { const sycl::nd_item<1> item = cu2sycl::this_nd_item<1>(); return 2 * lane(item); }" in n
+    # the HD function does not spread the item to its callers
+    assert "int outer() { return twice() + 1; }" in n
+
+
+def test_host_device_item_free_unifies_kernel_dims():
+    # get_nd_item<D> must match the kernel: both kernels reaching 'tid' get D = 3
+    t = T("__host__ __device__ int tid() { return threadIdx.x + threadIdx.y; }\n"
+          "__global__ void k1(int *o) { o[0] = tid(); }\n"
+          "__global__ void k3(int *o) { o[blockIdx.z] = tid(); }\n"
+          "__global__ void other(int *o) { o[threadIdx.x] = 0; }\n"
+          "void h(int *o) { k1<<<1, 4>>>(o); k3<<<dim3(1, 1, 2), dim3(2, 2)>>>(o); other<<<1, 4>>>(o); }\n")
+    assert "cu2sycl::this_nd_item<3>()" in t.text
+    assert "sycl::nd_range<3>(sycl::range<3>(1, 1, 1) * sycl::range<3>(1, 1, 4)" in t.text   # k1
+    assert "void other(int *o, const sycl::nd_item<1>& item)" in t.text
+
+
+def test_host_device_without_device_state_untouched():
+    # same name, one overload uses the item: the other gets no query (it may be constexpr)
+    t = T("__host__ __device__ constexpr int pick(int a, int b) { return a > b ? a : b; }\n"
+          "__host__ __device__ float pick(float a) { return a + blockIdx.x; }\n"
+          "__global__ void k(float *o) { o[0] = pick(1.f) + pick(1, 2); }\nvoid h(float *o) { k<<<1, 1>>>(o); }\n")
+    assert "constexpr int pick(int a, int b) { return a > b ? a : b; }" in t.text
+    assert "float pick(float a) { const sycl::nd_item<1> item = cu2sycl::this_nd_item<1>();" in t.text
+
+
+def test_host_device_with_shared_memory_param_still_warns():
+    t = T("__device__ int table[4];\n__host__ __device__ int get(int i) { return table[i]; }\n"
+          "__global__ void k(int *o) { o[0] = get(threadIdx.x); }\nvoid h(int *o) { k<<<1, 1>>>(o); }\n")
     assert "HD-IMPLICIT" in t.codes
 
 
@@ -2212,7 +2256,98 @@ def test_qualifier_macros_mark_device_functions():
           "int main() { int *o; k<<<1, 64>>>(o); return 0; }\n")
     n = t.norm()
     assert "MY_DEV int lane(const sycl::nd_item<1>& item)" in n
-    assert "MY_HD bool first(const sycl::nd_item<1>& item)" in n
-    assert "lane(item) + (first(item) ? 100 : 0)" in n
+    assert "MY_HD bool first() { const sycl::nd_item<1> item = cu2sycl::this_nd_item<1>();" in n
+    assert "lane(item) + (first() ? 100 : 0)" in n
     assert "#define MY_DEV __attribute__((always_inline)) inline" in n
     assert "threadIdx" not in code_only(t.text).split("#else")[-1]
+
+
+def test_define_pragma_becomes_Pragma_operator():
+    # nvcc expands '#pragma' in an object-like macro body; clang needs _Pragma
+    t = T("#if defined(__CUDA_ARCH__)\n#define MY_UNROLL #pragma unroll\n#define MY_NO_UNROLL #pragma unroll 1  // x\n"
+          "#else\n#define MY_UNROLL\n#endif\n"
+          "__global__ void k(int *o) { MY_UNROLL for (int i = 0; i < 4; ++i) o[i] = i; }\n"
+          "void h(int *o) { k<<<1, 1>>>(o); }\n")
+    assert '#define MY_UNROLL _Pragma("unroll")' in t.text
+    assert '#define MY_NO_UNROLL _Pragma("unroll 1")  // x' in t.text
+
+
+def test_host_device_constexpr_spells_query_at_each_use():
+    t = T("__device__ int lane() { return threadIdx.x; }\n"
+          "template <int N> __host__ __device__ constexpr int f(int a) { return a + lane() + threadIdx.x; }\n"
+          "__global__ void k(int *o) { o[0] = f<1>(2); }\nvoid h(int *o) { k<<<1, 1>>>(o); }\n")
+    n = t.norm()
+    assert "constexpr int f(int a) { return a + lane(cu2sycl::this_nd_item<1>()) + " \
+           "unsigned(cu2sycl::this_nd_item<1>().get_local_id(0)); }" in n
+
+
+def test_pragma_macro_loop_gets_no_second_unroll():
+    t = T("#define MY_UNROLL _Pragma(\"unroll\")\n"
+          "__global__ void k(float *o) {\n  float r[4];\n  MY_UNROLL\n  for (int i = 0; i < 4; ++i) r[i] = o[i];\n"
+          "  o[0] = r[0] + r[3];\n}\nvoid h(float *o) { k<<<1, 1>>>(o); }\n")
+    assert "#pragma unroll" not in t.text
+
+
+def test_mulhi_args_take_cuda_parameter_types():
+    t = T("__global__ void k(int *o, int a, unsigned b) { o[0] = __umulhi(a, b); o[1] = __mulhi(a, b); }\n"
+          "void h(int *o) { k<<<1, 1>>>(o, 1, 2u); }\n")
+    assert "sycl::mul_hi((unsigned)(a), (unsigned)(b))" in t.text
+    assert "sycl::mul_hi((int)(a), (int)(b))" in t.text
+
+
+def test_driver_entry_point_and_tensor_map_stubs():
+    t = T("#include <cuda.h>\nint main() {\n  cudaDriverEntryPointQueryResult st; void *p = nullptr;\n"
+          "  int e = cudaGetDriverEntryPoint(\"cuTensorMapEncodeTiled\", &p, cudaEnableDefault, &st);\n"
+          "  CUtensorMap m; CUtensorMapSwizzle s = CU_TENSOR_MAP_SWIZZLE_128B;\n"
+          "  return e != 0 || st == cudaDriverEntryPointSuccess || s != 3;\n}\n")
+    n = t.norm()
+    assert "int e = cu2sycl::get_driver_entry_point(\"cuTensorMapEncodeTiled\", &p, &st);" in n
+    assert "cu2sycl::tensor_map m; int s = 3;" in n
+    assert "UNSUPPORTED-API" not in t.codes
+
+
+def test_qualified_template_call_passes_item():
+    # 'NS::f<T>(...)' (namespace spelled through a macro, as libraries do)
+    t = T("#define MY_NS mylib\nnamespace MY_NS {\n"
+          "template <typename T, bool B> __device__ void body(T *o) { o[blockIdx.x] = B ? threadIdx.x : 0; }\n}\n"
+          "template <typename T> __global__ void k(T *o) { MY_NS::body<T, true>(o); }\n"
+          "void h(int *o) { k<int><<<2, 4>>>(o); }\n")
+    n = t.norm()
+    assert "void k(T *o, const sycl::nd_item<1>& item) { MY_NS::body<T, true>(o, item); }" in n
+
+
+def test_host_device_item_in_linearised_kernel_queries_1d_item():
+    # warp ops + a block not provably 1-D: the kernel is launched 1-D, so the
+    # HD function queries nd_item<1> (diagnosed: it cannot see the N-D shape)
+    t = T("__host__ __device__ int tid() { return threadIdx.x; }\n"
+          "__global__ void k(int *o, dim3 b) { o[threadIdx.x] = __shfl_sync(0xffffffffu, tid(), 0) + threadIdx.y; }\n"
+          "void h(int *o, dim3 b) { k<<<dim3(2, 2), b>>>(o, b); }\n")
+    assert "HD-ITEM-LINEAR" in t.codes
+    assert "cu2sycl::this_nd_item<1>()" in t.text
+    assert "cu2sycl::warp_item<2>" in t.text
+
+
+def test_device_function_passed_by_name_becomes_forwarding_lambda():
+    t = T("struct Op { __host__ __device__ static void fma(float &d, float a) { d += a; } };\n"
+          "namespace ns { __device__ int lane() { return threadIdx.x; } }\n"
+          "__device__ float x() { return 1.f; }\n"
+          "template <class Fn, class... A> __device__ auto apply(Fn fn, A&&... a) { return fn(a...); }\n"
+          "__global__ void k(float *o) { float d = 0, x = 2; apply(Op::fma, d, 1.f);\n"
+          "  o[0] = d + apply(ns::lane) + apply(Op::fma, d, x); }\n"
+          "void h(float *o) { k<<<1, 1>>>(o); }\n")
+    n = t.norm()
+    assert "apply([](auto&&... cu2sycl_fa) -> decltype(auto) { return Op::fma(static_cast<decltype(cu2sycl_fa)&&>" \
+           "(cu2sycl_fa)...); }, d, 1.f)" in n
+    assert "apply([&](auto&&... cu2sycl_fa) -> decltype(auto) { return ns::lane(static_cast<decltype(cu2sycl_fa)&&>" \
+           "(cu2sycl_fa)..., item); })" in n
+    assert "(cu2sycl_fa)...); }, d, x)" in n        # unqualified names (often locals) stay
+
+
+def test_nvcc_identity_guards_hold():
+    t = T("#if defined(__NVCC__) || defined(__CUDACC_RTC__)\n#define HAS_LDSM 1\n#endif\n"
+          "#ifdef __NVCC__\n#define A 1\n#endif\n#ifndef __NVCC__\n#define B 1\n#endif\n"
+          "#if defined __NVCC__ && X  // c\n#endif\n__global__ void k() {}\nvoid h() { k<<<1, 1>>>(); }\n")
+    assert "#if 1 /* __NVCC__ */ || defined(__CUDACC_RTC__)" in t.text
+    assert "#if 1 /* __NVCC__ */\n#define A 1" in t.text
+    assert "#if 0 /* !__NVCC__ */\n#define B 1" in t.text
+    assert "#if 1 /* __NVCC__ */ && X  // c" in t.text

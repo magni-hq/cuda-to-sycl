@@ -96,4 +96,21 @@ namespace cu2sycl {
 struct sg_item {
   sycl::sub_group get_sub_group() const { return sycl::ext::oneapi::this_work_item::get_sub_group(); }
 };
+
+/// The calling work-item's nd_item<D> from the free-function query, for
+/// functions that cannot take the kernel's item as a parameter (__host__
+/// __device__ functions, operators).  D must be the kernel's dimensionality
+/// (cu2sycl gives every kernel reaching such a function the same one).  In
+/// the host pass the function is only compiled, never asked for an item
+/// (device-only uses sit in __CUDA_ARCH__ branches), so it returns a dummy
+/// instead of throwing as the host get_nd_item does.
+template <int D>
+inline sycl::nd_item<D> this_nd_item() {
+#ifdef __SYCL_DEVICE_ONLY__
+  return sycl::ext::oneapi::this_work_item::get_nd_item<D>();
+#else
+  alignas(sycl::nd_item<D>) static const unsigned char dummy[sizeof(sycl::nd_item<D>)] = {};
+  return *reinterpret_cast<const sycl::nd_item<D> *>(dummy);
+#endif
+}
 }  // namespace cu2sycl
