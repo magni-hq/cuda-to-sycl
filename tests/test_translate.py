@@ -90,6 +90,53 @@ def test_launch_bounds_removed():
     assert re.search(r"void k\(int \*a\)", t.text)
 
 
+def test_launch_bounds_carried_to_launch():
+    # the bounds become a constexpr helper in the kernel's scope (with its
+    # template header) and the launch wraps the SYCL kernel in cu2sycl::bounded
+    t = T("namespace nn {\n"
+          "template <typename P> __global__ __launch_bounds__(P::kT, P::kB) void k(float *a) { a[0] = 0; }\n"
+          "}\n"
+          "__global__ void __launch_bounds__(64 * 4) g(float *a) { a[threadIdx.x] = 0; }\n"
+          "struct P8 { static constexpr int kT = 128, kB = 3; };\n"
+          "void h(float *a) {\n"
+          "  nn::k<P8><<<2, 128>>>(a);\n"
+          "  g<<<dim3(1, 2), dim3(32, 8)>>>(a);\n"
+          "}\n")
+    assert re.search(r"template <typename P>\s*constexpr cu2sycl::launch_bounds_t k_lb_\(\) "
+                     r"\{ return \{\(std::size_t\)\(P::kT\), \(int\)\(P::kB\)\}; \}\s*\}", t.text)
+    assert "constexpr cu2sycl::launch_bounds_t g_lb_() { return {(std::size_t)(64 * 4), (int)(0)}; }" in t.text
+    assert "cu2sycl::bounded<1, nn::k_lb_<P8>().nt, nn::k_lb_<P8>().mb, 0>([=](sycl::nd_item<1> item) {" in t.text
+    assert re.search(r"cu2sycl::bounded<2, g_lb_\(\)\.nt, g_lb_\(\)\.mb, 0>\(\[=\]\(sycl::nd_item<2> item\) \{"
+                     r"\s*\[\[clang::always_inline\]\] g\(a, item\);\s*\}\)\);", t.text)
+
+
+def test_launch_bounds_skipped_when_not_expressible():
+    # deduced template arguments, a launch before the bounded definition,
+    # and overloaded kernels launch without the bounds
+    t = T("template <typename T> __global__ void __launch_bounds__(256) d(T *a) { a[0] = 0; }\n"
+          "__global__ void late(int *a);\n"
+          "__global__ void ov(int *a) { a[0] = 0; }\n"
+          "__global__ void __launch_bounds__(32) ov(float *a) { a[0] = 0; }\n"
+          "void h(int *a, float *b) {\n"
+          "  d<<<1, 32>>>(a);\n"
+          "  late<<<1, 32>>>(a);\n"
+          "  ov<<<1, 32>>>(b);\n"
+          "}\n"
+          "__global__ void __launch_bounds__(32) late(int *a) { a[0] = 1; }\n")
+    assert "cu2sycl::bounded" not in t.text
+    assert "d_lb_" in t.text and "late_lb_" in t.text and "ov_lb_" not in t.text
+
+
+def test_launch_bounds_with_subgroup_kernel():
+    # a kernel needing the 32-wide sub-group passes the size to the functor
+    t = T("__global__ void __launch_bounds__(128, 4) w(int *a) {\n"
+          "  a[threadIdx.x] = __shfl_xor_sync(0xffffffff, a[threadIdx.x], 1);\n}\n"
+          "void h(int *a) { w<<<1, 128>>>(a); }\n")
+    m = re.search(r"cu2sycl::bounded<1, w_lb_\(\)\.nt, w_lb_\(\)\.mb, (\d+)>\(\[=\]\(sycl::nd_item<1> item\) \{", t.text)
+    assert m and int(m.group(1)) == 32
+    assert "reqd_sub_group_size" not in t.text
+
+
 def test_forceinline_and_inline():
     t = T("__forceinline__ __device__ float sq(float x) { return x * x; }\n"
           "static __device__ __inline__ float cu(float x) { return x; }\n"

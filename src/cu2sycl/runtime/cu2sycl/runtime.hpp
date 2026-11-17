@@ -826,6 +826,53 @@ inline void submit(sycl::queue &q, F &&cgf) { q.submit(std::forward<F>(cgf)); }
 inline void memcpy(sycl::queue &q, void *dst, const void *src, std::size_t n) { q.memcpy(dst, src, n); }
 inline void memset(sycl::queue &q, void *p, int v, std::size_t n) { q.memset(p, v, n); }
 #endif
+// __launch_bounds__(NT, MB): the SYCL kernel is a functor carrying the
+// max_linear_work_group_size<NT> property (PTX .maxntid NT) and, when MB > 0,
+// [[intel::min_work_groups_per_cu(MB)]] (PTX .minnctapersm MB), so ptxas
+// budgets registers for NT threads x MB blocks per SM as it does for nvcc.
+// SG > 0 carries a required sub-group size (the lambda's attribute would be
+// lost inside the functor).  Without the extensions the lambda runs as is.
+struct launch_bounds_t {   // a kernel's __launch_bounds__(nt, mb), from <kernel>_lb_()
+  std::size_t nt;
+  int mb;
+};
+#if defined(SYCL_EXT_ONEAPI_KERNEL_PROPERTIES) && defined(__has_cpp_attribute)
+#if __has_cpp_attribute(intel::min_work_groups_per_cu)
+#define CU2SYCL_HAS_LAUNCH_BOUNDS 1
+#endif
+#endif
+#ifdef CU2SYCL_HAS_LAUNCH_BOUNDS
+namespace detail {
+template <std::size_t NT, int SG>
+inline auto bounds_props() {
+  namespace x = sycl::ext::oneapi::experimental;
+  if constexpr (SG > 0)
+    return x::properties{x::max_linear_work_group_size<NT>, x::sub_group_size<SG>};
+  else
+    return x::properties{x::max_linear_work_group_size<NT>};
+}
+}  // namespace detail
+template <int D, std::size_t NT, int MB, int SG, class F>
+struct bounded_kernel {
+  F f;
+  [[intel::min_work_groups_per_cu(MB)]] void operator()(sycl::nd_item<D> it) const {
+    [[clang::always_inline]] f(it);
+  }
+  auto get(sycl::ext::oneapi::experimental::properties_tag) const { return detail::bounds_props<NT, SG>(); }
+};
+template <int D, std::size_t NT, int SG, class F>
+struct bounded_kernel<D, NT, 0, SG, F> {
+  F f;
+  void operator()(sycl::nd_item<D> it) const { [[clang::always_inline]] f(it); }
+  auto get(sycl::ext::oneapi::experimental::properties_tag) const { return detail::bounds_props<NT, SG>(); }
+};
+template <int D, std::size_t NT, int MB = 0, int SG = 0, class F>
+inline bounded_kernel<D, NT, (MB > 0 ? MB : 0), SG, F> bounded(F f) { return {f}; }
+#else
+template <int D, std::size_t NT, int MB = 0, int SG = 0, class F>
+inline F bounded(F f) { return f; }
+#endif
+
 // A queue captured by copy in a non-mutable lambda (`auto run = [=] { kernel<<<g, b, 0, s>>>(); }`)
 // is const there; sycl::queue is a shared handle, so submit through a copy.
 template <int D, class K>
