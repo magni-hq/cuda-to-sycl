@@ -22,6 +22,7 @@
 #pragma once
 
 #include <sycl/sycl.hpp>
+#include "ptx.hpp"
 #if __has_include(<sycl/ext/oneapi/experimental/cuda/builtins.hpp>)
 #include <sycl/ext/oneapi/experimental/cuda/builtins.hpp>
 #endif
@@ -1713,5 +1714,3 @@ struct cudaLaunchConfig_t {
 
 // CUDA bit intrinsics as functions (also for host-device library code)
 #include "cu2sycl/intrinsics.hpp"
-// inline PTX passthrough, address-space conversions, cuda_pipeline primitives
-#include "cu2sycl/ptx.hpp"

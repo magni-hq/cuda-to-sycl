@@ -1,63 +1,119 @@
-// cu2sycl inline-PTX support: CUDA device code that uses `asm volatile(...)`
-// (tensor-core mma.sync, ldmatrix, cp.async, shfl, prmt, lop3, ...) keeps its
-// asm statements verbatim; the translator wraps each one in CU2SYCL_DEVICE_ASM
-// so it is compiled only in the NVPTX device pass of DPC++'s CUDA backend,
-// which accepts the same PTX and the same operand constraints as nvcc
-// ("h", "r", "l", "f", "d", "n", "memory").  On the host pass and on other SYCL
-// targets the statement becomes a trap: such a kernel can only run on an
-// NVIDIA GPU, as in CUDA.
+// cu2sycl/ptx.hpp — inline-PTX fast paths for the DPC++ CUDA (NVPTX) backend.
 //
-// Also: the address-space conversion intrinsics (__cvta_generic_to_shared, ...)
-// that such code feeds into its asm operands, and the <cuda_pipeline.h>
-// primitives (__pipeline_memcpy_async, ...).
+// Translated CUDA keeps its own `asm(...)` statements unchanged: DPC++ compiles
+// inline PTX in device code for NVPTX, and the host pass never emits it.  This
+// header holds the runtime's own PTX: CUDA intrinsics whose portable SYCL form
+// is slower than the instruction they stand for.  Every function here has a
+// portable fallback in runtime.hpp; callers test the CU2SYCL_PTX_* macros.
+//
+// Shared with other PTX/tensor-core lowering work: keep each helper small, one
+// instruction family per section, and guarded by its minimum sm.
 #pragma once
-#include <sycl/sycl.hpp>
+
 #include <cstddef>
-#include <cstdint>
 
 #if defined(__SYCL_DEVICE_ONLY__) && defined(__NVPTX__)
 #define CU2SYCL_PTX 1
+#else
+#define CU2SYCL_PTX 0
+#endif
+
+// dp4a / dp2a: sm_61+
+#if CU2SYCL_PTX && defined(__SYCL_CUDA_ARCH__) && __SYCL_CUDA_ARCH__ >= 610
+#define CU2SYCL_PTX_DP4A 1
+#else
+#define CU2SYCL_PTX_DP4A 0
+#endif
+
+namespace cu2sycl {
+namespace ptx {
+
+#if CU2SYCL_PTX_DP4A
+#define CU2SYCL_PTX_DOT(NAME, T, INSN)                                              \
+  inline T NAME(T a, T b, T c) {                                                    \
+    T r;                                                                            \
+    asm(INSN " %0, %1, %2, %3;" : "=r"(r) : "r"(a), "r"(b), "r"(c));                \
+    return r;                                                                       \
+  }
+CU2SYCL_PTX_DOT(dp4a, int, "dp4a.s32.s32")
+CU2SYCL_PTX_DOT(dp4a, unsigned int, "dp4a.u32.u32")
+CU2SYCL_PTX_DOT(dp2a_lo, int, "dp2a.lo.s32.s32")
+CU2SYCL_PTX_DOT(dp2a_lo, unsigned int, "dp2a.lo.u32.u32")
+CU2SYCL_PTX_DOT(dp2a_hi, int, "dp2a.hi.s32.s32")
+CU2SYCL_PTX_DOT(dp2a_hi, unsigned int, "dp2a.hi.u32.u32")
+#undef CU2SYCL_PTX_DOT
+#endif
+
+}  // namespace ptx
+
+// __cvta_generic_to_shared: the shared-window address of a generic pointer to
+// shared memory, for inline PTX that takes .shared operands (cp.async,
+// ldmatrix.shared, ...).  Off NVPTX it is only the pointer value.
+inline size_t cvta_generic_to_shared(const void *p) {
+#if CU2SYCL_PTX
+  unsigned long long a;
+  asm("cvta.to.shared.u64 %0, %1;" : "=l"(a) : "l"(p));
+  return static_cast<size_t>(a);
+#else
+  return reinterpret_cast<size_t>(p);
+#endif
+}
+
+}  // namespace cu2sycl
+
+// ===========================================================================
+// Inline PTX in translated device code (llm-kernels: inline_asm.py)
+// ===========================================================================
+// The translator wraps each asm statement of device code in
+// CU2SYCL_DEVICE_ASM(...): kept verbatim in the NVPTX device pass (same PTX,
+// same operand constraints "h", "r", "l", "f", "d", "n", "memory" as nvcc).
+// Device functions are also compiled on the host pass, where PTX does not
+// assemble and NVPTX constraints are rejected; there the statement is dropped
+// (never executed).  On other SYCL device targets it traps: such a kernel can
+// only run on an NVIDIA GPU, as in CUDA.
+#if CU2SYCL_PTX
 #define CU2SYCL_DEVICE_ASM(...) __VA_ARGS__
 #elif defined(__SYCL_DEVICE_ONLY__)
 #define CU2SYCL_DEVICE_ASM(...) __builtin_trap()
 #else
-// host pass: device functions are compiled for the host too, but never run there
 #define CU2SYCL_DEVICE_ASM(...) ((void)0)
 #endif
 
-// --- address-space conversions -------------------------------------------
+// --- address-space conversions (callable from any code, e.g. host-device
+// library helpers the translator does not see as device code) ---------------
 // CUDA returns the address in the target window (a 32-bit shared-window
-// offset for shared memory) as size_t; PTX operands take it as "r"/"l".
+// offset for shared memory) as size_t; PTX operands take it as "r"/"l".  The
+// address-space casts let LLVM see the shared/global pointer.
 inline size_t __cvta_generic_to_shared(const void *p) {
-#ifdef CU2SYCL_PTX
+#if CU2SYCL_PTX
   return (size_t)(__attribute__((opencl_local)) const void *)p;
 #else
   return reinterpret_cast<size_t>(p);
 #endif
 }
 inline size_t __cvta_generic_to_global(const void *p) {
-#ifdef CU2SYCL_PTX
+#if CU2SYCL_PTX
   return (size_t)(__attribute__((opencl_global)) const void *)p;
 #else
   return reinterpret_cast<size_t>(p);
 #endif
 }
 inline void *__cvta_shared_to_generic(size_t a) {
-#ifdef CU2SYCL_PTX
+#if CU2SYCL_PTX
   return (void *)(__attribute__((opencl_local)) void *)a;
 #else
   return reinterpret_cast<void *>(a);
 #endif
 }
 inline void *__cvta_global_to_generic(size_t a) {
-#ifdef CU2SYCL_PTX
+#if CU2SYCL_PTX
   return (void *)(__attribute__((opencl_global)) void *)a;
 #else
   return reinterpret_cast<void *>(a);
 #endif
 }
 inline unsigned int __isShared(const void *p) {
-#ifdef CU2SYCL_PTX
+#if CU2SYCL_PTX
   return __nvvm_isspacep_shared(p);
 #else
   (void)p;
@@ -65,7 +121,7 @@ inline unsigned int __isShared(const void *p) {
 #endif
 }
 inline unsigned int __isGlobal(const void *p) {
-#ifdef CU2SYCL_PTX
+#if CU2SYCL_PTX
   return __nvvm_isspacep_global(p);
 #else
   (void)p;
@@ -73,11 +129,11 @@ inline unsigned int __isGlobal(const void *p) {
 #endif
 }
 
-// --- <cuda_pipeline.h> primitives (cp.async) -------------------------------
+// --- <cuda_pipeline.h> primitives (cp.async, sm_80+) -------------------------
 // size must be 4, 8 or 16 bytes; zfill bytes of the destination are zeroed.
 inline void __pipeline_memcpy_async(void *dst_shared, const void *src_global, size_t size,
                                     size_t src_zfill = 0) {
-#ifdef CU2SYCL_PTX
+#if CU2SYCL_PTX
   unsigned s = static_cast<unsigned>(__cvta_generic_to_shared(dst_shared));
   unsigned n = static_cast<unsigned>(size - src_zfill);
   if (size == 16)
@@ -93,20 +149,20 @@ inline void __pipeline_memcpy_async(void *dst_shared, const void *src_global, si
 #endif
 }
 inline void __pipeline_commit() {
-#ifdef CU2SYCL_PTX
+#if CU2SYCL_PTX
   asm volatile("cp.async.commit_group;\n" ::: "memory");
 #endif
 }
 // cp.async.wait_group takes an immediate; with a constant count (the usual
 // case) the switch folds to the one instruction after inlining.
-#ifdef CU2SYCL_PTX
+#if CU2SYCL_PTX
 #define CU2SYCL_WAIT_GROUP_CASE(k)                                  \
   case k:                                                           \
     asm volatile("cp.async.wait_group " #k ";\n" ::: "memory");     \
     return;
 #endif
 inline void __pipeline_wait_prior(size_t n) {
-#ifdef CU2SYCL_PTX
+#if CU2SYCL_PTX
   switch (n) {
     CU2SYCL_WAIT_GROUP_CASE(0) CU2SYCL_WAIT_GROUP_CASE(1) CU2SYCL_WAIT_GROUP_CASE(2)
     CU2SYCL_WAIT_GROUP_CASE(3) CU2SYCL_WAIT_GROUP_CASE(4) CU2SYCL_WAIT_GROUP_CASE(5)
@@ -118,6 +174,6 @@ inline void __pipeline_wait_prior(size_t n) {
   (void)n;
 #endif
 }
-#ifdef CU2SYCL_PTX
+#if CU2SYCL_PTX
 #undef CU2SYCL_WAIT_GROUP_CASE
 #endif
