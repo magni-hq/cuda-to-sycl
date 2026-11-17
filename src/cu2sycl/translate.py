@@ -1349,6 +1349,13 @@ class FileTranslator:
                                            or not (f.is_ident(p - 3) or f.t(p - 3) in (
                                                ";", "{", "}", ",", "(", ")", ">", "::", "*", "&"))):
                     continue  # dereference / address-of / multiplication expression
+                q = p - 1
+                while q > lb and f.t(q) not in (";", "{", "}"):
+                    if f.t(q) == "static":
+                        break
+                    q -= 1
+                if f.t(q) == "static":
+                    continue  # static storage: a kernel lambda cannot capture it, launches copy it
                 names.add(f.t(p))
         return names
 

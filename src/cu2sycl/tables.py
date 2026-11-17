@@ -285,6 +285,18 @@ DEVICE_FUNCS = {
     "ullmax": "sycl::max(static_cast<unsigned long long>({0}), static_cast<unsigned long long>({1}))",
     "clock64": "cu2sycl::clock64()",
     "clock": "static_cast<clock_t>(cu2sycl::clock32())",
+    # C library rounding conversions and nan(): DPC++'s device front end or ptxas
+    # rejects the library forms
+    "lrintf": "static_cast<long>(sycl::rint(static_cast<float>({0})))",
+    "llrintf": "static_cast<long long>(sycl::rint(static_cast<float>({0})))",
+    "lroundf": "static_cast<long>(sycl::round(static_cast<float>({0})))",
+    "llroundf": "static_cast<long long>(sycl::round(static_cast<float>({0})))",
+    "lrint": "static_cast<long>(sycl::rint(static_cast<double>({0})))",
+    "llrint": "static_cast<long long>(sycl::rint(static_cast<double>({0})))",
+    "lround": "static_cast<long>(sycl::round(static_cast<double>({0})))",
+    "llround": "static_cast<long long>(sycl::round(static_cast<double>({0})))",
+    "nanf": "((void)({0}), std::numeric_limits<float>::quiet_NaN())",
+    "nan": "((void)({0}), std::numeric_limits<double>::quiet_NaN())",
 }
 
 FENCES = {

@@ -193,3 +193,11 @@ def test_sd_ws_shared_complex_types_and_warpsize_names():
     assert "union cu2sycl_shared_t0& u = *sycl::ext::oneapi::group_local_memory_for_overwrite<union cu2sycl_shared_t0>" in code
     assert "::type (&ws)[32] = *sycl::ext::oneapi::group_local_memory_for_overwrite<" in code
     assert "int width = 32)" in code and "int warpSize = 32;" in code and "__shared__" not in code
+
+
+def test_f12_gc_libm_conversions_and_static_launch_args():
+    t = T("__global__ void k(float x, long long *o, float *f, int *b) { o[0] = lrintf(x); o[1] = llroundf(x); f[0] = nanf(\"\"); }\n"
+          "void run(float x, long long *o, float *f) { static int *s_buf = nullptr; k<<<1, 1>>>(x, o, f, s_buf); }\n")
+    code = code_only(t.text)
+    assert "o[0] = static_cast<long>(sycl::rint(static_cast<float>(x)));" in code
+    assert "quiet_NaN()" in code and "auto b_arg = s_buf;" in code
