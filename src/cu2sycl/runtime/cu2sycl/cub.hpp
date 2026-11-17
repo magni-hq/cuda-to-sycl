@@ -681,6 +681,31 @@ namespace detail {
 template <class T, int N>
 struct staging { T buf[N]; };
 struct no_staging { char unused; };
+/// The calling thread's warp geometry for the warp-transposed block
+/// algorithms.  NVPTX sub-groups are the 32-wide warps, so for a block of
+/// whole warps the width is a constant (the striped offsets fold into the
+/// addressing, as in CUB) and a one-warp block has no warp index at all.
+template <int BLOCK_THREADS>
+struct warp_geom {
+#if defined(__SYCL_DEVICE_ONLY__) && defined(__NVPTX__)
+  static constexpr bool whole_warps = BLOCK_THREADS % 32 == 0;
+#else
+  static constexpr bool whole_warps = false;
+#endif
+  int lane, n, warp, stride;
+  template <class SG>
+  CU2SYCL_CUB_INLINE explicit warp_geom(const SG &sg) {
+    lane = (int)sg.get_local_linear_id();
+    if constexpr (whole_warps) {
+      n = stride = 32;
+      warp = BLOCK_THREADS == 32 ? 0 : (int)sg.get_group_linear_id();
+    } else {
+      n = (int)sg.get_local_linear_range();
+      stride = (int)sg.get_max_local_range()[0];
+      warp = (int)sg.get_group_linear_id();
+    }
+  }
+};
 }  // namespace detail
 
 template <class T, int BLOCK_DIM_X, int ITEMS_PER_THREAD, BlockLoadAlgorithm ALGORITHM = BLOCK_LOAD_DIRECT,
@@ -701,17 +726,19 @@ class BlockLoad {
       : ts_((TempStorage *)sycl::ext::oneapi::group_local_memory_for_overwrite<TempStorage>(it.get_group()).get()), g_(it) {}
 
   template <class InIt>
-  void Load(InIt in, T (&items)[ITEMS_PER_THREAD]) { load(in, items, BLOCK_THREADS * ITEMS_PER_THREAD, nullptr); }
+  void Load(InIt in, T (&items)[ITEMS_PER_THREAD]) { load<true>(in, items, BLOCK_THREADS * ITEMS_PER_THREAD, nullptr); }
   template <class InIt>
-  void Load(InIt in, T (&items)[ITEMS_PER_THREAD], int valid) { load(in, items, valid, nullptr); }
+  void Load(InIt in, T (&items)[ITEMS_PER_THREAD], int valid) { load<false>(in, items, valid, nullptr); }
   template <class InIt, class D>
-  void Load(InIt in, T (&items)[ITEMS_PER_THREAD], int valid, D oob) { const T o = (T)oob; load(in, items, valid, &o); }
+  void Load(InIt in, T (&items)[ITEMS_PER_THREAD], int valid, D oob) { const T o = (T)oob; load<false>(in, items, valid, &o); }
 
  private:
   TempStorage *ts_;
   detail::group_ref g_;
 
-  template <class InIt>
+  /// FULL: the whole tile is valid (the overload without 'valid'), so no
+  /// element is guarded, as in CUB's unguarded loads
+  template <bool FULL, class InIt>
   void load(InIt in, T (&items)[ITEMS_PER_THREAD], int valid, const T *oob) {
     const int tid = (int)g_.tid();
     constexpr int N = ITEMS_PER_THREAD;
@@ -721,18 +748,20 @@ class BlockLoad {
       // sub-group barrier, no block barrier
       g_.with_item([&](const auto &it) CU2SYCL_CUB_INLINE {
         const auto sg = it.get_sub_group();
-        const int lane = (int)sg.get_local_linear_id(), n = (int)sg.get_local_linear_range();
-        const int base = (int)sg.get_group_linear_id() * (int)sg.get_max_local_range()[0] * N;
+        const detail::warp_geom<BLOCK_THREADS> wg(sg);
+        const int lane = wg.lane, n = wg.n, base = wg.warp * wg.stride * N;
+        // (sub-groups narrower than the block's last warp: still guarded)
+        constexpr bool ALL = FULL && detail::warp_geom<BLOCK_THREADS>::whole_warps;
 #pragma unroll
         for (int i = 0; i < N; ++i) {
           const int e = base + i * n + lane;
-          if (e < valid) detail::vcopy(ts_->buf[e], in[e]);
+          if (ALL || e < valid) detail::vcopy(ts_->buf[e], in[e]);
         }
         sycl::group_barrier(sg);
 #pragma unroll
         for (int i = 0; i < N; ++i) {
           const int e = base + lane * N + i;
-          if (e < valid) detail::vcopy(items[i], ts_->buf[e]);
+          if (ALL || e < valid) detail::vcopy(items[i], ts_->buf[e]);
           else if (oob) items[i] = *oob;
         }
         return 0;
@@ -740,24 +769,24 @@ class BlockLoad {
     } else if constexpr (TRANSPOSE) {
       for (int i = 0; i < N; ++i) {  // coalesced striped read
         const int e = i * BLOCK_THREADS + tid;
-        if (e < valid) detail::vcopy(ts_->buf[e], in[e]);
+        if (FULL || e < valid) detail::vcopy(ts_->buf[e], in[e]);
       }
       g_.barrier();
       for (int i = 0; i < N; ++i) {
         const int e = tid * N + i;
-        if (e < valid) detail::vcopy(items[i], ts_->buf[e]);
+        if (FULL || e < valid) detail::vcopy(items[i], ts_->buf[e]);
         else if (oob) items[i] = *oob;
       }
     } else if constexpr (ALGORITHM == BLOCK_LOAD_STRIPED) {
       for (int i = 0; i < N; ++i) {
         const int e = i * BLOCK_THREADS + tid;
-        if (e < valid) detail::vcopy(items[i], in[e]);
+        if (FULL || e < valid) detail::vcopy(items[i], in[e]);
         else if (oob) items[i] = *oob;
       }
     } else {
       for (int i = 0; i < N; ++i) {
         const int e = tid * N + i;
-        if (e < valid) detail::vcopy(items[i], in[e]);
+        if (FULL || e < valid) detail::vcopy(items[i], in[e]);
         else if (oob) items[i] = *oob;
       }
     }
@@ -782,30 +811,32 @@ class BlockStore {
       : ts_((TempStorage *)sycl::ext::oneapi::group_local_memory_for_overwrite<TempStorage>(it.get_group()).get()), g_(it) {}
 
   template <class OutIt>
-  void Store(OutIt out, T (&items)[ITEMS_PER_THREAD]) { store(out, items, BLOCK_THREADS * ITEMS_PER_THREAD); }
+  void Store(OutIt out, T (&items)[ITEMS_PER_THREAD]) { store<true>(out, items, BLOCK_THREADS * ITEMS_PER_THREAD); }
   template <class OutIt>
-  void Store(OutIt out, T (&items)[ITEMS_PER_THREAD], int valid) { store(out, items, valid); }
+  void Store(OutIt out, T (&items)[ITEMS_PER_THREAD], int valid) { store<false>(out, items, valid); }
 
  private:
   TempStorage *ts_;
   detail::group_ref g_;
 
-  template <class OutIt>
+  template <bool FULL, class OutIt>
   void store(OutIt out, T (&items)[ITEMS_PER_THREAD], int valid) {
     const int tid = (int)g_.tid();
     constexpr int N = ITEMS_PER_THREAD;
     if constexpr (ALGORITHM == BLOCK_STORE_WARP_TRANSPOSE) {
       g_.with_item([&](const auto &it) CU2SYCL_CUB_INLINE {  // per-warp transpose, as in CUB
         const auto sg = it.get_sub_group();
-        const int lane = (int)sg.get_local_linear_id(), n = (int)sg.get_local_linear_range();
-        const int base = (int)sg.get_group_linear_id() * (int)sg.get_max_local_range()[0] * N;
+        const detail::warp_geom<BLOCK_THREADS> wg(sg);
+        const int lane = wg.lane, n = wg.n, base = wg.warp * wg.stride * N;
+        // (sub-groups narrower than the block's last warp: still guarded)
+        constexpr bool ALL = FULL && detail::warp_geom<BLOCK_THREADS>::whole_warps;
 #pragma unroll
         for (int i = 0; i < N; ++i) detail::vcopy(ts_->buf[base + lane * N + i], items[i]);
         sycl::group_barrier(sg);
 #pragma unroll
         for (int i = 0; i < N; ++i) {
           const int e = base + i * n + lane;
-          if (e < valid) detail::put(out, e, ts_->buf[e]);
+          if (ALL || e < valid) detail::put(out, e, ts_->buf[e]);
         }
         return 0;
       });
@@ -814,17 +845,17 @@ class BlockStore {
       g_.barrier();
       for (int i = 0; i < N; ++i) {  // coalesced striped write
         const int e = i * BLOCK_THREADS + tid;
-        if (e < valid) detail::put(out, e, ts_->buf[e]);
+        if (FULL || e < valid) detail::put(out, e, ts_->buf[e]);
       }
     } else if constexpr (ALGORITHM == BLOCK_STORE_STRIPED) {
       for (int i = 0; i < N; ++i) {
         const int e = i * BLOCK_THREADS + tid;
-        if (e < valid) detail::put(out, e, items[i]);
+        if (FULL || e < valid) detail::put(out, e, items[i]);
       }
     } else {
       for (int i = 0; i < N; ++i) {
         const int e = tid * N + i;
-        if (e < valid) detail::put(out, e, items[i]);
+        if (FULL || e < valid) detail::put(out, e, items[i]);
       }
     }
   }
