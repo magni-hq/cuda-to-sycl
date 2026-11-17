@@ -52,6 +52,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--no-comments", action="store_true", help="do not emit diagnostic comments")
     ap.add_argument("--no-unroll", action="store_true",
                     help="do not add '#pragma unroll' to constant loops over per-thread arrays")
+    ap.add_argument("--no-ldg", action="store_true",
+                    help="do not read kernel 'const T* __restrict__' parameters through the read-only cache")
     ap.add_argument("--plain-launch", action="store_true",
                     help="emit q.parallel_for/q.submit/q.memcpy instead of the event-free cu2sycl::launch wrappers")
     ap.add_argument("--cuda-arch", type=int, default=800, metavar="N",
@@ -65,7 +67,7 @@ def main(argv: list[str] | None = None) -> int:
 
     opts = Options(index_type=a.index_type, warp=a.warp, shared=a.shared,
                    peephole=not a.no_peephole, nd1=not a.no_nd_inference, comments=not a.no_comments,
-                   eventless=not a.plain_launch, unroll=not a.no_unroll,
+                   eventless=not a.plain_launch, unroll=not a.no_unroll, ldg=not a.no_ldg,
                    cuda_arch=a.cuda_arch)
     root, files = _collect(a.inputs)
     t0 = time.perf_counter()

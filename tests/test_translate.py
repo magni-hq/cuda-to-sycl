@@ -1970,6 +1970,21 @@ def test_cuda_version_guard_warns():
     assert "cu2sycl::nv_atomic_load_n(p, __NV_ATOMIC_RELAXED)" in t.text   # both branches are valid SYCL
 
 
+def test_const_restrict_kernel_params_read_through_ldg():
+    src = ("__global__ void k(const float *__restrict__ a, const int* __restrict__ idx, float *__restrict__ o,\n"
+           "                  const float *b, const float* __restrict__ c) {\n"
+           "  int i = threadIdx.x; float s = a[i] + a[idx[i]] + b[i]; const float *q = &a[i]; s += sizeof(a[0]);\n"
+           "  o[i] = s * a[i + 1]; { const float *c = b; s += c[0]; }\n}\n"
+           "__device__ float d(const float *__restrict__ a) { return a[0]; }\n")
+    code = code_only(T(src).text)
+    assert "float s = cu2sycl::ldg(&a[i]) + cu2sycl::ldg(&a[cu2sycl::ldg(&idx[i])]) + b[i];" in code
+    assert "const float *q = &a[i]; s += sizeof(a[0]);" in code       # address / unevaluated: unchanged
+    assert "o[i] = s * cu2sycl::ldg(&a[i + 1]);" in code
+    assert "s += c[0];" in code                                    # redeclared name is not the parameter
+    assert "return a[0];" in code                                  # device functions: kernel params only
+    assert "ldg" not in code_only(T(src, ldg=False).text)
+
+
 def test_device_abs_fabs_use_sycl_fabs():
     # C/C++ library fabs and floating abs become compare-and-select in DPC++ device code
     t = T("template <typename T> __device__ T g(T v) { return fabs(v) + abs(v) + std::fabs(v); }\n"

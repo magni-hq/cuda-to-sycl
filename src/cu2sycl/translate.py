@@ -182,6 +182,12 @@ class Ctx:
     queue: str = "cu2sycl::default_queue()"
     uses_queue: bool = False
     env: TypeEnv | None = None
+    ldg_params: set[str] = field(default_factory=set)   # kernel 'const T* __restrict__' params
+
+
+_LDG_TYPES = {"float", "double", "int", "unsigned", "char", "short", "long", "signed", "bool",
+              "int8_t", "uint8_t", "int16_t", "uint16_t", "int32_t", "uint32_t", "int64_t", "uint64_t",
+              "size_t", "uint"}
 
 
 class FileTranslator:
@@ -523,6 +529,8 @@ class FileTranslator:
         lb, rb = fn.body
         ctx = Ctx(fn, device=True, dims=proj.dims.get(fn.name, 3), item=self.item_name(fn.name))
         ctx.env = TypeEnv(f, fn.lparen, rb, self._ret_types())
+        if fn.is_kernel and self.opts.ldg:
+            ctx.ldg_params = self._ldg_params(fn)
         # shared declarations owned by this function
         own = [sd for sd in self.unit.shared if sd.owner is fn]
         ctx.shared_names = {sd.name for sd in own}
@@ -554,6 +562,41 @@ class FileTranslator:
             if jumped:
                 continue
             p = self._device_token(ctx, p)
+
+    def _ldg_params(self, fn: Function) -> set[str]:
+        """Kernel parameters 'const T *__restrict__ p' (T arithmetic): nvcc reads
+        them through the read-only data cache (ld.global.nc).  DPC++ cannot: the
+        SYCL kernel's arguments are lambda captures, never noalias + readonly."""
+        f = self.f
+        out = set()
+        for a, b in fn.param_ranges():
+            toks = [f.t(x) for x in range(a, b)]
+            if "=" in toks:
+                toks = toks[:toks.index("=")]
+            if toks.count("*") != 1 or "&" in toks or "[" in toks or "(" in toks:
+                continue
+            star = toks.index("*")
+            after = toks[star + 1:]
+            if len(after) != 2 or after[0] not in ("__restrict__", "__restrict"):
+                continue
+            base = [t for t in toks[:star] if t not in ("const", "volatile")]
+            if "const" not in toks[:star] or "volatile" in toks or not base or \
+                    any(t not in _LDG_TYPES for t in base):
+                continue
+            out.add(after[1])
+        # the name must stay the parameter: no local redeclaration in the body
+        lb, rb = fn.body
+        for x in range(lb + 1, rb):
+            if f.t(x) not in out or f.t(x + 1) not in ("=", ";", ",", "[", "{", "(", ")"):
+                continue
+            q, idents = x - 1, 0                  # 'T *p = ...' / 'for (const T* p : ...)'
+            while f.t(q) in ("*", "&", "const", "::", "volatile") or \
+                    (f.is_ident(q) and f.t(q) not in ("return", "case", "else", "sizeof", "delete")):
+                idents += f.is_ident(q)
+                q -= 1
+            if idents and f.t(q) in (";", "{", "}", "(", ","):
+                out.discard(f.t(x))
+        return out
 
     def _unroll_register_loops(self, fn: Function) -> None:
         """nvcc fully unrolls small constant-trip loops, which keeps per-thread
@@ -769,6 +812,13 @@ class FileTranslator:
             return p + 1
         if not f.is_ident(p):
             return p + 1
+        if s in ctx.ldg_params and f.t(p + 1) == "[" and f.t(p - 1) not in (".", "->", "::", "&") \
+                and not (f.t(p - 1) == "(" and f.t(p - 2) in ("sizeof", "decltype", "alignof")):
+            close = f.close_of(p + 1)
+            if f.t(close + 1) not in ("[", ".", "->", "(") and f.t(close + 1) not in _ASSIGN:
+                # a read (the pointee is const): through the read-only data cache, as nvcc does
+                rw.replace(p, close + 1, lambda r, p=p, close=close: f"cu2sycl::ldg(&{r(p, close + 1)})")
+                return p + 1
         if f.t(p + 1) == "<" and ctx.fn is not None and f.t(p - 1) not in (".", "->", "::"):
             g = proj.globals.get(s)
             if g is not None and g.tparams:
