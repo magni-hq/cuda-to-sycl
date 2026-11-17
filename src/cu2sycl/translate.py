@@ -19,7 +19,7 @@ from .nvmath_table import NVMATH as _NVMATH  # noqa: E402
 from .tables import DEVICE_FUNCS  # noqa: E402
 NVMATH = {**_NVMATH, **DEVICE_FUNCS}
 from .tables import unsupported_lib  # noqa: E402
-from .internal_names import rename_internal  # noqa: E402
+from .internal_names import name_anonymous_shared, rename_internal  # noqa: E402
 from .tables import (ATOMIC_SCOPES, ATOMICS, COMPONENT, CUDA_INCLUDES, DEFAULT_STREAMS, FENCES,
                      INDEX_BUILTINS, INTRINSICS, LEGACY_SHUFFLES, NOOP_APIS, NV_ATOMICS, SHUFFLES, STATUS_APIS,
                      PDL_DEVICE_NOOPS, TYPE_MAP, shim_header)
@@ -402,6 +402,9 @@ class FileTranslator:
                                         f"inline void {fn.name}({orig}) {{}}")
         if not fn.is_device_code:
             return
+        for x in range(fn.lparen + 1, fn.rparen):
+            if f.t(x) == "warpSize" and f.t(x - 1) == "=":
+                rw.replace(x, x + 1, str(self.opts.sg_size))     # 'int width = warpSize'
         # 'const cg::thread_block &cta' parameters: the runtime's thread_block is
         # a template over the item's dimensionality
         for x in range(fn.lparen + 1, fn.rparen):
@@ -637,6 +640,21 @@ class FileTranslator:
             if jumped:
                 continue
             p = self._device_token(ctx, p)
+
+    def _shadowed(self, ctx: Ctx, name: str) -> bool:
+        """Does the function declare its own variable called `name`
+        ('int warpSize = 32;')?"""
+        fn = ctx.fn
+        if fn is None or not fn.body:
+            return False
+        cache = self.__dict__.setdefault("_shadow_cache", {})
+        key = (id(fn), name)
+        if key not in cache:
+            f = self.f
+            lb, rb = fn.body
+            cache[key] = any(f.t(x) == name and f.t(x + 1) in ("=", ";", "{", "(") and f.is_ident(x - 1)
+                             and f.t(x - 1) not in ("return", "case", "else") for x in range(lb + 1, rb))
+        return cache[key]
 
     def _lvalue_context(self, p: int) -> bool:
         """Is the expression starting at token p the operand of '&', 'sizeof',
@@ -964,7 +982,7 @@ class FileTranslator:
         if s in INDEX_BUILTINS and f.t(p + 1) == "." and f.t(p + 2) in COMPONENT:
             rw.replace(p, p + 3, self._index(ctx, s, f.t(p + 2)))
             return p + 3
-        if s == "warpSize":
+        if s == "warpSize" and not self._shadowed(ctx, s):
             rw.replace(p, p + 1, str(self.opts.sg_size))
             return p + 1
         if s in TYPE_MAP:
@@ -2277,6 +2295,7 @@ def translate_sources(sources: dict[str, str], opts: Options | None = None,
     sources = inline_launch_wrappers(sources, diags)
     sources, expanded = expand_project(sources)
     sources = rename_internal(sources)
+    sources = name_anonymous_shared(sources)
     files = [SourceFile(p, t) for p, t in sources.items()]
     units = [parse(f) for f in files]
     proj = Project(units, opts, diags)

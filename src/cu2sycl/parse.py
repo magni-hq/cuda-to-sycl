@@ -661,7 +661,7 @@ def _shared_decl(f: SourceFile, fn: Function, p: int) -> list[SharedDecl]:
     is_extern = "extern" in names
     is_volatile = "volatile" in names
     out = []
-    parts = f.split_commas(a, b)
+    parts = _decl_commas(f, a, b)
     for i, (x, y) in enumerate(parts):
         r = _parse_var(f, x, y, a)
         if r is None:
@@ -672,6 +672,29 @@ def _shared_decl(f: SourceFile, fn: Function, p: int) -> list[SharedDecl]:
         out.append(SharedDecl(fn, name, type_text, dims, dims_toks, (a, b + 1), is_extern,
                               is_volatile, multi=len(parts) > 1))
     return out
+
+
+def _decl_commas(f: SourceFile, a: int, b: int) -> list[tuple[int, int]]:
+    """Declarators of a declaration without initializers: every '<' after a
+    name opens template arguments ('std::aligned_storage<sizeof(W), 8>::type ws[32]')."""
+    parts, start, angle, p = [], a, 0, a
+    while p < b:
+        s = f.t(p)
+        if s in ("(", "[", "{") and p in f.match:
+            p = f.match[p] + 1
+            continue
+        if s == "<" and (f.is_ident(p - 1) or f.t(p - 1) == ">"):
+            angle += 1
+        elif s == ">" and angle:
+            angle -= 1
+        elif s == ">>" and angle:
+            angle = max(0, angle - 2)
+        elif s == "," and angle == 0:
+            parts.append((start, p))
+            start = p + 1
+        p += 1
+    parts.append((start, b))
+    return parts
 
 
 def _strip_align(t: str) -> str:

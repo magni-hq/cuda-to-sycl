@@ -179,3 +179,17 @@ def test_ld_f13_g9_g12_g13_launch_forms_and_symbols():
     assert "auto c_arg = rc * rc;" in code
     assert "cu2sycl::symbol<Term[2]> terms" in code
     assert "auto* coef_ptr = ns::coef.ptr();" in code
+
+
+def test_sd_ws_shared_complex_types_and_warpsize_names():
+    t = T("#include <type_traits>\nstruct W { double m; int n; };\n"
+          "__global__ void k(int *o) { __shared__ union { int a[32]; float b[32]; } u;\n"
+          " __shared__ typename std::aligned_storage<sizeof(W), alignof(W)>::type ws[32];\n"
+          " u.a[threadIdx.x] = 1; o[0] = u.a[0] + reinterpret_cast<W *>(ws)[0].n; }\n"
+          "template <typename T> __device__ T sd(T v, unsigned d, int width = warpSize) {\n"
+          " return __shfl_down_sync(0xffffffff, v, d, width); }\n"
+          "__device__ int red(int v) { int warpSize = 32; return sd(v, warpSize / 2); }\n")
+    code = code_only(t.text)
+    assert "union cu2sycl_shared_t0& u = *sycl::ext::oneapi::group_local_memory_for_overwrite<union cu2sycl_shared_t0>" in code
+    assert "::type (&ws)[32] = *sycl::ext::oneapi::group_local_memory_for_overwrite<" in code
+    assert "int width = 32)" in code and "int warpSize = 32;" in code and "__shared__" not in code
