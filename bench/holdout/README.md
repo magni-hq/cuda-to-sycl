@@ -29,6 +29,25 @@ repository + commit.
   back) to improve a number; if the set must change, change it as a whole and
   say so.
 
+## Burned programs
+
+A hold-out program is **burned** when the translator is changed because of a
+defect that program exposed (for example through an outside evaluation such as
+`bench/agentport`). Rules:
+
+- A fix for such a defect must be developed against a **fresh synthetic
+  reproduction** written from a description of the defect class only (a unit
+  test or a program in `tests/`), never by copying, paraphrasing or debugging
+  the hold-out program itself, and it must fix the class generically.
+- Each burned program is recorded in [`burned.json`](burned.json) with the
+  date, the defect class, how it was found and where it was fixed.
+- Burned programs stay in the set (the set is not changed to move a number),
+  but every hold-out report gives the **clean-set** aggregates (burned programs
+  excluded) next to the full-set aggregates; `holdout.py report` does this
+  automatically. Headline claims about generalisation use the clean set.
+- Burning does not trigger a re-run; the next milestone evaluation reports both
+  sets.
+
 ## Running
 
 ```sh

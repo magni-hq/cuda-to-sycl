@@ -7,6 +7,18 @@
 // symbols (__constant__/__device__ globals), CUDA-exact warp shuffles and a
 // handful of type-generic atomics/intrinsics.  It is intentionally small and
 // has no dependency other than <sycl/sycl.hpp>.
+//
+// Device and queue: device 0 is the device chosen by sycl::default_selector_v
+// (so ONEAPI_DEVICE_SELECTOR picks it, as for any SYCL program); further
+// devices of the same type follow it for cudaSetDevice.  The default queue
+// (CUDA's default stream, cu2sycl::default_queue()) and every queue made by
+// cudaStreamCreate are in-order queues on that device, so kernels and copies
+// on one stream run in submission order exactly as in CUDA.  Code that wants
+// its own sycl::queue can use cu2sycl::default_queue() instead of creating one.
+//
+// Launches go through cu2sycl::launch, which uses the oneAPI enqueue-functions
+// extension (nd_launch: no event per launch) when the compiler provides it and
+// plain queue::parallel_for otherwise.
 #pragma once
 
 #include <sycl/sycl.hpp>
@@ -100,8 +112,8 @@ inline void async_handler(sycl::exception_list el) {
 }
 }  // namespace detail
 
-/// The in-order queue standing in for CUDA's legacy default stream of the
-/// calling thread's current device.
+/// The in-order queue standing in for CUDA's legacy default stream, on the
+/// current device (device 0 = sycl::default_selector_v).
 inline sycl::queue &default_queue() {
   auto &s = detail::state::get();
   const int c = detail::current_device();
@@ -917,6 +929,13 @@ struct dim3 {
   operator sycl::range<3>() const { return sycl::range<3>(z, y, x); }
 };
 
+/// x extent of a launch configuration value whose type the translator could
+/// not see: an integer, or a dim3 (whose y and z must then be 1).
+template <class T> constexpr size_t dim_x(const T &v) {
+  if constexpr (std::is_same_v<std::decay_t<T>, dim3>) return v.x;
+  else return static_cast<size_t>(v);
+}
+
 /// Dynamic shared memory is allocated in 16-byte chunks so any CUDA type
 /// can be placed in it.
 struct alignas(16) smem_chunk {
@@ -1001,6 +1020,120 @@ CU2SYCL_ATOMIC(atomic_or, fetch_or)
 CU2SYCL_ATOMIC(atomic_xor, fetch_xor)
 CU2SYCL_ATOMIC(atomic_exch, exchange)
 #undef CU2SYCL_ATOMIC
+
+// ---------------------------------------------------------------------------
+// CUDA 12 '__nv_atomic_*' builtins (explicit memory order and thread scope).
+// The order/scope constants keep their CUDA names; the translator renames the
+// calls to cu2sycl::nv_atomic_*.  Orders and scopes are runtime arguments of
+// sycl::atomic_ref operations, so they map one to one.
+// ---------------------------------------------------------------------------
+#ifndef __NV_ATOMIC_RELAXED
+#define __NV_ATOMIC_RELAXED 0
+#define __NV_ATOMIC_CONSUME 1
+#define __NV_ATOMIC_ACQUIRE 2
+#define __NV_ATOMIC_RELEASE 3
+#define __NV_ATOMIC_ACQ_REL 4
+#define __NV_ATOMIC_SEQ_CST 5
+#endif
+#ifndef __NV_THREAD_SCOPE_SYSTEM
+#define __NV_THREAD_SCOPE_SYSTEM 0
+#define __NV_THREAD_SCOPE_DEVICE 1
+#define __NV_THREAD_SCOPE_CLUSTER 2
+#define __NV_THREAD_SCOPE_BLOCK 3
+#define __NV_THREAD_SCOPE_THREAD 4
+#endif
+
+inline constexpr sycl::memory_order nv_order(int o) {
+  switch (o) {
+  case __NV_ATOMIC_RELAXED: return sycl::memory_order::relaxed;
+  case __NV_ATOMIC_CONSUME:
+  case __NV_ATOMIC_ACQUIRE: return sycl::memory_order::acquire;
+  case __NV_ATOMIC_RELEASE: return sycl::memory_order::release;
+  case __NV_ATOMIC_ACQ_REL: return sycl::memory_order::acq_rel;
+  default: return sycl::memory_order::seq_cst;
+  }
+}
+inline constexpr sycl::memory_scope nv_scope(int s) {
+  switch (s) {
+  case __NV_THREAD_SCOPE_THREAD: return sycl::memory_scope::work_item;
+  case __NV_THREAD_SCOPE_BLOCK: return sycl::memory_scope::work_group;
+  case __NV_THREAD_SCOPE_CLUSTER:  // no cluster scope in SYCL: widen to device
+  case __NV_THREAD_SCOPE_DEVICE: return sycl::memory_scope::device;
+  default: return sycl::memory_scope::system;
+  }
+}
+template <class T, class V = atomic_t<std::remove_const_t<T>>>
+inline sycl::atomic_ref<V, sycl::memory_order::relaxed, sycl::memory_scope::system> nv_ref(T *p) {
+  return sycl::atomic_ref<V, sycl::memory_order::relaxed, sycl::memory_scope::system>(
+      *reinterpret_cast<V *>(const_cast<std::remove_const_t<T> *>(p)));
+}
+template <class T> inline T nv_atomic_load_n(const T *p, int o, int s = __NV_THREAD_SCOPE_SYSTEM) {
+  return static_cast<T>(nv_ref(p).load(nv_order(o), nv_scope(s)));
+}
+template <class T> inline void nv_atomic_load(const T *p, T *ret, int o, int s = __NV_THREAD_SCOPE_SYSTEM) {
+  *ret = nv_atomic_load_n(p, o, s);
+}
+template <class T, class U> inline void nv_atomic_store_n(T *p, U v, int o, int s = __NV_THREAD_SCOPE_SYSTEM) {
+  nv_ref(p).store(static_cast<atomic_t<T>>(static_cast<T>(v)), nv_order(o), nv_scope(s));
+}
+template <class T> inline void nv_atomic_store(T *p, T *v, int o, int s = __NV_THREAD_SCOPE_SYSTEM) {
+  nv_atomic_store_n(p, *v, o, s);
+}
+template <class T, class U> inline T nv_atomic_exchange_n(T *p, U v, int o, int s = __NV_THREAD_SCOPE_SYSTEM) {
+  return static_cast<T>(nv_ref(p).exchange(static_cast<atomic_t<T>>(static_cast<T>(v)), nv_order(o), nv_scope(s)));
+}
+template <class T>
+inline void nv_atomic_exchange(T *p, T *v, T *ret, int o, int s = __NV_THREAD_SCOPE_SYSTEM) {
+  *ret = nv_atomic_exchange_n(p, *v, o, s);
+}
+template <class T, class U>
+inline bool nv_atomic_compare_exchange_n(T *p, T *expected, U desired, bool /*weak*/, int so, int fo,
+                                         int s = __NV_THREAD_SCOPE_SYSTEM) {
+  atomic_t<T> e = static_cast<atomic_t<T>>(*expected);
+  bool ok = nv_ref(p).compare_exchange_strong(e, static_cast<atomic_t<T>>(static_cast<T>(desired)), nv_order(so),
+                                              nv_order(fo), nv_scope(s));
+  *expected = static_cast<T>(e);
+  return ok;
+}
+template <class T>
+inline bool nv_atomic_compare_exchange(T *p, T *expected, T *desired, bool weak, int so, int fo,
+                                       int s = __NV_THREAD_SCOPE_SYSTEM) {
+  return nv_atomic_compare_exchange_n(p, expected, *desired, weak, so, fo, s);
+}
+#define CU2SYCL_NV_FETCH(NAME, OP)                                                                  \
+  template <class T, class U> inline T nv_atomic_##NAME(T *p, U v, int o, int s = __NV_THREAD_SCOPE_SYSTEM) { \
+    return static_cast<T>(nv_ref(p).OP(static_cast<atomic_t<T>>(static_cast<T>(v)), nv_order(o), nv_scope(s))); \
+  }
+CU2SYCL_NV_FETCH(fetch_add, fetch_add)
+CU2SYCL_NV_FETCH(fetch_sub, fetch_sub)
+CU2SYCL_NV_FETCH(fetch_and, fetch_and)
+CU2SYCL_NV_FETCH(fetch_or, fetch_or)
+CU2SYCL_NV_FETCH(fetch_xor, fetch_xor)
+CU2SYCL_NV_FETCH(fetch_min, fetch_min)
+CU2SYCL_NV_FETCH(fetch_max, fetch_max)
+#undef CU2SYCL_NV_FETCH
+#define CU2SYCL_NV_OP(NAME, FETCH)                                                                  \
+  template <class T, class U> inline void nv_atomic_##NAME(T *p, U v, int o, int s = __NV_THREAD_SCOPE_SYSTEM) { \
+    (void)nv_atomic_##FETCH(p, v, o, s);                                                          \
+  }
+CU2SYCL_NV_OP(add, fetch_add)
+CU2SYCL_NV_OP(sub, fetch_sub)
+CU2SYCL_NV_OP(min, fetch_min)
+CU2SYCL_NV_OP(max, fetch_max)
+#undef CU2SYCL_NV_OP
+inline void nv_atomic_thread_fence(int o, int s = __NV_THREAD_SCOPE_SYSTEM) {
+  sycl::atomic_fence(nv_order(o), nv_scope(s));
+}
+// 'and'/'or'/'xor' are alternative operator tokens: no token pasting
+template <class T, class U> inline void nv_atomic_and(T *p, U v, int o, int s = __NV_THREAD_SCOPE_SYSTEM) {
+  (void)nv_atomic_fetch_and(p, v, o, s);
+}
+template <class T, class U> inline void nv_atomic_or(T *p, U v, int o, int s = __NV_THREAD_SCOPE_SYSTEM) {
+  (void)nv_atomic_fetch_or(p, v, o, s);
+}
+template <class T, class U> inline void nv_atomic_xor(T *p, U v, int o, int s = __NV_THREAD_SCOPE_SYSTEM) {
+  (void)nv_atomic_fetch_xor(p, v, o, s);
+}
 
 #if defined(__SYCL_DEVICE_ONLY__) && defined(__NVPTX__)
 // PTX atomics for the cases DPC++'s CUDA backend lowers poorly: float add

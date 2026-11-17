@@ -1847,3 +1847,106 @@ def test_shared_default_is_group_local_memory():
           "  __syncthreads(); o[threadIdx.x] = t[63 - threadIdx.x]; }\nvoid h(float *o) { k<<<1, 64>>>(o); }\n")
     assert "group_local_memory_for_overwrite<float[64]>(item.get_group())" in t.text
     assert "local_accessor" not in t.text and "cu2sycl::launch(q," in t.text
+
+
+# ---------------------------------------------------------------------------
+# bug classes found by the agent-port benchmark (synthetic reproductions,
+# written from the class description only; see bench/holdout/burned.json)
+
+K1 = "__global__ void k(float *a, int n) { int i = blockIdx.x * blockDim.x + threadIdx.x; if (i < n) a[i] = 1.f; }\n"
+
+
+def _no_scalar_range_of(text: str, *names: str) -> None:
+    """No 'sycl::range<..>(.., name)' that treats a dim3 as a scalar extent."""
+    for n in names:
+        assert not re.search(r"sycl::range<\d>\((?:[^()]*,\s*)?" + re.escape(n) + r"\)", text) or \
+            re.search(r"sycl::range<3>\(" + re.escape(n) + r"\)", text), text
+
+
+def test_dim3_reference_parameter_launch():
+    t = T(K1 + "void h(float *a, int n, const dim3 &g, const dim3 &b) { k<<<g, b>>>(a, n); }\n")
+    assert "sycl::range<3>(g)" in t.text and "sycl::range<3>(b)" in t.text
+    assert "range<3>(1, 1, g)" not in t.text
+
+
+def test_dim3_auto_variable_launch():
+    t = T(K1 + "void h(float *a, int n) { auto g = dim3((n + 255) / 256); auto b = dim3(256); k<<<g, b>>>(a, n); }\n")
+    assert "range<3>(1, 1, g)" not in t.text and "sycl::range<3>(g)" in t.text
+
+
+def test_dim3_struct_member_launch():
+    src = K1 + ("struct Cfg { dim3 grid; dim3 block; };\n"
+                "void h(float *a, int n, Cfg c, const Cfg *p) { k<<<c.grid, c.block>>>(a, n); k<<<p->grid, p->block>>>(a, n); }\n")
+    t = T(src)
+    assert "const dim3 grid_ = c.grid;" in t.text and "const dim3 grid_ = p->grid;" in t.text
+    assert "(1, 1, c.grid)" not in t.text and "(1, 1, p->grid)" not in t.text
+
+
+def test_member_config_of_unseen_type_uses_dim_x():
+    # 1-D kernel, launch size taken from a member whose type is not visible: the
+    # runtime helper accepts an integer or a dim3
+    t = T(K1 + "struct Launch; int blocks_of(const Launch &);\n"
+               "void h(float *a, int n, const Launch *l) { k<<<l->nblk, 256>>>(a, n); }\n")
+    assert "cu2sycl::dim_x(l->nblk)" in t.text
+    t2 = T(K1 + "void h(float *a, int n) { k<<<(n + 255) / 256, 256>>>(a, n); }\n")
+    assert "dim_x" not in t2.text   # plain scalar launches are unchanged
+
+
+def test_id_range_int_constant_launch_warns():
+    t = T(K1 + "void h(float *a) { k<<<9000000, 256>>>(a, 0); }\n")
+    assert "ID-RANGE-INT" in t.codes
+    msg = next(d.message for d in t.diags.items if d.code == "ID-RANGE-INT")
+    assert "-fno-sycl-id-queries-fit-in-int" in msg
+
+
+def test_id_range_int_64bit_grid_warns():
+    t = T(K1 + "void h(float *a, size_t n) { k<<<(n + 255) / 256, 256>>>(a, (int)n); }\n")
+    assert "ID-RANGE-INT" in t.codes
+    t = T(K1 + "void h(float *a, int n) { k<<<(long)(n + 255) / 256, 256>>>(a, n); }\n")
+    assert "ID-RANGE-INT" in t.codes
+
+
+def test_id_range_int_quiet_for_int_launches():
+    t = T(K1 + "void h(float *a, int n) { int blocks = (n + 255) / 256; k<<<blocks, 256>>>(a, n); k<<<64, 256>>>(a, n); }\n")
+    assert "ID-RANGE-INT" not in t.codes
+
+
+def test_nv_atomic_builtins_translated():
+    t = T("__global__ void k(int *c, float *f) {\n"
+          "  __nv_atomic_fetch_add(c, 1, __NV_ATOMIC_RELAXED, __NV_THREAD_SCOPE_DEVICE);\n"
+          "  int v = __nv_atomic_load_n(c, __NV_ATOMIC_ACQUIRE);\n"
+          "  __nv_atomic_store_n(c + 1, v, __NV_ATOMIC_RELEASE, __NV_THREAD_SCOPE_BLOCK);\n"
+          "  int e = 0; __nv_atomic_compare_exchange_n(c, &e, 5, false, __NV_ATOMIC_ACQ_REL, __NV_ATOMIC_RELAXED);\n"
+          "  __nv_atomic_thread_fence(__NV_ATOMIC_SEQ_CST, __NV_THREAD_SCOPE_DEVICE);\n"
+          "}\n")
+    for op in ("fetch_add", "load_n", "store_n", "compare_exchange_n", "thread_fence"):
+        assert f"cu2sycl::nv_atomic_{op}(" in t.text
+    assert "__nv_atomic_" not in code_only(t.text).replace("cu2sycl::nv_atomic_", "")
+    assert "UNSUPPORTED-API" not in t.codes
+
+
+def test_unknown_nv_atomic_builtin_warns():
+    t = T("__global__ void k(int *c) { __nv_atomic_frobnicate(c, 1); }\n")
+    assert "UNSUPPORTED-API" in t.codes
+
+
+def test_cuda_version_guard_warns():
+    t = T("__device__ float ld(float *p) {\n#if CUDA_VERSION >= 12000\n"
+          "  return __nv_atomic_load_n(p, __NV_ATOMIC_RELAXED);\n#else\n  return *(volatile float *)p;\n#endif\n}\n")
+    assert "VERSION-GUARD" in t.codes
+    assert "cu2sycl::nv_atomic_load_n(p, __NV_ATOMIC_RELAXED)" in t.text   # both branches are valid SYCL
+
+
+def test_f_suffixed_math_in_templates_qualified():
+    # bug class 3d: an f-suffixed C math call whose argument type the type
+    # inference cannot see (template parameter) stayed unqualified; it is now
+    # mapped exactly as C defines it (argument converted to float)
+    t = T("template <typename T> __device__ T f(T x) { return sqrtf(x); }\n"
+          "template <typename T> __global__ void k(T *a) { a[0] = f(a[0]) + expf(a[1]); }\n"
+          "void h(float *a) { k<float><<<1, 1>>>(a); }\n")
+    assert "sycl::sqrt(static_cast<float>(x))" in t.text
+    assert "sycl::exp(static_cast<float>(a[1]))" in t.text
+    t = T("__global__ void k(double *a) { a[0] = sqrtf(a[1]); }\n")
+    assert "sqrtf(a[1])" in t.text and "static_cast" not in t.text   # non-template code unchanged
+    t = T("__global__ void k(float *a) { a[0] = sqrtf(a[1]); }\n")
+    assert "sycl::sqrt(a[1])" in t.text                            # provably float: no cast

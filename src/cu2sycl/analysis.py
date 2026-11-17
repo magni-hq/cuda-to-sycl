@@ -436,6 +436,10 @@ class Project:
         if len(toks) >= 3 and toks[-2] in (".", "->") and toks[-1] in self._dim3_members() and \
                 all(f.is_ident(p) or f.t(p) in (".", "->") for p in range(a, b)):
             return 3  # 'params.block_nums': a dim3 data member
+        # 'cfg.grid' / 'p->block': a dim3 field (declared in any project file)
+        if b - a >= 3 and f.t(b - 2) in (".", "->") and f.is_ident(b - 1) and \
+                f.t(b - 1) in self._dim3_any_names():
+            return 3
         for p in range(a, b):
             if f.is_ident(p) and f.t(p) in d3 and f.t(p - 1) not in (".", "->"):
                 # e.g. 'grid.x' (scalar member) or a dim3-returning call
@@ -446,7 +450,7 @@ class Project:
 
     def _dim3_members(self) -> set[str]:
         """Names declared 'dim3 name;' inside a class body, in any file."""
-        s = getattr(self, "_dim3_member_names", None)
+        s = getattr(self, "_dim3_members_cache", None)
         if s is None:
             s = set()
             for u in self.units:
@@ -461,7 +465,7 @@ class Project:
                         i += 1
                     body = t[m.end():i]
                     s |= set(re.findall(r"\bdim3\s+([A-Za-z_]\w*)\s*[;=,{]", body))
-            self._dim3_member_names = s
+            self._dim3_members_cache = s
         return s
 
     def dim3_at(self, ln: Launch, name: str) -> bool:
@@ -485,7 +489,9 @@ class Project:
             prev = f.t(r)
             if prev in _NOT_TYPES or not (f.is_ident(r) or prev in (">", ">>")):
                 continue
-            found = prev == "dim3"
+            # 'auto g = dim3(..)' / 'auto g{dim3(..)}' declare a dim3 too
+            found = prev == "dim3" or (prev == "auto" and f.t(q + 1) in ("=", "{") and (
+                f.t(q + 2) == "dim3" or (f.t(q + 2) == "cu2sycl" and f.t(q + 4) == "dim3")))
         return True if found is None else found
 
     def _dim3_names(self, f: SourceFile) -> set[str]:
@@ -511,7 +517,32 @@ class Project:
                             s.add(f.t(q))
                             continue
                         break
+                # 'const dim3 &g', 'dim3 const& g', 'dim3 &&g' (references, e.g. parameters)
+                elif f.t(p) == "dim3":
+                    q = p + 1
+                    while f.t(q) in ("const", "&", "&&"):
+                        q += 1
+                    if q > p + 1 and f.t(q - 1) in ("&", "&&") and f.is_ident(q):
+                        s.add(f.t(q))
+                # 'auto g = dim3(..)' / 'auto g{dim3(..)}'
+                if f.t(p) == "auto" and f.is_ident(p + 1):
+                    r = p + 2
+                    if f.t(r) in ("=", "{"):
+                        r += 1
+                    if f.t(r) == "dim3" or (f.t(r) == "cu2sycl" and f.t(r + 1) == "::" and f.t(r + 2) == "dim3"):
+                        s.add(f.t(p + 1))
             self.dim3_names[f] = s
+        return s
+
+    def _dim3_any_names(self) -> set[str]:
+        """Names declared as dim3 anywhere in the project (struct fields in
+        headers included), for 'cfg.grid' / 'cfg->block' launch configs."""
+        s = getattr(self, "_dim3_any_cache", None)
+        if s is None:
+            s = set()
+            for u in self.units:
+                s |= self._dim3_names(u.file)
+            self._dim3_any_cache = s
         return s
 
     def _dim3_var_dims(self, ln: Launch, name: str) -> int:

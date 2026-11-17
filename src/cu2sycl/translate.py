@@ -16,7 +16,7 @@ from .launch_ex import lower_launch_ex
 from .wrappers import inline_launch_wrappers
 from .typeinfer import MATH_D, MATH_F, Ty, TypeEnv, _norm_base, float_literal
 from .tables import (ATOMIC_SCOPES, ATOMICS, COMPONENT, CUDA_INCLUDES, DEFAULT_STREAMS, FENCES,
-                     INDEX_BUILTINS, INTRINSICS, LEGACY_SHUFFLES, NOOP_APIS, SHUFFLES, STATUS_APIS,
+                     INDEX_BUILTINS, INTRINSICS, LEGACY_SHUFFLES, NOOP_APIS, NV_ATOMICS, SHUFFLES, STATUS_APIS,
                      PDL_DEVICE_NOOPS, TYPE_MAP, shim_header)
 
 # APIs with no SYCL counterpart that are only reached on paths ggml-style code
@@ -836,6 +836,13 @@ class FileTranslator:
             name = ATOMICS[base]
             rw.replace(p, lp, f"cu2sycl::{name}{tmpl}")
             return lp
+        if s.startswith("__nv_atomic_"):
+            # CUDA 12 scoped/ordered atomic builtins -> cu2sycl::nv_atomic_* (sycl::atomic_ref)
+            if s[len("__nv_atomic_"):] in NV_ATOMICS:
+                rw.replace(p, p + 1, f"cu2sycl::nv_atomic_{s[len('__nv_atomic_'):]}")
+            else:
+                self.diags.warn(f, p, "UNSUPPORTED-API", f"CUDA atomic builtin '{s}' is not translated")
+            return lp
         if s in FENCES:
             rw.replace(p, rp + 1, FENCES[s])
             return rp + 1
@@ -913,12 +920,19 @@ class FileTranslator:
         base = MATH_F.get(s) or MATH_D[s]
         kinds = []
         lits = {}
+        cast: set[int] = set()   # f-suffixed calls: arguments converted to float as C does
         for i, (a, b) in enumerate(args):
             if b - a == 1 and f.kind(a) is K.NUMBER and re.fullmatch(r"\d+", f.t(a)):
                 lits[i] = f.t(a)
                 continue
             t = ctx.env.infer(a, b)
             if t is None or t.scalar_kind not in ("float", "double"):
+                if want == "float" and not (t is not None and t.ptr) and ctx.fn is not None and \
+                        getattr(ctx.fn, "tparams", None):
+                    # unknown type (template parameter, macro, ...): 'sqrtf(x)' is
+                    # exactly 'sycl::sqrt(static_cast<float>(x))'
+                    cast.add(i)
+                    continue
                 return
             kinds.append(t.scalar_kind)
         if want is None:
@@ -931,7 +945,12 @@ class FileTranslator:
         def gen(r):
             parts = []
             for i, (a, b) in enumerate(args):
-                parts.append(float_literal(lits[i], want) if i in lits else r(a, b))
+                if i in lits:
+                    parts.append(float_literal(lits[i], want))
+                elif i in cast:
+                    parts.append(f"static_cast<float>({r(a, b)})")
+                else:
+                    parts.append(r(a, b))
             return f"sycl::{base}({', '.join(parts)})"
         self.rw.replace(p, rp + 1, gen)
 
@@ -1392,8 +1411,65 @@ class FileTranslator:
         if not ln.cfg or len(ln.cfg) < 2:
             self.diags.error(f, ln.stmt[0], "LAUNCH-CONFIG", "kernel launch without grid/block configuration")
 
+    _WIDE_TYPES = {"size_t", "long", "int64_t", "uint64_t", "ssize_t", "ptrdiff_t", "intptr_t", "uintptr_t",
+                   "longlong", "ulonglong"}
+    _ID_RANGE_HINT = ("DPC++ assumes by default that global ids fit in an int and aborts such a launch at run "
+                      "time; build with -fno-sycl-id-queries-fit-in-int if it can")
+
+    def _check_id_range(self, ln: Launch, kname: str) -> None:
+        """Warn (ID-RANGE-INT) when a launch's global range can exceed INT_MAX:
+        the work-item count is a constant above INT_MAX, or the grid size is
+        computed from a 64-bit value (a 64-bit variable or a cast to one)."""
+        f, proj = self.f, self.proj
+        if len(ln.cfg) < 2:
+            return
+        texts = [f.compact(*ln.cfg[i]) for i in (0, 1)]
+        consts = dict(proj.int_consts)
+
+        def value(t: str):
+            m = re.fullmatch(r"\s*dim3\s*[({](.*)[)}]\s*", t)
+            parts = [x for x in (m.group(1).split(",") if m else [t])]
+            total = 1
+            for x in parts:
+                x = re.sub(r"\b([A-Za-z_]\w*)\b", lambda mm: str(consts[mm.group(1)]) if mm.group(1) in consts else mm.group(0), x)
+                x = re.sub(r"(?<=\d)[uUlL]+\b", "", x)
+                if not re.fullmatch(r"[\d\s+\-*/%()]+", x):
+                    return None
+                try:
+                    total *= int(eval(x.replace("/", "//"), {"__builtins__": {}}))
+                except Exception:  # noqa: BLE001
+                    return None
+            return total
+
+        g, b = value(texts[0]), value(texts[1])
+        if g is not None and b is not None and g * b > 2**31 - 1:
+            self.diags.warn(f, ln.stmt[0], "ID-RANGE-INT",
+                            f"launch of '{kname}' has {g * b} work-items (> INT_MAX). {self._ID_RANGE_HINT}")
+            return
+        a0, b0 = ln.cfg[0]
+        toks = [f.t(x) for x in range(a0, b0)]
+        wide = any(t in self._WIDE_TYPES for t in toks)          # casts such as (size_t)n
+        if not wide and ln.func is not None:
+            lo = ln.func.lparen if getattr(ln.func, "lparen", None) is not None else 0
+            names = {t for x, t in zip(range(a0, b0), toks) if f.is_ident(x) and f.t(x - 1) not in (".", "->")}
+            for x in range(lo, ln.stmt[0]):
+                if f.t(x) in names and f.t(x + 1) in ("=", ";", ",", ")", "(", "{", "["):
+                    q = x - 1
+                    while f.t(q) in ("const", "*", "&", "unsigned", "signed", "volatile"):
+                        if f.t(q) == "*":
+                            break
+                        q -= 1
+                    if f.t(q) in self._WIDE_TYPES or (f.t(q) == "long" and f.t(q - 1) == "long"):
+                        wide = True
+                        break
+        if wide:
+            self.diags.warn(f, ln.stmt[0], "ID-RANGE-INT",
+                            f"the grid of '{kname}' is computed from a 64-bit value, so the launch may have more "
+                            f"than INT_MAX work-items. {self._ID_RANGE_HINT}")
+
     def _launch_gen(self, ctx: Ctx, ln: Launch, kname: str):
         f, rw, proj = self.f, self.rw, self.proj
+        self._check_id_range(ln, kname)
         D = proj.dims.get(kname, 3)
         imps = proj.implicit_of(kname)
         kdef = next((d for d in proj.funcs.get(kname, []) if d.body), None)
@@ -1453,6 +1529,12 @@ class FileTranslator:
                     if has_call(i) and D > 1:
                         hoist.append(f"const size_t {var} = {txt};")
                         return [var, "1", "1"]
+                    # 'cfg.n' / 'p->grid': a member whose type is not visible here
+                    # may be a dim3; cu2sycl::dim_x accepts an integer or a dim3
+                    if any(t in (".", "->") for t in toks) and \
+                            all(t in (".", "->", "::") or f.is_ident(a + k) for k, t in enumerate(toks)) and \
+                            toks[-1] not in COMPONENT:
+                        return [f"cu2sycl::dim_x({txt})", "1", "1"]
                     return [txt, "1", "1"]
                 if len(toks) == 1:
                     return [f"{txt}.x", f"{txt}.y", f"{txt}.z"]
@@ -1699,6 +1781,12 @@ class FileTranslator:
                                         f"__CUDA_ARCH__ comparisons resolve to {self.opts.cuda_arch} in device code "
                                         f"(--cuda-arch; undefined on the host)")
                     uses_arch |= arch_value
+                elif re.match(r"#\s*(if|ifdef|ifndef|elif)\b", st) and \
+                        re.search(r"\b(CUDA_VERSION|CUDART_VERSION|__CUDACC_VER_MAJOR__|__CUDACC_VER_MINOR__)\b", st):
+                    self.diags.warn(self.f, -1, "VERSION-GUARD",
+                                    f"'{st.strip()}' tests the CUDA version, which is not defined in the SYCL "
+                                    "build (it evaluates as 0 or undefined): the pre-CUDA-version branch is kept; "
+                                    "check that it does not rely on CUDA-only builtins")
                 elif re.match(r"#\s*define\b", st):
                     full = fold_pow_text(self._macro(full))
                     full, used = _arch_value_uses(full)

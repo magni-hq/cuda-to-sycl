@@ -160,8 +160,18 @@ def cmd_translate(a) -> None:
 
 
 # --------------------------------------------------------------------------- aggregate report
-def aggregate(data: dict) -> dict:
-    rows = data["benchmarks"]
+BURNED = HERE / "burned.json"
+
+
+def burned() -> set[str]:
+    """Hold-out programs whose exposed defects led to translator changes."""
+    if not BURNED.exists():
+        return set()
+    return {b["name"] for b in json.loads(BURNED.read_text())["burned"]}
+
+
+def aggregate(data: dict, exclude: set[str] = frozenset()) -> dict:
+    rows = [r for r in data["benchmarks"] if r["name"] not in exclude]
     V = ["cuda", "sycl", "cu2sycl"]
     cnt = {v: {"build": 0, "pass": 0} for v in V}
     c2c, s2c, c2s = [], [], []
@@ -185,8 +195,9 @@ def aggregate(data: dict) -> dict:
 
 def cmd_report(a) -> None:
     data = json.loads(Path(a.input or RESULTS).read_text())
-    g = aggregate(data)
-    n = g["n"]
+    burn = burned() & {r["name"] for r in data["benchmarks"]}
+    sets = [("full set", aggregate(data))] + ([("clean set (burned excluded)", aggregate(data, burn))] if burn else [])
+    n = sets[0][1]["n"]
     f = lambda x: f"{x:.3f}×" if x else "–"
     lab = {"cuda": "CUDA (nvcc)", "sycl": "native SYCL (HeCBench port)", "cu2sycl": "cu2sycl (from the CUDA program)"}
     lines = [f"# Hold-out set: CUDA vs native SYCL vs cu2sycl ({data.get('gpu', '?')})", "",
@@ -194,16 +205,23 @@ def cmd_report(a) -> None:
              "tuning suite (`bench/hecbench/suite.json`). Sealed set: only aggregates are reported, the "
              "translator is not changed in response to individual results (see `bench/holdout/README.md`). "
              f"Same method as the main suite: all three variants of a program run in the same GPU container, "
-             f"best of {data.get('rounds', '?')} interleaved rounds.", "",
-             "| variant | builds | passes |", "|---|---|---|"]
+             f"best of {data.get('rounds', '?')} interleaved rounds.", ""]
+    if burn:
+        lines += [f"{len(burn)} program(s) are **burned** (`bench/holdout/burned.json`): defects they exposed "
+                  "led to translator changes, so the clean set leaves them out.", ""]
+    hdr = " | ".join(f"{name} builds | {name} passes" for name, _ in sets)
+    lines += [f"| variant | {hdr} |", "|---|" + "---|" * (2 * len(sets))]
     for v in ("cuda", "sycl", "cu2sycl"):
-        lines.append(f"| {lab[v]} | {g['counts'][v]['build']}/{n} | {g['counts'][v]['pass']}/{n} |")
-    lines += ["", f"On the **{g['all_pass']}** programs where all three variants pass (speed ratio, higher = faster):", "",
-              "| | geomean | median | within ±10% |", "|---|---|---|---|"]
-    for k, t in (("sycl_vs_cuda", "native SYCL vs CUDA"), ("cu2sycl_vs_cuda", "cu2sycl vs CUDA"),
-                 ("cu2sycl_vs_sycl", "cu2sycl vs native SYCL")):
-        x = g[k]
-        lines.append(f"| {t} | {f(x['geomean'])} | {f(x['median'])} | {x['within10']}/{g['all_pass']} |")
+        cells = " | ".join(f"{g['counts'][v]['build']}/{g['n']} | {g['counts'][v]['pass']}/{g['n']}" for _, g in sets)
+        lines.append(f"| {lab[v]} | {cells} |")
+    for name, g in sets:
+        lines += ["", f"**{name}**: on the **{g['all_pass']}** programs where all three variants pass "
+                  "(speed ratio, higher = faster):", "",
+                  "| | geomean | median | within ±10% |", "|---|---|---|---|"]
+        for k, t in (("sycl_vs_cuda", "native SYCL vs CUDA"), ("cu2sycl_vs_cuda", "cu2sycl vs CUDA"),
+                     ("cu2sycl_vs_sycl", "cu2sycl vs native SYCL")):
+            x = g[k]
+            lines.append(f"| {t} | {f(x['geomean'])} | {f(x['median'])} | {x['within10']}/{g['all_pass']} |")
     lines += ["", "Ratios come from the timing lines each program prints; whole-process wall time where a "
               "program prints no comparable timer.", ""]
     out = Path(a.output or RESULTS.with_suffix(".md"))
