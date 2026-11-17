@@ -248,7 +248,7 @@ class Project:
             if prev == "::" and global_scope(f, p) and f.t(p + 1) == "(" and s in self.device_names:
                 ff.calls.add(s)                       # '::helper(...)'
                 continue
-            if prev in (".", "->", "::") and f.t(p + 1) == "(" and self.member_only(s):
+            if prev in (".", "->", "::") and f.t(p + 1) == "(" and self.member_call(s, prev):
                 ff.calls.add(s)                       # 'obj.member(...)', 'Alias::member(...)'
                 continue
             if prev in (".", "->", "::"):
@@ -726,6 +726,17 @@ class Project:
         defs = self.funcs.get(name, [])
         return bool(defs) and name in self.device_names and \
             all(d.in_class and d.is_device_code for d in defs)
+
+
+    def member_call(self, name: str, via: str) -> bool:
+        """A call 'obj.name(...)' / 'p->name(...)' reaches only member
+        functions, even when a free function shares the name
+        ('smem.stmatrix_m8n8x4(...)' next to 'mma::stmatrix_m8n8x4(...)');
+        'X::name(...)' may also name a namespace function."""
+        if via in (".", "->"):
+            members = [d for d in self.funcs.get(name, []) if d.in_class]
+            return bool(members) and name in self.device_names and all(d.is_device_code for d in members)
+        return self.member_only(name)
 
 
 def _mentions(text: str, names: set[str]) -> bool:

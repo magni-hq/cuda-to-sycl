@@ -875,7 +875,7 @@ class FileTranslator:
                 (f.t(p - 1) == "::" and qualifier(f, p) and
                  any(d.qualname.endswith(f"{qualifier(f, p)}::{s}") for d in proj.funcs.get(s, [])))
                 or (global_scope(f, p) and s in proj.device_names)
-                or (f.t(p - 1) in (".", "->", "::") and proj.member_only(s))):
+                or (f.t(p - 1) in (".", "->", "::") and proj.member_call(s, f.t(p - 1)))):
             # 'ns::helper(...)', '::helper(...)', 'obj.member(...)', 'Alias::member(...)'
             cp = call_parts(f, p)
             if cp and ctx.fn is not None and proj.implicit_of(s):

@@ -116,3 +116,11 @@ def test_function_like_launch_bounds_macro():
     code = code_only(T(src).text)
     assert "template <int B> void k(int* p, const sycl::nd_item<1>& item)" in code
     assert "k<128>(p, item);" in code
+
+
+def test_member_call_with_same_named_free_function():
+    src = ("namespace mm { __device__ void st(float* p) { p[threadIdx.x] = 0; } }\n"
+           "struct S { float* b; __device__ void st(int o) { mm::st(b + o); } };\n"
+           "__global__ void k(float* p) { S s{p}; S* q = &s; s.st(1); q->st(2); }\n")
+    code = code_only(T(src).text)
+    assert "s.st(1, item);" in code and "q->st(2, item);" in code
