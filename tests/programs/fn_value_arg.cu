@@ -13,7 +13,7 @@ __device__ int lane_plus(int k) { return (int)threadIdx.x + k; }
 template <class Fn, class... A>
 __host__ __device__ constexpr auto call(Fn fn, A &&...a) { return fn(a...); }
 
-__global__ void k(float *o) {
+__global__ void fva_kernel(float *o) {
   float d = 0.f;
   call(Mma::fma, d, 2.f, (float)threadIdx.x, 1.f);
   o[threadIdx.x] = d + (float)call(lane_plus, 100);
@@ -22,7 +22,7 @@ __global__ void k(float *o) {
 int main() {
   float *o;
   cudaMalloc(&o, 8 * sizeof(float));
-  k<<<1, 8>>>(o);
+  fva_kernel<<<1, 8>>>(o);
   float h[8];
   cudaMemcpy(h, o, sizeof(h), cudaMemcpyDeviceToHost);
   int bad = 0;

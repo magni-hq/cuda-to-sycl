@@ -879,6 +879,8 @@ class FileTranslator:
         if s not in proj.device_names or f.t(p + 1) not in (",", ")") or s in proj.ctor_names \
                 or any(d.is_kernel or not d.is_device_code for d in proj.funcs.get(s, [])):
             return False
+        if any(s in t.pointees for t in getattr(proj, "fnptr_types", [])):
+            return False                       # a typed function pointer's target (see fnptr)
         q = p
         while f.t(q - 1) == "::" and f.is_ident(q - 2):
             q -= 2
