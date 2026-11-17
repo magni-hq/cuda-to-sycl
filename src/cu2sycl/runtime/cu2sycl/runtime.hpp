@@ -1059,6 +1059,10 @@ template <class T>
 inline auto abs_any(T x) {
   if constexpr (std::is_floating_point_v<T> || std::is_same_v<T, sycl::half>) {
     return sycl::fabs(x);
+  } else if constexpr (std::is_integral_v<T> && std::is_unsigned_v<T> && !std::is_same_v<T, bool>) {
+    // abs(unsigned) converts to the signed type, as CUDA's abs(int) overload does
+    using std::abs;
+    return abs(static_cast<std::make_signed_t<T>>(x));
   } else {
     using std::abs;
     return abs(x);
