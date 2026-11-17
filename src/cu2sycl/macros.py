@@ -75,6 +75,14 @@ _VERSION_MACROS = {"CUDART_VERSION": "12000", "CUDA_VERSION": "12000",
 _VERSION_RE = re.compile(r"\b(" + "|".join(_VERSION_MACROS) + r")\b")
 
 
+def _api_name(name: str) -> bool:
+    """A CUDA runtime / driver / library API identifier (cudaMalloc,
+    cublasComputeType_t, CUBLAS_COMPUTE_32F, cuMemCreate, CUdevice, ...)."""
+    return _cuda_ident(name) or bool(re.match(
+        r"(cublas|cusparse|cufft|curand|cusolver|cudnn|nccl)\w|(CUBLAS|CUSPARSE|CUFFT|CURAND|CUDA|CU)_\w"
+        r"|cu[A-Z]\w|CU[a-z]\w", name))
+
+
 def _version_cond(cond: str) -> bool | None:
     """Value of an #if condition that tests the CUDA version, at the version
     the runtime declares; None when it does not test it or is not that simple."""
@@ -130,6 +138,10 @@ def aliases(sources: dict[str, str]) -> dict[str, Macro]:
         dead = _dead_version_lines(text) if _VERSION_RE.search(text) else set()
         for m in DEFINE.finditer(text):
             if dead and text.count("\n", 0, m.start()) + 1 in dead:
+                continue
+            if _api_name(m.group(1)):
+                # a vendor compat shim that renames a real CUDA API name
+                # (ggml vendors/musa.h: '#define cublasComputeType_t cudaDataType_t')
                 continue
             if m.group(2) is None:
                 body = re.sub(r"/\*.*?\*/|//.*", "", re.sub(r"\\\r?\n", " ", m.group(3))).strip()

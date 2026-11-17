@@ -445,6 +445,13 @@ def test_alias_defined_only_for_old_cuda_is_not_expanded():
           "void f(void *d, const void *s) { gpuMemcpy(d, s, 4, cudaMemcpyDeviceToDevice); }\n")
     assert "static const cublasComputeType_t ct;" in t.text
     assert "gpuMemcpy(" not in t.text.split("cudaMemcpyDeviceToDevice")[0].split("void f")[1]
+    # vendors/musa.h renames the same CUDA name unconditionally (only included for MUSA builds)
+    res, _ = translate_sources({
+        "musa.h": "#pragma once\n#define cublasComputeType_t cudaDataType_t\n#define CUBLAS_COMPUTE_32F CUDA_R_32F\n",
+        "k.cu": "#include <cublas_v2.h>\nstruct S { static inline const cublasComputeType_t ct = CUBLAS_COMPUTE_32F; };\n",
+    }, Options())
+    k = next(r.text for r in res if r.path.name == "k.cu")
+    assert "const cublasComputeType_t ct = CUBLAS_COMPUTE_32F;" in k
 
 
 def test_use_fast_math_maps_float_math_to_intrinsics():
