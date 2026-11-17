@@ -2329,12 +2329,15 @@ def test_host_device_item_in_linearised_kernel_queries_1d_item():
 
 def test_device_function_passed_by_name_becomes_forwarding_lambda():
     t = T("struct Op { __host__ __device__ static void fma(float &d, float a) { d += a; } };\n"
-          "__device__ int lane() { return threadIdx.x; }\n"
+          "namespace ns { __device__ int lane() { return threadIdx.x; } }\n"
+          "__device__ float x() { return 1.f; }\n"
           "template <class Fn, class... A> __device__ auto apply(Fn fn, A&&... a) { return fn(a...); }\n"
-          "__global__ void k(float *o) { float d = 0; apply(Op::fma, d, 1.f); o[0] = d + apply(lane); }\n"
+          "__global__ void k(float *o) { float d = 0, x = 2; apply(Op::fma, d, 1.f);\n"
+          "  o[0] = d + apply(ns::lane) + apply(Op::fma, d, x); }\n"
           "void h(float *o) { k<<<1, 1>>>(o); }\n")
     n = t.norm()
     assert "apply([](auto&&... cu2sycl_fa) -> decltype(auto) { return Op::fma(static_cast<decltype(cu2sycl_fa)&&>" \
            "(cu2sycl_fa)...); }, d, 1.f)" in n
-    assert "apply([&](auto&&... cu2sycl_fa) -> decltype(auto) { return lane(static_cast<decltype(cu2sycl_fa)&&>" \
+    assert "apply([&](auto&&... cu2sycl_fa) -> decltype(auto) { return ns::lane(static_cast<decltype(cu2sycl_fa)&&>" \
            "(cu2sycl_fa)..., item); })" in n
+    assert "(cu2sycl_fa)...); }, d, x)" in n        # unqualified names (often locals) stay

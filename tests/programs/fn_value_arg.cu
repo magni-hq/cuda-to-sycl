@@ -8,7 +8,9 @@ struct Mma {
   __host__ __device__ static void fma(float &d, float a, float b, float c) { d = a * b + c; }
 };
 
+namespace helpers {
 __device__ int lane_plus(int k) { return (int)threadIdx.x + k; }
+}
 
 template <class Fn, class... A>
 __host__ __device__ constexpr auto call(Fn fn, A &&...a) { return fn(a...); }
@@ -16,7 +18,7 @@ __host__ __device__ constexpr auto call(Fn fn, A &&...a) { return fn(a...); }
 __global__ void fva_kernel(float *o) {
   float d = 0.f;
   call(Mma::fma, d, 2.f, (float)threadIdx.x, 1.f);
-  o[threadIdx.x] = d + (float)call(lane_plus, 100);
+  o[threadIdx.x] = d + (float)call(helpers::lane_plus, 100);
 }
 
 int main() {

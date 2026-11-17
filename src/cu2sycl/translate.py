@@ -867,8 +867,8 @@ class FileTranslator:
             self.rw.drop_line_before.add(a)
 
     def _function_value_arg(self, ctx: Ctx, p: int) -> bool:
-        """A device function passed by name as a call argument
-        ('explode(Op::fma, a, b)', 'apply(helper, x)'): the callee calls it
+        """A device function passed by qualified name as a call argument
+        ('explode(Op::fma, a, b)', 'apply(ns::helper, x)'): the callee calls it
         through a function-pointer parameter, which SYCL device code rejects
         even when inlining would resolve it.  The name becomes a forwarding
         generic lambda (a distinct type per function, so the call is direct;
@@ -884,8 +884,11 @@ class FileTranslator:
         q = p
         while f.t(q - 1) == "::" and f.is_ident(q - 2):
             q -= 2
-        if f.t(q - 1) == "::":
-            return False                       # '::f' / 'C<T>::f': left alone
+        if f.t(q - 1) == "::" or q == p:
+            # '::f' / 'C<T>::f' are left alone, and so are unqualified names: a
+            # name like 'x' or 'shape' passed as an argument is far more often a
+            # same-named local (lambda parameters included) than a function
+            return False
         if f.t(q - 1) not in ("(", ","):
             return False
         # the enclosing parenthesis must be a call's argument list
@@ -898,14 +901,6 @@ class FileTranslator:
                 "if", "while", "for", "switch", "return", "sizeof", "decltype", "alignof", "noexcept",
                 "static_assert", "catch", "__attribute__"):
             return False
-        if q == p:                             # unqualified: not a local or parameter of that name
-            if s in fn.param_names():
-                return False
-            lb, rb = fn.body
-            for x in range(lb + 1, rb):
-                if f.t(x) == s and (f.is_ident(x - 1) or f.t(x - 1) in ("*", "&", ">")) and \
-                        f.t(x - 1) not in ("return", "case") and f.t(x + 1) in ("=", ";", "{", ",", "(", "["):
-                    return False
         imps = proj.implicit_of(s)
         extra = "".join(", " + self._imp_arg(fn, i) for i in imps)
         self.rw.insert_before(q, f"[{'&' if imps else ''}](auto&&... cu2sycl_fa) -> decltype(auto) {{ return ")
