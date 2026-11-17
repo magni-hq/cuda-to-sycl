@@ -407,12 +407,30 @@ class BlockScan {
       if (lane == n - 1) s.warp_aggregates[w] = incl;
       sycl::group_barrier(g);
       // prefix of this warp (aggregates of warps 0..w-1) and the block aggregate
-      T agg = s.warp_aggregates[0];
-      T wprefix = agg;
+#if defined(__SYCL_DEVICE_ONLY__) && defined(__NVPTX__)
+      // many warps (CUB's raking idea): warp 0 scans the warp aggregates with
+      // shuffles and publishes the inclusive prefixes, instead of every warp
+      // folding all NW aggregates (NW loads and selects in each warp)
+      constexpr bool RAKE = NW >= 8 && BLOCK_THREADS % 32 == 0;
+      if constexpr (RAKE) {
+        if (w == 0) {
+          const T a = s.warp_aggregates[lane < NW ? lane : 0u];
+          const T sc = detail::warp_inclusive(sg, a, op);   // lanes >= NW unused
+          if (lane < NW) s.warp_aggregates[lane] = sc;
+        }
+        sycl::group_barrier(g);
+      }
+#else
+      constexpr bool RAKE = false;
+#endif
+      T agg = s.warp_aggregates[RAKE ? nw - 1 : 0u];
+      T wprefix = RAKE ? s.warp_aggregates[w == 0 ? 0u : w - 1] : agg;
+      if constexpr (!RAKE) {
 #pragma unroll
-      for (unsigned i = 1; i < nw; ++i) {
-        if (i == w) wprefix = agg;
-        agg = op(agg, s.warp_aggregates[i]);
+        for (unsigned i = 1; i < nw; ++i) {
+          if (i == w) wprefix = agg;
+          agg = op(agg, s.warp_aggregates[i]);
+        }
       }
       aggregate = agg;
       // this thread's result without the leading prefix; the exclusive result
