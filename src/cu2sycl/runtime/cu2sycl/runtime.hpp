@@ -903,7 +903,10 @@ inline arg_arena &arena_for(sycl::queue &q) {
 #endif
 constexpr std::size_t stage_threshold = CU2SYCL_STAGE_THRESHOLD;
 // Kernel parameter type for a by-value struct: a copy when small (stays in
-// registers), a reference to the staged device copy when large.
+// registers), a reference to the staged device copy when large.  (Measured on
+// mamba's selective scan: marking it __restrict__ lets LLVM hoist the fields
+// out of loops, cutting global loads by 40% but adding ~24 registers per
+// thread, which is slower overall; CUDA reads them from the constant bank.)
 template <class T>
 using arg_t = std::conditional_t<(sizeof(T) >= stage_threshold && std::is_trivially_copyable_v<T>), T &, T>;
 template <class T>
@@ -1020,6 +1023,24 @@ CU2SYCL_VECS(unsigned long, ulong, 2 * sizeof(long), 16)
 #undef CU2SYCL_VEC2
 #undef CU2SYCL_VEC3
 #undef CU2SYCL_VEC4
+
+// Vector load of a 16- / 8-byte CUDA vector type ('reinterpret_cast<int4 *>(p)[i]'
+// in device code, rewritten by the translator).  nvcc always emits one
+// ld.global.v4 for it; clang copies the struct with memcpy, and when the
+// destination is a byte / half array (the common "load 16 bytes into a local
+// array" idiom) SROA turns that into 16 byte loads.  Loading a vector first
+// keeps the single 128-bit access.
+typedef unsigned vload_v4u __attribute__((ext_vector_type(4), __may_alias__));
+typedef unsigned vload_v2u __attribute__((ext_vector_type(2), __may_alias__));
+template <class V>
+inline V vload(const V *p) {
+  if constexpr (sizeof(V) == 16 && alignof(V) >= 16 && std::is_trivially_copyable_v<V>)
+    return sycl::bit_cast<V>(*reinterpret_cast<const vload_v4u *>(p));
+  else if constexpr (sizeof(V) == 8 && alignof(V) >= 8 && std::is_trivially_copyable_v<V>)
+    return sycl::bit_cast<V>(*reinterpret_cast<const vload_v2u *>(p));
+  else
+    return *p;
+}
 
 // ---------------------------------------------------------------------------
 // Device-side helpers

@@ -43,6 +43,9 @@ FULL_MASKS = {"0xffffffff", "0xFFFFFFFF", "0xffffffffu", "0xFFFFFFFFu", "0xfffff
               "0xFFFFFFFFU", "~0", "~0u", "-1", "0xffffffffUL", "FULL_MASK", "__activemask()",
               "FULLMASK", "MASK", "WARP_MASK", "FULL_WARP_MASK", "full_mask", "mask"}
 EXT_LOCAL = "sycl::ext::oneapi::group_local_memory_for_overwrite"
+# CUDA vector types (cu2sycl/runtime.hpp, 16- / 8-byte aligned) read with one vector load
+VLOAD_TYPES = {"int4", "uint4", "float4", "double2", "longlong2", "ulonglong2",
+               "int2", "uint2", "float2"}
 LOCAL_AS = "sycl::access::address_space::local_space"
 GENERIC_AS = "sycl::access::address_space::generic_space"
 
@@ -854,6 +857,9 @@ class FileTranslator:
             return p + 1
         if not f.is_ident(p):
             return p + 1
+        if s == "reinterpret_cast" and f.t(p + 1) == "<":
+            self._vector_load(p)
+            return p + 1
         if s in ASM_KEYWORDS and f.t(p - 1) not in (".", "->", "::"):
             q = inline_asm.asm_paren(f, p)
             if q is not None:
@@ -1341,6 +1347,41 @@ class FileTranslator:
                 rw.replace(p, rp + 1, text_fn)
             return lp
         return p + 1
+
+    def _vector_load(self, p: int) -> None:
+        """Read of a CUDA vector type through a cast pointer in device code,
+        'reinterpret_cast<int4 *>(ptr)[i]' / '*reinterpret_cast<const float4 *>(ptr)':
+        -> 'cu2sycl::vload(reinterpret_cast<int4 *>(ptr) + (i))', one 128/64-bit load
+        as nvcc emits (clang may split the struct copy into byte loads).  Stores,
+        member accesses and address-of are left alone."""
+        f, rw = self.f, self.rw
+        q = f.skip_angles(p + 1)                         # just past '>'
+        ty = [f.t(x) for x in range(p + 2, q - 1)]
+        if not ty or ty[-1] != "*" or "volatile" in ty:
+            return
+        names = [t for t in ty[:-1] if t != "const"]
+        if len(names) != 1 or names[0] not in VLOAD_TYPES or f.t(q) != "(":
+            return
+        c = f.close_of(q)
+        if f.t(c + 1) == "[":
+            e = f.close_of(c + 1)
+            start, end = p, e + 1
+        elif f.t(p - 1) == "*" and f.t(p - 2) in ("=", "(", ",", "return", "{", ";", "?", ":"):
+            start, end, e = p - 1, c + 1, None
+        else:
+            return
+        nxt = f.t(end)
+        if nxt in ("=", ".", "->", "[", "++", "--") or (nxt.endswith("=") and nxt not in ("==", "!=", "<=", ">=")):
+            return                                       # written, or a member / element of it
+        if f.t(start - 1) in ("&", "++", "--"):
+            return
+        if e is not None:
+            rw.insert_before(p, "cu2sycl::vload(")
+            rw.replace(c + 1, c + 2, " + (")
+            rw.replace(e, e + 1, "))")
+        else:
+            rw.replace(p - 1, p, "cu2sycl::vload(")
+            rw.insert_after(c, ")")
 
     def _cub_ctor(self, ctx: Ctx, p: int) -> None:
         """Construction of a CUB block collective: pass the item as an extra

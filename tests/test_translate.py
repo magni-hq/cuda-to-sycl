@@ -1658,6 +1658,24 @@ def test_cub_member_alias_of_traits_class_gets_the_item():
     assert re.search(r"void k\(const float \*in, float \*out, const sycl::nd_item<\d>& item", n)
 
 
+def test_vector_type_reads_become_vector_loads():
+    t = T("__global__ void k(const unsigned char *B, const float *A, int4 *o, int i) {\n"
+          "  unsigned char lb[16]; float la[4];\n"
+          "  reinterpret_cast<int4(&)[1]>(lb)[0] = reinterpret_cast<const int4*>(B)[i + 1];\n"
+          "  reinterpret_cast<float4&>(la) = *reinterpret_cast<const float4 *>(A);\n"
+          "  reinterpret_cast<int4*>(o)[i] = reinterpret_cast<const int4*>(B)[0];\n"
+          "  int x = reinterpret_cast<const int4*>(B)[i].x;\n"
+          "  volatile int4 *vp = reinterpret_cast<volatile int4*>(o); o[1].y = vp[0].x;\n"
+          "  o[0].x = lb[3] + (int)la[1] + x; }\n"
+          "void h(const unsigned char *b, const float *a, int4 *o) { k<<<1, 32>>>(b, a, o, 0); }\n")
+    n = t.norm()
+    assert "= cu2sycl::vload(reinterpret_cast<const int4*>(B) + (i + 1));" in n
+    assert "= cu2sycl::vload(reinterpret_cast<const float4 *>(A));" in n
+    assert "reinterpret_cast<int4*>(o)[i] = cu2sycl::vload(" in n          # the store side is kept
+    assert "int x = reinterpret_cast<const int4*>(B)[i].x;" in n           # member read: unchanged
+    assert n.count("cu2sycl::vload(") == 3
+
+
 def test_cub_alias_through_traits_member_alias():
     t = T("#include <cub/cub.cuh>\n"
           "template <bool V, int B> struct Pick { using Type = cub::BlockRadixSort<unsigned, B, 4>; };\n"
