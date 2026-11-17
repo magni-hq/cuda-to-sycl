@@ -1,4 +1,4 @@
-# LLM kernels through cu2sycl (NVIDIA L4, 620.70.06)
+# LLM kernels through cu2sycl (NVIDIA L4, 610.57.04)
 
 Ratio = CUDA time / cu2sycl time (>1 means the SYCL translation is faster). Device time: a batch of launches enqueued behind a busy kernel, so the GPU runs them back to back (host submission excluded, as with CUDA graphs); stream time: the same batch on an idle GPU (includes per-launch host submission). Median of 25 batches per case; variants run back to back in one container, order alternating per round (best round kept). Pass = the cu2sycl result matches the driver's CPU reference; '(CUDA ✗)' marks cases where the nvcc build itself fails that check.
 
@@ -8,21 +8,21 @@ Ratio = CUDA time / cu2sycl time (>1 means the SYCL translation is faster). Devi
 | awq_gemv | 6/6 | 1.012 | 0.990 |
 | bnb_4bit | 8/8 | 0.976 | 0.917 |
 | causal_conv1d | 8/8 | 0.964 | 0.859 |
-| exllamav2_qgemm | 4/4 | 0.939 | 0.929 |
+| exllamav2_qgemm | 4/4 | 0.950 | 0.935 |
 | flash_attn2 | 7/7 | 0.979 | 0.942 |
 | flashinfer_decode | 7/7 | 1.016 | 0.992 |
 | flashinfer_misc | 13/13 | 0.957 | 0.883 |
 | flashinfer_prefill | 5/5 | 0.895 | 0.801 |
 | ft_mmha | 7/7 | 0.972 | 0.888 |
 | mamba_scan | 4/4 | 0.857 | 0.802 |
-| marlin | 5/8 | 0.928 | 0.909 |
+| marlin | 5/8 | 1.011 | 0.986 |
 | megatron_softmax | 7/7 | 0.981 | 0.899 |
 | unit_ptx | 8/8 | 0.999 | nan |
 | vllm_activation | 9/9 | 0.979 | 0.948 |
 | vllm_awq | 8/8 | 1.030 | 0.951 |
 | vllm_cache | 9/9 | 1.090 | 0.989 |
 | vllm_gptq | 9/9 | 0.988 | 0.940 |
-| vllm_moe | 13/13 | 0.932 | 0.797 |
+| vllm_moe | 13/13 | 0.943 | 0.822 |
 | vllm_paged_attention | 8/8 | 0.986 | 0.796 |
 | vllm_quant | 10/10 | 0.982 | 0.859 |
 | vllm_rmsnorm | 14/14 | 0.977 | 0.899 |
@@ -62,10 +62,10 @@ Ratio = CUDA time / cu2sycl time (>1 means the SYCL translation is faster). Devi
 | causal_conv1d | conv1d_fwd_chlast_f16_b8_d5120_l512_w4_silu | ✓ | 388.71 | 390.53 | 0.995 | 387.89 | 391.36 | 0.991 |
 | causal_conv1d | conv1d_update_f16_b1_d5120_w4_silu | ✓ | 2.38 | 2.39 | 0.998 | 2.70 | 2.75 | 0.981 |
 | causal_conv1d | conv1d_update_f16_b64_d5120_w4_silu | ✓ | 13.84 | 13.68 | 1.012 | 13.52 | 13.52 | 1.000 |
-| exllamav2_qgemm | gptq_q4_gemm_g128_m1_n4096_k4096 | ✓ | 9.13 | 9.78 | 0.934 | 8.20 | 9.09 | 0.901 |
-| exllamav2_qgemm | gptq_q4_gemm_g128_m1_n14336_k4096 | ✓ | 27.78 | 29.34 | 0.947 | 25.43 | 25.13 | 1.012 |
-| exllamav2_qgemm | gptq_q4_gemm_g128_m16_n4096_k4096 | ✓ | 54.83 | 57.99 | 0.945 | 45.85 | 48.28 | 0.950 |
-| exllamav2_qgemm | gptq_q4_gemm_g128_m16_n14336_k4096 | ✓ | 177.23 | 190.71 | 0.929 | 148.95 | 157.36 | 0.947 |
+| exllamav2_qgemm | gptq_q4_gemm_g128_m1_n4096_k4096 | ✓ | 8.91 | 9.30 | 0.958 | 8.29 | 8.65 | 0.959 |
+| exllamav2_qgemm | gptq_q4_gemm_g128_m1_n14336_k4096 | ✓ | 27.08 | 28.36 | 0.955 | 23.70 | 24.31 | 0.975 |
+| exllamav2_qgemm | gptq_q4_gemm_g128_m16_n4096_k4096 | ✓ | 53.75 | 57.49 | 0.935 | 44.97 | 47.25 | 0.952 |
+| exllamav2_qgemm | gptq_q4_gemm_g128_m16_n14336_k4096 | ✓ | 183.45 | 192.77 | 0.952 | 148.16 | 154.62 | 0.958 |
 | flash_attn2 | prefill_causal_b1_q2048_k2048_splits1 | ✓ | 610.82 | 609.62 | 1.002 | 516.36 | 513.37 | 1.006 |
 | flash_attn2 | prefill_causal_b4_q512_k512_splits1 | ✓ | 179.28 | 184.48 | 0.972 | 147.46 | 149.51 | 0.986 |
 | flash_attn2 | prefill_causal_b1_q4096_k4096_splits1 | ✓ | 2375.68 | 2522.09 | 0.942 | 2447.26 | 2476.01 | 0.988 |
@@ -109,14 +109,14 @@ Ratio = CUDA time / cu2sycl time (>1 means the SYCL translation is faster). Devi
 | mamba_scan | selective_scan_fwd_f16_b1_d5120_l2048_n16_z_softplus | ✓ | 751.62 | 937.47 | 0.802 | 620.88 | 774.17 | 0.802 |
 | mamba_scan | selective_scan_fwd_f16_b8_d5120_l512_n16_z_softplus | ✓ | 1526.78 | 1635.38 | 0.934 | 1198.08 | 1326.17 | 0.903 |
 | mamba_scan | selective_scan_fwd_f16_b8_d5120_l2048_n16_z_softplus | ✓ | 6375.42 | 7907.72 | 0.806 | 6996.99 | 8242.19 | 0.849 |
-| marlin | marlin_g128_m1_k4096_n4096 | ✓ | 13.12 | 14.37 | 0.913 | 11.64 | 12.87 | 0.904 |
-| marlin | marlin_g128_m1_k4096_n14336 | ✓ | 38.62 | 42.47 | 0.909 | 32.47 | 35.02 | 0.927 |
-| marlin | marlin_g128_m16_k4096_n14336 | ✓ | 43.79 | 47.02 | 0.931 | 36.95 | 39.47 | 0.936 |
-| marlin | marlin_g128_m16_k14336_n4096 | ✓ | 42.55 | 46.26 | 0.920 | 35.06 | 38.42 | 0.913 |
-| marlin | marlin_pc_m16_k4096_n4096 | ✓ | 13.57 | 14.02 | 0.967 | 12.25 | 12.68 | 0.966 |
-| marlin | marlin_g128_m512_k4096_n14336 | ✗ (CUDA ✗) | 928.26 | 919.07 | 1.010 | 737.79 | 741.33 | 0.995 |
-| marlin | marlin_g128_m1024_k4096_n4096 | ✗ (CUDA ✗) | 473.70 | 475.15 | 0.997 | 395.47 | 397.75 | 0.994 |
-| marlin | marlin_g128_m1024_k14336_n4096 | ✗ (CUDA ✗) | 1966.21 | 2083.99 | 0.943 | 2072.58 | 1756.10 | 1.180 |
+| marlin | marlin_g128_m1_k4096_n4096 | ✓ | 12.93 | 12.89 | 1.003 | 11.62 | 12.07 | 0.963 |
+| marlin | marlin_g128_m1_k4096_n14336 | ✓ | 38.80 | 38.44 | 1.009 | 32.30 | 32.91 | 0.981 |
+| marlin | marlin_g128_m16_k4096_n14336 | ✓ | 43.76 | 44.40 | 0.986 | 36.01 | 37.89 | 0.950 |
+| marlin | marlin_g128_m16_k14336_n4096 | ✓ | 42.18 | 41.93 | 1.006 | 37.64 | 35.98 | 1.046 |
+| marlin | marlin_pc_m16_k4096_n4096 | ✓ | 13.35 | 12.66 | 1.054 | 11.98 | 11.84 | 1.012 |
+| marlin | marlin_g128_m512_k4096_n14336 | ✗ (CUDA ✗) | 919.04 | 907.23 | 1.013 | 747.01 | 742.92 | 1.006 |
+| marlin | marlin_g128_m1024_k4096_n4096 | ✗ (CUDA ✗) | 477.59 | 472.07 | 1.012 | 394.44 | 388.48 | 1.015 |
+| marlin | marlin_g128_m1024_k14336_n4096 | ✗ (CUDA ✗) | 2041.86 | 2092.29 | 0.976 | 1769.47 | 1735.35 | 1.020 |
 | megatron_softmax | scaled_masked_softmax_causal_f16_b1_h32_s512 | ✓ | 55.24 | 58.70 | 0.941 | 49.10 | 47.64 | 1.031 |
 | megatron_softmax | scaled_masked_softmax_causal_f16_b4_h32_s512 | ✓ | 586.41 | 586.75 | 0.999 | 587.09 | 588.11 | 0.998 |
 | megatron_softmax | scaled_masked_softmax_pad_f16_b4_h32_s512 | ✓ | 589.82 | 591.19 | 0.998 | 588.80 | 591.51 | 0.995 |
@@ -167,19 +167,19 @@ Ratio = CUDA time / cu2sycl time (>1 means the SYCL translation is faster). Devi
 | vllm_gptq | gptq_gemm_m50_k4096_n4096 | ✓ | 176.13 | 179.76 | 0.980 | 145.55 | 151.09 | 0.963 |
 | vllm_gptq | gptq_reconstruct_exllama_k4096_n14336 | ✓ | 629.08 | 627.44 | 1.003 | 628.73 | 628.42 | 1.000 |
 | vllm_gptq | gptq_shuffle_k4096_n14336 | ✓ | 101.11 | 97.72 | 1.035 | 84.99 | 83.88 | 1.013 |
-| vllm_moe | topk_softmax_bf16_e8k2_t16 | ✓ | 2.07 | 2.24 | 0.922 | 2.50 | 2.75 | 0.909 |
-| vllm_moe | topk_softmax_bf16_e8k2_t512 | ✓ | 2.12 | 2.36 | 0.898 | 2.43 | 2.66 | 0.915 |
-| vllm_moe | topk_softmax_bf16_e8k2_t4096 | ✓ | 2.28 | 2.36 | 0.968 | 2.45 | 2.66 | 0.919 |
-| vllm_moe | topk_softmax_f32_e8k2_t4096 | ✓ | 2.35 | 2.65 | 0.884 | 2.41 | 2.73 | 0.882 |
-| vllm_moe | topk_softmax_bf16_e64k8_norenorm_t512 | ✓ | 3.95 | 4.28 | 0.922 | 3.96 | 4.31 | 0.919 |
-| vllm_moe | topk_softmax_bf16_e128k8_t16 | ✓ | 4.35 | 5.45 | 0.797 | 4.37 | 5.46 | 0.800 |
-| vllm_moe | topk_softmax_bf16_e128k8_t4096 | ✓ | 12.06 | 13.91 | 0.867 | 10.88 | 12.71 | 0.856 |
-| vllm_moe | moe_align_small_e8k2_t16_bs64 | ✓ | 3.42 | 3.36 | 1.017 | 3.62 | 3.50 | 1.032 |
-| vllm_moe | moe_align_small_e64k8_t16_bs64 | ✓ | 9.74 | 9.50 | 1.025 | 9.74 | 9.57 | 1.018 |
-| vllm_moe | moe_align_sort_e8k2_t512_bs64 | ✓ | 6.16 | 6.39 | 0.964 | 6.18 | 6.40 | 0.966 |
-| vllm_moe | moe_align_sort_e8k2_t4096_bs64 | ✓ | 9.76 | 10.41 | 0.937 | 9.80 | 10.46 | 0.937 |
-| vllm_moe | moe_align_sort_e64k8_t512_bs64 | ✓ | 7.63 | 7.84 | 0.973 | 7.66 | 7.90 | 0.969 |
-| vllm_moe | moe_align_sort_e64k8_t4096_bs64 | ✓ | 22.21 | 22.96 | 0.967 | 22.23 | 22.99 | 0.967 |
+| vllm_moe | topk_softmax_bf16_e8k2_t16 | ✓ | 2.06 | 2.18 | 0.946 | 2.65 | 3.52 | 0.753 |
+| vllm_moe | topk_softmax_bf16_e8k2_t512 | ✓ | 2.19 | 2.31 | 0.947 | 2.61 | 3.45 | 0.756 |
+| vllm_moe | topk_softmax_bf16_e8k2_t4096 | ✓ | 2.28 | 2.32 | 0.982 | 2.58 | 3.44 | 0.751 |
+| vllm_moe | topk_softmax_f32_e8k2_t4096 | ✓ | 2.33 | 2.60 | 0.898 | 2.61 | 3.42 | 0.761 |
+| vllm_moe | topk_softmax_bf16_e64k8_norenorm_t512 | ✓ | 3.93 | 4.30 | 0.915 | 3.94 | 4.33 | 0.910 |
+| vllm_moe | topk_softmax_bf16_e128k8_t16 | ✓ | 4.34 | 5.27 | 0.822 | 4.35 | 5.31 | 0.819 |
+| vllm_moe | topk_softmax_bf16_e128k8_t4096 | ✓ | 12.01 | 13.18 | 0.911 | 10.81 | 12.38 | 0.874 |
+| vllm_moe | moe_align_small_e8k2_t16_bs64 | ✓ | 3.40 | 3.30 | 1.030 | 3.57 | 4.24 | 0.843 |
+| vllm_moe | moe_align_small_e64k8_t16_bs64 | ✓ | 9.70 | 9.50 | 1.021 | 9.71 | 9.51 | 1.021 |
+| vllm_moe | moe_align_sort_e8k2_t512_bs64 | ✓ | 6.19 | 6.45 | 0.960 | 6.17 | 7.54 | 0.819 |
+| vllm_moe | moe_align_sort_e8k2_t4096_bs64 | ✓ | 9.88 | 10.68 | 0.925 | 9.90 | 10.71 | 0.925 |
+| vllm_moe | moe_align_sort_e64k8_t512_bs64 | ✓ | 7.47 | 7.84 | 0.952 | 7.54 | 7.93 | 0.950 |
+| vllm_moe | moe_align_sort_e64k8_t4096_bs64 | ✓ | 22.19 | 23.05 | 0.962 | 22.22 | 23.11 | 0.962 |
 | vllm_paged_attention | paged_attn_v1_f16_b1_l512 | ✓ | 14.22 | 17.86 | 0.796 | 14.22 | 17.88 | 0.795 |
 | vllm_paged_attention | paged_attn_v1_f16_b16_l512 | ✓ | 63.69 | 55.95 | 1.138 | 54.13 | 47.35 | 1.143 |
 | vllm_paged_attention | paged_attn_v2_f16_b1_l2048 | ✓ | 23.96 | 23.21 | 1.033 | 23.71 | 23.08 | 1.028 |
