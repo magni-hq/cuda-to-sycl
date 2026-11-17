@@ -583,6 +583,39 @@ enum BlockStoreAlgorithm {
 };
 
 namespace detail {
+// Element moves of BlockLoad / BlockStore: 16- and 8-byte aligned trivially
+// copyable values (uint4, float2, ...) move as one vector access, as nvcc
+// emits for CUDA's builtin vector types (an aggregate copy is otherwise split
+// into 64-bit halves).
+typedef unsigned v4u_t __attribute__((ext_vector_type(4), __may_alias__));
+typedef unsigned v2u_t __attribute__((ext_vector_type(2), __may_alias__));
+template <class T>
+struct ident { using type = T; };
+template <class T>
+CU2SYCL_CUB_INLINE void vcopy(T &dst, const typename ident<T>::type &src) {  // src converts to T
+  if constexpr (std::is_trivially_copyable_v<T> && sizeof(T) % 16 == 0 && alignof(T) >= 16) {
+#pragma unroll
+    for (unsigned i = 0; i < sizeof(T) / 16; ++i)
+      reinterpret_cast<v4u_t *>(&dst)[i] = reinterpret_cast<const v4u_t *>(&src)[i];
+  } else if constexpr (std::is_trivially_copyable_v<T> && sizeof(T) % 8 == 0 && alignof(T) >= 8 &&
+                       !std::is_arithmetic_v<T>) {
+#pragma unroll
+    for (unsigned i = 0; i < sizeof(T) / 8; ++i)
+      reinterpret_cast<v2u_t *>(&dst)[i] = reinterpret_cast<const v2u_t *>(&src)[i];
+  } else {
+    dst = src;
+  }
+}
+/// out[e] = v, vectorized when the output is a plain T pointer
+template <class T, class OutIt>
+CU2SYCL_CUB_INLINE void put(OutIt out, int e, const T &v) {
+  if constexpr (std::is_pointer_v<OutIt> &&
+                std::is_same_v<std::remove_cv_t<std::remove_pointer_t<OutIt>>, T>) vcopy(out[e], v);
+  else out[e] = v;
+}
+}  // namespace detail
+
+namespace detail {
 template <class T, int N>
 struct staging { T buf[N]; };
 struct no_staging { char unused; };
@@ -629,13 +662,13 @@ class BlockLoad {
 #pragma unroll
         for (int i = 0; i < N; ++i) {
           const int e = base + i * n + lane;
-          if (e < valid) ts_->buf[e] = in[e];
+          if (e < valid) detail::vcopy(ts_->buf[e], in[e]);
         }
         sycl::group_barrier(sg);
 #pragma unroll
         for (int i = 0; i < N; ++i) {
           const int e = base + lane * N + i;
-          if (e < valid) items[i] = ts_->buf[e];
+          if (e < valid) detail::vcopy(items[i], ts_->buf[e]);
           else if (oob) items[i] = *oob;
         }
         return 0;
@@ -643,24 +676,24 @@ class BlockLoad {
     } else if constexpr (TRANSPOSE) {
       for (int i = 0; i < N; ++i) {  // coalesced striped read
         const int e = i * BLOCK_THREADS + tid;
-        if (e < valid) ts_->buf[e] = in[e];
+        if (e < valid) detail::vcopy(ts_->buf[e], in[e]);
       }
       g_.barrier();
       for (int i = 0; i < N; ++i) {
         const int e = tid * N + i;
-        if (e < valid) items[i] = ts_->buf[e];
+        if (e < valid) detail::vcopy(items[i], ts_->buf[e]);
         else if (oob) items[i] = *oob;
       }
     } else if constexpr (ALGORITHM == BLOCK_LOAD_STRIPED) {
       for (int i = 0; i < N; ++i) {
         const int e = i * BLOCK_THREADS + tid;
-        if (e < valid) items[i] = in[e];
+        if (e < valid) detail::vcopy(items[i], in[e]);
         else if (oob) items[i] = *oob;
       }
     } else {
       for (int i = 0; i < N; ++i) {
         const int e = tid * N + i;
-        if (e < valid) items[i] = in[e];
+        if (e < valid) detail::vcopy(items[i], in[e]);
         else if (oob) items[i] = *oob;
       }
     }
@@ -701,31 +734,31 @@ class BlockStore {
         const int lane = (int)sg.get_local_linear_id(), n = (int)sg.get_local_linear_range();
         const int base = (int)sg.get_group_linear_id() * (int)sg.get_max_local_range()[0] * N;
 #pragma unroll
-        for (int i = 0; i < N; ++i) ts_->buf[base + lane * N + i] = items[i];
+        for (int i = 0; i < N; ++i) detail::vcopy(ts_->buf[base + lane * N + i], items[i]);
         sycl::group_barrier(sg);
 #pragma unroll
         for (int i = 0; i < N; ++i) {
           const int e = base + i * n + lane;
-          if (e < valid) out[e] = ts_->buf[e];
+          if (e < valid) detail::put(out, e, ts_->buf[e]);
         }
         return 0;
       });
     } else if constexpr (TRANSPOSE) {
-      for (int i = 0; i < N; ++i) ts_->buf[tid * N + i] = items[i];
+      for (int i = 0; i < N; ++i) detail::vcopy(ts_->buf[tid * N + i], items[i]);
       g_.barrier();
       for (int i = 0; i < N; ++i) {  // coalesced striped write
         const int e = i * BLOCK_THREADS + tid;
-        if (e < valid) out[e] = ts_->buf[e];
+        if (e < valid) detail::put(out, e, ts_->buf[e]);
       }
     } else if constexpr (ALGORITHM == BLOCK_STORE_STRIPED) {
       for (int i = 0; i < N; ++i) {
         const int e = i * BLOCK_THREADS + tid;
-        if (e < valid) out[e] = items[i];
+        if (e < valid) detail::put(out, e, items[i]);
       }
     } else {
       for (int i = 0; i < N; ++i) {
         const int e = tid * N + i;
-        if (e < valid) out[e] = items[i];
+        if (e < valid) detail::put(out, e, items[i]);
       }
     }
   }
