@@ -18,3 +18,10 @@ def test_loop_to_min_bounded_count_is_unrolled():
     t = T(src).text
     assert t.count("#pragma unroll\n  for (int m = 0; m < mc; m++)") == 2
     assert "#pragma unroll\n  for (int m = 0; m < rows; m++)" not in t
+
+
+def test_kernel_call_in_launch_lambda_is_force_inlined():
+    src = ("__global__ void k(float* o) { extern __shared__ float s[]; s[threadIdx.x] = 1; o[threadIdx.x] = s[0]; }\n"
+           "void run(float* o) { k<<<1, 32, 128>>>(o); }\n")
+    t = T(src).text
+    assert "[[clang::always_inline]] k(o, item, &dyn_smem_acc[0]);" in t

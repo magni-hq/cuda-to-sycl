@@ -1887,7 +1887,11 @@ class FileTranslator:
             if ln.targs is not None:
                 callee += "<" + ", ".join(t.strip() for t in ln.targs) + ">"
             attr = f" [[sycl::reqd_sub_group_size({sg})]]" if sg else ""
-            call = f"{callee}({', '.join(kargs)});"
+            # the kernel body is inlined into the SYCL kernel: as a separate
+            # function its pointer parameters (dynamic shared memory included)
+            # are generic, and LLVM can no longer prove which accesses are to
+            # shared memory (generic ld/st, 64-bit addresses, more registers)
+            call = f"{ALWAYS_INLINE_CALL}{callee}({', '.join(kargs)});"
             for j in reversed(range(len(packs))):
                 call = f"std::apply([&](auto... p{j}_) {{ {call} }}, pk{j}_);"
             ind2 = indent + "    "
@@ -2164,6 +2168,7 @@ def _arch_value_uses(full: str) -> tuple[str, bool]:
 
 
 ALWAYS_INLINE = "__attribute__((always_inline))"
+ALWAYS_INLINE_CALL = "[[clang::always_inline]] "   # statement attribute: inline this call
 STRAY_QUALS = {"__host__", "__device__", "__global__", "__forceinline__", "__inline__", "__noinline__",
                "__align__", "__launch_bounds__", "__cluster_dims__", "__maxnreg__"}
 
