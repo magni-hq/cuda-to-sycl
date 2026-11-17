@@ -1,6 +1,7 @@
 """Modal driver for the LLM-kernel benchmark (bench/llmk).
 
     python bench/llmk/llmk.py stage                           # local: copy sources, translate
+    python -m modal run bench/llmk/llmk_modal.py::stage [--only a,b]  # same, translating on Modal
     python -m modal run bench/llmk/llmk_modal.py [--only a,b] [--build-only] [--rounds 3]
     python -m modal run bench/llmk/llmk_modal.py::sh --cmd '...' [--only a] [--gpu]
 
@@ -46,7 +47,10 @@ VARIANTS = ["cuda", "cu2sycl"]
 
 def _untar(data: bytes, dst: pathlib.Path) -> None:
     with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as t:
-        t.extractall(dst, filter="data")
+        if hasattr(tarfile, "data_filter"):
+            t.extractall(dst, filter="data")
+        else:  # Python < 3.10.12 (laptop): our own tarballs only
+            t.extractall(dst)
 
 
 def _tar(root: pathlib.Path, paths: list[str]) -> bytes:
@@ -134,6 +138,28 @@ def shell(src_tgz: bytes, cmd: str) -> str:
 @app.function(gpu=GPU, cpu=4.0, memory=16384, timeout=1800, volumes={"/bins": VOL})
 def gpu_shell(src_tgz: bytes, cmd: str) -> str:
     return shell.local(src_tgz, cmd)
+
+
+@app.function(cpu=2.0, memory=16384, timeout=3600)
+def translate(src_tgz: bytes, k: dict) -> dict:
+    """Run cu2sycl on one staged CUDA dir (./<name>-cuda, translator in ./src);
+    returns the translation as a tarball (the laptop only copies files)."""
+    import subprocess
+    import time
+    work = pathlib.Path("/work")
+    _untar(src_tgz, work)
+    n = k["name"]
+    sys.path.insert(0, str(work / "llmk"))
+    import llmk  # noqa: E402
+    cdir, out = work / f"{n}-cuda", work / f"{n}-cu2sycl"
+    argv = llmk.translate_argv(k, cdir, out, work / f"{n}.report.json", python=sys.executable)
+    t0 = time.time()
+    r = subprocess.run(argv, env=dict(os.environ, PYTHONPATH=str(work / "src")), capture_output=True,
+                       text=True, timeout=3500)
+    out.mkdir(parents=True, exist_ok=True)
+    paths = [f"{n}-cu2sycl"] + ([f"{n}.report.json"] if (work / f"{n}.report.json").exists() else [])
+    return {"rc": r.returncode, "log": (r.stdout + r.stderr)[-4000:], "secs": round(time.time() - t0),
+            "tgz": _tar(work, paths)}
 
 
 def _llmk():
@@ -246,3 +272,38 @@ def main(only: str = "", rounds: int = 3, build_only: bool = False, skip_build: 
     llmk.RESULTS.write_text(json.dumps(res, indent=1) + "\n", encoding="utf-8", newline="\n")
     sys.argv = ["llmk.py", "report"]
     llmk.main()
+
+
+@app.local_entrypoint()
+def stage(only: str = ""):
+    """llmk.py stage, with the translation on Modal (one container per kernel):
+    sources are copied locally, cu2sycl runs remotely, results land in _stage."""
+    llmk = _llmk()
+    import shutil
+    srcs = json.loads((llmk.HERE / "sources.json").read_text())
+    ks = [k for k in llmk.kernels() if not only or k["name"] in set(only.split(","))]
+    llmk.STAGE.mkdir(exist_ok=True)
+    tgzs, args = [], []
+    for k in ks:
+        cdir = llmk.stage_one(k, srcs)
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w:gz") as t:
+            t.add(cdir, arcname=cdir.name)
+            t.add(llmk.ROOT / "src", arcname="src")
+            t.add(llmk.HERE / "llmk.py", arcname="llmk/llmk.py")
+        tgzs.append(buf.getvalue())
+        args.append({x: k[x] for x in ("name", "cuda_arch", "cu2sycl_args") if x in k})
+    logp = llmk.STAGE / "translate.json"
+    log = json.loads(logp.read_text()) if logp.exists() else {}
+    for k, r in zip(ks, translate.map(tgzs, args)):
+        n = k["name"]
+        out = llmk.STAGE / f"{n}-cu2sycl"
+        if out.exists():
+            shutil.rmtree(out)
+        _untar(r.pop("tgz"), llmk.STAGE)
+        cdir = llmk.STAGE / f"{n}-cuda"
+        llmk.finish_translation(cdir, out)
+        llmk.stage_toolchain(k, cdir, srcs)
+        log[n] = r
+        print(f"{n}: translate rc={r['rc']} ({r['secs']} s)" + ("" if r["rc"] == 0 else "\n" + r["log"]))
+    logp.write_text(json.dumps(log, indent=1))

@@ -226,22 +226,29 @@ def stage_toolchain(k: dict, cdir: Path, srcs: dict) -> None:
         [{"repo": r, "commit": c, "files": n} for (r, c), n in summary.items()], indent=1) + "\n")
 
 
-def translate_one(k: dict, cdir: Path) -> dict:
-    n = k["name"]
-    out = STAGE / f"{n}-cu2sycl"
-    if out.exists():
-        shutil.rmtree(out)
-    env = dict(os.environ, PYTHONPATH=str(ROOT / "src"))
-    r = subprocess.run([sys.executable, "-m", "cu2sycl", str(cdir), "-o", str(out), "-q",
-                        "--cuda-arch", str(k.get("cuda_arch", 890)),
-                        "--report", str(STAGE / f"{n}.report.json"), *k.get("cu2sycl_args", [])],
-                       env=env, capture_output=True, text=True, timeout=3600)
+def translate_argv(k: dict, cdir: Path, out: Path, report: Path, python: str = sys.executable) -> list[str]:
+    return [python, "-m", "cu2sycl", str(cdir), "-o", str(out), "-q",
+            "--cuda-arch", str(k.get("cuda_arch", 890)), "--report", str(report), *k.get("cu2sycl_args", [])]
+
+
+def finish_translation(cdir: Path, out: Path) -> None:
     out.mkdir(parents=True, exist_ok=True)
     for p in cdir.rglob("*"):  # non-source files (provenance, data) next to the translation
         rel = p.relative_to(cdir)
         if p.is_file() and not (out / rel).exists() and p.suffix not in (".cu", ".cuh"):
             (out / rel).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(p, out / rel)
+
+
+def translate_one(k: dict, cdir: Path) -> dict:
+    n = k["name"]
+    out = STAGE / f"{n}-cu2sycl"
+    if out.exists():
+        shutil.rmtree(out)
+    env = dict(os.environ, PYTHONPATH=str(ROOT / "src"))
+    r = subprocess.run(translate_argv(k, cdir, out, STAGE / f"{n}.report.json"),
+                       env=env, capture_output=True, text=True, timeout=3600)
+    finish_translation(cdir, out)
     return {"rc": r.returncode, "log": (r.stdout + r.stderr)[-4000:]}
 
 
