@@ -1245,6 +1245,14 @@ def test_typedef_alias_constructor_gets_implicit_args():
     assert "L4(2, item).t" in t.text
 
 
+def test_commented_out_pragma_does_not_block_unrolling():
+    t = T("#define V 8\n__global__ void k(const unsigned *a, unsigned *o) { unsigned e[V];\n"
+          "  //#pragma unroll\n  for (unsigned i=0; i<V; i++) { e[i] = a[i]; }\n"
+          "  #pragma unroll 2\n  for (unsigned i=0; i<V; i++) { o[i] = e[i]; }\n}\n")
+    assert "  //#pragma unroll\n  #pragma unroll\n  for (unsigned i=0; i<V; i++) { e[i]" in t.text
+    assert t.text.count("#pragma unroll") == 3           # the program's own 'unroll 2' is kept as is
+
+
 def test_constant_loops_over_register_arrays_are_unrolled():
     t = T("template <int N>\n__global__ void k(float *o) {\n  float acc[N];\n"
           "  for (int i = 0; i < N; i++)\n    acc[i] = o[threadIdx.x * N + i];\n"
