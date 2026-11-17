@@ -784,11 +784,16 @@ class Project:
         for name in sorted(self.self_nd):
             r = find(name)
             if self.dims.get(name, 1) > 1 and comp_sg[r] and not comp_b1.get(r, False):
+                # its kernels are launched 1-D (warp_item rebuilds their N-D ids
+                # from launch ranges a free query cannot see): it queries the
+                # 1-D item they really run with
+                self.dims[name] = 1
                 for fn in self.funcs.get(name, [])[:1]:
                     self.diags.warn(fn.file, fn.name_p, "HD-ITEM-LINEAR",
                                     f"'{name}' queries its nd_item itself, but a kernel reaching it uses warp "
-                                    "operations with a multi-dimensional block and is launched linearised: "
-                                    "its thread indices there do not follow CUDA's")
+                                    "operations with a multi-dimensional block and is launched linearised: there "
+                                    "it sees a 1-D block and grid (threadIdx.x is the linear thread index, "
+                                    "blockIdx.x the linear block index, .y/.z are 0)")
         # kernels without device facts (empty bodies etc.)
         for k in self.kernel_names:
             self.dims.setdefault(k, 3 if not self.opts.nd1 else max(1, launch_need.get(k, 1)))

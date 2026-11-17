@@ -2314,3 +2314,27 @@ def test_qualified_template_call_passes_item():
           "void h(int *o) { k<int><<<2, 4>>>(o); }\n")
     n = t.norm()
     assert "void k(T *o, const sycl::nd_item<1>& item) { MY_NS::body<T, true>(o, item); }" in n
+
+
+def test_host_device_item_in_linearised_kernel_queries_1d_item():
+    # warp ops + a block not provably 1-D: the kernel is launched 1-D, so the
+    # HD function queries nd_item<1> (diagnosed: it cannot see the N-D shape)
+    t = T("__host__ __device__ int tid() { return threadIdx.x; }\n"
+          "__global__ void k(int *o, dim3 b) { o[threadIdx.x] = __shfl_sync(0xffffffffu, tid(), 0) + threadIdx.y; }\n"
+          "void h(int *o, dim3 b) { k<<<dim3(2, 2), b>>>(o, b); }\n")
+    assert "HD-ITEM-LINEAR" in t.codes
+    assert "cu2sycl::this_nd_item<1>()" in t.text
+    assert "cu2sycl::warp_item<2>" in t.text
+
+
+def test_device_function_passed_by_name_becomes_forwarding_lambda():
+    t = T("struct Op { __host__ __device__ static void fma(float &d, float a) { d += a; } };\n"
+          "__device__ int lane() { return threadIdx.x; }\n"
+          "template <class Fn, class... A> __device__ auto apply(Fn fn, A&&... a) { return fn(a...); }\n"
+          "__global__ void k(float *o) { float d = 0; apply(Op::fma, d, 1.f); o[0] = d + apply(lane); }\n"
+          "void h(float *o) { k<<<1, 1>>>(o); }\n")
+    n = t.norm()
+    assert "apply([](auto&&... cu2sycl_fa) -> decltype(auto) { return Op::fma(static_cast<decltype(cu2sycl_fa)&&>" \
+           "(cu2sycl_fa)...); }, d, 1.f)" in n
+    assert "apply([&](auto&&... cu2sycl_fa) -> decltype(auto) { return lane(static_cast<decltype(cu2sycl_fa)&&>" \
+           "(cu2sycl_fa)..., item); })" in n
