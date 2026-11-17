@@ -318,6 +318,12 @@ class FileTranslator:
                 rw.replace(q, q + 1, "" if has_inline else "inline")
                 if has_inline:
                     self._eat_space_after(q)
+            elif s == "__global__" and fn.is_kernel and fn.body and \
+                    fn.name not in getattr(self.proj, "externals", ()):
+                # the kernel body is called from its launch lambda(s) only; out
+                # of line, the item it takes by reference (and all the ids
+                # derived from it) live on the stack for the whole kernel
+                rw.replace(q, q + 1, ALWAYS_INLINE)
             else:
                 rw.replace(q, q + 1, "")
                 self._eat_space_after(q)

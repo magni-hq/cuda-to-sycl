@@ -79,7 +79,7 @@ def test_qualifiers_removed():
     t = T("__global__ void k(int *a) {}\n__device__ int d() { return 1; }\n__host__ __device__ int hd() { return 2; }\n")
     for q in ("__global__", "__device__", "__host__"):
         assert q not in t.text
-    assert re.search(r"^void k\(int \*a\)", t.text, re.M)
+    assert re.search(r"^__attribute__\(\(always_inline\)\) void k\(int \*a\)", t.text, re.M)
     assert re.search(r"^int d\(\)", t.text, re.M)
     assert re.search(r"^int hd\(\)", t.text, re.M)
 
@@ -138,8 +138,8 @@ def test_extern_c():
     t = T('extern "C" __global__ void ck(int *a) { a[threadIdx.x] = 2; }\n'
           'extern "C" { __global__ void ck2(int *a) { a[0] = 3; } }\n'
           "void h(int *a) { ck<<<1, 4>>>(a); ck2<<<1, 1>>>(a); }\n")
-    assert 'extern "C" void ck(int *a, const sycl::nd_item<1>& item)' in t.text
-    assert 'extern "C" { void ck2(int *a) {' in t.text
+    assert 'extern "C" __attribute__((always_inline)) void ck(int *a, const sycl::nd_item<1>& item)' in t.text
+    assert 'extern "C" { __attribute__((always_inline)) void ck2(int *a) {' in t.text
     assert "ck(a, item);" in t.text and "ck2(a);" in t.text
 
 
@@ -843,7 +843,7 @@ def test_kernels_in_namespace_and_static_member():
     t = T("namespace ns { __global__ void nk(int *a) { a[threadIdx.x] = 0; } }\n"
           "struct S { static __global__ void sk(int *a); };\n__global__ void S::sk(int *a) { a[blockIdx.x] = 1; }\n"
           "void h(int *a) { ns::nk<<<1, 32>>>(a); S::sk<<<4, 1>>>(a); }\n")
-    assert "namespace ns { void nk(int *a, const sycl::nd_item<1>& item)" in t.text
+    assert "namespace ns { __attribute__((always_inline)) void nk(int *a, const sycl::nd_item<1>& item)" in t.text
     assert "static void sk(int *a, const sycl::nd_item<1>& item);" in t.text
     assert "void S::sk(int *a, const sycl::nd_item<1>& item)" in t.text
     assert "ns::nk(a, item);" in t.text and "S::sk(a, item);" in t.text
