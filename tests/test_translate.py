@@ -2048,3 +2048,24 @@ def test_static_local_kernel_args_are_copied_before_launch():
     n = t.norm()
     assert "auto p_arg = sink;" in n and "k(p_arg, n, item);" in n
     assert "auto n_arg = m;" in n and "k(local, n_arg, item);" in n
+
+
+def test_qualifier_macros_mark_device_functions():
+    # '#define DEV __forceinline__ __device__' (with a non-CUDA '#else inline'
+    # definition, as libraries write it): functions declared with the macro are
+    # device code; __forceinline__ inside the macro becomes always_inline
+    t = T("#if defined(__CUDACC__)\n"
+          "#define MY_HD __forceinline__ __device__ __host__\n"
+          "#define MY_DEV __forceinline__ __device__\n"
+          "#else\n#define MY_HD inline\n#define MY_DEV inline\n#endif\n"
+          "MY_DEV int lane() { return threadIdx.x % 32; }\n"
+          "MY_HD bool first() {\n#if defined(__CUDA_ARCH__)\n"
+          "  return threadIdx.x == 0 && blockIdx.x == 0;\n#else\n  return false;\n#endif\n}\n"
+          "__global__ void k(int *o) { o[threadIdx.x] = lane() + (first() ? 100 : 0); }\n"
+          "int main() { int *o; k<<<1, 64>>>(o); return 0; }\n")
+    n = t.norm()
+    assert "MY_DEV int lane(const sycl::nd_item<1>& item)" in n
+    assert "MY_HD bool first(const sycl::nd_item<1>& item)" in n
+    assert "lane(item) + (first(item) ? 100 : 0)" in n
+    assert "#define MY_DEV __attribute__((always_inline)) inline" in n
+    assert "threadIdx" not in code_only(t.text).split("#else")[-1]

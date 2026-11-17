@@ -10,7 +10,7 @@ from .analysis import GROUP_FUNCS, WARP_FUNCS, Implicit, Options, Project, globa
 from .diagnostics import Diagnostics
 from .lexer import K
 from .macros import DEFINE, defined_names, expand_project
-from .parse import Function, GlobalVar, Launch, SharedDecl, TYPE_KEYWORDS, Unit, parse
+from .parse import Function, GlobalVar, Launch, SharedDecl, TYPE_KEYWORDS, Unit, parse, set_qualifier_macros
 from .source import Rewriter, SourceFile
 from . import inline_asm
 from .inline_asm import ASM_KEYWORDS
@@ -2023,14 +2023,14 @@ def translate_fragment(text: str, proj: Project) -> str:
     while p < len(f.sig):
         s = f.t(p)
         if s in ("__device__", "__host__", "__global__", "__forceinline__", "__noinline__"):
-            ft.rw.replace(p, p + 1, "" if s != "__forceinline__" else "inline")
+            ft.rw.replace(p, p + 1, "" if s != "__forceinline__" else f"{ALWAYS_INLINE} inline")
             p += 1
         elif s.startswith("cuda") or s in TYPE_MAP or s in ("cuGetErrorString", "cuGetErrorName"):
             p = ft._host_token(ctx_h, p)
         elif has_device:
             p = ft._device_token(ctx_d, p)
         elif s in ("__device__", "__host__", "__global__", "__forceinline__"):
-            ft.rw.replace(p, p + 1, "" if s != "__forceinline__" else "inline")
+            ft.rw.replace(p, p + 1, "" if s != "__forceinline__" else f"{ALWAYS_INLINE} inline")
             p += 1
         else:
             p += 1
@@ -2056,6 +2056,7 @@ def translate_sources(sources: dict[str, str], opts: Options | None = None,
     sources = lower_launch_ex(sources, diags)
     sources = inline_launch_wrappers(sources, diags)
     sources, expanded = expand_project(sources)
+    set_qualifier_macros(sources)
     files = [SourceFile(p, t) for p, t in sources.items()]
     units = [parse(f) for f in files]
     changed = lower_kernel_ptrs(units, diags)

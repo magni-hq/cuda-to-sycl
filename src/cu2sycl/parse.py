@@ -422,12 +422,43 @@ def _function_declarator(f: SourceFile, a: int, b: int):
     return None
 
 
+# Object-like macros that stand for function qualifiers ('#define CUTLASS_DEVICE
+# __forceinline__ __device__'): name -> the CUDA qualifiers they expand to.
+# Set per translation by set_qualifier_macros().
+QUALIFIER_MACROS: dict[str, frozenset[str]] = {}
+_QUAL_FILLER = {"inline", "static", "constexpr", "__inline", "extern", "__attribute__", "(", ")", "always_inline",
+                "noinline", "__noinline__", "__forceinline", "__attribute", "used", ","}
+
+
+def set_qualifier_macros(sources: dict[str, str]) -> None:
+    """Collect qualifier macros.  A header may define one per compiler
+    ('#if defined(__CUDACC__) ... __device__ #else inline #endif'): the CUDA
+    definition is the one nvcc sees, so the CUDA qualifiers of all definitions
+    are united."""
+    import re
+    from .lexer import tokenize
+    QUALIFIER_MACROS.clear()
+    rx = re.compile(r"^[ \t]*#[ \t]*define[ \t]+([A-Za-z_]\w*)[ \t]+((?:[^\n\\]|\\\r?\n)*)$", re.M)
+    for text in sources.values():
+        if "define" not in text:
+            continue
+        for m in rx.finditer(text):
+            body = [tk.text for tk in tokenize(re.sub(r"\\\r?\n", " ", m.group(2))) if tk.text.strip()]
+            if not body or not all(x in CUDA_QUALS or x in _QUAL_FILLER for x in body):
+                continue
+            quals = frozenset(x for x in body if x in CUDA_QUALS)
+            if quals & {"__device__", "__global__", "__host__"}:
+                QUALIFIER_MACROS[m.group(1)] = QUALIFIER_MACROS.get(m.group(1), frozenset()) | quals
+
+
 def _quals(f: SourceFile, a: int, b: int) -> tuple[list[int], set[str]]:
     qs, names = [], set()
     for p in range(a, b):
         if f.t(p) in CUDA_QUALS:
             qs.append(p)
             names.add(f.t(p))
+        elif f.t(p) in QUALIFIER_MACROS:
+            names |= QUALIFIER_MACROS[f.t(p)]   # the macro token stays (its #define is translated)
     return qs, names
 
 
