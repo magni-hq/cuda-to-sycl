@@ -274,8 +274,14 @@ class FileTranslator:
     # ------------------------------------------------------------------
     def run(self) -> str:
         f = self.f
+        cxx20 = False
         for p in range(2, len(f.sig)):
             s = f.t(p)
+            if not cxx20 and (s == "concept" and f.is_ident(p + 1) and f.t(p + 2) == "="
+                              or s == "requires" and f.t(p - 1) in (">", ")")):
+                cxx20 = True
+                self.diags.note(f, p, "CXX20", f"C++20 '{s}': the translation is C++20 as well; "
+                                "build it with -std=c++20")
             if f.t(p - 1) == "::" and f.t(p - 2) == "cub" and (
                     s in CUB_DEVICE_MISSING or s == "DeviceSelect" and f.t(p + 1) == "::"
                     and f.t(p + 2) not in ("Flagged", "If")):
@@ -448,8 +454,8 @@ class FileTranslator:
         if "__device__" in fn.qual_names and fn.body and not fn.tparams and self.f.is_ident(fn.name_p)                 and self._calls_itself(fn):
             self.diags.warn(self.f, fn.name_p, "DEVICE-RECURSION", f"recursive device function '{fn.qualname}': "
                              "SYCL device code cannot recurse; rewrite it with an explicit stack or loop")
-        if fn.name in getattr(self.proj, "externals", ()) and not fn.tparams:
-            self._sycl_external(fn.spec_start)
+        if fn.name in getattr(self.proj, "externals", ()) and not fn.tparams and                 "static" not in {self.f.t(x) for x in range(fn.spec_start, fn.name_p)}:
+            self._sycl_external(fn.spec_start)      # (not a file-local overload of the name)
         force = self.opts.inline and self._inline_device(fn)
         for q in fn.quals:
             s = f.t(q)
@@ -2634,8 +2640,18 @@ def program_groups(sources: dict[str, str]) -> list[list[str]]:
     if any(len(g & set(mains)) > 1 for g in groups):
         return [list(sources)]                      # a main file includes another
     covered = set().union(*groups)
-    if any(p not in covered and str(p).lower().endswith(_SRC_EXTS) for p in sources):
-        return [list(sources)]                      # a linked source outside every program
+    for p in sources:
+        if p in covered or not str(p).lower().endswith(_SRC_EXTS):
+            continue
+        # a source linked into programs ('kernels_b.cu' next to 'main.cu'): it
+        # joins the programs it shares a header with
+        cl = closure(p)
+        hits = [g for g in groups if (g & cl) - {p}]
+        if not hits:
+            return [list(sources)]                  # nothing ties it to a program: one tree
+        for g in hits:
+            g |= cl
+    covered = set().union(*groups)
     merged: list[set] = []
     for g in groups:
         for m in [m for m in merged if m & g]:
