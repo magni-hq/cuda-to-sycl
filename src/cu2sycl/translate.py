@@ -670,6 +670,25 @@ class FileTranslator:
                 return False
             return True
 
+        # locals bounded by a constant: 'int m_min = min(size_m - off, M);' --
+        # a loop to such a bound has a constant maximum trip count, which nvcc
+        # unrolls (guarding each copy) and LLVM unrolls under the pragma
+        bounded: set[str] = set()
+        for p in range(lb + 1, rb):
+            if not (f.is_ident(p) and f.t(p + 1) == "=" and (f.is_ident(p - 1) or f.t(p - 1) == ",")):
+                continue
+            q = p + 2
+            while f.t(q) in ("::", "std", "cu2sycl", "sycl") or (f.t(q + 1) == "::" and f.is_ident(q)):
+                q += 1
+            if f.t(q) not in ("min", "umin", "fminf") or f.t(q + 1) != "(":
+                continue
+            close = f.close_of(q + 1)
+            if f.t(close + 1) != ";":
+                continue
+            args = f.split_commas(q + 2, close)
+            if len(args) == 2 and any(const_expr(a, b) for a, b in args):
+                bounded.add(f.t(p))
+
         for p in range(lb + 1, rb):
             if f.t(p) != "for" or f.t(p + 1) != "(":
                 continue
@@ -685,7 +704,10 @@ class FileTranslator:
             if eq is None or not f.is_ident(eq - 1) or not const_expr(eq + 1, init[1]):
                 continue
             var = f.t(eq - 1)
-            if f.t(cond[0]) != var or f.t(cond[0] + 1) not in ("<", "<=") or not const_expr(cond[0] + 2, cond[1]):
+            if f.t(cond[0]) != var or f.t(cond[0] + 1) not in ("<", "<="):
+                continue
+            if not const_expr(cond[0] + 2, cond[1]) and not (
+                    cond[1] - cond[0] == 3 and f.t(cond[0] + 2) in bounded):
                 continue
             # loop body: a statement or a block
             body_a = rp + 1
