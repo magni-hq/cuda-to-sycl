@@ -1562,6 +1562,37 @@ class FileTranslator:
                 return (lambda r: f"{q}.memset({A(r, 0)}, {A(r, 1)}, {A(r, 2)}){wait}"), True
             q, _ = self._stream(ctx, f, stream_arg(3))
             return (lambda r: self._async_op("memset", q, A(r, 0), A(r, 1), A(r, 2))), True
+        if name == "cudaMallocPitch" and n >= 4:
+            q = self._q(ctx)
+            return (lambda r: f"cu2sycl::malloc_pitch({A(r, 0)}, {A(r, 1)}, {A(r, 2)}, {A(r, 3)}, {q})"), False
+        if name == "cudaMalloc3D" and n >= 2:
+            q = self._q(ctx)
+            return (lambda r: f"cu2sycl::malloc_3d({A(r, 0)}, {A(r, 1)}, {q})"), False
+        if name in ("cudaMemset2D", "cudaMemset2DAsync") and n >= 5:
+            if name == "cudaMemset2D":
+                q = self._q(ctx)
+                return (lambda r: f"cu2sycl::memset_2d({q}, {', '.join(A(r, i) for i in range(5))}).wait()"), True
+            q, _ = self._stream(ctx, f, stream_arg(5))
+            return (lambda r: f"cu2sycl::memset_2d({q}, {', '.join(A(r, i) for i in range(5))})"), True
+        if name in ("cudaMemcpy3D", "cudaMemcpy3DAsync") and n >= 1:
+            if name == "cudaMemcpy3D":
+                q = self._q(ctx)
+                return (lambda r: f"cu2sycl::memcpy_3d({q}, {A(r, 0)}).wait()"), True
+            q, _ = self._stream(ctx, f, stream_arg(1))
+            return (lambda r: f"cu2sycl::memcpy_3d({q}, {A(r, 0)})"), True
+        if name == "cudaGetSymbolSize" and n >= 2:
+            return (lambda r: f"cu2sycl::get_symbol_size({A(r, 0)}, {A(r, 1)})"), False
+        if name == "cudaLaunchHostFunc" and n >= 3:
+            q, _ = self._stream(ctx, f, stream_arg(0))
+            return (lambda r: f"cu2sycl::launch_host_func({q}, {A(r, 1)}, {A(r, 2)})"), False
+        if name == "cudaOccupancyMaxPotentialBlockSize" and n >= 3:
+            lim = (lambda r: A(r, 4)) if n >= 5 else (lambda r: "0")
+            return (lambda r: f"cu2sycl::occupancy_max_potential_block_size({A(r, 0)}, {A(r, 1)}, {lim(r)})"), False
+        if name == "cudaDeviceGetDefaultMemPool" and n >= 2:
+            return (lambda r: f"cu2sycl::device_get_default_mem_pool({A(r, 0)}, {A(r, 1)})"), False
+        if name in ("cudaMemPoolSetAttribute", "cudaMemPoolGetAttribute") and n >= 3:
+            fn_ = "mem_pool_set_attribute" if "Set" in name else "mem_pool_get_attribute"
+            return (lambda r, fn_=fn_: f"cu2sycl::{fn_}({A(r, 0)}, {A(r, 1)}, {A(r, 2)})"), False
         if name in ("cudaMemcpy2D", "cudaMemcpy2DAsync") and n >= 6:
             if name == "cudaMemcpy2D":
                 q = self._q(ctx)

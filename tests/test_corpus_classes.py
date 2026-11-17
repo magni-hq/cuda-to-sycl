@@ -208,3 +208,20 @@ def test_sg_sources_own_sycl_branches_stay_dead():
           "#ifdef SYCL_LANGUAGE_VERSION\nint b = 1;\n#endif\n#ifndef __SYCL_DEVICE_ONLY__\nint c = 3;\n#endif\n")
     assert "#if 0\nint a = 1;" in t.text
     assert "#if 0 /* cu2sycl: ifdef SYCL_LANGUAGE_VERSION" in t.text and "#if 1 /* cu2sycl: ifndef __SYCL_DEVICE_ONLY__" in t.text
+
+
+def test_x1_x5_f8_pitched_3d_memory_host_funcs_occupancy_pools():
+    t = T("__device__ int g[16];\nvoid CUDART_CB cb(void *p) {}\n"
+          "int main() { float *d; size_t pitch; cudaMallocPitch((void **)&d, &pitch, 20, 3);\n"
+          " cudaMemset2D(d, pitch, 0, 20, 3); cudaPitchedPtr pp; cudaMalloc3D(&pp, make_cudaExtent(20, 3, 2));\n"
+          " cudaMemcpy3DParms m = {0}; m.srcPtr = pp; m.dstPtr = pp; m.extent = make_cudaExtent(20, 3, 2); cudaMemcpy3D(&m);\n"
+          " size_t sz; cudaGetSymbolSize(&sz, g); cudaStream_t s; cudaStreamCreate(&s); cudaLaunchHostFunc(s, cb, nullptr);\n"
+          " int mg, bs; cudaOccupancyMaxPotentialBlockSize(&mg, &bs, (void *)0, 0, 256);\n"
+          " cudaMemPool_t mp; cudaDeviceGetDefaultMemPool(&mp, 0); unsigned long long th = ~0ull;\n"
+          " cudaMemPoolSetAttribute(mp, cudaMemPoolAttrReleaseThreshold, &th); }\n")
+    code = code_only(t.text)
+    for f in ("malloc_pitch((void **)&d, &pitch, 20, 3", "memset_2d(", "malloc_3d(&pp", "memcpy_3d(", "get_symbol_size(&sz, g)",
+              "launch_host_func(cu2sycl::stream(s), cb, nullptr)", "occupancy_max_potential_block_size(&mg, &bs, 256)",
+              "device_get_default_mem_pool(&mp, 0)", "mem_pool_set_attribute(mp"):
+        assert f"cu2sycl::{f}" in code, f
+    assert "UNSUPPORTED-API" not in t.codes

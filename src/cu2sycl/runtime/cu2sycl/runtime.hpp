@@ -1131,6 +1131,120 @@ inline auto max(A a, B b) -> std::common_type_t<A, B> {
   return C(a) < C(b) ? C(b) : C(a);
 }
 
+// ---------------------------------------------------------------------------
+// Pitched and 3-D memory (cudaMallocPitch, cudaMemset2D, cudaMalloc3D,
+// cudaMemcpy3D for linear memory), host functions, occupancy, memory pools
+// ---------------------------------------------------------------------------
+}  // namespace cu2sycl
+struct cudaExtent { std::size_t width, height, depth; };
+struct cudaPos { std::size_t x, y, z; };
+struct cudaPitchedPtr { void *ptr; std::size_t pitch, xsize, ysize; };
+struct cudaMemcpy3DParms {
+  void *srcArray = nullptr;
+  cudaPos srcPos{0, 0, 0};
+  cudaPitchedPtr srcPtr{nullptr, 0, 0, 0};
+  void *dstArray = nullptr;
+  cudaPos dstPos{0, 0, 0};
+  cudaPitchedPtr dstPtr{nullptr, 0, 0, 0};
+  cudaExtent extent{0, 0, 0};
+  int kind = 0;
+};
+inline cudaExtent make_cudaExtent(std::size_t w, std::size_t h, std::size_t d) { return {w, h, d}; }
+inline cudaPos make_cudaPos(std::size_t x, std::size_t y, std::size_t z) { return {x, y, z}; }
+inline cudaPitchedPtr make_cudaPitchedPtr(void *p, std::size_t pitch, std::size_t xs, std::size_t ys) {
+  return {p, pitch, xs, ys};
+}
+typedef void (*cudaHostFn_t)(void *);
+#ifndef CUDART_CB
+#define CUDART_CB
+#endif
+struct cu2sycl_mem_pool { int dev; unsigned long long release_threshold; };
+typedef cu2sycl_mem_pool *cudaMemPool_t;
+enum cudaMemPoolAttr {
+  cudaMemPoolReuseFollowEventDependencies = 1, cudaMemPoolReuseAllowOpportunistic = 2,
+  cudaMemPoolReuseAllowInternalDependencies = 3, cudaMemPoolAttrReleaseThreshold = 4,
+  cudaMemPoolAttrReservedMemCurrent = 5, cudaMemPoolAttrReservedMemHigh = 6,
+  cudaMemPoolAttrUsedMemCurrent = 7, cudaMemPoolAttrUsedMemHigh = 8
+};
+namespace cu2sycl {
+constexpr std::size_t pitch_alignment = 512;   // cudaDeviceProp::texturePitchAlignment-like
+template <class T>
+inline int malloc_pitch(T **p, std::size_t *pitch, std::size_t width, std::size_t height, sycl::queue &q) {
+  const std::size_t pt = (width + pitch_alignment - 1) / pitch_alignment * pitch_alignment;
+  if (pitch) *pitch = pt;
+  return malloc_device(p, pt * height, q);
+}
+inline int malloc_3d(cudaPitchedPtr *pp, cudaExtent e, sycl::queue &q) {
+  if (!pp) return 1;
+  const std::size_t pt = (e.width + pitch_alignment - 1) / pitch_alignment * pitch_alignment;
+  void *p = nullptr;
+  int rc = malloc_device(&p, pt * e.height * (e.depth ? e.depth : 1), q);
+  *pp = {p, pt, e.width, e.height};
+  return rc;
+}
+inline sycl::event memset_2d(sycl::queue &q, void *p, std::size_t pitch, int v, std::size_t w, std::size_t h) {
+  if (pitch == w) return q.memset(p, v, w * h);
+  sycl::event e;
+  for (std::size_t r = 0; r < h; ++r) e = q.memset(static_cast<char *>(p) + r * pitch, v, w);
+  return e;
+}
+inline sycl::event memcpy_3d(sycl::queue &q, const cudaMemcpy3DParms *m) {
+  sycl::event e;
+  if (!m || m->srcArray || m->dstArray) return e;             // CUDA arrays are not supported
+  const std::size_t w = m->extent.width, h = m->extent.height, d = m->extent.depth ? m->extent.depth : 1;
+  const auto &s = m->srcPtr, &t = m->dstPtr;
+  const std::size_t sy = s.ysize ? s.ysize : h, ty = t.ysize ? t.ysize : h;
+  for (std::size_t z = 0; z < d; ++z) {
+    const char *src = static_cast<const char *>(s.ptr) + ((m->srcPos.z + z) * sy + m->srcPos.y) * s.pitch + m->srcPos.x;
+    char *dst = static_cast<char *>(t.ptr) + ((m->dstPos.z + z) * ty + m->dstPos.y) * t.pitch + m->dstPos.x;
+    e = memcpy_2d(q, dst, t.pitch, src, s.pitch, w, h);
+  }
+  return e;
+}
+template <class T>
+inline int get_symbol_size(std::size_t *n, symbol<T> &) {
+  if (n) *n = sizeof(T);
+  return 0;
+}
+inline int launch_host_func(sycl::queue &q, cudaHostFn_t fn, void *data) {
+  q.submit([&](sycl::handler &h) { h.host_task([=] { fn(data); }); });
+  return 0;
+}
+/// cudaOccupancyMaxPotentialBlockSize: the largest block the device allows (capped
+/// by blockSizeLimit) and enough blocks to fill every compute unit twice over
+inline int occupancy_max_potential_block_size(int *min_grid, int *block, int limit) {
+  auto &s = detail::state::get();
+  const sycl::device &d = s.devices[detail::current_device()];
+  int b = (int)d.get_info<sycl::info::device::max_work_group_size>();
+  if (b > 1024) b = 1024;
+  if (limit > 0 && limit < b) b = limit;
+  if (block) *block = b;
+  if (min_grid) *min_grid = (int)d.get_info<sycl::info::device::max_compute_units>() * (2048 / (b > 0 ? b : 1));
+  return 0;
+}
+inline int device_get_default_mem_pool(cudaMemPool_t *p, int dev) {
+  static cu2sycl_mem_pool pools[64];
+  if (!p || dev < 0 || dev >= 64) return 1;
+  pools[dev].dev = dev;
+  *p = &pools[dev];
+  return 0;
+}
+inline int mem_pool_set_attribute(cudaMemPool_t p, int attr, const void *v) {
+  if (!p || !v) return 1;
+  if (attr == cudaMemPoolAttrReleaseThreshold) p->release_threshold = *static_cast<const unsigned long long *>(v);
+  return 0;
+}
+inline int mem_pool_get_attribute(cudaMemPool_t p, int attr, void *v) {
+  if (!p || !v) return 1;
+  unsigned long long r = 0;
+  if (attr == cudaMemPoolAttrReleaseThreshold) r = p->release_threshold;
+  else if (attr >= cudaMemPoolReuseFollowEventDependencies && attr <= cudaMemPoolReuseAllowInternalDependencies)
+    r = 1;
+  if (attr <= cudaMemPoolReuseAllowInternalDependencies) *static_cast<int *>(v) = (int)r;
+  else *static_cast<unsigned long long *>(v) = r;
+  return 0;
+}
+
 // sqrtf / sqrt(float) / __fsqrt_rn: CUDA rounds to nearest (IEEE); DPC++
 // emits sqrt.approx.f32 for sycl::sqrt(float) on NVIDIA.
 inline float sqrt_rn(float x) {
