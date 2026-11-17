@@ -261,3 +261,18 @@ def test_dn_lb_gk_reserved_names_launch_bounds_macro_grid_constant():
     code = code_only(t.text)
     assert "void  k(const P p, const sycl::nd_item<1>& item, cu2sycl::smem_chunk* dyn_smem)" in code
     assert "char* dyn_smem_user = reinterpret_cast<char*>(dyn_smem);" in code and "__grid_constant__" not in code
+
+
+def test_er_cr_ka_struct_return_cg_reduce_fn_op_auto_kernel_alias():
+    t = T("#include <cooperative_groups.h>\nnamespace cg = cooperative_groups;\nstruct pr { float a, b; };\n"
+          "__device__\nstruct pr compute(float x) { struct pr r = {x, 2 * x}; return r; }\n"
+          "__device__ float op(float a, float b) { return a + b; }\n"
+          "__global__ void k(float *o) { auto w = cg::tiled_partition<32>(cg::this_thread_block());\n"
+          " o[threadIdx.x] = compute(threadIdx.x).b + cg::reduce(w, o[0], op); }\n"
+          "template <typename T> __global__ void fill(T *o) { o[threadIdx.x] = 1; }\n"
+          "int main() { float *d; int *e; k<<<1, 32>>>(d); auto kern = fill<int>; kern<<<1, 32>>>(e); }\n")
+    code = code_only(t.text)
+    assert "UNKNOWN-KERNEL" not in t.codes
+    assert "void k(float *o, const sycl::nd_item<1>& item)" in code
+    assert "cg::reduce(w, o[0], [](auto a_, auto b_) { return op(a_, b_); })" in code
+    assert "fill<int>(e, item);" in code

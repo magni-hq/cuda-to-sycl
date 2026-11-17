@@ -259,6 +259,13 @@ def _scan_scope(f: SourceFile, u: Unit, a: int, b: int, in_class: bool, qual: st
                 continue
             # 'struct S table[] = { ... }' is an aggregate initializer, not a class body
             kind = None if _has_init_eq(head) else _class_head(head)
+            if kind and f.t(p - 1) == ")" and (p - 1) in f.match:
+                # '__device__ struct pair_r compute(float x) {': an elaborated return
+                # type, not a class body
+                lp0 = f.match[p - 1]
+                if f.is_ident(lp0 - 1) and f.t(lp0 - 1) not in ("alignas", "__align__", "__attribute__",
+                                                                 "__declspec", "decltype"):
+                    kind = None
             if kind:
                 cname = _class_name(f, decl_start, p)
                 _scan_scope(f, u, p + 1, close, True, qual + (cname + "::" if cname else ""))

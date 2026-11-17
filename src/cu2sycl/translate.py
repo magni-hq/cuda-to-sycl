@@ -963,6 +963,15 @@ class FileTranslator:
         if s == "cooperative_groups":
             rw.replace(p, p + 1, "cu2sycl::cg")
             return p + 1
+        if s in ("reduce", "inclusive_scan", "exclusive_scan") and f.t(p - 1) == "::" and \
+                f.t(p - 2) in ("cg", "cooperative_groups") and f.t(p + 1) == "(":
+            cp = call_parts(f, p)
+            if cp and len(cp[2]) >= 3:
+                a3, b3 = cp[2][-1]
+                if b3 - a3 == 1 and f.t(a3) in proj.device_names:
+                    # a plain device function as the operator would be called through a
+                    # function pointer, which SYCL device code cannot do
+                    rw.replace(a3, b3, f"[](auto a_, auto b_) {{ return {f.t(a3)}(a_, b_); }}")
         if s == "thread_block" and f.t(p + 1) != "<" and f.t(p - 1) == "::":
             lin = ctx.fn is not None and ctx.fn.name in self.proj.linear
             rw.replace(p, p + 1, f"thread_block<{ctx.dims}, cu2sycl::warp_item<{ctx.dims}>>" if lin
@@ -1730,11 +1739,42 @@ class FileTranslator:
             has_semi = f.t(ln.stmt[1]) == ";"
             rw.replace(ln.stmt[0], ln.stmt[1] + 1 if has_semi else ln.stmt[1], gen)
             return
-        gen = self._launch_gen(ctx, ln, ln.callee)
+        kname = ln.callee
+        alias = self._kernel_alias(ln) if ln.callee not in proj.funcs else None
+        if alias:
+            # 'auto kern = fill<int>; kern<<<..>>>(..)': launch the kernel itself
+            kname, targs = alias
+            ln = Launch(ln.file, ln.func, ln.callee, ln.callee_range, targs if ln.targs is None else ln.targs,
+                        ln.cfg, ln.args, ln.stmt, ln.is_stmt)
+        gen = self._launch_gen(ctx, ln, kname)
         end = ln.stmt[1] + 1 if f.t(ln.stmt[1]) == ";" else ln.stmt[1]
         rw.replace(ln.stmt[0], end, gen)
         if not ln.cfg or len(ln.cfg) < 2:
             self.diags.error(f, ln.stmt[0], "LAUNCH-CONFIG", "kernel launch without grid/block configuration")
+
+    def _kernel_alias(self, ln: Launch):
+        """'auto kern = fill<int>;' (or '= &fill;') before 'kern<<<..>>>' in the
+        launching function: (kernel name, template argument texts or None)."""
+        f, fn = self.f, ln.func
+        if fn is None or not getattr(fn, "body", None):
+            return None
+        found = None
+        for q in range(fn.body[0] + 1, ln.stmt[0]):
+            if f.t(q) == ln.callee and f.t(q - 1) == "auto" and f.t(q + 1) == "=":
+                r = q + 2 + (f.t(q + 2) == "&")
+                k = f.t(r)
+                if k in self.proj.kernel_names:
+                    if f.t(r + 1) == "<":
+                        e = f.skip_angles(r + 1)
+                        targs = [f.text_of(x, y).strip() for x, y in f.split_commas(r + 2, e - 1)]
+                        found = (k, targs) if f.t(e) == ";" else None
+                    else:
+                        found = (k, None) if f.t(r + 1) == ";" else None
+                else:
+                    found = None
+            elif f.t(q) == ln.callee and f.t(q + 1) == "=" and f.t(q - 1) not in ("auto",):
+                found = None                     # reassigned: a real kernel pointer
+        return found
 
     _WIDE_TYPES = {"size_t", "long", "int64_t", "uint64_t", "ssize_t", "ptrdiff_t", "intptr_t", "uintptr_t",
                    "longlong", "ulonglong"}
