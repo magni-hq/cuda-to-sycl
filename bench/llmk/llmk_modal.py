@@ -161,6 +161,33 @@ def sh(cmd: str, only: str = "", extra: str = "", gpu: bool = False):
 
 
 @app.local_entrypoint()
+def check(only: str, variants: str = "cu2sycl", run: bool = False, errors: int = 40):
+    """Build the given staged kernels in one container and print the first
+    compile errors; with --run also run them on the GPU and print the LLMK
+    lines.  Touches neither the binaries volume nor bench/results (safe to
+    use while iterating on a translator fix):
+        modal run bench/llmk/llmk_modal.py::check --only a,b [--variants cuda,cu2sycl] [--run]"""
+    llmk = _llmk()
+    ks = [k for k in llmk.kernels() if k["name"] in set(only.split(","))]
+    cmds = []
+    for k in ks:
+        for v, c in llmk.build_commands(k).items():
+            if v in variants.split(","):
+                d = f"{k['name']}-{v}"
+                exe = f"(cd {d} && ./main 2>&1 | grep -E 'LLMK|mismatch|ERROR|error' | head -60)" if run else "true"
+                cmds.append(f"echo '##### {d}'; ( {c} ) > /tmp/{d}.log 2>&1 && {{ echo BUILD OK; {exe}; }} || "
+                            f"{{ echo BUILD FAILED; grep -E 'error' /tmp/{d}.log | head -{errors}; }}")
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as t:
+        for k in ks:
+            for v in variants.split(","):
+                if (llmk.STAGE / f"{k['name']}-{v}").exists():
+                    t.add(llmk.STAGE / f"{k['name']}-{v}", arcname=f"{k['name']}-{v}")
+    script = "\n".join(cmds)
+    print((gpu_shell if run else shell).remote(buf.getvalue(), script))
+
+
+@app.local_entrypoint()
 def main(only: str = "", rounds: int = 3, build_only: bool = False, skip_build: bool = False,
          variants: str = "cuda,cu2sycl", shards: int = 0):
     llmk = _llmk()

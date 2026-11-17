@@ -1,44 +1,111 @@
 {
- "gpu": "NVIDIA L4, 620.70.06",
+ "gpu": "NVIDIA L4, 610.57.04",
  "rounds": 2,
  "kernels": [
+  {
+   "name": "apex_layernorm",
+   "cuda": {
+    "built": true,
+    "cases": {
+     "layer_norm_f16_t1_h4096": {
+      "us": 10.073,
+      "ok": true,
+      "err": "0.000488",
+      "rounds": 2
+     },
+     "layer_norm_f16_t16_h4096": {
+      "us": 10.325,
+      "ok": true,
+      "err": "5.96e-08",
+      "rounds": 2
+     },
+     "layer_norm_f16_t512_h4096": {
+      "us": 16.472,
+      "ok": true,
+      "err": "0.00195",
+      "rounds": 2
+     },
+     "layer_norm_f16_t4096_h4096": {
+      "us": 275.163,
+      "ok": true,
+      "err": "0.00195",
+      "rounds": 2
+     },
+     "rms_norm_f16_t1_h4096": {
+      "us": 10.312,
+      "ok": true,
+      "err": "5.96e-08",
+      "rounds": 2
+     },
+     "rms_norm_f16_t512_h4096": {
+      "us": 10.713,
+      "ok": true,
+      "err": "0.00195",
+      "rounds": 2
+     },
+     "rms_norm_f16_t4096_h4096": {
+      "us": 271.506,
+      "ok": true,
+      "err": "0.00195",
+      "rounds": 2
+     },
+     "layer_norm_bf16_t512_h4096": {
+      "us": 18.13,
+      "ok": true,
+      "err": "1.19e-07",
+      "rounds": 2
+     }
+    },
+    "rc": [
+     0,
+     0
+    ],
+    "status": "ok",
+    "output": "LLMK case=layer_norm_f16_t1_h4096 us=10.073 err=0.000488 ok=1\nLLMK case=layer_norm_f16_t16_h4096 us=10.325 err=5.96e-08 ok=1\nLLMK case=layer_norm_f16_t512_h4096 us=16.472 err=0.00195 ok=1\nLLMK case=layer_norm_f16_t4096_h4096 us=275.749 err=0.00195 ok=1\nLLMK case=rms_norm_f16_t1_h4096 us=10.477 err=5.96e-08 ok=1\nLLMK case=rms_norm_f16_t512_h4096 us=10.995 err=0.00195 ok=1\nLLMK case=rms_norm_f16_t4096_h4096 us=271.506 err=0.00195 ok=1\nLLMK case=layer_norm_bf16_t512_h4096 us=18.130 err=1.19e-07 ok=1\nLLMK_DONE fails=0\n"
+   },
+   "cu2sycl": {
+    "built": false,
+    "status": "build failed",
+    "build_log": "           ^~~~~~~~~\n./apex/csrc/layer_norm_cuda_kernel.cpp:220:21: error: no matching function for call to 'WARP_SHFL'\n  220 |         float muB = WARP_SHFL(mu, srcLaneB, item);\n      |                     ^~~~~~~~~\n./apex/csrc/layer_norm_cuda_kernel.cpp:221:24: error: no matching function for call to 'WARP_SHFL'\n  221 |         float countB = WARP_SHFL(count, srcLaneB, item);\n      |                        ^~~~~~~~~\n./apex/csrc/layer_norm_cuda_kernel.cpp:271:14: error: no matching function for call to 'WARP_SHFL'\n  271 |         mu = WARP_SHFL(mu, 0, item);\n      |              ^~~~~~~~~\n./apex/csrc/layer_norm_cuda_kernel.cpp:273:16: error: no matching function for call to 'WARP_SHFL'\n  273 |       sigma2 = WARP_SHFL(sigma2 / float(n2), 0, item);\n      |                ^~~~~~~~~\n./apex/csrc/layer_norm_cuda_kernel.cpp:284:10: error: use of undeclared identifier 'rsqrtf'\n  284 |   return rsqrtf(v);\n      |          ^~~~~~\n./apex/csrc/layer_norm_cuda_kernel.cpp:101:19: error: no matching function for call to 'WARP_SHFL'\n  101 |       U sigma2B = WARP_SHFL(sigma2, srcLaneB, item);\n      |                   ^~~~~~~~~\n./apex/csrc/layer_norm_cuda_kernel.cpp:338:5: note: in instantiation of function template specialization 'cuWelfordMuSigma2<c10::BFloat16, float>' requested here\n  338 |     cuWelfordMuSigma2(vals, n1, n2, i1, mu, sigma2, buf, rms_only, item);\n      |     ^\n./apex/csrc/layer_norm_cuda_kernel.cpp:378:3: note: in instantiation of function template specialization 'cuApplyLayerNorm_<c10::BFloat16, float, c10::BFloat16>' requested here\n  378 |   cuApplyLayerNorm_<T, U, V>(output_vals, mean, invvar, vals, n1, n2, epsilon, gamma, beta, false, item, dyn_smem);\n      |   ^\nmain.cpp:122:23: note: in instantiation of function template specialization 'cuApplyLayerNorm<c10::BFloat16, float, c10::BFloat16>' requested here\n  122 |                       cuApplyLayerNorm<T, U, T>(dout, dmean, dinv, dx, n1, n2, epsilon_arg, dg, db, item, &dyn_smem_acc[0]);\n      |                       ^\nmain.cpp:168:3: note: in instantiation of function template specialization 'run<c10::BFloat16>' requested here\n  168 |   run<at::BFloat16>(\"bf16\", false, 512, 4096);\n      |   ^\nIn file included from main.cpp:23:\n./apex/csrc/layer_norm_cuda_kernel.cpp:103:17: error: no matching function for call to 'WARP_SHFL'\n  103 |         U muB = WARP_SHFL(mu, srcLaneB, item);\n      |                 ^~~~~~~~~\n./apex/csrc/layer_norm_cuda_kernel.cpp:104:20: error: no matching function for call to 'WARP_SHFL'\n  104 |         U countB = WARP_SHFL(count, srcLaneB, item);\n      |                    ^~~~~~~~~\n./apex/csrc/layer_norm_cuda_kernel.cpp:154:14: error: no matching function for call to 'WARP_SHFL'\n  154 |         mu = WARP_SHFL(mu, 0, item);\n      |              ^~~~~~~~~\n./apex/csrc/layer_norm_cuda_kernel.cpp:156:16: error: no matching function for call to 'WARP_SHFL'\n  156 |       sigma2 = WARP_SHFL(sigma2 / U(n2), 0, item);\n      |                ^~~~~~~~~\n13 errors generated.\n"
+   }
+  },
   {
    "name": "awq_gemv",
    "cuda": {
     "built": true,
     "cases": {
      "awq_gemv_m1_k4096_n4096": {
-      "us": 9.329,
+      "us": 9.933,
       "ok": true,
       "err": "0.00214",
       "rounds": 2
      },
      "awq_gemv_m1_k4096_n14336": {
-      "us": 27.547,
+      "us": 28.614,
       "ok": true,
       "err": "0.00232",
       "rounds": 2
      },
      "awq_gemv_m1_k14336_n4096": {
-      "us": 26.462,
+      "us": 27.339,
       "ok": true,
       "err": "0.0076",
       "rounds": 2
      },
      "awq_gemv_m4_k4096_n4096": {
-      "us": 15.771,
+      "us": 16.743,
       "ok": true,
       "err": "0.00259",
       "rounds": 2
      },
      "awq_gemv_m4_k4096_n14336": {
-      "us": 50.483,
+      "us": 52.655,
       "ok": true,
       "err": "0.00303",
       "rounds": 2
      },
      "awq_gemv_m4_k14336_n4096": {
-      "us": 53.083,
+      "us": 53.968,
       "ok": true,
       "err": "0.00817",
       "rounds": 2
@@ -49,68 +116,393 @@
      0
     ],
     "status": "ok",
-    "output": "LLMK case=awq_gemv_m1_k4096_n4096 us=9.379 err=0.00214 ok=1\nLLMK case=awq_gemv_m1_k4096_n14336 us=27.547 err=0.00232 ok=1\nLLMK case=awq_gemv_m1_k14336_n4096 us=26.462 err=0.0076 ok=1\nLLMK case=awq_gemv_m4_k4096_n4096 us=15.771 err=0.00259 ok=1\nLLMK case=awq_gemv_m4_k4096_n14336 us=50.544 err=0.00303 ok=1\nLLMK case=awq_gemv_m4_k14336_n4096 us=53.580 err=0.00817 ok=1\nLLMK_DONE fails=0\n"
+    "output": "LLMK case=awq_gemv_m1_k4096_n4096 us=10.415 err=0.00214 ok=1\nLLMK case=awq_gemv_m1_k4096_n14336 us=28.614 err=0.00232 ok=1\nLLMK case=awq_gemv_m1_k14336_n4096 us=27.371 err=0.0076 ok=1\nLLMK case=awq_gemv_m4_k4096_n4096 us=16.905 err=0.00259 ok=1\nLLMK case=awq_gemv_m4_k4096_n14336 us=53.922 err=0.00303 ok=1\nLLMK case=awq_gemv_m4_k14336_n4096 us=53.968 err=0.00817 ok=1\nLLMK_DONE fails=0\n"
+   },
+   "cu2sycl": {
+    "built": true,
+    "cases": {
+     "awq_gemv_m1_k4096_n4096": {
+      "us": 9.633,
+      "ok": true,
+      "err": "0.00214",
+      "rounds": 2
+     },
+     "awq_gemv_m1_k4096_n14336": {
+      "us": 28.306,
+      "ok": true,
+      "err": "0.00232",
+      "rounds": 2
+     },
+     "awq_gemv_m1_k14336_n4096": {
+      "us": 27.05,
+      "ok": true,
+      "err": "0.0076",
+      "rounds": 2
+     },
+     "awq_gemv_m4_k4096_n4096": {
+      "us": 16.355,
+      "ok": true,
+      "err": "0.00259",
+      "rounds": 2
+     },
+     "awq_gemv_m4_k4096_n14336": {
+      "us": 50.775,
+      "ok": true,
+      "err": "0.00303",
+      "rounds": 2
+     },
+     "awq_gemv_m4_k14336_n4096": {
+      "us": 55.028,
+      "ok": true,
+      "err": "0.00817",
+      "rounds": 2
+     }
+    },
+    "rc": [
+     0,
+     0
+    ],
+    "status": "ok",
+    "output": "LLMK case=awq_gemv_m1_k4096_n4096 us=9.634 err=0.00214 ok=1\nLLMK case=awq_gemv_m1_k4096_n14336 us=30.208 err=0.00232 ok=1\nLLMK case=awq_gemv_m1_k14336_n4096 us=27.057 err=0.0076 ok=1\nLLMK case=awq_gemv_m4_k4096_n4096 us=16.355 err=0.00259 ok=1\nLLMK case=awq_gemv_m4_k4096_n14336 us=50.775 err=0.00303 ok=1\nLLMK case=awq_gemv_m4_k14336_n4096 us=55.028 err=0.00817 ok=1\nLLMK_DONE fails=0\n"
+   }
+  },
+  {
+   "name": "bnb_4bit",
+   "cuda": {
+    "built": true,
+    "cases": {
+     "nf4_quantize_bs64_f16_4096x4096": {
+      "us": 274.871,
+      "ok": true,
+      "err": "0",
+      "rounds": 2
+     },
+     "nf4_quantize_bs64_bf16_14336x4096": {
+      "us": 866.304,
+      "ok": true,
+      "err": "0",
+      "rounds": 2
+     },
+     "nf4_dequantize_bs64_f16_4096x4096": {
+      "us": 76.446,
+      "ok": true,
+      "err": "0",
+      "rounds": 2
+     },
+     "nf4_dequantize_bs64_bf16_14336x4096": {
+      "us": 632.832,
+      "ok": true,
+      "err": "0",
+      "rounds": 2
+     },
+     "nf4_gemv_bs64_f16_m1_n4096_k4096": {
+      "us": 22.662,
+      "ok": true,
+      "err": "0",
+      "rounds": 2
+     },
+     "nf4_gemv_bs64_f16_m1_n14336_k4096": {
+      "us": 72.856,
+      "ok": true,
+      "err": "0",
+      "rounds": 2
+     },
+     "nf4_gemv_bs64_bf16_m1_n4096_k4096": {
+      "us": 22.469,
+      "ok": true,
+      "err": "1.19e-07",
+      "rounds": 2
+     },
+     "nf4_gemv_bs64_bf16_m1_n14336_k4096": {
+      "us": 79.531,
+      "ok": true,
+      "err": "0.00195",
+      "rounds": 2
+     }
+    },
+    "rc": [
+     0,
+     0
+    ],
+    "status": "ok",
+    "output": "LLMK case=nf4_quantize_bs64_f16_4096x4096 us=275.017 err=0 ok=1\nLLMK case=nf4_quantize_bs64_bf16_14336x4096 us=1011.200 err=0 ok=1\nLLMK case=nf4_dequantize_bs64_f16_4096x4096 us=76.446 err=0 ok=1\nLLMK case=nf4_dequantize_bs64_bf16_14336x4096 us=633.173 err=0 ok=1\nLLMK case=nf4_gemv_bs64_f16_m1_n4096_k4096 us=22.662 err=0 ok=1\nLLMK case=nf4_gemv_bs64_f16_m1_n14336_k4096 us=72.856 err=0 ok=1\nLLMK case=nf4_gemv_bs64_bf16_m1_n4096_k4096 us=22.469 err=1.19e-07 ok=1\nLLMK case=nf4_gemv_bs64_bf16_m1_n14336_k4096 us=82.489 err=0.00195 ok=1\nLLMK_DONE fails=0\n"
    },
    "cu2sycl": {
     "built": false,
     "status": "build failed",
-    "build_log": "emv/gemv_cuda.cpp:42:\n./llm-awq/awq/kernels/csrc/quantization_new/gemv/../dequantize.hpp:131:45: error: no viable overloaded '='\n  131 |     reinterpret_cast<__nv_bfloat162*>(h)[2] = __hsub2(reinterpret_cast<__nv_bfloat162*>(h)[2], reinterpret_cast<const __nv_bfloat162&>(BF16_TOP_MAGIC_NUM));\n      |     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ ^ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\ninclude/cu2sycl/fp16.hpp:31:31: note: candidate function (the implicit copy assignment operator) not viable: no known conversion from 'pair2<sycl::half>' to 'const pair2<sycl::ext::oneapi::bfloat16>' for 1st argument\n   31 | struct alignas(2 * sizeof(T)) pair2 {\n      |                               ^~~~~\ninclude/cu2sycl/fp16.hpp:31:31: note: candidate function (the implicit move assignment operator) not viable: no known conversion from 'pair2<sycl::half>' to 'pair2<sycl::ext::oneapi::bfloat16>' for 1st argument\n   31 | struct alignas(2 * sizeof(T)) pair2 {\n      |                               ^~~~~\nIn file included from main.cpp:38:\nIn file included from ./llm-awq/awq/kernels/csrc/quantization_new/gemv/gemv_cuda.cpp:42:\n./llm-awq/awq/kernels/csrc/quantization_new/gemv/../dequantize.hpp:132:47: error: no matching function for call to '__hsub2'\n  132 |     reinterpret_cast<__nv_bfloat162*>(h)[3] = __hsub2(reinterpret_cast<__nv_bfloat162*>(h)[3], reinterpret_cast<const __nv_bfloat162&>(BF16_TOP_MAGIC_NUM));\n      |                                               ^~~~~~~\ninclude/cu2sycl/fp16.hpp:168:16: note: candidate function not viable: no known conversion from 'pair2<__nv_bfloat16>' to 'pair2<sycl::half>' for 1st argument\n  168 | inline __half2 __hsub2(__half2 a, __half2 b) { return a - b; }\n      |                ^       ~~~~~~~~~\nIn file included from main.cpp:38:\nIn file included from ./llm-awq/awq/kernels/csrc/quantization_new/gemv/gemv_cuda.cpp:42:\n./llm-awq/awq/kernels/csrc/quantization_new/gemv/../dequantize.hpp:132:45: error: no viable overloaded '='\n  132 |     reinterpret_cast<__nv_bfloat162*>(h)[3] = __hsub2(reinterpret_cast<__nv_bfloat162*>(h)[3], reinterpret_cast<const __nv_bfloat162&>(BF16_TOP_MAGIC_NUM));\n      |     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ ^ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\ninclude/cu2sycl/fp16.hpp:31:31: note: candidate function (the implicit copy assignment operator) not viable: no known conversion from 'pair2<sycl::half>' to 'const pair2<sycl::ext::oneapi::bfloat16>' for 1st argument\n   31 | struct alignas(2 * sizeof(T)) pair2 {\n      |                               ^~~~~\ninclude/cu2sycl/fp16.hpp:31:31: note: candidate function (the implicit move assignment operator) not viable: no known conversion from 'pair2<sycl::half>' to 'pair2<sycl::ext::oneapi::bfloat16>' for 1st argument\n   31 | struct alignas(2 * sizeof(T)) pair2 {\n      |                               ^~~~~\n8 errors generated.\n"
+    "build_log": "de/crt/mma.h:63:\nIn file included from /usr/local/cuda/include/cuda_fp16.h:131:\n/usr/local/cuda/include/vector_types.h:183:1: error: declaration conflicts with target of using declaration already in scope\n  183 | struct __device_builtin__ uint1\n      | ^\ninclude/cu2sycl/runtime.hpp:969:1: note: target of using declaration\n  969 | CU2SYCL_VECS(unsigned int, uint, 8, 16)\n      | ^\ninclude/cu2sycl/runtime.hpp:964:3: note: expanded from macro 'CU2SYCL_VECS'\n  964 |   CU2SYCL_VEC1(T, N) CU2SYCL_VEC2(T, N, A2) CU2SYCL_VEC3(T, N) CU2SYCL_VEC4(T, N, A4)\n      |   ^\ninclude/cu2sycl/runtime.hpp:961:10: note: expanded from macro 'CU2SYCL_VEC1'\n  961 |   struct N##1 { T x; };                                         \\\n      |          ^\n<scratch space>:164:1: note: expanded from here\n  164 | uint1\n      | ^\ninclude/cu2sycl/runtime.hpp:1738:1: note: using declaration\n 1738 | CU2SYCL_USING_VEC(uint)\n      | ^\ninclude/cu2sycl/runtime.hpp:1732:18: note: expanded from macro 'CU2SYCL_USING_VEC'\n 1732 |   using cu2sycl::N##1; using cu2sycl::N##2; using cu2sycl::N##3; using cu2sycl::N##4; \\\n      |                  ^\n<scratch space>:149:1: note: expanded from here\n  149 | uint1\n      | ^\nIn file included from main.cpp:27:\nIn file included from ./bitsandbytes/csrc/kernels.cpp:18:\nIn file included from ./bitsandbytes/csrc/compat_device.hpp:32:\nIn file included from /usr/local/cuda/include/mma.h:55:\nIn file included from /usr/local/cuda/include/crt/mma.h:63:\nIn file included from /usr/local/cuda/include/cuda_fp16.h:131:\n/usr/local/cuda/include/vector_types.h:188:1: error: declaration conflicts with target of using declaration already in scope\n  188 | __cuda_builtin_vector_align8(int2, int x; int y;);\n      | ^\n/usr/local/cuda/include/vector_types.h:96:52: note: expanded from macro '__cuda_builtin_vector_align8'\n   96 | #define __cuda_builtin_vector_align8(tag, members) \\\n      |                                                    ^\ninclude/cu2sycl/runtime.hpp:968:1: note: target of using declaration\n  968 | CU2SYCL_VECS(int, int, 8, 16)\n      | ^\ninclude/cu2sycl/runtime.hpp:964:22: note: expanded from macro 'CU2SYCL_VECS'\n  964 |   CU2SYCL_VEC1(T, N) CU2SYCL_VEC2(T, N, A2) CU2SYCL_VEC3(T, N) CU2SYCL_VEC4(T, N, A4)\n      |                      ^\ninclude/cu2sycl/runtime.hpp:952:21: note: expanded from macro 'CU2SYCL_VEC2'\n  952 |   struct alignas(A) N##2 { T x, y; };                           \\\n      |                     ^\n<scratch space>:149:1: note: expanded from here\n  149 | int2\n      | ^\ninclude/cu2sycl/runtime.hpp:1737:1: note: using declaration\n 1737 | CU2SYCL_USING_VEC(int)\n      | ^\ninclude/cu2sycl/runtime.hpp:1732:39: note: expanded from macro 'CU2SYCL_USING_VEC'\n 1732 |   using cu2sycl::N##1; using cu2sycl::N##2; using cu2sycl::N##3; using cu2sycl::N##4; \\\n      |                                       ^\n<scratch space>:138:1: note: expanded from here\n  138 | int2\n      | ^\nfatal error: too many errors emitted, stopping now [-ferror-limit=]\n20 errors generated.\n"
+   }
+  },
+  {
+   "name": "causal_conv1d",
+   "cuda": {
+    "built": true,
+    "cases": {
+     "conv1d_fwd_chfirst_f16_b1_d5120_l512_w4_silu": {
+      "us": 21.002,
+      "ok": true,
+      "err": "0.000488",
+      "rounds": 2
+     },
+     "conv1d_fwd_chfirst_f16_b1_d5120_l2048_w4_silu": {
+      "us": 39.113,
+      "ok": true,
+      "err": "0.000488",
+      "rounds": 2
+     },
+     "conv1d_fwd_chfirst_f16_b8_d5120_l512_w4_silu": {
+      "us": 353.69,
+      "ok": true,
+      "err": "0.000488",
+      "rounds": 2
+     },
+     "conv1d_fwd_chfirst_f16_b8_d5120_l2048_w4_silu": {
+      "us": 1403.904,
+      "ok": true,
+      "err": "0.000488",
+      "rounds": 2
+     },
+     "conv1d_fwd_chlast_f16_b1_d5120_l2048_w4_silu": {
+      "us": 45.801,
+      "ok": true,
+      "err": "0.000488",
+      "rounds": 2
+     },
+     "conv1d_fwd_chlast_f16_b8_d5120_l512_w4_silu": {
+      "us": 397.926,
+      "ok": true,
+      "err": "0.000488",
+      "rounds": 2
+     },
+     "conv1d_update_f16_b1_d5120_w4_silu": {
+      "us": 3.169,
+      "ok": true,
+      "err": "0.000315",
+      "rounds": 2
+     },
+     "conv1d_update_f16_b64_d5120_w4_silu": {
+      "us": 13.859,
+      "ok": true,
+      "err": "0.000488",
+      "rounds": 2
+     }
+    },
+    "rc": [
+     0,
+     0
+    ],
+    "status": "ok",
+    "output": "LLMK case=conv1d_fwd_chfirst_f16_b1_d5120_l512_w4_silu us=21.002 err=0.000488 ok=1\nLLMK case=conv1d_fwd_chfirst_f16_b1_d5120_l2048_w4_silu us=39.334 err=0.000488 ok=1\nLLMK case=conv1d_fwd_chfirst_f16_b8_d5120_l512_w4_silu us=354.099 err=0.000488 ok=1\nLLMK case=conv1d_fwd_chfirst_f16_b8_d5120_l2048_w4_silu us=1403.904 err=0.000488 ok=1\nLLMK case=conv1d_fwd_chlast_f16_b1_d5120_l2048_w4_silu us=52.772 err=0.000488 ok=1\nLLMK case=conv1d_fwd_chlast_f16_b8_d5120_l512_w4_silu us=398.541 err=0.000488 ok=1\nLLMK case=conv1d_update_f16_b1_d5120_w4_silu us=3.169 err=0.000315 ok=1\nLLMK case=conv1d_update_f16_b64_d5120_w4_silu us=13.859 err=0.000488 ok=1\nLLMK_DONE fails=0\n"
+   },
+   "cu2sycl": {
+    "built": false,
+    "status": "build failed",
+    "build_log": "    |                                                       ^  ~~\n./causal-conv1d/csrc/causal_conv1d_fwd.cpp:143:13: note: in instantiation of function template specialization 'cub::BlockStore<c10::Half, 128, 8, cub::BLOCK_STORE_WARP_TRANSPOSE>::BlockStore<cub::detail::staging<c10::Half, 1024>>' requested here\n  143 |             typename Ktraits::BlockStoreT(smem_store).Store(out, out_vals_store, params.seqlen - chunk * kChunkSize);\n      |             ^\n./causal-conv1d/csrc/causal_conv1d_fwd.cpp:162:21: note: in instantiation of function template specialization 'causal_conv1d_fwd_kernel<Causal_conv1d_fwd_kernel_traits<128, 2, false, c10::Half, c10::Half>>' requested here\n  162 |                     causal_conv1d_fwd_kernel<Ktraits>(cu2sycl::unstage(params_arg), item, &dyn_smem_acc[0]);\n      |                     ^\n./causal-conv1d/csrc/causal_conv1d_fwd.cpp:176:24: note: in instantiation of function template specialization 'causal_conv1d_fwd_kernel_ptr_<Causal_conv1d_fwd_kernel_traits<128, 2, false, c10::Half, c10::Half>>' requested here\n  176 |         auto kernel = &causal_conv1d_fwd_kernel_ptr_<Ktraits>;\n      |                        ^\n./causal-conv1d/csrc/static_switch.h:23:20: note: expanded from macro 'BOOL_SWITCH'\n   23 |             return __VA_ARGS__();                                                    \\\n      |                    ^\n./causal-conv1d/csrc/causal_conv1d_fwd.cpp:192:9: note: in instantiation of function template specialization 'causal_conv1d_fwd_launch<128, 2, c10::Half, c10::Half>' requested here\n  192 |         causal_conv1d_fwd_launch<128, 2, input_t, weight_t>(params, stream);\n      |         ^\nmain.cpp:108:7: note: in instantiation of function template specialization 'causal_conv1d_fwd_cuda<c10::Half, c10::Half>' requested here\n  108 |       causal_conv1d_fwd_cuda<Half, Half>(params, stream);\n      |       ^\ninclude/cu2sycl/cub.hpp:140:8: note: candidate constructor (the implicit copy constructor) not viable: no known conversion from 'const cub::detail::staging<c10::Half, 1024>' to 'const group_ref' for 1st argument\n  140 | struct group_ref {\n      |        ^~~~~~~~~\ninclude/cu2sycl/cub.hpp:140:8: note: candidate constructor (the implicit move constructor) not viable: no known conversion from 'const cub::detail::staging<c10::Half, 1024>' to 'group_ref' for 1st argument\n  140 | struct group_ref {\n      |        ^~~~~~~~~\ninclude/cu2sycl/cub.hpp:145:3: note: candidate template ignored: could not match 'sycl::nd_item' against 'cub::detail::staging'\n  145 |   group_ref(const sycl::nd_item<D> &i) : it(&i), kind(D) {}\n      |   ^\ninclude/cu2sycl/cub.hpp:147:3: note: candidate template ignored: could not match 'cu2sycl::warp_item' against 'cub::detail::staging'\n  147 |   group_ref(const cu2sycl::warp_item<D> &i) : it(&i), kind(3 + D) {}\n      |   ^\ninclude/cu2sycl/cub.hpp:143:3: note: candidate constructor not viable: requires 0 arguments, but 1 was provided\n  143 |   group_ref() = default;\n      |   ^\n4 errors generated.\n"
+   }
+  },
+  {
+   "name": "exllamav2_qgemm",
+   "cuda": {
+    "built": false,
+    "status": "build failed",
+    "build_log": "main.cu:21:10: fatal error: exllamav2/exllamav2_ext/cuda/q_gemm_kernel_gptq.cuh: No such file or directory\n   21 | #include \"exllamav2/exllamav2_ext/cuda/q_gemm_kernel_gptq.cuh\"\n      |          ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\ncompilation terminated.\n"
+   },
+   "cu2sycl": {
+    "built": false,
+    "status": "build failed",
+    "build_log": "main.cpp:32:10: fatal error: 'exllamav2/exllamav2_ext/cuda/q_gemm_kernel_gptq.hpp' file not found\n   32 | #include \"exllamav2/exllamav2_ext/cuda/q_gemm_kernel_gptq.hpp\"\n      |          ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\n1 error generated.\n"
+   }
+  },
+  {
+   "name": "flashinfer_decode",
+   "cuda": {
+    "built": false,
+    "status": "build failed",
+    "build_log": "flashinfer/include/flashinfer/attention/../fastdiv.cuh(39): error: qualified name is not allowed\n    cuda::fast_mod_div<uint32_t> impl_;\n    ^\n\nflashinfer/include/flashinfer/attention/../fastdiv.cuh(39): error: this declaration has no storage class or type specifier\n    cuda::fast_mod_div<uint32_t> impl_;\n    ^\n\nflashinfer/include/flashinfer/attention/../fastdiv.cuh(39): error: expected a \";\"\n    cuda::fast_mod_div<uint32_t> impl_;\n                      ^\n\nflashinfer/include/flashinfer/attention/../fastdiv.cuh(27): error: \"impl_\" is not a nonstatic data member or base class of class \"flashinfer::uint_fastdiv\"\n    __attribute__((host)) __attribute__((device)) uint_fastdiv() : impl_(1), d_(0) {}\n                                                                   ^\n\nflashinfer/include/flashinfer/attention/../fastdiv.cuh(29): error: \"impl_\" is not a nonstatic data member or base class of class \"flashinfer::uint_fastdiv\"\n    __attribute__((host)) uint_fastdiv(uint32_t d) : impl_(d ? d : 1), d_(d) {}\n                                                     ^\n\nflashinfer/include/flashinfer/attention/../fastdiv.cuh(34): error: identifier \"impl_\" is undefined\n      q = n / impl_;\n              ^\n\n6 errors detected in the compilation of \"main.cu\".\n"
+   },
+   "cu2sycl": {
+    "built": false,
+    "status": "build failed",
+    "build_log": "e>(st, v_smem, s_smem, item);\n      |   ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\nflashinfer/include/flashinfer/attention/cascade.hpp:427:17: note: in instantiation of function template specialization 'flashinfer::MergeStatesLargeNumIndexSetsKernel<16U, 32U, 4U, 4U, sycl::detail::half_impl::half, sycl::detail::half_impl::half>' requested here\n  427 |                 MergeStatesLargeNumIndexSetsKernel<vec_size, bdx, bdy, num_smem_stages, DTypeIn, DTypeO>(V, S, v_merged, s_merged, num_index_sets, num_heads, item, &dyn_smem_acc[0]);\n      |                 ^\nflashinfer/include/flashinfer/attention/cascade.hpp:775:11: note: in instantiation of function template specialization 'flashinfer::MergeStatesLargeNumIndexSetsKernel_ptr_<16U, 32U, 4U, 4U, sycl::detail::half_impl::half, sycl::detail::half_impl::half>' requested here\n  775 |           MergeStatesLargeNumIndexSetsKernel_ptr_<vec_size, bdx, bdy, num_smem_stages, DTypeIn, DTypeO>;\n      |           ^\nflashinfer/include/flashinfer/attention/../utils.hpp:229:7: note: expanded from macro 'DISPATCH_HEAD_DIM'\n  229 |       __VA_ARGS__                                      \\\n      |       ^\nflashinfer/include/flashinfer/attention/decode.hpp:802:15: note: in instantiation of function template specialization 'flashinfer::MergeStates<sycl::detail::half_impl::half, sycl::detail::half_impl::half>' requested here\n  802 |               MergeStates(tmp, tmp_lse, o, lse, num_chunks, 1, num_qo_heads, HEAD_DIM, stream));\n      |               ^\nflashinfer/include/flashinfer/attention/../utils.hpp:53:14: note: expanded from macro 'FLASHINFER_CUDA_CALL'\n   53 |     int e = (func);                                                                 \\\n      |              ^\nflashinfer/include/flashinfer/attention/../utils.hpp:346:5: note: expanded from macro 'DISPATCH_COMPUTE_CAP_DECODE_NUM_STAGES_SMEM'\n  346 |     __VA_ARGS__                                                                             \\\n      |     ^\nflashinfer/include/flashinfer/attention/../utils.hpp:155:5: note: expanded from macro 'DISPATCH_GQA_GROUP_SIZE'\n  155 |     __VA_ARGS__                                              \\\n      |     ^\nmain.cpp:145:9: note: in instantiation of function template specialization 'flashinfer::SingleDecodeWithKVCacheDispatched<128U, flashinfer::PosEncodingMode::kNone, flashinfer::DefaultAttention<false, false, false, false>, flashinfer::SingleDecodeParams<sycl::detail::half_impl::half, sycl::detail::half_impl::half, sycl::detail::half_impl::half>>' requested here\n  145 |         SingleDecodeWithKVCacheDispatched<kHeadDim, PosEncodingMode::kNone, Variant>(params, tmp, cu2sycl::stream_t(0));\n      |         ^\nmain.cpp:280:3: note: in instantiation of function template specialization '(anonymous namespace)::run_single<sycl::detail::half_impl::half>' requested here\n  280 |   run_single<half>(\"f16\", 512, f16_atol, f16_rtol);\n      |   ^\nfatal error: too many errors emitted, stopping now [-ferror-limit=]\n20 errors generated.\n"
+   }
+  },
+  {
+   "name": "flashinfer_misc",
+   "cuda": {
+    "built": false,
+    "status": "build failed",
+    "build_log": "flashinfer/include/flashinfer/fastdiv.cuh(39): error: qualified name is not allowed\n    cuda::fast_mod_div<uint32_t> impl_;\n    ^\n\nflashinfer/include/flashinfer/fastdiv.cuh(39): error: this declaration has no storage class or type specifier\n    cuda::fast_mod_div<uint32_t> impl_;\n    ^\n\nflashinfer/include/flashinfer/fastdiv.cuh(39): error: expected a \";\"\n    cuda::fast_mod_div<uint32_t> impl_;\n                      ^\n\nflashinfer/include/flashinfer/fastdiv.cuh(27): error: \"impl_\" is not a nonstatic data member or base class of class \"flashinfer::uint_fastdiv\"\n    __attribute__((host)) __attribute__((device)) uint_fastdiv() : impl_(1), d_(0) {}\n                                                                   ^\n\nflashinfer/include/flashinfer/fastdiv.cuh(29): error: \"impl_\" is not a nonstatic data member or base class of class \"flashinfer::uint_fastdiv\"\n    __attribute__((host)) uint_fastdiv(uint32_t d) : impl_(d ? d : 1), d_(d) {}\n                                                     ^\n\nflashinfer/include/flashinfer/fastdiv.cuh(34): error: identifier \"impl_\" is undefined\n      q = n / impl_;\n              ^\n\n6 errors detected in the compilation of \"main.cu\".\n"
+   },
+   "cu2sycl": {
+    "built": false,
+    "status": "build failed",
+    "build_log": "pe name 'cudaError_t'\n 2122 |   auto launch_kernel = [&](auto kernel, auto... page_table_args) -> cudaError_t {\n      |                                                                     ^\nflashinfer/include/flashinfer/topk.hpp:2728:25: error: subscripted value is not an array, pointer, or vector\n 2728 |           s_input_idx[0][pos] = index;\n      |           ~~~~~~~~~~~~~~^~~~\nflashinfer/include/flashinfer/topk.hpp:2747:44: error: subscripted value is not an array, pointer, or vector\n 2747 |         const auto idx = s_input_idx[r_idx][i];\n      |                          ~~~~~~~~~~~~~~~~~~^~\nflashinfer/include/flashinfer/topk.hpp:2762:44: error: subscripted value is not an array, pointer, or vector\n 2762 |         const auto idx = s_input_idx[r_idx][i];\n      |                          ~~~~~~~~~~~~~~~~~~^~\nflashinfer/include/flashinfer/topk.hpp:2771:36: error: subscripted value is not an array, pointer, or vector\n 2771 |             s_input_idx[next_r_idx][pos] = idx;\n      |             ~~~~~~~~~~~~~~~~~~~~~~~^~~~\nflashinfer/include/flashinfer/topk.hpp:2801:46: error: subscripted value is not an array, pointer, or vector\n 2801 |           const auto idx = s_input_idx[r_idx][i];\n      |                            ~~~~~~~~~~~~~~~~~~^~\nflashinfer/include/flashinfer/topk.hpp:3067:21: error: no template named 'BlockRadixSort' in namespace 'cub'\n 3067 |   using Type = cub::BlockRadixSort<uint32_t, BLOCK_THREADS, ITEMS_PER_THREAD, DType>;\n      |                ~~~~~^\nflashinfer/include/flashinfer/topk.hpp:3072:21: error: no template named 'BlockRadixSort' in namespace 'cub'\n 3072 |   using Type = cub::BlockRadixSort<uint32_t, BLOCK_THREADS, ITEMS_PER_THREAD>;\n      |                ~~~~~^\nflashinfer/include/flashinfer/topk.hpp:3189:58: error: unknown type name 'cudaError_t'\n 3189 |                              auto... page_table_args) -> cudaError_t {\n      |                                                          ^\nflashinfer/include/flashinfer/topk.hpp:3243:32: error: no template named 'BlockRadixSort' in namespace 'cub'\n 3243 |   using BlockRadixSortT = cub::BlockRadixSort<uint32_t, BLOCK_THREADS, ITEMS_PER_THREAD, uint32_t>;\n      |                           ~~~~~^\nflashinfer/include/flashinfer/topk.hpp:3244:12: error: use of undeclared identifier 'BlockRadixSortT'\n 3244 |   typename BlockRadixSortT::TempStorage& temp_storage = *sycl::ext::oneapi::group_local_memory_for_overwrite<typename BlockRadixSortT::TempStorage>(item.get_group());\n      |            ^\nflashinfer/include/flashinfer/topk.hpp:3244:119: error: use of undeclared identifier 'BlockRadixSortT'\n 3244 |   typename BlockRadixSortT::TempStorage& temp_storage = *sycl::ext::oneapi::group_local_memory_for_overwrite<typename BlockRadixSortT::TempStorage>(item.get_group());\n      |                                                                                                                       ^\nfatal error: too many errors emitted, stopping now [-ferror-limit=]\n20 errors generated.\n"
+   }
+  },
+  {
+   "name": "flashinfer_prefill",
+   "cuda": {
+    "built": false,
+    "status": "build failed",
+    "build_log": "flashinfer/include/flashinfer/attention/../fastdiv.cuh(39): error: qualified name is not allowed\n    cuda::fast_mod_div<uint32_t> impl_;\n    ^\n\nflashinfer/include/flashinfer/attention/../fastdiv.cuh(39): error: this declaration has no storage class or type specifier\n    cuda::fast_mod_div<uint32_t> impl_;\n    ^\n\nflashinfer/include/flashinfer/attention/../fastdiv.cuh(39): error: expected a \";\"\n    cuda::fast_mod_div<uint32_t> impl_;\n                      ^\n\nflashinfer/include/flashinfer/attention/../fastdiv.cuh(27): error: \"impl_\" is not a nonstatic data member or base class of class \"flashinfer::uint_fastdiv\"\n    __attribute__((host)) __attribute__((device)) uint_fastdiv() : impl_(1), d_(0) {}\n                                                                   ^\n\nflashinfer/include/flashinfer/attention/../fastdiv.cuh(29): error: \"impl_\" is not a nonstatic data member or base class of class \"flashinfer::uint_fastdiv\"\n    __attribute__((host)) uint_fastdiv(uint32_t d) : impl_(d ? d : 1), d_(d) {}\n                                                     ^\n\nflashinfer/include/flashinfer/attention/../fastdiv.cuh(34): error: identifier \"impl_\" is undefined\n      q = n / impl_;\n              ^\n\n6 errors detected in the compilation of \"main.cu\".\n"
+   },
+   "cu2sycl": {
+    "built": false,
+    "status": "build failed",
+    "build_log": "t'\n  522 |   FLASHINFER_RUNTIME_ASSERT(\n      |   ^~~~~~~~~~~~~~~~~~~~~~~~~~\n  523 |       \"fp8 mma instruction is only available for sm89, PTX 8.4+ and CUDA 12.4+\");\n      |       ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\nflashinfer/include/flashinfer/attention/../mma.hpp:61:38: note: expanded from macro 'FLASHINFER_RUNTIME_ASSERT'\n   61 | #define FLASHINFER_RUNTIME_ASSERT(x) __brkpt()\n      |                                      ^~~~~~~\nflashinfer/include/flashinfer/attention/../mma.hpp:586:3: error: use of undeclared identifier '__brkpt'\n  586 |   FLASHINFER_RUNTIME_ASSERT(\"Unsupported CUDA architecture for mma instruction\");\n      |   ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\nflashinfer/include/flashinfer/attention/../mma.hpp:61:38: note: expanded from macro 'FLASHINFER_RUNTIME_ASSERT'\n   61 | #define FLASHINFER_RUNTIME_ASSERT(x) __brkpt()\n      |                                      ^~~~~~~\nflashinfer/include/flashinfer/attention/../mma.hpp:706:3: error: use of undeclared identifier '__brkpt'\n  706 |   FLASHINFER_RUNTIME_ASSERT(\"Unsupported CUDA architecture for mma instruction\");\n      |   ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\nflashinfer/include/flashinfer/attention/../mma.hpp:61:38: note: expanded from macro 'FLASHINFER_RUNTIME_ASSERT'\n   61 | #define FLASHINFER_RUNTIME_ASSERT(x) __brkpt()\n      |                                      ^~~~~~~\nIn file included from main.cpp:34:\nIn file included from flashinfer/include/flashinfer/attention/prefill.hpp:48:\nflashinfer/include/flashinfer/attention/cascade.hpp:164:106: error: use of undeclared identifier 'threadIdx'\n  164 |                                                        const sycl::nd_item<2>& item, const uint32_t tx = threadIdx.x,\n      |                                                                                                          ^~~~~~~~~\nflashinfer/include/flashinfer/attention/cascade.hpp:165:76: error: use of undeclared identifier 'threadIdx'\n  165 |                                                        const uint32_t ty = threadIdx.y) {\n      |                                                                            ^~~~~~~~~\nflashinfer/include/flashinfer/attention/cascade.hpp:185:114: error: use of undeclared identifier 'threadIdx'\n  185 |                                                 float* s_smem, const sycl::nd_item<1>& item, const uint32_t tx = threadIdx.x,\n      |                                                                                                                  ^~~~~~~~~\nflashinfer/include/flashinfer/attention/cascade.hpp:186:69: error: use of undeclared identifier 'threadIdx'\n  186 |                                                 const uint32_t ty = threadIdx.y) {\n      |                                                                     ^~~~~~~~~\nfatal error: too many errors emitted, stopping now [-ferror-limit=]\n20 errors generated.\n"
+   }
+  },
+  {
+   "name": "mamba_scan",
+   "cuda": {
+    "built": true,
+    "cases": {
+     "selective_scan_fwd_f16_b1_d5120_l512_n16_z_softplus": {
+      "us": 123.52,
+      "ok": true,
+      "err": "0.000976",
+      "rounds": 2
+     },
+     "selective_scan_fwd_f16_b1_d5120_l2048_n16_z_softplus": {
+      "us": 641.365,
+      "ok": true,
+      "err": "0.000977",
+      "rounds": 2
+     },
+     "selective_scan_fwd_f16_b8_d5120_l512_n16_z_softplus": {
+      "us": 1239.04,
+      "ok": true,
+      "err": "0.000977",
+      "rounds": 2
+     },
+     "selective_scan_fwd_f16_b8_d5120_l2048_n16_z_softplus": {
+      "us": 7886.848,
+      "ok": true,
+      "err": "0.000977",
+      "rounds": 2
+     }
+    },
+    "rc": [
+     0,
+     0
+    ],
+    "status": "ok",
+    "output": "LLMK case=selective_scan_fwd_f16_b1_d5120_l512_n16_z_softplus us=123.520 err=0.000976 ok=1\nLLMK case=selective_scan_fwd_f16_b1_d5120_l2048_n16_z_softplus us=641.365 err=0.000977 ok=1\nLLMK case=selective_scan_fwd_f16_b8_d5120_l512_n16_z_softplus us=1451.008 err=0.000977 ok=1\nLLMK case=selective_scan_fwd_f16_b8_d5120_l2048_n16_z_softplus us=7888.896 err=0.000977 ok=1\nLLMK_DONE fails=0\n"
+   },
+   "cu2sycl": {
+    "built": false,
+    "status": "build failed",
+    "build_log": "se, c10::Half, float>>' requested here\n  332 |                     selective_scan_fwd_kernel<Ktraits>(cu2sycl::unstage(params_arg), item, &dyn_smem_acc[0]);\n      |                     ^\n./mamba/csrc/selective_scan/selective_scan_fwd_kernel.hpp:356:36: note: in instantiation of function template specialization 'selective_scan_fwd_kernel_ptr_<Selective_Scan_fwd_kernel_traits<32, 4, 1, false, false, true, false, c10::Half, float>>' requested here\n  356 |                     auto kernel = &selective_scan_fwd_kernel_ptr_<Ktraits>;\n      |                                    ^\n./mamba/csrc/selective_scan/static_switch.h:23:20: note: expanded from macro 'BOOL_SWITCH'\n   23 |             return __VA_ARGS__();                                                    \\\n      |                    ^\n./mamba/csrc/selective_scan/static_switch.h:20:20: note: expanded from macro 'BOOL_SWITCH'\n   20 |             return __VA_ARGS__();                                                    \\\n      |                    ^\n./mamba/csrc/selective_scan/static_switch.h:23:20: note: expanded from macro 'BOOL_SWITCH'\n   23 |             return __VA_ARGS__();                                                    \\\n      |                    ^\n./mamba/csrc/selective_scan/static_switch.h:23:20: note: expanded from macro 'BOOL_SWITCH'\n./mamba/csrc/selective_scan/selective_scan_fwd_kernel.hpp:381:13: note: in instantiation of function template specialization 'selective_scan_fwd_launch<32, 4, c10::Half, float>' requested here\n  381 |             selective_scan_fwd_launch<32, 4, input_t, weight_t>(params, stream);\n      |             ^\nmain.cpp:141:23: note: in instantiation of function template specialization 'selective_scan_fwd_cuda<c10::Half, float>' requested here\n  141 |   auto launch = [&] { selective_scan_fwd_cuda<Half, float>(params, 0); };  // cpp:330\n      |                       ^\ninclude/cu2sycl/cub.hpp:205:28: note: candidate function template not viable: no known conversion from 'scan_t[4]' (aka 'cu2sycl::float2[4]') to 'cu2sycl::float2' for 1st argument\n  205 |   template <class Op> void InclusiveScan(T in, T &out, Op op, T &aggregate) { scan<true>(in, out, op, nullptr, aggregate); }\n      |                            ^             ~~~~\ninclude/cu2sycl/cub.hpp:204:28: note: candidate function template not viable: requires 3 arguments, but 4 were provided\n  204 |   template <class Op> void InclusiveScan(T in, T &out, Op op) { T agg; scan<true>(in, out, op, nullptr, agg); }\n      |                            ^             ~~~~~~~~~~~~~~~~~~~\ninclude/cu2sycl/cub.hpp:216:35: note: candidate function template not viable: requires 3 arguments, but 4 were provided\n  216 |   template <int N, class Op> void InclusiveScan(const T (&in)[N], T (&out)[N], Op op) { T agg; arr<true>(in, out, op, nullptr, agg); }\n      |                                   ^             ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\nfatal error: too many errors emitted, stopping now [-ferror-limit=]\n20 errors generated.\n"
    }
   },
   {
    "name": "marlin",
    "cuda": {
-    "built": false,
-    "status": "build failed",
-    "build_log": "s>(const int4 *, const int4 *, int4 *, const int4 *, int, int, int, int *) [with threads=256, thread_m_blocks=3, thread_n_blocks=16, thread_k_blocks=4, stages=4, group_blocks=8]\" at line 808\n\nmarlin/marlin/marlin_cuda_kernel.cu(229): error: calling a constexpr __host__ function(\"ceildiv\") from a __global__ function(\"Marlin\") is not allowed. The experimental flag '--expt-relaxed-constexpr' can be used to allow this.\n      iters = (group_blocks / thread_k_blocks) * ceildiv(iters, (group_blocks / thread_k_blocks));\n                                                 ^\n          detected during instantiation of \"void Marlin<threads,thread_m_blocks,thread_n_blocks,thread_k_blocks,stages,group_blocks>(const int4 *, const int4 *, int4 *, const int4 *, int, int, int, int *) [with threads=256, thread_m_blocks=4, thread_n_blocks=16, thread_k_blocks=4, stages=4, group_blocks=-1]\" at line 809\n\nmarlin/marlin/marlin_cuda_kernel.cu(611): error: calling a constexpr __host__ function(\"ceildiv\") from a __device__ function(\"operator()\") is not allowed. The experimental flag '--expt-relaxed-constexpr' can be used to allow this.\n      for (int i = 0; i < ceildiv(16 * thread_m_blocks, threads / (2 * thread_n_blocks)); i++) {\n                          ^\n          detected during instantiation of \"void Marlin<threads,thread_m_blocks,thread_n_blocks,thread_k_blocks,stages,group_blocks>(const int4 *, const int4 *, int4 *, const int4 *, int, int, int, int *) [with threads=256, thread_m_blocks=4, thread_n_blocks=16, thread_k_blocks=4, stages=4, group_blocks=-1]\" at line 809\n\nmarlin/marlin/marlin_cuda_kernel.cu(229): error: calling a constexpr __host__ function(\"ceildiv\") from a __global__ function(\"Marlin\") is not allowed. The experimental flag '--expt-relaxed-constexpr' can be used to allow this.\n      iters = (group_blocks / thread_k_blocks) * ceildiv(iters, (group_blocks / thread_k_blocks));\n                                                 ^\n          detected during instantiation of \"void Marlin<threads,thread_m_blocks,thread_n_blocks,thread_k_blocks,stages,group_blocks>(const int4 *, const int4 *, int4 *, const int4 *, int, int, int, int *) [with threads=256, thread_m_blocks=4, thread_n_blocks=16, thread_k_blocks=4, stages=4, group_blocks=8]\" at line 810\n\nmarlin/marlin/marlin_cuda_kernel.cu(611): error: calling a constexpr __host__ function(\"ceildiv\") from a __device__ function(\"operator()\") is not allowed. The experimental flag '--expt-relaxed-constexpr' can be used to allow this.\n      for (int i = 0; i < ceildiv(16 * thread_m_blocks, threads / (2 * thread_n_blocks)); i++) {\n                          ^\n          detected during instantiation of \"void Marlin<threads,thread_m_blocks,thread_n_blocks,thread_k_blocks,stages,group_blocks>(const int4 *, const int4 *, int4 *, const int4 *, int, int, int, int *) [with threads=256, thread_m_blocks=4, thread_n_blocks=16, thread_k_blocks=4, stages=4, group_blocks=8]\" at line 810\n\n24 errors detected in the compilation of \"main.cu\".\n"
-   },
-   "cu2sycl": {
     "built": true,
     "cases": {
      "marlin_g128_m1_k4096_n4096": {
-      "us": 1698.806,
+      "us": 12.005,
       "ok": true,
       "err": "0.00097",
       "rounds": 2
      },
      "marlin_g128_m1_k4096_n14336": {
-      "us": 1724.426,
+      "us": 33.742,
       "ok": true,
       "err": "0.000836",
       "rounds": 2
      },
      "marlin_g128_m16_k4096_n14336": {
-      "us": 1728.516,
+      "us": 37.319,
       "ok": true,
       "err": "0.000997",
       "rounds": 2
      },
      "marlin_g128_m16_k14336_n4096": {
-      "us": 1724.365,
+      "us": 35.95,
       "ok": true,
       "err": "0.00209",
       "rounds": 2
      },
      "marlin_pc_m16_k4096_n4096": {
-      "us": 1701.904,
+      "us": 12.589,
       "ok": true,
       "err": "0.00228",
       "rounds": 2
      },
      "marlin_g128_m512_k4096_n14336": {
-      "us": 2603.028,
+      "us": 792.064,
+      "ok": false,
+      "err": "0.416",
+      "rounds": 2
+     },
+     "marlin_g128_m1024_k4096_n4096": {
+      "us": 407.296,
+      "ok": false,
+      "err": "0.345",
+      "rounds": 2
+     },
+     "marlin_g128_m1024_k14336_n4096": {
+      "us": 1860.608,
+      "ok": false,
+      "err": "0.274",
+      "rounds": 2
+     }
+    },
+    "rc": [
+     1,
+     1
+    ],
+    "status": "rc=[1, 1]",
+    "output": "LLMK case=marlin_g128_m1_k4096_n4096 us=12.005 err=0.00097 ok=1\nLLMK case=marlin_g128_m1_k4096_n14336 us=33.742 err=0.000836 ok=1\nLLMK case=marlin_g128_m16_k4096_n14336 us=37.319 err=0.000997 ok=1\nLLMK case=marlin_g128_m16_k14336_n4096 us=35.950 err=0.00209 ok=1\nLLMK case=marlin_pc_m16_k4096_n4096 us=12.932 err=0.00228 ok=1\nLLMK case=marlin_g128_m512_k4096_n14336 us=794.112 err=0.416 ok=0\n  mismatch at 28803 (score 16.3)\nLLMK case=marlin_g128_m1024_k4096_n4096 us=407.296 err=0.345 ok=0\n  mismatch at 10163 (score 15.6)\nLLMK case=marlin_g128_m1024_k14336_n4096 us=2664.448 err=0.274 ok=0\n  mismatch at 14917 (score 10.4)\nLLMK_DONE fails=3\n"
+   },
+   "cu2sycl": {
+    "built": true,
+    "cases": {
+     "marlin_g128_m1_k4096_n4096": {
+      "us": 1522.69,
+      "ok": true,
+      "err": "0.00097",
+      "rounds": 2
+     },
+     "marlin_g128_m1_k4096_n14336": {
+      "us": 1570.801,
+      "ok": true,
+      "err": "0.000836",
+      "rounds": 2
+     },
+     "marlin_g128_m16_k4096_n14336": {
+      "us": 1544.189,
+      "ok": true,
+      "err": "0.000997",
+      "rounds": 2
+     },
+     "marlin_g128_m16_k14336_n4096": {
+      "us": 1547.363,
+      "ok": true,
+      "err": "0.00209",
+      "rounds": 2
+     },
+     "marlin_pc_m16_k4096_n4096": {
+      "us": 1520.508,
+      "ok": true,
+      "err": "0.00228",
+      "rounds": 2
+     },
+     "marlin_g128_m512_k4096_n14336": {
+      "us": 2455.566,
       "ok": true,
       "err": "0.000984",
       "rounds": 2
      },
      "marlin_g128_m1024_k4096_n4096": {
-      "us": 2106.202,
+      "us": 1939.453,
       "ok": true,
       "err": "0.000766",
       "rounds": 2
      },
      "marlin_g128_m1024_k14336_n4096": {
-      "us": 3717.041,
+      "us": 3733.398,
       "ok": true,
       "err": "0.00159",
       "rounds": 2
@@ -121,7 +513,68 @@
      0
     ],
     "status": "ok",
-    "output": "LLMK case=marlin_g128_m1_k4096_n4096 us=1713.150 err=0.00097 ok=1\nLLMK case=marlin_g128_m1_k4096_n14336 us=1730.591 err=0.000836 ok=1\nLLMK case=marlin_g128_m16_k4096_n14336 us=1736.694 err=0.000997 ok=1\nLLMK case=marlin_g128_m16_k14336_n4096 us=1733.643 err=0.00209 ok=1\nLLMK case=marlin_pc_m16_k4096_n4096 us=1705.933 err=0.00228 ok=1\nLLMK case=marlin_g128_m512_k4096_n14336 us=2624.512 err=0.000984 ok=1\nLLMK case=marlin_g128_m1024_k4096_n4096 us=2119.629 err=0.000766 ok=1\nLLMK case=marlin_g128_m1024_k14336_n4096 us=3717.041 err=0.00159 ok=1\nLLMK_DONE fails=0\n"
+    "output": "LLMK case=marlin_g128_m1_k4096_n4096 us=1530.884 err=0.00097 ok=1\nLLMK case=marlin_g128_m1_k4096_n14336 us=1588.196 err=0.000836 ok=1\nLLMK case=marlin_g128_m16_k4096_n14336 us=1544.189 err=0.000997 ok=1\nLLMK case=marlin_g128_m16_k14336_n4096 us=1580.078 err=0.00209 ok=1\nLLMK case=marlin_pc_m16_k4096_n4096 us=1520.508 err=0.00228 ok=1\nLLMK case=marlin_g128_m512_k4096_n14336 us=2466.797 err=0.000984 ok=1\nLLMK case=marlin_g128_m1024_k4096_n4096 us=1939.453 err=0.000766 ok=1\nLLMK case=marlin_g128_m1024_k14336_n4096 us=3733.398 err=0.00159 ok=1\nLLMK_DONE fails=0\n"
+   }
+  },
+  {
+   "name": "megatron_softmax",
+   "cuda": {
+    "built": true,
+    "cases": {
+     "scaled_masked_softmax_causal_f16_b1_h32_s512": {
+      "us": 47.304,
+      "ok": true,
+      "err": "0.000241",
+      "rounds": 2
+     },
+     "scaled_masked_softmax_causal_f16_b4_h32_s512": {
+      "us": 581.291,
+      "ok": true,
+      "err": "0.000244",
+      "rounds": 2
+     },
+     "scaled_masked_softmax_pad_f16_b4_h32_s512": {
+      "us": 578.219,
+      "ok": true,
+      "err": "7.63e-06",
+      "rounds": 2
+     },
+     "scaled_masked_softmax_causal_f16_b1_h32_s2048": {
+      "us": 2275.328,
+      "ok": true,
+      "err": "0.000241",
+      "rounds": 2
+     },
+     "upper_triang_softmax_f16_b1_h32_s512": {
+      "us": 31.309,
+      "ok": true,
+      "err": "0.000243",
+      "rounds": 2
+     },
+     "upper_triang_softmax_f16_b4_h32_s512": {
+      "us": 456.448,
+      "ok": true,
+      "err": "0.000244",
+      "rounds": 2
+     },
+     "upper_triang_softmax_f16_b1_h32_s2048": {
+      "us": 1729.536,
+      "ok": true,
+      "err": "0.000244",
+      "rounds": 2
+     }
+    },
+    "rc": [
+     0,
+     0
+    ],
+    "status": "ok",
+    "output": "LLMK case=scaled_masked_softmax_causal_f16_b1_h32_s512 us=47.304 err=0.000241 ok=1\nLLMK case=scaled_masked_softmax_causal_f16_b4_h32_s512 us=582.315 err=0.000244 ok=1\nLLMK case=scaled_masked_softmax_pad_f16_b4_h32_s512 us=578.219 err=7.63e-06 ok=1\nLLMK case=scaled_masked_softmax_causal_f16_b1_h32_s2048 us=2275.328 err=0.000241 ok=1\nLLMK case=upper_triang_softmax_f16_b1_h32_s512 us=32.011 err=0.000243 ok=1\nLLMK case=upper_triang_softmax_f16_b4_h32_s512 us=456.448 err=0.000244 ok=1\nLLMK case=upper_triang_softmax_f16_b1_h32_s2048 us=1730.560 err=0.000244 ok=1\nLLMK_DONE fails=0\n"
+   },
+   "cu2sycl": {
+    "built": false,
+    "status": "build failed",
+    "build_log": ", item);\n      |                             ^\nIn file included from main.cpp:41:\n./apex/csrc/megatron/scaled_masked_softmax.h:106:17: error: no matching function for call to 'WARP_SHFL_XOR_NATIVE'\n  106 |       acc_t b = WARP_SHFL_XOR_NATIVE(sum[i], offset, item, WARP_SIZE);\n      |                 ^~~~~~~~~~~~~~~~~~~~\n./apex/csrc/megatron/scaled_masked_softmax.h:320:3: note: in instantiation of function template specialization 'masked::(anonymous namespace)::warp_reduce<float, 1, 32, masked::Add>' requested here\n  320 |   warp_reduce<acc_t, WARP_BATCH, WARP_SIZE, Add>(sum, item);\n      |   ^\nmain.cpp:131:29: note: in instantiation of function template specialization 'masked::(anonymous namespace)::scaled_masked_softmax_warp_forward<c10::Half, c10::Half, float, 9>' requested here\n  131 |                     masked::scaled_masked_softmax_warp_forward<Half, Half, float, 9>(dout, dx, dmask, scale, batch_count, sk, pad_batches, item);\n      |                             ^\nIn file included from main.cpp:44:\n./apex/csrc/megatron/scaled_upper_triang_masked_softmax.h:129:17: error: no matching function for call to 'WARP_SHFL_XOR_NATIVE'\n  129 |       acc_t b = WARP_SHFL_XOR_NATIVE(sum[i], offset, item, WARP_SIZE);\n      |                 ^~~~~~~~~~~~~~~~~~~~\n./apex/csrc/megatron/scaled_upper_triang_masked_softmax.h:208:3: note: in instantiation of function template specialization 'causal::(anonymous namespace)::warp_reduce<float, 1, 32, causal::Max>' requested here\n  208 |   warp_reduce<acc_t, WARP_BATCH, WARP_SIZE, Max>(max_value, item);\n      |   ^\nmain.cpp:213:29: note: in instantiation of function template specialization 'causal::(anonymous namespace)::scaled_upper_triang_masked_softmax_warp_forward<c10::Half, c10::Half, float, 9>' requested here\n  213 |                     causal::scaled_upper_triang_masked_softmax_warp_forward<Half, Half, float, 9>(dout, dx, scale, batch_count, stride_arg, softmax_elements, item);\n      |                             ^\nIn file included from main.cpp:44:\n./apex/csrc/megatron/scaled_upper_triang_masked_softmax.h:129:17: error: no matching function for call to 'WARP_SHFL_XOR_NATIVE'\n  129 |       acc_t b = WARP_SHFL_XOR_NATIVE(sum[i], offset, item, WARP_SIZE);\n      |                 ^~~~~~~~~~~~~~~~~~~~\n./apex/csrc/megatron/scaled_upper_triang_masked_softmax.h:221:3: note: in instantiation of function template specialization 'causal::(anonymous namespace)::warp_reduce<float, 1, 32, causal::Add>' requested here\n  221 |   warp_reduce<acc_t, WARP_BATCH, WARP_SIZE, Add>(sum, item);\n      |   ^\nmain.cpp:213:29: note: in instantiation of function template specialization 'causal::(anonymous namespace)::scaled_upper_triang_masked_softmax_warp_forward<c10::Half, c10::Half, float, 9>' requested here\n  213 |                     causal::scaled_upper_triang_masked_softmax_warp_forward<Half, Half, float, 9>(dout, dx, scale, batch_count, stride_arg, softmax_elements, item);\n      |                             ^\n8 errors generated.\n"
    }
   },
   {
@@ -172,7 +625,7 @@
       "rounds": 2
      },
      "mma_throughput": {
-      "us": 516.437,
+      "us": 518.485,
       "ok": true,
       "err": "0",
       "rounds": 2
@@ -183,7 +636,7 @@
      0
     ],
     "status": "ok",
-    "output": "LLMK case=mma_m16n8k16_f16 us=0.000 err=4.77e-07 ok=1\nLLMK case=mma_m16n8k16_bf16 us=0.000 err=2.38e-07 ok=1\nLLMK case=mma_m16n8k32_s8 us=0.000 err=0 ok=1\nLLMK case=ldmatrix_x4 us=0.000 err=0 ok=1\nLLMK case=ldmatrix_x4_trans us=0.000 err=0 ok=1\nLLMK case=pipeline_memcpy_async_zfill us=0.000 err=0 ok=1\nLLMK case=prmt_lop3_shfl_laneid us=0.000 err=0 ok=1\nmma throughput 120.6 TFLOP/s\nLLMK case=mma_throughput us=516.437 err=0 ok=1\nLLMK_DONE fails=0\n"
+    "output": "LLMK case=mma_m16n8k16_f16 us=0.000 err=4.77e-07 ok=1\nLLMK case=mma_m16n8k16_bf16 us=0.000 err=2.38e-07 ok=1\nLLMK case=mma_m16n8k32_s8 us=0.000 err=0 ok=1\nLLMK case=ldmatrix_x4 us=0.000 err=0 ok=1\nLLMK case=ldmatrix_x4_trans us=0.000 err=0 ok=1\nLLMK case=pipeline_memcpy_async_zfill us=0.000 err=0 ok=1\nLLMK case=prmt_lop3_shfl_laneid us=0.000 err=0 ok=1\nmma throughput 119.3 TFLOP/s\nLLMK case=mma_throughput us=521.899 err=0 ok=1\nLLMK_DONE fails=0\n"
    },
    "cu2sycl": {
     "built": true,
@@ -231,7 +684,7 @@
       "rounds": 2
      },
      "mma_throughput": {
-      "us": 518.144,
+      "us": 520.191,
       "ok": true,
       "err": "0",
       "rounds": 2
@@ -242,7 +695,140 @@
      0
     ],
     "status": "ok",
-    "output": "LLMK case=mma_m16n8k16_f16 us=0.000 err=4.77e-07 ok=1\nLLMK case=mma_m16n8k16_bf16 us=0.000 err=2.38e-07 ok=1\nLLMK case=mma_m16n8k32_s8 us=0.000 err=0 ok=1\nLLMK case=ldmatrix_x4 us=0.000 err=0 ok=1\nLLMK case=ldmatrix_x4_trans us=0.000 err=0 ok=1\nLLMK case=pipeline_memcpy_async_zfill us=0.000 err=0 ok=1\nLLMK case=prmt_lop3_shfl_laneid us=0.000 err=0 ok=1\nmma throughput 120.2 TFLOP/s\nLLMK case=mma_throughput us=518.144 err=0 ok=1\nLLMK_DONE fails=0\n"
+    "output": "LLMK case=mma_m16n8k16_f16 us=0.000 err=4.77e-07 ok=1\nLLMK case=mma_m16n8k16_bf16 us=0.000 err=2.38e-07 ok=1\nLLMK case=mma_m16n8k32_s8 us=0.000 err=0 ok=1\nLLMK case=ldmatrix_x4 us=0.000 err=0 ok=1\nLLMK case=ldmatrix_x4_trans us=0.000 err=0 ok=1\nLLMK case=pipeline_memcpy_async_zfill us=0.000 err=0 ok=1\nLLMK case=prmt_lop3_shfl_laneid us=0.000 err=0 ok=1\nmma throughput 118.9 TFLOP/s\nLLMK case=mma_throughput us=523.605 err=0 ok=1\nLLMK_DONE fails=0\n"
+   }
+  },
+  {
+   "name": "vllm_activation",
+   "cuda": {
+    "built": true,
+    "cases": {
+     "silu_and_mul_f16_t1_d14336": {
+      "us": 3.917,
+      "ok": true,
+      "err": "0.000976",
+      "rounds": 2
+     },
+     "silu_and_mul_f16_t16_d14336": {
+      "us": 4.014,
+      "ok": true,
+      "err": "0.000977",
+      "rounds": 2
+     },
+     "silu_and_mul_f16_t4096_d14336": {
+      "us": 1503.232,
+      "ok": true,
+      "err": "0.000977",
+      "rounds": 2
+     },
+     "silu_and_mul_bf16_t16_d14336": {
+      "us": 3.999,
+      "ok": true,
+      "err": "0.00781",
+      "rounds": 2
+     },
+     "silu_and_mul_bf16_t4096_d14336": {
+      "us": 1502.208,
+      "ok": true,
+      "err": "0.00781",
+      "rounds": 2
+     },
+     "gelu_and_mul_f16_t512_d14336": {
+      "us": 32.537,
+      "ok": true,
+      "err": "0.000977",
+      "rounds": 2
+     },
+     "gelu_and_mul_bf16_t16_d14336": {
+      "us": 4.49,
+      "ok": true,
+      "err": "0.00781",
+      "rounds": 2
+     },
+     "gelu_tanh_and_mul_f16_t16_d14336": {
+      "us": 3.63,
+      "ok": true,
+      "err": "0.000977",
+      "rounds": 2
+     },
+     "gelu_tanh_and_mul_bf16_t512_d14336": {
+      "us": 28.789,
+      "ok": true,
+      "err": "0.00781",
+      "rounds": 2
+     }
+    },
+    "rc": [
+     0,
+     0
+    ],
+    "status": "ok",
+    "output": "LLMK case=silu_and_mul_f16_t1_d14336 us=3.917 err=0.000976 ok=1\nLLMK case=silu_and_mul_f16_t16_d14336 us=4.024 err=0.000977 ok=1\nLLMK case=silu_and_mul_f16_t4096_d14336 us=1505.280 err=0.000977 ok=1\nLLMK case=silu_and_mul_bf16_t16_d14336 us=3.999 err=0.00781 ok=1\nLLMK case=silu_and_mul_bf16_t4096_d14336 us=1502.208 err=0.00781 ok=1\nLLMK case=gelu_and_mul_f16_t512_d14336 us=32.817 err=0.000977 ok=1\nLLMK case=gelu_and_mul_bf16_t16_d14336 us=4.490 err=0.00781 ok=1\nLLMK case=gelu_tanh_and_mul_f16_t16_d14336 us=3.630 err=0.000977 ok=1\nLLMK case=gelu_tanh_and_mul_bf16_t512_d14336 us=33.230 err=0.00781 ok=1\nLLMK_DONE fails=0\n"
+   },
+   "cu2sycl": {
+    "built": true,
+    "cases": {
+     "silu_and_mul_f16_t1_d14336": {
+      "us": 4.076,
+      "ok": true,
+      "err": "0.000976",
+      "rounds": 2
+     },
+     "silu_and_mul_f16_t16_d14336": {
+      "us": 4.209,
+      "ok": true,
+      "err": "0.000977",
+      "rounds": 2
+     },
+     "silu_and_mul_f16_t4096_d14336": {
+      "us": 1503.418,
+      "ok": true,
+      "err": "0.000977",
+      "rounds": 2
+     },
+     "silu_and_mul_bf16_t16_d14336": {
+      "us": 4.792,
+      "ok": true,
+      "err": "0.00781",
+      "rounds": 2
+     },
+     "silu_and_mul_bf16_t4096_d14336": {
+      "us": 1501.953,
+      "ok": true,
+      "err": "0.00781",
+      "rounds": 2
+     },
+     "gelu_and_mul_f16_t512_d14336": {
+      "us": 32.544,
+      "ok": true,
+      "err": "0.000977",
+      "rounds": 2
+     },
+     "gelu_and_mul_bf16_t16_d14336": {
+      "us": 4.634,
+      "ok": true,
+      "err": "0.00781",
+      "rounds": 2
+     },
+     "gelu_tanh_and_mul_f16_t16_d14336": {
+      "us": 3.794,
+      "ok": true,
+      "err": "0.000977",
+      "rounds": 2
+     },
+     "gelu_tanh_and_mul_bf16_t512_d14336": {
+      "us": 31.568,
+      "ok": true,
+      "err": "0.00781",
+      "rounds": 2
+     }
+    },
+    "rc": [
+     0,
+     0
+    ],
+    "status": "ok",
+    "output": "LLMK case=silu_and_mul_f16_t1_d14336 us=4.076 err=0.000976 ok=1\nLLMK case=silu_and_mul_f16_t16_d14336 us=4.209 err=0.000977 ok=1\nLLMK case=silu_and_mul_f16_t4096_d14336 us=1503.418 err=0.000977 ok=1\nLLMK case=silu_and_mul_bf16_t16_d14336 us=4.792 err=0.00781 ok=1\nLLMK case=silu_and_mul_bf16_t4096_d14336 us=1503.418 err=0.00781 ok=1\nLLMK case=gelu_and_mul_f16_t512_d14336 us=32.544 err=0.000977 ok=1\nLLMK case=gelu_and_mul_bf16_t16_d14336 us=4.634 err=0.00781 ok=1\nLLMK case=gelu_tanh_and_mul_f16_t16_d14336 us=3.794 err=0.000977 ok=1\nLLMK case=gelu_tanh_and_mul_bf16_t512_d14336 us=31.568 err=0.00781 ok=1\nLLMK_DONE fails=0\n"
    }
   },
   {
@@ -251,49 +837,49 @@
     "built": true,
     "cases": {
      "awq_gemm_m1_k4096_n4096": {
-      "us": 16.896,
+      "us": 19.456,
       "ok": true,
       "err": "0.000731",
       "rounds": 2
      },
      "awq_gemm_m1_k4096_n14336": {
-      "us": 46.461,
+      "us": 50.301,
       "ok": true,
       "err": "0.000917",
       "rounds": 2
      },
      "awq_gemm_m1_k14336_n4096": {
-      "us": 57.133,
+      "us": 63.849,
       "ok": true,
       "err": "0.00168",
       "rounds": 2
      },
      "awq_gemm_m16_k4096_n4096": {
-      "us": 22.896,
+      "us": 22.577,
       "ok": true,
       "err": "0.00111",
       "rounds": 2
      },
      "awq_gemm_m16_k4096_n14336": {
-      "us": 61.92,
+      "us": 64.248,
       "ok": true,
       "err": "0.00104",
       "rounds": 2
      },
      "awq_gemm_m16_k14336_n4096": {
-      "us": 70.524,
+      "us": 66.697,
       "ok": true,
       "err": "0.00179",
       "rounds": 2
      },
      "awq_dequantize_k4096_n4096": {
-      "us": 130.799,
+      "us": 140.561,
       "ok": true,
       "err": "1.53e-05",
       "rounds": 2
      },
      "awq_dequantize_k4096_n14336": {
-      "us": 650.581,
+      "us": 650.24,
       "ok": true,
       "err": "1.53e-05",
       "rounds": 2
@@ -304,55 +890,55 @@
      0
     ],
     "status": "ok",
-    "output": "LLMK case=awq_gemm_m1_k4096_n4096 us=16.896 err=0.000731 ok=1\nLLMK case=awq_gemm_m1_k4096_n14336 us=46.461 err=0.000917 ok=1\nLLMK case=awq_gemm_m1_k14336_n4096 us=57.254 err=0.00168 ok=1\nLLMK case=awq_gemm_m16_k4096_n4096 us=23.298 err=0.00111 ok=1\nLLMK case=awq_gemm_m16_k4096_n14336 us=61.920 err=0.00104 ok=1\nLLMK case=awq_gemm_m16_k14336_n4096 us=73.034 err=0.00179 ok=1\nLLMK case=awq_dequantize_k4096_n4096 us=130.799 err=1.53e-05 ok=1\nLLMK case=awq_dequantize_k4096_n14336 us=654.027 err=1.53e-05 ok=1\nLLMK_DONE fails=0\n"
+    "output": "LLMK case=awq_gemm_m1_k4096_n4096 us=19.456 err=0.000731 ok=1\nLLMK case=awq_gemm_m1_k4096_n14336 us=53.448 err=0.000917 ok=1\nLLMK case=awq_gemm_m1_k14336_n4096 us=63.910 err=0.00168 ok=1\nLLMK case=awq_gemm_m16_k4096_n4096 us=24.966 err=0.00111 ok=1\nLLMK case=awq_gemm_m16_k4096_n14336 us=64.281 err=0.00104 ok=1\nLLMK case=awq_gemm_m16_k14336_n4096 us=68.779 err=0.00179 ok=1\nLLMK case=awq_dequantize_k4096_n4096 us=140.561 err=1.53e-05 ok=1\nLLMK case=awq_dequantize_k4096_n14336 us=650.240 err=1.53e-05 ok=1\nLLMK_DONE fails=0\n"
    },
    "cu2sycl": {
     "built": true,
     "cases": {
      "awq_gemm_m1_k4096_n4096": {
-      "us": 16.87,
+      "us": 17.166,
       "ok": true,
       "err": "0.000731",
       "rounds": 2
      },
      "awq_gemm_m1_k4096_n14336": {
-      "us": 43.963,
+      "us": 45.934,
       "ok": true,
       "err": "0.000917",
       "rounds": 2
      },
      "awq_gemm_m1_k14336_n4096": {
-      "us": 54.903,
+      "us": 55.928,
       "ok": true,
       "err": "0.00168",
       "rounds": 2
      },
      "awq_gemm_m16_k4096_n4096": {
-      "us": 23.906,
+      "us": 23.444,
       "ok": true,
       "err": "0.00111",
       "rounds": 2
      },
      "awq_gemm_m16_k4096_n14336": {
-      "us": 62.299,
+      "us": 65.092,
       "ok": true,
       "err": "0.00104",
       "rounds": 2
      },
      "awq_gemm_m16_k14336_n4096": {
-      "us": 64.884,
+      "us": 70.996,
       "ok": true,
       "err": "0.00179",
       "rounds": 2
      },
      "awq_dequantize_k4096_n4096": {
-      "us": 142.973,
+      "us": 143.198,
       "ok": true,
       "err": "1.53e-05",
       "rounds": 2
      },
      "awq_dequantize_k4096_n14336": {
-      "us": 650.228,
+      "us": 653.971,
       "ok": true,
       "err": "1.53e-05",
       "rounds": 2
@@ -363,64 +949,64 @@
      0
     ],
     "status": "ok",
-    "output": "LLMK case=awq_gemm_m1_k4096_n4096 us=17.312 err=0.000731 ok=1\nLLMK case=awq_gemm_m1_k4096_n14336 us=43.984 err=0.000917 ok=1\nLLMK case=awq_gemm_m1_k14336_n4096 us=54.905 err=0.00168 ok=1\nLLMK case=awq_gemm_m16_k4096_n4096 us=23.906 err=0.00111 ok=1\nLLMK case=awq_gemm_m16_k4096_n14336 us=62.331 err=0.00104 ok=1\nLLMK case=awq_gemm_m16_k14336_n4096 us=66.663 err=0.00179 ok=1\nLLMK case=awq_dequantize_k4096_n4096 us=142.973 err=1.53e-05 ok=1\nLLMK case=awq_dequantize_k4096_n14336 us=650.228 err=1.53e-05 ok=1\nLLMK_DONE fails=0\n"
+    "output": "LLMK case=awq_gemm_m1_k4096_n4096 us=17.166 err=0.000731 ok=1\nLLMK case=awq_gemm_m1_k4096_n14336 us=45.934 err=0.000917 ok=1\nLLMK case=awq_gemm_m1_k14336_n4096 us=56.833 err=0.00168 ok=1\nLLMK case=awq_gemm_m16_k4096_n4096 us=23.444 err=0.00111 ok=1\nLLMK case=awq_gemm_m16_k4096_n14336 us=65.092 err=0.00104 ok=1\nLLMK case=awq_gemm_m16_k14336_n4096 us=70.996 err=0.00179 ok=1\nLLMK case=awq_dequantize_k4096_n4096 us=143.423 err=1.53e-05 ok=1\nLLMK case=awq_dequantize_k4096_n14336 us=653.971 err=1.53e-05 ok=1\nLLMK_DONE fails=0\n"
    }
   },
   {
-   "name": "vllm_gptq",
+   "name": "vllm_cache",
    "cuda": {
     "built": true,
     "cases": {
-     "gptq_gemm_m1_k4096_n4096": {
-      "us": 9.488,
+     "reshape_and_cache_flash_f16_auto_t1_kv8x128_bs16": {
+      "us": 2.755,
       "ok": true,
-      "err": "0.00275",
+      "err": "0",
       "rounds": 2
      },
-     "gptq_gemm_m1_k4096_n14336": {
-      "us": 23.562,
+     "reshape_and_cache_flash_f16_auto_t16_kv8x128_bs16": {
+      "us": 2.693,
       "ok": true,
-      "err": "0.00343",
+      "err": "0",
       "rounds": 2
      },
-     "gptq_gemm_m1_k14336_n4096": {
-      "us": 23.902,
+     "reshape_and_cache_flash_f16_auto_t4096_kv8x128_bs16": {
+      "us": 35.319,
       "ok": true,
-      "err": "0.00888",
+      "err": "0",
       "rounds": 2
      },
-     "gptq_gemm_m16_k4096_n4096": {
-      "us": 50.982,
+     "reshape_and_cache_flash_bf16_auto_t512_kv8x128_bs16": {
+      "us": 6.118,
       "ok": true,
-      "err": "0.00458",
+      "err": "0",
       "rounds": 2
      },
-     "gptq_gemm_m16_k4096_n14336": {
-      "us": 167.778,
+     "reshape_and_cache_flash_f16_fp8_t16_kv8x128_bs16": {
+      "us": 2.847,
       "ok": true,
-      "err": "0.00417",
+      "err": "0",
       "rounds": 2
      },
-     "gptq_gemm_m16_k14336_n4096": {
-      "us": 152.34,
+     "reshape_and_cache_flash_f16_fp8_t4096_kv8x128_bs16": {
+      "us": 57.675,
       "ok": true,
-      "err": "0.0137",
+      "err": "0",
       "rounds": 2
      },
-     "gptq_gemm_m50_k4096_n4096": {
-      "us": 157.696,
+     "reshape_and_cache_flash_bf16_fp8_t512_kv8x128_bs16": {
+      "us": 9.421,
       "ok": true,
-      "err": "0.00402",
+      "err": "0",
       "rounds": 2
      },
-     "gptq_reconstruct_exllama_k4096_n14336": {
-      "us": 628.395,
+     "reshape_and_cache_paged_f16_auto_t16_kv8x128_bs16": {
+      "us": 3.523,
       "ok": true,
-      "err": "1.53e-05",
+      "err": "0",
       "rounds": 2
      },
-     "gptq_shuffle_k4096_n14336": {
-      "us": 85.17,
+     "reshape_and_cache_paged_f16_auto_t4096_kv8x128_bs16": {
+      "us": 235.52,
       "ok": true,
       "err": "0",
       "rounds": 2
@@ -431,12 +1017,454 @@
      0
     ],
     "status": "ok",
-    "output": "LLMK case=gptq_gemm_m1_k4096_n4096 us=9.488 err=0.00275 ok=1\nLLMK case=gptq_gemm_m1_k4096_n14336 us=26.234 err=0.00343 ok=1\nLLMK case=gptq_gemm_m1_k14336_n4096 us=23.902 err=0.00888 ok=1\nLLMK case=gptq_gemm_m16_k4096_n4096 us=52.467 err=0.00458 ok=1\nLLMK case=gptq_gemm_m16_k4096_n14336 us=167.778 err=0.00417 ok=1\nLLMK case=gptq_gemm_m16_k14336_n4096 us=152.340 err=0.0137 ok=1\nLLMK case=gptq_gemm_m50_k4096_n4096 us=157.696 err=0.00402 ok=1\nLLMK case=gptq_reconstruct_exllama_k4096_n14336 us=628.395 err=1.53e-05 ok=1\nLLMK case=gptq_shuffle_k4096_n14336 us=85.170 err=0 ok=1\nLLMK_DONE fails=0\n"
+    "output": "LLMK case=reshape_and_cache_flash_f16_auto_t1_kv8x128_bs16 us=3.702 err=0 ok=1\nLLMK case=reshape_and_cache_flash_f16_auto_t16_kv8x128_bs16 us=3.584 err=0 ok=1\nLLMK case=reshape_and_cache_flash_f16_auto_t4096_kv8x128_bs16 us=35.319 err=0 ok=1\nLLMK case=reshape_and_cache_flash_bf16_auto_t512_kv8x128_bs16 us=6.118 err=0 ok=1\nLLMK case=reshape_and_cache_flash_f16_fp8_t16_kv8x128_bs16 us=2.847 err=0 ok=1\nLLMK case=reshape_and_cache_flash_f16_fp8_t4096_kv8x128_bs16 us=57.675 err=0 ok=1\nLLMK case=reshape_and_cache_flash_bf16_fp8_t512_kv8x128_bs16 us=9.421 err=0 ok=1\nLLMK case=reshape_and_cache_paged_f16_auto_t16_kv8x128_bs16 us=3.523 err=0 ok=1\nLLMK case=reshape_and_cache_paged_f16_auto_t4096_kv8x128_bs16 us=235.520 err=0 ok=1\nLLMK_DONE fails=0\n"
+   },
+   "cu2sycl": {
+    "built": true,
+    "cases": {
+     "reshape_and_cache_flash_f16_auto_t1_kv8x128_bs16": {
+      "us": 3.328,
+      "ok": true,
+      "err": "0",
+      "rounds": 2
+     },
+     "reshape_and_cache_flash_f16_auto_t16_kv8x128_bs16": {
+      "us": 3.246,
+      "ok": true,
+      "err": "0",
+      "rounds": 2
+     },
+     "reshape_and_cache_flash_f16_auto_t4096_kv8x128_bs16": {
+      "us": 27.87,
+      "ok": true,
+      "err": "0",
+      "rounds": 2
+     },
+     "reshape_and_cache_flash_bf16_auto_t512_kv8x128_bs16": {
+      "us": 5.043,
+      "ok": true,
+      "err": "0",
+      "rounds": 2
+     },
+     "reshape_and_cache_flash_f16_fp8_t16_kv8x128_bs16": {
+      "us": 5.314,
+      "ok": true,
+      "err": "0",
+      "rounds": 2
+     },
+     "reshape_and_cache_flash_f16_fp8_t4096_kv8x128_bs16": {
+      "us": 276.472,
+      "ok": true,
+      "err": "0",
+      "rounds": 2
+     },
+     "reshape_and_cache_flash_bf16_fp8_t512_kv8x128_bs16": {
+      "us": 36.558,
+      "ok": true,
+      "err": "0",
+      "rounds": 2
+     },
+     "reshape_and_cache_paged_f16_auto_t16_kv8x128_bs16": {
+      "us": 3.896,
+      "ok": true,
+      "err": "0",
+      "rounds": 2
+     },
+     "reshape_and_cache_paged_f16_auto_t4096_kv8x128_bs16": {
+      "us": 238.586,
+      "ok": true,
+      "err": "0",
+      "rounds": 2
+     }
+    },
+    "rc": [
+     0,
+     0
+    ],
+    "status": "ok",
+    "output": "LLMK case=reshape_and_cache_flash_f16_auto_t1_kv8x128_bs16 us=4.040 err=0 ok=1\nLLMK case=reshape_and_cache_flash_f16_auto_t16_kv8x128_bs16 us=3.932 err=0 ok=1\nLLMK case=reshape_and_cache_flash_f16_auto_t4096_kv8x128_bs16 us=28.009 err=0 ok=1\nLLMK case=reshape_and_cache_flash_bf16_auto_t512_kv8x128_bs16 us=5.054 err=0 ok=1\nLLMK case=reshape_and_cache_flash_f16_fp8_t16_kv8x128_bs16 us=5.320 err=0 ok=1\nLLMK case=reshape_and_cache_flash_f16_fp8_t4096_kv8x128_bs16 us=276.611 err=0 ok=1\nLLMK case=reshape_and_cache_flash_bf16_fp8_t512_kv8x128_bs16 us=36.577 err=0 ok=1\nLLMK case=reshape_and_cache_paged_f16_auto_t16_kv8x128_bs16 us=3.896 err=0 ok=1\nLLMK case=reshape_and_cache_paged_f16_auto_t4096_kv8x128_bs16 us=238.586 err=0 ok=1\nLLMK_DONE fails=0\n"
+   }
+  },
+  {
+   "name": "vllm_gptq",
+   "cuda": {
+    "built": true,
+    "cases": {
+     "gptq_gemm_m1_k4096_n4096": {
+      "us": 9.748,
+      "ok": true,
+      "err": "0.00368",
+      "rounds": 2
+     },
+     "gptq_gemm_m1_k4096_n14336": {
+      "us": 26.97,
+      "ok": true,
+      "err": "0.0034",
+      "rounds": 2
+     },
+     "gptq_gemm_m1_k14336_n4096": {
+      "us": 25.082,
+      "ok": true,
+      "err": "0.0107",
+      "rounds": 2
+     },
+     "gptq_gemm_m16_k4096_n4096": {
+      "us": 49.835,
+      "ok": true,
+      "err": "0.00375",
+      "rounds": 2
+     },
+     "gptq_gemm_m16_k4096_n14336": {
+      "us": 168.533,
+      "ok": true,
+      "err": "0.00417",
+      "rounds": 2
+     },
+     "gptq_gemm_m16_k14336_n4096": {
+      "us": 161.877,
+      "ok": true,
+      "err": "0.0137",
+      "rounds": 2
+     },
+     "gptq_gemm_m50_k4096_n4096": {
+      "us": 160.61,
+      "ok": true,
+      "err": "0.00409",
+      "rounds": 2
+     },
+     "gptq_reconstruct_exllama_k4096_n14336": {
+      "us": 629.76,
+      "ok": true,
+      "err": "1.53e-05",
+      "rounds": 2
+     },
+     "gptq_shuffle_k4096_n14336": {
+      "us": 85.437,
+      "ok": true,
+      "err": "0",
+      "rounds": 2
+     }
+    },
+    "rc": [
+     0,
+     0
+    ],
+    "status": "ok",
+    "output": "LLMK case=gptq_gemm_m1_k4096_n4096 us=9.748 err=0.00368 ok=1\nLLMK case=gptq_gemm_m1_k4096_n14336 us=26.970 err=0.0034 ok=1\nLLMK case=gptq_gemm_m1_k14336_n4096 us=25.082 err=0.0107 ok=1\nLLMK case=gptq_gemm_m16_k4096_n4096 us=49.835 err=0.00375 ok=1\nLLMK case=gptq_gemm_m16_k4096_n14336 us=168.533 err=0.00417 ok=1\nLLMK case=gptq_gemm_m16_k14336_n4096 us=162.389 err=0.0137 ok=1\nLLMK case=gptq_gemm_m50_k4096_n4096 us=172.820 err=0.00409 ok=1\nLLMK case=gptq_reconstruct_exllama_k4096_n14336 us=629.760 err=1.53e-05 ok=1\nLLMK case=gptq_shuffle_k4096_n14336 us=93.540 err=0 ok=1\nLLMK_DONE fails=0\n"
    },
    "cu2sycl": {
     "built": false,
     "status": "build failed",
-    "build_log": "lf_gptq_8bit_kernel' does not match required type 'void (const sycl::detail::half_impl::half *, const unsigned int *, const unsigned int *, const sycl::detail::half_impl::half *, sycl::detail::half_impl::half *, int, int, int, int, bool)'\n  628 |   SELECT_KERNEL(3);\n      |   ^~~~~~~~~~~~~~~~\n./vllm/csrc/quantization/gptq/q_gemm.cpp:619:26: note: expanded from macro 'SELECT_KERNEL'\n  619 |     if (bit == 8) return gemm_half_q_half_gptq_8bit_kernel<true, M_COUNT>; \\\n      |                          ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\n./vllm/csrc/quantization/gptq/q_gemm.cpp:496:6: note: candidate template ignored: could not match 'void (const half *__restrict, const uint32_t *__restrict, const uint32_t *__restrict, const half *__restrict, half *__restrict, const int, const int, const int, const int, const bool, const sycl::nd_item<3> &)' (aka 'void (const detail::half_impl::half *__restrict, const unsigned int *__restrict, const unsigned int *__restrict, const detail::half_impl::half *__restrict, detail::half_impl::half *__restrict, const int, const int, const int, const int, const bool, const sycl::nd_item<3> &)') against 'void (const sycl::detail::half_impl::half *, const unsigned int *, const unsigned int *, const sycl::detail::half_impl::half *, sycl::detail::half_impl::half *, int, int, int, int, bool)'\n  496 | void gemm_half_q_half_gptq_8bit_kernel(\n      |      ^\n./vllm/csrc/quantization/gptq/q_gemm.cpp:631:3: error: address of overloaded function 'gemm_half_q_half_gptq_2bit_kernel' does not match required type 'void (const sycl::detail::half_impl::half *, const unsigned int *, const unsigned int *, const sycl::detail::half_impl::half *, sycl::detail::half_impl::half *, int, int, int, int, bool)'\n  631 |   SELECT_KERNEL(4);\n      |   ^~~~~~~~~~~~~~~~\n./vllm/csrc/quantization/gptq/q_gemm.cpp:616:26: note: expanded from macro 'SELECT_KERNEL'\n  616 |     if (bit == 2) return gemm_half_q_half_gptq_2bit_kernel<true, M_COUNT>; \\\n      |                          ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\n./vllm/csrc/quantization/gptq/q_gemm.cpp:263:6: note: candidate template ignored: could not match 'void (const half *__restrict, const uint32_t *__restrict, const uint32_t *__restrict, const half *__restrict, half *__restrict, const int, const int, const int, const int, const bool, const sycl::nd_item<3> &)' (aka 'void (const detail::half_impl::half *__restrict, const unsigned int *__restrict, const unsigned int *__restrict, const detail::half_impl::half *__restrict, detail::half_impl::half *__restrict, const int, const int, const int, const int, const bool, const sycl::nd_item<3> &)') against 'void (const sycl::detail::half_impl::half *, const unsigned int *, const unsigned int *, const sycl::detail::half_impl::half *, sycl::detail::half_impl::half *, int, int, int, int, bool)'\n  263 | void gemm_half_q_half_gptq_2bit_kernel(\n      |      ^\nfatal error: too many errors emitted, stopping now [-ferror-limit=]\n20 errors generated.\n"
+    "build_log": "lf_gptq_8bit_kernel' does not match required type 'void (const sycl::detail::half_impl::half *, const unsigned int *, const unsigned int *, const sycl::detail::half_impl::half *, sycl::detail::half_impl::half *, int, int, int, int, bool)'\n  631 |   SELECT_KERNEL(4);\n      |   ^~~~~~~~~~~~~~~~\n./vllm/csrc/quantization/gptq/q_gemm.cpp:619:26: note: expanded from macro 'SELECT_KERNEL'\n  619 |     if (bit == 8) return gemm_half_q_half_gptq_8bit_kernel<true, M_COUNT>; \\\n      |                          ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\n./vllm/csrc/quantization/gptq/q_gemm.cpp:496:6: note: candidate template ignored: could not match 'void (const half *__restrict, const uint32_t *__restrict, const uint32_t *__restrict, const half *__restrict, half *__restrict, const int, const int, const int, const int, const bool, const sycl::nd_item<3> &)' (aka 'void (const detail::half_impl::half *__restrict, const unsigned int *__restrict, const unsigned int *__restrict, const detail::half_impl::half *__restrict, detail::half_impl::half *__restrict, const int, const int, const int, const int, const bool, const sycl::nd_item<3> &)') against 'void (const sycl::detail::half_impl::half *, const unsigned int *, const unsigned int *, const sycl::detail::half_impl::half *, sycl::detail::half_impl::half *, int, int, int, int, bool)'\n  496 | void gemm_half_q_half_gptq_8bit_kernel(\n      |      ^\n./vllm/csrc/quantization/gptq/q_gemm.cpp:634:3: error: address of overloaded function 'gemm_half_q_half_gptq_2bit_kernel' does not match required type 'void (const sycl::detail::half_impl::half *, const unsigned int *, const unsigned int *, const sycl::detail::half_impl::half *, sycl::detail::half_impl::half *, int, int, int, int, bool)'\n  634 |   SELECT_KERNEL(5);\n      |   ^~~~~~~~~~~~~~~~\n./vllm/csrc/quantization/gptq/q_gemm.cpp:616:26: note: expanded from macro 'SELECT_KERNEL'\n  616 |     if (bit == 2) return gemm_half_q_half_gptq_2bit_kernel<true, M_COUNT>; \\\n      |                          ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\n./vllm/csrc/quantization/gptq/q_gemm.cpp:263:6: note: candidate template ignored: could not match 'void (const half *__restrict, const uint32_t *__restrict, const uint32_t *__restrict, const half *__restrict, half *__restrict, const int, const int, const int, const int, const bool, const sycl::nd_item<3> &)' (aka 'void (const detail::half_impl::half *__restrict, const unsigned int *__restrict, const unsigned int *__restrict, const detail::half_impl::half *__restrict, detail::half_impl::half *__restrict, const int, const int, const int, const int, const bool, const sycl::nd_item<3> &)') against 'void (const sycl::detail::half_impl::half *, const unsigned int *, const unsigned int *, const sycl::detail::half_impl::half *, sycl::detail::half_impl::half *, int, int, int, int, bool)'\n  263 | void gemm_half_q_half_gptq_2bit_kernel(\n      |      ^\nfatal error: too many errors emitted, stopping now [-ferror-limit=]\n20 errors generated.\n"
+   }
+  },
+  {
+   "name": "vllm_moe",
+   "cuda": {
+    "built": true,
+    "cases": {
+     "topk_softmax_bf16_e8k2_t16": {
+      "us": 2.683,
+      "ok": true,
+      "err": "5.96e-08",
+      "rounds": 2
+     },
+     "topk_softmax_bf16_e8k2_t512": {
+      "us": 2.621,
+      "ok": true,
+      "err": "5.96e-08",
+      "rounds": 2
+     },
+     "topk_softmax_bf16_e8k2_t4096": {
+      "us": 2.647,
+      "ok": true,
+      "err": "5.96e-08",
+      "rounds": 2
+     },
+     "topk_softmax_f32_e8k2_t4096": {
+      "us": 2.657,
+      "ok": true,
+      "err": "5.96e-08",
+      "rounds": 2
+     },
+     "topk_softmax_bf16_e64k8_norenorm_t512": {
+      "us": 3.968,
+      "ok": true,
+      "err": "7.45e-09",
+      "rounds": 2
+     },
+     "topk_softmax_bf16_e128k8_t16": {
+      "us": 4.393,
+      "ok": true,
+      "err": "1.49e-08",
+      "rounds": 2
+     },
+     "topk_softmax_bf16_e128k8_t4096": {
+      "us": 11.207,
+      "ok": true,
+      "err": "2.98e-08",
+      "rounds": 2
+     },
+     "moe_align_small_e8k2_t16_bs64": {
+      "us": 4.116,
+      "ok": true,
+      "err": "0",
+      "rounds": 2
+     },
+     "moe_align_small_e64k8_t16_bs64": {
+      "us": 10.22,
+      "ok": true,
+      "err": "0",
+      "rounds": 2
+     },
+     "moe_align_sort_e8k2_t512_bs64": {
+      "us": 6.318,
+      "ok": true,
+      "err": "0",
+      "rounds": 2
+     },
+     "moe_align_sort_e8k2_t4096_bs64": {
+      "us": 9.906,
+      "ok": true,
+      "err": "0",
+      "rounds": 2
+     },
+     "moe_align_sort_e64k8_t512_bs64": {
+      "us": 7.69,
+      "ok": true,
+      "err": "0",
+      "rounds": 2
+     },
+     "moe_align_sort_e64k8_t4096_bs64": {
+      "us": 22.432,
+      "ok": true,
+      "err": "0",
+      "rounds": 2
+     }
+    },
+    "rc": [
+     0,
+     0
+    ],
+    "status": "ok",
+    "output": "LLMK case=topk_softmax_bf16_e8k2_t16 us=3.395 err=5.96e-08 ok=1\nLLMK case=topk_softmax_bf16_e8k2_t512 us=3.374 err=5.96e-08 ok=1\nLLMK case=topk_softmax_bf16_e8k2_t4096 us=3.343 err=5.96e-08 ok=1\nLLMK case=topk_softmax_f32_e8k2_t4096 us=3.343 err=5.96e-08 ok=1\nLLMK case=topk_softmax_bf16_e64k8_norenorm_t512 us=3.968 err=7.45e-09 ok=1\nLLMK case=topk_softmax_bf16_e128k8_t16 us=4.393 err=1.49e-08 ok=1\nLLMK case=topk_softmax_bf16_e128k8_t4096 us=11.207 err=2.98e-08 ok=1\nLLMK case=moe_align_small_e8k2_t16_bs64 us=4.444 err=0 ok=1\nLLMK case=moe_align_small_e64k8_t16_bs64 us=10.547 err=0 ok=1\nLLMK case=moe_align_sort_e8k2_t512_bs64 us=6.318 err=0 ok=1\nLLMK case=moe_align_sort_e8k2_t4096_bs64 us=9.906 err=0 ok=1\nLLMK case=moe_align_sort_e64k8_t512_bs64 us=7.690 err=0 ok=1\nLLMK case=moe_align_sort_e64k8_t4096_bs64 us=22.432 err=0 ok=1\nLLMK_DONE fails=0\n"
+   },
+   "cu2sycl": {
+    "built": false,
+    "status": "build failed",
+    "build_log": " note: candidate function template not viable: 1st argument ('const sycl::queue') would lose const qualifier\n  771 | inline void launch(sycl::queue &q, const sycl::nd_range<D> &r, const K &k) { syclex_::nd_launch(q, r, k); }\n      |             ^      ~~~~~~~~~~~~~~\ninclude/cu2sycl/runtime.hpp:773:13: note: candidate function template not viable: no known conversion from 'const sycl::queue' to 'sycl::handler &' for 1st argument\n  773 | inline void launch(sycl::handler &h, const sycl::nd_range<D> &r, const K &k) { syclex_::nd_launch(h, r, k); }\n      |             ^      ~~~~~~~~~~~~~~~~\nIn file included from main.cpp:42:\n./vllm/csrc/moe/topk_softmax_kernels.cpp:760:17: error: no matching function for call to 'moeTopK'\n  760 |                 moeTopK<TPB>(workspace, nullptr, topk_weights, topk_indices, token_expert_indices, num_experts, topk, 0, num_experts, renormalize, bias, routed_scaling_factor, is_padding, item);\n      |                 ^~~~~~~~~~~~\n./vllm/csrc/moe/topk_softmax_kernels.cpp:759:40: note: while substituting into a lambda expression here\n  759 |             [=](sycl::nd_item<1> item) {\n      |                                        ^\nmain.cpp:134:16: note: in instantiation of function template specialization 'vllm::moe::topkGatingKernelLauncher<int, float, vllm::moe::SCORING_SOFTMAX>' requested here\n  134 |     vllm::moe::topkGatingKernelLauncher<int, T, vllm::moe::SCORING_SOFTMAX>(\n      |                ^\nmain.cpp:305:3: note: in instantiation of function template specialization 'run_topk<float>' requested here\n  305 |   run_topk<float>(4096, 8, 2, true, 4);  // fp32 router logits\n      |   ^\n./vllm/csrc/moe/topk_softmax_kernels.cpp:174:6: note: candidate template ignored: substitution failure [with TPB = 256, IndType = int]\n  174 | void moeTopK(\n      |      ^\n./vllm/csrc/moe/topk_softmax_kernels.cpp:848:13: error: no matching function for call to 'moeTopK'\n  848 |             moeTopK<TPB>(workspace, nullptr, topk_weights, topk_indices, token_expert_indices, num_experts, topk, 0, num_experts, renormalize, bias, routed_scaling_factor, is_padding, item);\n      |             ^~~~~~~~~~~~\n./vllm/csrc/moe/topk_softmax_kernels.cpp:847:36: note: while substituting into a lambda expression here\n  847 |         [=](sycl::nd_item<1> item) {\n      |                                    ^\nmain.cpp:134:16: note: in instantiation of function template specialization 'vllm::moe::topkGatingKernelLauncher<int, float, vllm::moe::SCORING_SOFTMAX>' requested here\n  134 |     vllm::moe::topkGatingKernelLauncher<int, T, vllm::moe::SCORING_SOFTMAX>(\n      |                ^\nmain.cpp:305:3: note: in instantiation of function template specialization 'run_topk<float>' requested here\n  305 |   run_topk<float>(4096, 8, 2, true, 4);  // fp32 router logits\n      |   ^\n./vllm/csrc/moe/topk_softmax_kernels.cpp:174:6: note: candidate template ignored: substitution failure [with TPB = 256, IndType = int]\n  174 | void moeTopK(\n      |      ^\n13 errors generated.\n"
+   }
+  },
+  {
+   "name": "vllm_paged_attention",
+   "cuda": {
+    "built": true,
+    "cases": {
+     "paged_attn_v1_f16_b1_l512": {
+      "us": 14.256,
+      "ok": true,
+      "err": "7.25e-05",
+      "rounds": 2
+     },
+     "paged_attn_v1_f16_b16_l512": {
+      "us": 56.027,
+      "ok": true,
+      "err": "0.000144",
+      "rounds": 2
+     },
+     "paged_attn_v2_f16_b1_l2048": {
+      "us": 23.198,
+      "ok": true,
+      "err": "6.04e-05",
+      "rounds": 2
+     },
+     "paged_attn_v2_f16_b8_l2048": {
+      "us": 262.875,
+      "ok": true,
+      "err": "5.87e-05",
+      "rounds": 2
+     },
+     "paged_attn_v1_f16_b8_l2048": {
+      "us": 262.29,
+      "ok": true,
+      "err": "6.33e-05",
+      "rounds": 2
+     },
+     "paged_attn_v2_f16_b16_l4096": {
+      "us": 1045.504,
+      "ok": true,
+      "err": "3.57e-05",
+      "rounds": 2
+     },
+     "paged_attn_v2_f16_b16_mixed": {
+      "us": 385.843,
+      "ok": true,
+      "err": "0.000519",
+      "rounds": 2
+     },
+     "paged_attn_v2_bf16_b8_l2048": {
+      "us": 275.31,
+      "ok": true,
+      "err": "0.000368",
+      "rounds": 2
+     }
+    },
+    "rc": [
+     0,
+     0
+    ],
+    "status": "ok",
+    "output": "LLMK case=paged_attn_v1_f16_b1_l512 us=14.368 err=7.25e-05 ok=1\nLLMK case=paged_attn_v1_f16_b16_l512 us=56.027 err=0.000144 ok=1\nLLMK case=paged_attn_v2_f16_b1_l2048 us=24.294 err=6.04e-05 ok=1\nLLMK case=paged_attn_v2_f16_b8_l2048 us=263.022 err=5.87e-05 ok=1\nLLMK case=paged_attn_v1_f16_b8_l2048 us=262.290 err=6.33e-05 ok=1\nLLMK case=paged_attn_v2_f16_b16_l4096 us=1046.528 err=3.57e-05 ok=1\nLLMK case=paged_attn_v2_f16_b16_mixed us=385.843 err=0.000519 ok=1\nLLMK case=paged_attn_v2_bf16_b8_l2048 us=275.310 err=0.000368 ok=1\nLLMK_DONE fails=0\n"
+   },
+   "cu2sycl": {
+    "built": false,
+    "status": "build failed",
+    "build_log": "stantiation of function template specialization 'run_case<unsigned short>' requested here\n  275 |   run_case<uint16_t>(\"b1_l512\", uniform(1, 512), kAutoSelect, 1);           // v1 (1 partition)\n      |   ^\ninclude/cu2sycl/runtime.hpp:775:13: note: candidate function template not viable: 1st argument ('const sycl::queue') would lose const qualifier\n  775 | inline void submit(sycl::queue &q, F &&cgf) { syclex_::submit(q, std::forward<F>(cgf)); }\n      |             ^      ~~~~~~~~~~~~~~\nmain.cpp:190:7: error: no matching function for call to 'submit'\n  190 |       cu2sycl::submit(q_, [&](sycl::handler& cgh) {\n      |       ^~~~~~~~~~~~~~~\ninclude/cu2sycl/runtime.hpp:775:13: note: candidate function template not viable: 1st argument ('const sycl::queue') would lose const qualifier\n  775 | inline void submit(sycl::queue &q, F &&cgf) { syclex_::submit(q, std::forward<F>(cgf)); }\n      |             ^      ~~~~~~~~~~~~~~\nmain.cpp:149:11: error: no matching function for call to 'submit'\n  149 |           cu2sycl::submit(q_, [&](sycl::handler& cgh) {\n      |           ^~~~~~~~~~~~~~~\nmain.cpp:142:18: note: while substituting into a lambda expression here\n  142 |     launch = [=] {\n      |                  ^\nmain.cpp:284:3: note: in instantiation of function template specialization 'run_case<sycl::ext::oneapi::bfloat16>' requested here\n  284 |   run_case<__nv_bfloat16>(\"b8_l2048\", uniform(8, 2048), kAutoSelect, 7);    // v2\n      |   ^\ninclude/cu2sycl/runtime.hpp:775:13: note: candidate function template not viable: 1st argument ('const sycl::queue') would lose const qualifier\n  775 | inline void submit(sycl::queue &q, F &&cgf) { syclex_::submit(q, std::forward<F>(cgf)); }\n      |             ^      ~~~~~~~~~~~~~~\nmain.cpp:181:11: error: no matching function for call to 'submit'\n  181 |           cu2sycl::submit(q_, [&](sycl::handler& cgh) {\n      |           ^~~~~~~~~~~~~~~\nmain.cpp:174:18: note: while substituting into a lambda expression here\n  174 |     launch = [=] {\n      |                  ^\nmain.cpp:284:3: note: in instantiation of function template specialization 'run_case<sycl::ext::oneapi::bfloat16>' requested here\n  284 |   run_case<__nv_bfloat16>(\"b8_l2048\", uniform(8, 2048), kAutoSelect, 7);    // v2\n      |   ^\ninclude/cu2sycl/runtime.hpp:775:13: note: candidate function template not viable: 1st argument ('const sycl::queue') would lose const qualifier\n  775 | inline void submit(sycl::queue &q, F &&cgf) { syclex_::submit(q, std::forward<F>(cgf)); }\n      |             ^      ~~~~~~~~~~~~~~\nmain.cpp:190:7: error: no matching function for call to 'submit'\n  190 |       cu2sycl::submit(q_, [&](sycl::handler& cgh) {\n      |       ^~~~~~~~~~~~~~~\ninclude/cu2sycl/runtime.hpp:775:13: note: candidate function template not viable: 1st argument ('const sycl::queue') would lose const qualifier\n  775 | inline void submit(sycl::queue &q, F &&cgf) { syclex_::submit(q, std::forward<F>(cgf)); }\n      |             ^      ~~~~~~~~~~~~~~\n6 errors generated.\n"
+   }
+  },
+  {
+   "name": "vllm_quant",
+   "cuda": {
+    "built": true,
+    "cases": {
+     "fp8_static_per_tensor_f16_t16_h4096": {
+      "us": 2.77,
+      "ok": true,
+      "err": "0",
+      "rounds": 2
+     },
+     "fp8_static_per_tensor_bf16_t4096_h4096": {
+      "us": 51.281,
+      "ok": true,
+      "err": "0",
+      "rounds": 2
+     },
+     "fp8_dynamic_per_tensor_bf16_t512_h4096": {
+      "us": 10.296,
+      "ok": true,
+      "err": "0",
+      "rounds": 2
+     },
+     "fp8_dynamic_per_token_f16_t1_h4096": {
+      "us": 3.092,
+      "ok": true,
+      "err": "0",
+      "rounds": 2
+     },
+     "fp8_dynamic_per_token_bf16_t16_h4096": {
+      "us": 3.077,
+      "ok": true,
+      "err": "0",
+      "rounds": 2
+     },
+     "fp8_dynamic_per_token_f16_t512_h4096": {
+      "us": 6.897,
+      "ok": true,
+      "err": "0",
+      "rounds": 2
+     },
+     "fp8_dynamic_per_token_bf16_t4096_h4096": {
+      "us": 53.85,
+      "ok": true,
+      "err": "0",
+      "rounds": 2
+     },
+     "int8_static_bf16_t512_h4096": {
+      "us": 6.912,
+      "ok": true,
+      "err": "0",
+      "rounds": 2
+     },
+     "int8_dynamic_per_token_f16_t16_h4096": {
+      "us": 2.816,
+      "ok": true,
+      "err": "0",
+      "rounds": 2
+     },
+     "int8_dynamic_per_token_bf16_t4096_h4096": {
+      "us": 48.435,
+      "ok": true,
+      "err": "0",
+      "rounds": 2
+     }
+    },
+    "rc": [
+     0,
+     0
+    ],
+    "status": "ok",
+    "output": "LLMK case=fp8_static_per_tensor_f16_t16_h4096 us=3.758 err=0 ok=1\nLLMK case=fp8_static_per_tensor_bf16_t4096_h4096 us=51.443 err=0 ok=1\nLLMK case=fp8_dynamic_per_tensor_bf16_t512_h4096 us=10.431 err=0 ok=1\nLLMK case=fp8_dynamic_per_token_f16_t1_h4096 us=3.635 err=0 ok=1\nLLMK case=fp8_dynamic_per_token_bf16_t16_h4096 us=3.645 err=0 ok=1\nLLMK case=fp8_dynamic_per_token_f16_t512_h4096 us=6.917 err=0 ok=1\nLLMK case=fp8_dynamic_per_token_bf16_t4096_h4096 us=57.766 err=0 ok=1\nLLMK case=int8_static_bf16_t512_h4096 us=6.912 err=0 ok=1\nLLMK case=int8_dynamic_per_token_f16_t16_h4096 us=3.666 err=0 ok=1\nLLMK case=int8_dynamic_per_token_bf16_t4096_h4096 us=48.435 err=0 ok=1\nLLMK_DONE fails=0\n"
+   },
+   "cu2sycl": {
+    "built": true,
+    "cases": {
+     "fp8_static_per_tensor_f16_t16_h4096": {
+      "us": 4.89,
+      "ok": true,
+      "err": "0",
+      "rounds": 2
+     },
+     "fp8_static_per_tensor_bf16_t4096_h4096": {
+      "us": 135.463,
+      "ok": true,
+      "err": "0",
+      "rounds": 2
+     },
+     "fp8_dynamic_per_tensor_bf16_t512_h4096": {
+      "us": 25.018,
+      "ok": true,
+      "err": "0",
+      "rounds": 2
+     },
+     "fp8_dynamic_per_token_f16_t1_h4096": {
+      "us": 5.975,
+      "ok": true,
+      "err": "0",
+      "rounds": 2
+     },
+     "fp8_dynamic_per_token_bf16_t16_h4096": {
+      "us": 5.858,
+      "ok": true,
+      "err": "0",
+      "rounds": 2
+     },
+     "fp8_dynamic_per_token_f16_t512_h4096": {
+      "us": 22.093,
+      "ok": true,
+      "err": "0",
+      "rounds": 2
+     },
+     "fp8_dynamic_per_token_bf16_t4096_h4096": {
+      "us": 161.886,
+      "ok": true,
+      "err": "0",
+      "rounds": 2
+     },
+     "int8_static_bf16_t512_h4096": {
+      "us": 6.402,
+      "ok": true,
+      "err": "0",
+      "rounds": 2
+     },
+     "int8_dynamic_per_token_f16_t16_h4096": {
+      "us": 3.052,
+      "ok": true,
+      "err": "0",
+      "rounds": 2
+     },
+     "int8_dynamic_per_token_bf16_t4096_h4096": {
+      "us": 51.14,
+      "ok": true,
+      "err": "0",
+      "rounds": 2
+     }
+    },
+    "rc": [
+     0,
+     0
+    ],
+    "status": "ok",
+    "output": "LLMK case=fp8_static_per_tensor_f16_t16_h4096 us=4.945 err=0 ok=1\nLLMK case=fp8_static_per_tensor_bf16_t4096_h4096 us=135.463 err=0 ok=1\nLLMK case=fp8_dynamic_per_tensor_bf16_t512_h4096 us=25.058 err=0 ok=1\nLLMK case=fp8_dynamic_per_token_f16_t1_h4096 us=6.395 err=0 ok=1\nLLMK case=fp8_dynamic_per_token_bf16_t16_h4096 us=5.858 err=0 ok=1\nLLMK case=fp8_dynamic_per_token_f16_t512_h4096 us=22.178 err=0 ok=1\nLLMK case=fp8_dynamic_per_token_bf16_t4096_h4096 us=162.476 err=0 ok=1\nLLMK case=int8_static_bf16_t512_h4096 us=6.471 err=0 ok=1\nLLMK case=int8_dynamic_per_token_f16_t16_h4096 us=4.020 err=0 ok=1\nLLMK case=int8_dynamic_per_token_bf16_t4096_h4096 us=51.140 err=0 ok=1\nLLMK_DONE fails=0\n"
    }
   },
   {
@@ -445,85 +1473,85 @@
     "built": true,
     "cases": {
      "rms_norm_f16_t1_h4096": {
-      "us": 2.452,
+      "us": 2.77,
       "ok": true,
       "err": "0.000973",
       "rounds": 2
      },
      "rms_norm_f16_t16_h4096": {
-      "us": 2.509,
+      "us": 2.693,
       "ok": true,
       "err": "0.000977",
       "rounds": 2
      },
      "rms_norm_f16_t512_h4096": {
-      "us": 7.234,
+      "us": 7.322,
       "ok": true,
       "err": "0.000977",
       "rounds": 2
      },
      "rms_norm_f16_t4096_h4096": {
-      "us": 264.923,
+      "us": 266.971,
       "ok": true,
       "err": "0.000977",
       "rounds": 2
      },
      "rms_norm_bf16_t1_h4096": {
-      "us": 2.463,
+      "us": 2.719,
       "ok": true,
       "err": "0.00776",
       "rounds": 2
      },
      "rms_norm_bf16_t512_h4096": {
-      "us": 7.209,
+      "us": 7.337,
       "ok": true,
       "err": "0.00781",
       "rounds": 2
      },
      "fused_add_rms_norm_f16_t1_h4096": {
-      "us": 2.842,
+      "us": 3.123,
       "ok": true,
       "err": "0.000976",
       "rounds": 2
      },
      "fused_add_rms_norm_f16_t16_h4096": {
-      "us": 2.826,
+      "us": 2.949,
       "ok": true,
       "err": "0.000976",
       "rounds": 2
      },
      "fused_add_rms_norm_f16_t512_h4096": {
-      "us": 10.465,
+      "us": 10.61,
       "ok": true,
       "err": "0.000977",
       "rounds": 2
      },
      "fused_add_rms_norm_f16_t4096_h4096": {
-      "us": 570.027,
+      "us": 567.637,
       "ok": true,
       "err": "0.000977",
       "rounds": 2
      },
      "fused_add_rms_norm_bf16_t16_h4096": {
-      "us": 2.719,
+      "us": 2.775,
       "ok": true,
       "err": "0.00781",
       "rounds": 2
      },
      "fused_add_rms_norm_bf16_t4096_h4096": {
-      "us": 570.027,
+      "us": 567.637,
       "ok": true,
       "err": "0.00781",
       "rounds": 2
      },
      "qk_norm_bf16_t16_h32x128": {
-      "us": 2.668,
+      "us": 3.62,
       "ok": true,
       "err": "0.00781",
       "rounds": 2
      },
      "qk_norm_bf16_t2048_h32x128": {
-      "us": 54.471,
+      "us": 54.974,
       "ok": true,
       "err": "0.00781",
       "rounds": 2
@@ -534,13 +1562,13 @@
      0
     ],
     "status": "ok",
-    "output": "LLMK case=rms_norm_f16_t1_h4096 us=2.452 err=0.000973 ok=1\nLLMK case=rms_norm_f16_t16_h4096 us=2.509 err=0.000977 ok=1\nLLMK case=rms_norm_f16_t512_h4096 us=7.234 err=0.000977 ok=1\nLLMK case=rms_norm_f16_t4096_h4096 us=264.923 err=0.000977 ok=1\nLLMK case=rms_norm_bf16_t1_h4096 us=2.463 err=0.00776 ok=1\nLLMK case=rms_norm_bf16_t512_h4096 us=7.209 err=0.00781 ok=1\nLLMK case=fused_add_rms_norm_f16_t1_h4096 us=2.842 err=0.000976 ok=1\nLLMK case=fused_add_rms_norm_f16_t16_h4096 us=2.826 err=0.000976 ok=1\nLLMK case=fused_add_rms_norm_f16_t512_h4096 us=10.465 err=0.000977 ok=1\nLLMK case=fused_add_rms_norm_f16_t4096_h4096 us=570.027 err=0.000977 ok=1\nLLMK case=fused_add_rms_norm_bf16_t16_h4096 us=2.719 err=0.00781 ok=1\nLLMK case=fused_add_rms_norm_bf16_t4096_h4096 us=570.027 err=0.00781 ok=1\nLLMK case=qk_norm_bf16_t16_h32x128 us=2.668 err=0.00781 ok=1\nLLMK case=qk_norm_bf16_t2048_h32x128 us=54.500 err=0.00781 ok=1\nLLMK_DONE fails=0\n"
+    "output": "LLMK case=rms_norm_f16_t1_h4096 us=2.790 err=0.000973 ok=1\nLLMK case=rms_norm_f16_t16_h4096 us=2.693 err=0.000977 ok=1\nLLMK case=rms_norm_f16_t512_h4096 us=7.337 err=0.000977 ok=1\nLLMK case=rms_norm_f16_t4096_h4096 us=266.971 err=0.000977 ok=1\nLLMK case=rms_norm_bf16_t1_h4096 us=2.719 err=0.00776 ok=1\nLLMK case=rms_norm_bf16_t512_h4096 us=7.378 err=0.00781 ok=1\nLLMK case=fused_add_rms_norm_f16_t1_h4096 us=3.123 err=0.000976 ok=1\nLLMK case=fused_add_rms_norm_f16_t16_h4096 us=2.949 err=0.000976 ok=1\nLLMK case=fused_add_rms_norm_f16_t512_h4096 us=10.610 err=0.000977 ok=1\nLLMK case=fused_add_rms_norm_f16_t4096_h4096 us=567.637 err=0.000977 ok=1\nLLMK case=fused_add_rms_norm_bf16_t16_h4096 us=2.821 err=0.00781 ok=1\nLLMK case=fused_add_rms_norm_bf16_t4096_h4096 us=568.661 err=0.00781 ok=1\nLLMK case=qk_norm_bf16_t16_h32x128 us=3.620 err=0.00781 ok=1\nLLMK case=qk_norm_bf16_t2048_h32x128 us=54.974 err=0.00781 ok=1\nLLMK_DONE fails=0\n"
    },
    "cu2sycl": {
     "built": true,
     "cases": {
      "rms_norm_f16_t1_h4096": {
-      "us": 2.97,
+      "us": 3.159,
       "ok": true,
       "err": "0.000973",
       "rounds": 2
@@ -552,73 +1580,73 @@
       "rounds": 2
      },
      "rms_norm_f16_t512_h4096": {
-      "us": 12.611,
+      "us": 7.364,
       "ok": true,
       "err": "0.000977",
       "rounds": 2
      },
      "rms_norm_f16_t4096_h4096": {
-      "us": 277.067,
+      "us": 269.605,
       "ok": true,
       "err": "0.000977",
       "rounds": 2
      },
      "rms_norm_bf16_t1_h4096": {
-      "us": 3.077,
+      "us": 3.313,
       "ok": true,
       "err": "0.00776",
       "rounds": 2
      },
      "rms_norm_bf16_t512_h4096": {
-      "us": 12.727,
+      "us": 7.457,
       "ok": true,
       "err": "0.00781",
       "rounds": 2
      },
      "fused_add_rms_norm_f16_t1_h4096": {
-      "us": 3.932,
+      "us": 3.446,
       "ok": true,
       "err": "0.000976",
       "rounds": 2
      },
      "fused_add_rms_norm_f16_t16_h4096": {
-      "us": 3.825,
+      "us": 3.057,
       "ok": true,
       "err": "0.000976",
       "rounds": 2
      },
      "fused_add_rms_norm_f16_t512_h4096": {
-      "us": 16.237,
+      "us": 10.636,
       "ok": true,
       "err": "0.000977",
       "rounds": 2
      },
      "fused_add_rms_norm_f16_t4096_h4096": {
-      "us": 564.229,
+      "us": 569.987,
       "ok": true,
       "err": "0.000977",
       "rounds": 2
      },
      "fused_add_rms_norm_bf16_t16_h4096": {
-      "us": 3.835,
+      "us": 3.179,
       "ok": true,
       "err": "0.00781",
       "rounds": 2
      },
      "fused_add_rms_norm_bf16_t4096_h4096": {
-      "us": 562.175,
+      "us": 571.045,
       "ok": true,
       "err": "0.00781",
       "rounds": 2
      },
      "qk_norm_bf16_t16_h32x128": {
-      "us": 3.17,
+      "us": 3.073,
       "ok": true,
       "err": "0.00781",
       "rounds": 2
      },
      "qk_norm_bf16_t2048_h32x128": {
-      "us": 94.153,
+      "us": 68.685,
       "ok": true,
       "err": "0.00781",
       "rounds": 2
@@ -629,7 +1657,74 @@
      0
     ],
     "status": "ok",
-    "output": "LLMK case=rms_norm_f16_t1_h4096 us=3.005 err=0.000973 ok=1\nLLMK case=rms_norm_f16_t16_h4096 us=3.062 err=0.000977 ok=1\nLLMK case=rms_norm_f16_t512_h4096 us=12.627 err=0.000977 ok=1\nLLMK case=rms_norm_f16_t4096_h4096 us=277.067 err=0.000977 ok=1\nLLMK case=rms_norm_bf16_t1_h4096 us=3.205 err=0.00776 ok=1\nLLMK case=rms_norm_bf16_t512_h4096 us=12.734 err=0.00781 ok=1\nLLMK case=fused_add_rms_norm_f16_t1_h4096 us=4.060 err=0.000976 ok=1\nLLMK case=fused_add_rms_norm_f16_t16_h4096 us=3.825 err=0.000976 ok=1\nLLMK case=fused_add_rms_norm_f16_t512_h4096 us=16.237 err=0.000977 ok=1\nLLMK case=fused_add_rms_norm_f16_t4096_h4096 us=564.229 err=0.000977 ok=1\nLLMK case=fused_add_rms_norm_bf16_t16_h4096 us=4.014 err=0.00781 ok=1\nLLMK case=fused_add_rms_norm_bf16_t4096_h4096 us=562.175 err=0.00781 ok=1\nLLMK case=qk_norm_bf16_t16_h32x128 us=3.215 err=0.00781 ok=1\nLLMK case=qk_norm_bf16_t2048_h32x128 us=94.153 err=0.00781 ok=1\nLLMK_DONE fails=0\n"
+    "output": "LLMK case=rms_norm_f16_t1_h4096 us=3.159 err=0.000973 ok=1\nLLMK case=rms_norm_f16_t16_h4096 us=3.057 err=0.000977 ok=1\nLLMK case=rms_norm_f16_t512_h4096 us=7.364 err=0.000977 ok=1\nLLMK case=rms_norm_f16_t4096_h4096 us=269.605 err=0.000977 ok=1\nLLMK case=rms_norm_bf16_t1_h4096 us=3.978 err=0.00776 ok=1\nLLMK case=rms_norm_bf16_t512_h4096 us=7.457 err=0.00781 ok=1\nLLMK case=fused_add_rms_norm_f16_t1_h4096 us=3.927 err=0.000976 ok=1\nLLMK case=fused_add_rms_norm_f16_t16_h4096 us=3.057 err=0.000976 ok=1\nLLMK case=fused_add_rms_norm_f16_t512_h4096 us=10.636 err=0.000977 ok=1\nLLMK case=fused_add_rms_norm_f16_t4096_h4096 us=569.987 err=0.000977 ok=1\nLLMK case=fused_add_rms_norm_bf16_t16_h4096 us=3.179 err=0.00781 ok=1\nLLMK case=fused_add_rms_norm_bf16_t4096_h4096 us=571.045 err=0.00781 ok=1\nLLMK case=qk_norm_bf16_t16_h32x128 us=3.073 err=0.00781 ok=1\nLLMK case=qk_norm_bf16_t2048_h32x128 us=68.685 err=0.00781 ok=1\nLLMK_DONE fails=0\n"
+   }
+  },
+  {
+   "name": "vllm_rotary",
+   "cuda": {
+    "built": true,
+    "cases": {
+     "rope_neox_f16_t1_q32kv8_d128": {
+      "us": 3.072,
+      "ok": true,
+      "err": "0.000488",
+      "rounds": 2
+     },
+     "rope_neox_f16_t16_q32kv8_d128": {
+      "us": 3.139,
+      "ok": true,
+      "err": "0.000488",
+      "rounds": 2
+     },
+     "rope_neox_f16_t512_q32kv8_d128": {
+      "us": 12.195,
+      "ok": true,
+      "err": "0.000488",
+      "rounds": 2
+     },
+     "rope_neox_f16_t4096_q32kv8_d128": {
+      "us": 162.133,
+      "ok": true,
+      "err": "0.000488",
+      "rounds": 2
+     },
+     "rope_neox_bf16_t16_q32kv8_d128": {
+      "us": 3.676,
+      "ok": true,
+      "err": "0.00391",
+      "rounds": 2
+     },
+     "rope_neox_bf16_t4096_q32kv8_d128": {
+      "us": 161.963,
+      "ok": true,
+      "err": "0.00391",
+      "rounds": 2
+     },
+     "rope_gptj_f16_t16_q32kv8_d128": {
+      "us": 3.364,
+      "ok": true,
+      "err": "0.000488",
+      "rounds": 2
+     },
+     "rope_gptj_bf16_t4096_q32kv8_d128": {
+      "us": 162.987,
+      "ok": true,
+      "err": "0.00391",
+      "rounds": 2
+     }
+    },
+    "rc": [
+     0,
+     0
+    ],
+    "status": "ok",
+    "output": "LLMK case=rope_neox_f16_t1_q32kv8_d128 us=3.215 err=0.000488 ok=1\nLLMK case=rope_neox_f16_t16_q32kv8_d128 us=3.205 err=0.000488 ok=1\nLLMK case=rope_neox_f16_t512_q32kv8_d128 us=12.195 err=0.000488 ok=1\nLLMK case=rope_neox_f16_t4096_q32kv8_d128 us=162.133 err=0.000488 ok=1\nLLMK case=rope_neox_bf16_t16_q32kv8_d128 us=3.692 err=0.00391 ok=1\nLLMK case=rope_neox_bf16_t4096_q32kv8_d128 us=161.963 err=0.00391 ok=1\nLLMK case=rope_gptj_f16_t16_q32kv8_d128 us=3.364 err=0.000488 ok=1\nLLMK case=rope_gptj_bf16_t4096_q32kv8_d128 us=162.987 err=0.00391 ok=1\nLLMK_DONE fails=0\n"
+   },
+   "cu2sycl": {
+    "built": false,
+    "status": "build failed",
+    "build_log": "loat16, c10::BFloat16, false>' requested here\n  106 |   apply_rotary_embedding<scalar_t, cache_t, IS_NEOX>(\n      |   ^\nmain.cpp:115:23: note: in instantiation of function template specialization 'vllm::rotary_embedding_kernel<c10::BFloat16, c10::BFloat16, false>' requested here\n  115 |                 vllm::rotary_embedding_kernel<T, T, NEOX>(dpos, qq, key_arg, dcache, rot_dim_arg, query_stride, key_stride_arg, head_stride, num_heads_arg, num_kv_heads_arg, kHeadSize, rope_dim_offset_arg, false, item);\n      |                       ^\nmain.cpp:144:3: note: in instantiation of function template specialization 'run<c10::BFloat16, false>' requested here\n  144 |   run<BF16, false>(\"bf16\", 4096, tbf16);\n      |   ^\n./torch/headeronly/util/Half.h:505:13: note: candidate function not viable: no known conversion from 'const c10::BFloat16 *' to 'const Half *' for 1st argument\n  505 | inline Half __ldg(const Half* ptr) {\n      |             ^     ~~~~~~~~~~~~~~~\nIn file included from main.cpp:20:\n./vllm/csrc/pos_encoding_kernels.cpp:30:32: error: no matching function for call to '__ldg'\n   30 |     sin_f = static_cast<float>(VLLM_LDG(sin_ptr + x_index));\n      |                                ^~~~~~~~~~~~~~~~~~~~~~~~~~~\n./vllm/csrc/core/cuda_compat.h:52:25: note: expanded from macro 'VLLM_LDG'\n   52 |   #define VLLM_LDG(arg) __ldg(arg)\n      |                         ^~~~~\n./torch/headeronly/util/Half.h:505:13: note: candidate function not viable: no known conversion from 'const c10::BFloat16 *' to 'const Half *' for 1st argument\n  505 | inline Half __ldg(const Half* ptr) {\n      |             ^     ~~~~~~~~~~~~~~~\nIn file included from main.cpp:20:\n./vllm/csrc/pos_encoding_kernels.cpp:34:32: error: no matching function for call to '__ldg'\n   34 |     cos_f = static_cast<float>(VLLM_LDG(cos_ptr + x_index / 2));\n      |                                ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\n./vllm/csrc/core/cuda_compat.h:52:25: note: expanded from macro 'VLLM_LDG'\n   52 |   #define VLLM_LDG(arg) __ldg(arg)\n      |                         ^~~~~\n./torch/headeronly/util/Half.h:505:13: note: candidate function not viable: no known conversion from 'const c10::BFloat16 *' to 'const Half *' for 1st argument\n  505 | inline Half __ldg(const Half* ptr) {\n      |             ^     ~~~~~~~~~~~~~~~\nIn file included from main.cpp:20:\n./vllm/csrc/pos_encoding_kernels.cpp:35:32: error: no matching function for call to '__ldg'\n   35 |     sin_f = static_cast<float>(VLLM_LDG(sin_ptr + x_index / 2));\n      |                                ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\n./vllm/csrc/core/cuda_compat.h:52:25: note: expanded from macro 'VLLM_LDG'\n   52 |   #define VLLM_LDG(arg) __ldg(arg)\n      |                         ^~~~~\n./torch/headeronly/util/Half.h:505:13: note: candidate function not viable: no known conversion from 'const c10::BFloat16 *' to 'const Half *' for 1st argument\n  505 | inline Half __ldg(const Half* ptr) {\n      |             ^     ~~~~~~~~~~~~~~~\n8 errors generated.\n"
    }
   }
  ]
