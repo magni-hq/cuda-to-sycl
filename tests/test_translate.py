@@ -799,7 +799,7 @@ def test_streams_and_events():
     assert t.has("s = cu2sycl::stream_create();", "a = cu2sycl::event_create();", "b = cu2sycl::event_create();",
                  "cu2sycl::event_record(a);", "cu2sycl::event_record(b, s);", "cu2sycl::event_synchronize(b);",
                  "ms = cu2sycl::event_elapsed_ms(a, b);", "cu2sycl::stream_wait_event(s, a);",
-                 "cu2sycl::stream(s).wait();", "q.wait();", "cu2sycl::event_destroy(a);",
+                 "cu2sycl::stream(s).wait();", "cu2sycl::legacy(q).wait();", "cu2sycl::event_destroy(a);",
                  "cu2sycl::stream_destroy(s);", "(cu2sycl::event_query(b) ? 0 : 600) == 0")
 
 
@@ -1196,7 +1196,8 @@ def test_device_memset_and_d2d_copy_do_not_block_without_streams():
 def test_memset_keeps_wait_when_streams_are_used():
     t = T("int main() { float *a; cudaStream_t s; cudaStreamCreate(&s);\n  cudaMalloc(&a, 16);\n"
           "  cudaMemset(a, 0, 16); }\n")
-    assert "q.memset(a, 0, 16).wait();" in t.text
+    # with streams, default-stream operations are ordered against blocking streams
+    assert "cu2sycl::legacy(q).memset(a, 0, 16).wait();" in t.text
 
 
 def test_struct_kernel_params_are_staged_by_reference():

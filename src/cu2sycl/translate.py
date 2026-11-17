@@ -1374,8 +1374,12 @@ class FileTranslator:
     def _q(self, ctx: Ctx) -> str:
         if ctx.fn is not None and not ctx.device:
             ctx.uses_queue = True
-            return ctx.queue
-        return "cu2sycl::default_queue()"
+            q = ctx.queue
+        else:
+            q = "cu2sycl::default_queue()"
+        # with streams, the default stream is CUDA's legacy stream: ordered
+        # against the program's blocking streams
+        return f"cu2sycl::legacy({q})" if self.proj.uses_streams else q
 
     def _api(self, ctx: Ctx, p: int, name: str, args):
         """Return (render-fn, returns_status) or None if not a known API."""
@@ -1502,8 +1506,9 @@ class FileTranslator:
             q, _ = self._stream(ctx, f, args[0])
             return (lambda r: f"{q}.wait()"), True
         if name in ("cudaStreamCreate", "cudaStreamCreateWithFlags", "cudaStreamCreateWithPriority") and n >= 1:
-            return (lambda r: f"*({A(r, 0)}) = cu2sycl::stream_create()" if strip_addr(A(r, 0)) is None
-                    else f"{strip_addr(A(r, 0))} = cu2sycl::stream_create()"), True
+            fl = (lambda r: A(r, 1)) if name != "cudaStreamCreate" and n >= 2 else (lambda r: "")
+            return (lambda r: f"*({A(r, 0)}) = cu2sycl::stream_create({fl(r)})" if strip_addr(A(r, 0)) is None
+                    else f"{strip_addr(A(r, 0))} = cu2sycl::stream_create({fl(r)})"), True
         if name == "cudaStreamDestroy" and n >= 1:
             return (lambda r: f"cu2sycl::stream_destroy({A(r, 0)})"), True
         if name == "cudaStreamWaitEvent" and n >= 2:

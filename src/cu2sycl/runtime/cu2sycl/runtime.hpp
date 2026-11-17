@@ -152,15 +152,57 @@ inline sycl::queue &default_queue() {
 
 /// cudaStream_t is `sycl::queue *`; nullptr is the default stream.
 using stream_t = sycl::queue *;
-inline sycl::queue &stream(sycl::queue *s) { return s ? *s : default_queue(); }
 
-inline sycl::queue *stream_create() {
+// CUDA's legacy default stream synchronizes with every blocking stream (made
+// by cudaStreamCreate, or WithFlags(cudaStreamDefault)) on the device: an
+// operation on it starts after their earlier work, and their later work
+// starts after it.  Programs that create streams have their default-stream
+// operations go through legacy() and their stream operations through stream().
+namespace detail {
+inline std::vector<sycl::queue *> &nonblocking_streams() {
+  static std::vector<sycl::queue *> v;
+  return v;
+}
+inline bool is_blocking(sycl::queue *q) {
+  auto &v = nonblocking_streams();
+  return std::find(v.begin(), v.end(), q) == v.end();
+}
+}  // namespace detail
+inline sycl::queue &legacy(sycl::queue &dq) {
+  auto &s = detail::state::get();
+  std::vector<sycl::event> evs;
+  {
+    std::lock_guard<std::mutex> g(s.mu);
+    for (auto *q : s.streams)
+      if (q != &dq && detail::is_blocking(q) && q->get_device() == dq.get_device() && !q->ext_oneapi_empty())
+        evs.push_back(q->ext_oneapi_submit_barrier());
+  }
+  if (!evs.empty()) dq.ext_oneapi_submit_barrier(evs);
+  return dq;
+}
+inline sycl::queue &stream(sycl::queue *s) {
+  if (!s) return legacy(default_queue());
+  auto &dq = default_queue();
+  if (s != &dq && !dq.ext_oneapi_empty()) {
+    bool blocking;
+    {
+      std::lock_guard<std::mutex> g(detail::state::get().mu);
+      blocking = detail::is_blocking(s);
+    }
+    if (blocking && s->get_device() == dq.get_device()) s->ext_oneapi_submit_barrier({dq.ext_oneapi_submit_barrier()});
+  }
+  return *s;
+}
+
+/// cudaStreamCreate / WithFlags / WithPriority (flags: cudaStreamNonBlocking = 1)
+inline sycl::queue *stream_create(unsigned flags = 0) {
   auto &dq = default_queue();
   auto *q = new sycl::queue(dq.get_context(), dq.get_device(), detail::async_handler,
                             sycl::property_list{sycl::property::queue::in_order()});
   auto &s = detail::state::get();
   std::lock_guard<std::mutex> g(s.mu);
   s.streams.push_back(q);
+  if (flags & 1u) detail::nonblocking_streams().push_back(q);
   return q;
 }
 
@@ -171,6 +213,8 @@ inline void stream_destroy(sycl::queue *q) {
   {
     std::lock_guard<std::mutex> g(s.mu);
     s.streams.erase(std::remove(s.streams.begin(), s.streams.end(), q), s.streams.end());
+    auto &nb = detail::nonblocking_streams();
+    nb.erase(std::remove(nb.begin(), nb.end(), q), nb.end());
   }
   delete q;
 }

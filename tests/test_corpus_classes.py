@@ -86,3 +86,16 @@ def test_ldg_skips_parenthesised_address_and_bool():
           " int i = threadIdx.x; o[1] = *(&(A[i])); o[0] = A[i] + t[i]; }\n")
     code = code_only(t.text)
     assert "&(A[i])" in code and "cu2sycl::ldg(&A[i]) + t[i]" in code
+
+
+def test_ls_legacy_default_stream_orders_against_blocking_streams():
+    t = T("__global__ void k(float *x) { x[0] = 1; }\n"
+          "int main() { float *d, h; cudaMalloc(&d, 4); cudaStream_t s, nb; cudaStreamCreate(&s);\n"
+          " cudaStreamCreateWithFlags(&nb, cudaStreamNonBlocking);\n"
+          " k<<<1, 1, 0, s>>>(d); cudaMemcpy(&h, d, 4, cudaMemcpyDeviceToHost); }\n")
+    code = code_only(t.text)
+    assert "s = cu2sycl::stream_create();" in code and "nb = cu2sycl::stream_create(1);" in code
+    assert "cu2sycl::launch(cu2sycl::stream(s)," in code
+    assert "cu2sycl::legacy(q).memcpy(&h, d, 4).wait();" in code
+    # without streams the default queue is used directly (no ordering cost)
+    assert "legacy" not in code_only(T("int main() { float *d; cudaMalloc(&d, 4); cudaMemset(d, 0, 4); }\n").text)

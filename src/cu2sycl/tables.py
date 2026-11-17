@@ -49,7 +49,7 @@ TYPE_MAP = {
     "cudaMemcpyDeviceToDevice": "cu2sycl::memcpy_device_to_device",
     "cudaMemcpyDefault": "cu2sycl::memcpy_default",
     "cudaStreamDefault": "0",
-    "cudaStreamNonBlocking": "0",
+    "cudaStreamNonBlocking": "1",
     "cudaEventDefault": "0",
     "cudaEventDisableTiming": "0",
     "cudaEventBlockingSync": "0",
