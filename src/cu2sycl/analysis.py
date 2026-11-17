@@ -175,6 +175,16 @@ class Project:
                 self.cub_aliases.add(m.group(1))
             for m in re.finditer(rf"\btypedef\s+(?:typename\s+)?{q}(?:{cub_rx})\s*<[^;{{}}]*>\s+([A-Za-z_]\w*)\s*;", t):
                 self.cub_aliases.add(m.group(1))
+        # aliases of a member alias: 'using SortT = typename Pick<..>::Type;' where Type is one
+        member_rx = re.compile(r"\busing\s+([A-Za-z_]\w*)\s*=\s*(?:typename\s+)?[^;{}]*?::\s*([A-Za-z_]\w*)\s*;")
+        grew = True
+        while grew:
+            grew = False
+            for u in units:
+                for m in member_rx.finditer(u.file.text):
+                    if m.group(2) in self.cub_aliases and m.group(1) not in self.cub_aliases:
+                        self.cub_aliases.add(m.group(1))
+                        grew = True
         self.kernel_names = {n for n, fs in self.funcs.items() if any(f.is_kernel for f in fs)}
         self.facts: dict[str, FnFacts] = {}
         self.implicits: dict[str, list[Implicit]] = {}

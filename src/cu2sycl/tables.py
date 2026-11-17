@@ -106,7 +106,8 @@ SHIM_HEADERS = {
 }
 # CUB block-level collectives (cu2sycl/cub.hpp).  They need the work-group, so
 # the translator passes the item as an extra trailing constructor argument.
-CUB_BLOCK_CLASSES = {"BlockScan", "BlockReduce", "BlockLoad", "BlockStore", "WarpReduce"}
+CUB_BLOCK_CLASSES = {"BlockScan", "BlockReduce", "BlockLoad", "BlockStore", "WarpReduce",
+                     "BlockRadixSort", "BlockAdjacentDifference", "BlockDiscontinuity"}
 
 # Include-path prefixes whose headers all map to one shim ('<cub/block/block_scan.cuh>').
 SHIM_PREFIXES = {

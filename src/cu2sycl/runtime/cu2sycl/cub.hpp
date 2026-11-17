@@ -9,6 +9,8 @@
 //       per-thread-array (ITEMS_PER_THREAD) forms, with optional block aggregate
 //   cub::BlockReduce<T, BLOCK_DIM_X, ...>   Sum / Reduce (optionally num_valid)
 //   cub::WarpReduce<T, LOGICAL_WARP_THREADS>   Sum / Reduce (optionally valid_items)
+//   cub::BlockRadixSort<K, BLOCK_DIM_X, ITEMS, V>   Sort / SortDescending (+ BlockedToStriped)
+//   cub::BlockAdjacentDifference / BlockDiscontinuity   SubtractLeft/Right(+PartialTile), FlagHeads/Tails
 //   cub::BlockLoad<T, BLOCK_DIM_X, ITEMS, ALG> / cub::BlockStore<...>
 //       all algorithms; *_TRANSPOSE variants stage through TempStorage (WARP_TRANSPOSE
 //       per warp with a sub-group barrier, as in CUB) so the
@@ -38,7 +40,7 @@
 //   sorts use one work-group per segment.  sum reductions/scans of half/bf16
 //   accumulate in float.
 //
-// Not provided: DeviceTopK / DeviceSelect / DeviceHistogram, WarpScan, BlockRadixSort,
+// Not provided: DeviceTopK / DeviceSelect / DeviceHistogram, WarpScan,
 // BlockExchange, cuda::execution environments.  The CCCL version macros below
 // report CCCL 2.8, so ggml takes its pointer-offset path (no strided_iterator)
 // and does not use DeviceTopK.
@@ -726,6 +728,284 @@ class BlockStore {
         if (e < valid) out[e] = items[i];
       }
     }
+  }
+};
+// ---------------------------------------------------------------------------
+// BlockAdjacentDifference / BlockDiscontinuity: each thread publishes its edge
+// item in TempStorage, one barrier, then reads its neighbour's (CUB's scheme).
+// ---------------------------------------------------------------------------
+template <class T, int BLOCK_DIM_X, int BLOCK_DIM_Y = 1, int BLOCK_DIM_Z = 1, int LEGACY_PTX_ARCH = 0>
+class BlockAdjacentDifference {
+ public:
+  static constexpr int BLOCK_THREADS = BLOCK_DIM_X * BLOCK_DIM_Y * BLOCK_DIM_Z;
+  struct TempStorage { T items[BLOCK_THREADS]; };
+
+  template <class Item>
+  BlockAdjacentDifference(TempStorage &ts, const Item &it) : ts_(&ts), g_(it) {}
+
+  // output[i] = op(input[i], input[i - 1]); thread 0's first item is copied
+  // (or differenced against tile_predecessor_item)
+  template <int N, class OutT, class Op>
+  void SubtractLeft(T (&input)[N], OutT (&output)[N], Op op) { left<N, false>(input, output, op, N * BLOCK_THREADS, nullptr); }
+  template <int N, class OutT, class Op>
+  void SubtractLeft(T (&input)[N], OutT (&output)[N], Op op, T tile_predecessor_item) {
+    left<N, false>(input, output, op, N * BLOCK_THREADS, &tile_predecessor_item);
+  }
+  template <int N, class OutT, class Op>
+  void SubtractLeftPartialTile(T (&input)[N], OutT (&output)[N], Op op, int valid_items) {
+    left<N, false>(input, output, op, valid_items, nullptr);
+  }
+  template <int N, class OutT, class Op>
+  void SubtractLeftPartialTile(T (&input)[N], OutT (&output)[N], Op op, int valid_items, T tile_predecessor_item) {
+    left<N, false>(input, output, op, valid_items, &tile_predecessor_item);
+  }
+  // output[i] = op(input[i], input[i + 1]); the last item of the tile is copied
+  // (or differenced against tile_successor_item)
+  template <int N, class OutT, class Op>
+  void SubtractRight(T (&input)[N], OutT (&output)[N], Op op) { right<N, false>(input, output, op, N * BLOCK_THREADS, nullptr); }
+  template <int N, class OutT, class Op>
+  void SubtractRight(T (&input)[N], OutT (&output)[N], Op op, T tile_successor_item) {
+    right<N, false>(input, output, op, N * BLOCK_THREADS, &tile_successor_item);
+  }
+  template <int N, class OutT, class Op>
+  void SubtractRightPartialTile(T (&input)[N], OutT (&output)[N], Op op, int valid_items) {
+    right<N, false>(input, output, op, valid_items, nullptr);
+  }
+  // flags[i] = flag_op(input[i - 1], input[i]); the tile's first flag is 1
+  template <int N, class FlagT, class Op>
+  void FlagHeads(FlagT (&flags)[N], T (&input)[N], Op op) { left<N, true>(input, flags, op, N * BLOCK_THREADS, nullptr); }
+  template <int N, class FlagT, class Op>
+  void FlagHeads(FlagT (&flags)[N], T (&input)[N], Op op, T tile_predecessor_item) {
+    left<N, true>(input, flags, op, N * BLOCK_THREADS, &tile_predecessor_item);
+  }
+  // flags[i] = flag_op(input[i], input[i + 1]); the tile's last flag is 1
+  template <int N, class FlagT, class Op>
+  void FlagTails(FlagT (&flags)[N], T (&input)[N], Op op) { right<N, true>(input, flags, op, N * BLOCK_THREADS, nullptr); }
+  template <int N, class FlagT, class Op>
+  void FlagTails(FlagT (&flags)[N], T (&input)[N], Op op, T tile_successor_item) {
+    right<N, true>(input, flags, op, N * BLOCK_THREADS, &tile_successor_item);
+  }
+
+ private:
+  TempStorage *ts_;
+  detail::group_ref g_;
+
+  template <int N, bool FLAG, class OutT, class Op>
+  void left(T (&input)[N], OutT (&output)[N], Op op, int valid, const T *pred) {
+    const int tid = (int)g_.tid();
+    ts_->items[tid] = input[N - 1];
+    g_.barrier();
+    const T prev = tid > 0 ? ts_->items[tid - 1] : (pred ? *pred : input[0]);
+    // back to front: input and output may be the same array
+#pragma unroll
+    for (int i = N - 1; i > 0; --i) {
+      const int idx = tid * N + i;
+      if constexpr (FLAG) output[i] = op(input[i - 1], input[i]) ? 1 : 0;
+      else output[i] = idx < valid ? op(input[i], input[i - 1]) : input[i];
+    }
+    const bool has_prev = tid > 0 || pred != nullptr;
+    if constexpr (FLAG) output[0] = has_prev ? (op(prev, input[0]) ? 1 : 0) : 1;
+    else output[0] = (has_prev && tid * N < valid) ? op(input[0], prev) : input[0];
+  }
+  template <int N, bool FLAG, class OutT, class Op>
+  void right(T (&input)[N], OutT (&output)[N], Op op, int valid, const T *succ) {
+    const int tid = (int)g_.tid();
+    ts_->items[tid] = input[0];
+    g_.barrier();
+    const bool last = tid == BLOCK_THREADS - 1;
+    const T next = !last ? ts_->items[tid + 1] : (succ ? *succ : input[N - 1]);
+#pragma unroll
+    for (int i = 0; i < N - 1; ++i) {
+      const int idx = tid * N + i;
+      if constexpr (FLAG) output[i] = op(input[i], input[i + 1]) ? 1 : 0;
+      else output[i] = idx < valid - 1 ? op(input[i], input[i + 1]) : input[i];
+    }
+    const bool has_next = !last || succ != nullptr;
+    if constexpr (FLAG) output[N - 1] = has_next ? (op(input[N - 1], next) ? 1 : 0) : 1;
+    else output[N - 1] = (has_next && tid * N + N - 1 < valid - 1) ? op(input[N - 1], next) : input[N - 1];
+  }
+};
+template <class T, int BLOCK_DIM_X, int BLOCK_DIM_Y = 1, int BLOCK_DIM_Z = 1, int LEGACY_PTX_ARCH = 0>
+class BlockDiscontinuity : public BlockAdjacentDifference<T, BLOCK_DIM_X, BLOCK_DIM_Y, BLOCK_DIM_Z> {
+  using Base = BlockAdjacentDifference<T, BLOCK_DIM_X, BLOCK_DIM_Y, BLOCK_DIM_Z>;
+
+ public:
+  using typename Base::TempStorage;
+  template <class Item>
+  BlockDiscontinuity(TempStorage &ts, const Item &it) : Base(ts, it) {}
+};
+
+// ---------------------------------------------------------------------------
+// BlockRadixSort: stable LSD radix sort of a blocked tile (CUB's
+// BlockRadixRank + BlockExchange).  Per RADIX_BITS digit: each thread counts
+// its items in its own column of 16-bit counters (digit-major), a raking
+// block-wide exclusive scan over the counters (sub-group scans + one shared
+// pass) gives every item its rank, and keys / values are scattered through
+// shared memory and read back blocked (or striped after the last pass).
+// ---------------------------------------------------------------------------
+namespace detail {
+template <class K>
+struct block_radix_traits {
+  using bits_t = std::conditional_t<sizeof(K) == 1, std::uint8_t,
+                 std::conditional_t<sizeof(K) == 2, std::uint16_t,
+                 std::conditional_t<sizeof(K) == 4, std::uint32_t, std::uint64_t>>>;
+  static constexpr bits_t high = bits_t(bits_t(1) << (sizeof(K) * 8 - 1));
+  static constexpr bool is_float = !std::is_integral_v<K>;  // float, double, half, bf16
+  static constexpr bool is_signed = std::is_integral_v<K> && std::is_signed_v<K>;
+  CU2SYCL_CUB_INLINE static bits_t in(K k) {
+    bits_t b = sycl::bit_cast<bits_t>(k);
+    if constexpr (is_float) return (b & high) ? bits_t(~b) : bits_t(b ^ high);
+    else if constexpr (is_signed) return bits_t(b ^ high);
+    else return b;
+  }
+  CU2SYCL_CUB_INLINE static K out(bits_t b) {
+    if constexpr (is_float) b = (b & high) ? bits_t(b ^ high) : bits_t(~b);
+    else if constexpr (is_signed) b = bits_t(b ^ high);
+    return sycl::bit_cast<K>(b);
+  }
+};
+}  // namespace detail
+
+template <class KeyT, int BLOCK_DIM_X, int ITEMS_PER_THREAD, class ValueT = NullType, int RADIX_BITS = 4,
+          bool MEMOIZE_OUTER_SCAN = true, BlockScanAlgorithm INNER_SCAN_ALGORITHM = BLOCK_SCAN_WARP_SCANS,
+          auto SMEM_CONFIG = 0, int BLOCK_DIM_Y = 1, int BLOCK_DIM_Z = 1, int LEGACY_PTX_ARCH = 0>
+class BlockRadixSort {
+  using Tr = detail::block_radix_traits<KeyT>;
+  using Bits = typename Tr::bits_t;
+  static constexpr bool KEYS_ONLY = std::is_same_v<ValueT, NullType>;
+  static constexpr int N = ITEMS_PER_THREAD;
+  static constexpr int DIGITS = 1 << RADIX_BITS;
+
+ public:
+  static constexpr int BLOCK_THREADS = BLOCK_DIM_X * BLOCK_DIM_Y * BLOCK_DIM_Z;
+  static constexpr int TILE = BLOCK_THREADS * ITEMS_PER_THREAD;
+  static_assert(TILE < 65536, "cu2sycl: BlockRadixSort tiles are ranked with 16-bit counters");
+  struct TempStorage {
+    union {
+      std::uint16_t counters[DIGITS * BLOCK_THREADS];  // [digit][thread]
+      Bits keys[TILE];
+      std::conditional_t<KEYS_ONLY, char, ValueT> values[KEYS_ONLY ? 1 : TILE];
+    } u;
+    unsigned warp_sums[detail::max_warps(BLOCK_THREADS)];
+  };
+
+  template <class Item>
+  BlockRadixSort(TempStorage &ts, const Item &it) : ts_(&ts), g_(it) {}
+
+  void Sort(KeyT (&keys)[N], int begin_bit = 0, int end_bit = sizeof(KeyT) * 8) {
+    ValueT *v = nullptr;
+    sort<false, false>(keys, v, begin_bit, end_bit);
+  }
+  void Sort(KeyT (&keys)[N], ValueT (&values)[N], int begin_bit = 0, int end_bit = sizeof(KeyT) * 8) {
+    sort<false, false>(keys, values, begin_bit, end_bit);
+  }
+  void SortDescending(KeyT (&keys)[N], int begin_bit = 0, int end_bit = sizeof(KeyT) * 8) {
+    ValueT *v = nullptr;
+    sort<true, false>(keys, v, begin_bit, end_bit);
+  }
+  void SortDescending(KeyT (&keys)[N], ValueT (&values)[N], int begin_bit = 0, int end_bit = sizeof(KeyT) * 8) {
+    sort<true, false>(keys, values, begin_bit, end_bit);
+  }
+  void SortBlockedToStriped(KeyT (&keys)[N], int begin_bit = 0, int end_bit = sizeof(KeyT) * 8) {
+    ValueT *v = nullptr;
+    sort<false, true>(keys, v, begin_bit, end_bit);
+  }
+  void SortBlockedToStriped(KeyT (&keys)[N], ValueT (&values)[N], int begin_bit = 0, int end_bit = sizeof(KeyT) * 8) {
+    sort<false, true>(keys, values, begin_bit, end_bit);
+  }
+  void SortDescendingBlockedToStriped(KeyT (&keys)[N], int begin_bit = 0, int end_bit = sizeof(KeyT) * 8) {
+    ValueT *v = nullptr;
+    sort<true, true>(keys, v, begin_bit, end_bit);
+  }
+  void SortDescendingBlockedToStriped(KeyT (&keys)[N], ValueT (&values)[N], int begin_bit = 0,
+                                      int end_bit = sizeof(KeyT) * 8) {
+    sort<true, true>(keys, values, begin_bit, end_bit);
+  }
+
+ private:
+  TempStorage *ts_;
+  detail::group_ref g_;
+
+  template <bool DESC, bool STRIPED, class V>
+  void sort(KeyT (&keys)[N], V &values, int begin_bit, int end_bit) {
+    constexpr bool HAS_V = !KEYS_ONLY && !std::is_pointer_v<V>;
+    g_.with_item([&](const auto &it) CU2SYCL_CUB_INLINE {
+      const auto g = it.get_group();
+      const auto sg = it.get_sub_group();
+      const int tid = (int)g.get_local_linear_id();
+      Bits b[N];
+#pragma unroll
+      for (int i = 0; i < N; ++i) {
+        b[i] = Tr::in(keys[i]);
+        if constexpr (DESC) b[i] = Bits(~b[i]);
+      }
+      std::uint16_t *cnt = ts_->u.counters;
+      for (int bit = begin_bit; bit < end_bit; bit += RADIX_BITS) {
+        const int nbits = end_bit - bit < RADIX_BITS ? end_bit - bit : RADIX_BITS;
+        const unsigned mask = (1u << nbits) - 1u;
+        const bool last_pass = bit + RADIX_BITS >= end_bit;
+        // 1. per-thread counts in this thread's column (private: no conflicts)
+#pragma unroll
+        for (int d = 0; d < DIGITS; ++d) cnt[d * BLOCK_THREADS + tid] = 0;
+        std::uint16_t local[N];
+        unsigned digit[N];
+#pragma unroll
+        for (int i = 0; i < N; ++i) {
+          digit[i] = (unsigned)(b[i] >> bit) & mask;
+          std::uint16_t &c = cnt[digit[i] * BLOCK_THREADS + tid];
+          local[i] = c;
+          c = std::uint16_t(c + 1);
+        }
+        sycl::group_barrier(g);
+        // 2. exclusive scan of the counters in digit-major order: thread t
+        //    rakes DIGITS consecutive counters, sub-group scan of the rake
+        //    totals, one shared pass over the warp totals
+        std::uint16_t *seg = cnt + tid * DIGITS;
+        unsigned run[DIGITS];
+        unsigned tot = 0;
+#pragma unroll
+        for (int j = 0; j < DIGITS; ++j) {
+          run[j] = tot;
+          tot += seg[j];
+        }
+        const unsigned lane = (unsigned)sg.get_local_linear_id();
+        const unsigned w = (unsigned)sg.get_group_linear_id();
+        const unsigned incl = sycl::inclusive_scan_over_group(sg, tot, sycl::plus<unsigned>());
+        if (lane == (unsigned)sg.get_local_linear_range() - 1) ts_->warp_sums[w] = incl;
+        sycl::group_barrier(g);
+        unsigned prefix = incl - tot;
+        for (unsigned i = 0; i < w; ++i) prefix += ts_->warp_sums[i];
+#pragma unroll
+        for (int j = 0; j < DIGITS; ++j) seg[j] = std::uint16_t(prefix + run[j]);
+        sycl::group_barrier(g);
+        int rank[N];
+#pragma unroll
+        for (int i = 0; i < N; ++i) rank[i] = cnt[digit[i] * BLOCK_THREADS + tid] + local[i];
+        sycl::group_barrier(g);  // counters and the exchange buffer share storage
+        // 3. scatter by rank, read back blocked (striped after the last pass if asked)
+#pragma unroll
+        for (int i = 0; i < N; ++i) ts_->u.keys[rank[i]] = b[i];
+        sycl::group_barrier(g);
+#pragma unroll
+        for (int i = 0; i < N; ++i) b[i] = ts_->u.keys[STRIPED && last_pass ? i * BLOCK_THREADS + tid : tid * N + i];
+        if constexpr (HAS_V) {
+          sycl::group_barrier(g);
+#pragma unroll
+          for (int i = 0; i < N; ++i) ts_->u.values[rank[i]] = values[i];
+          sycl::group_barrier(g);
+#pragma unroll
+          for (int i = 0; i < N; ++i)
+            values[i] = ts_->u.values[STRIPED && last_pass ? i * BLOCK_THREADS + tid : tid * N + i];
+        }
+        sycl::group_barrier(g);  // before the next pass reuses the storage
+      }
+#pragma unroll
+      for (int i = 0; i < N; ++i) {
+        if constexpr (DESC) b[i] = Bits(~b[i]);
+        keys[i] = Tr::out(b[i]);
+      }
+      return 0;
+    });
   }
 };
 #pragma clang attribute pop

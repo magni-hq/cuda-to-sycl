@@ -1658,6 +1658,21 @@ def test_cub_member_alias_of_traits_class_gets_the_item():
     assert re.search(r"void k\(const float \*in, float \*out, const sycl::nd_item<\d>& item", n)
 
 
+def test_cub_alias_through_traits_member_alias():
+    t = T("#include <cub/cub.cuh>\n"
+          "template <bool V, int B> struct Pick { using Type = cub::BlockRadixSort<unsigned, B, 4>; };\n"
+          "template <int B> __global__ void k(unsigned *o) {\n"
+          "  using SortT = typename Pick<B != 0, B>::Type;\n"
+          "  __shared__ typename SortT::TempStorage ts;\n"
+          "  unsigned x[4] = {o[0], o[1], o[2], o[3]};\n"
+          "  SortT(ts).Sort(x, 0, 16);\n"
+          "  cub::BlockAdjacentDifference<unsigned, B>(ts.u.keys).SubtractLeft(x, x, cub::Sum()); o[0] = x[0]; }\n"
+          "void h(unsigned *p) { k<64><<<1, 64>>>(p); }\n")
+    n = t.norm()
+    assert "SortT(ts, item).Sort(x, 0, 16)" in n
+    assert "cub::BlockAdjacentDifference<unsigned, B>(ts.u.keys, item)" in n
+
+
 def test_cub_namespace_alias_and_warp_reduce():
     t = T("#include <cub/cub.cuh>\nnamespace my_cub = cub;\n"
           "template <int B> __global__ void k(const float *in, float *out) {\n"
