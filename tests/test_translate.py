@@ -1180,6 +1180,20 @@ def test_stray_qualifiers_align_and_lambda():
 
 
 
+def test_global_minmax_kept_beside_namespaced_max():
+    # CUTLASS/CuTe define cute::max; CUDA's ::max(float, float) (fmaxf) still
+    # exists there, and FlashAttention's MaxOp<float> relies on it
+    src = ("namespace ns { template <class A, class B> __device__ A max(A a, B b) { return a < b ? b : a; } }\n"
+           "using namespace ns;\n"
+           "__global__ void k(float *o) { o[0] = max(o[1], o[2]); }\n")
+    t = T(src)
+    assert "CU2SYCL_NO_GLOBAL_MINMAX" not in t.text
+    assert "o[0] = max(o[1], o[2]);" in t.text
+    t = T("__device__ int max(int a, int b) { return a > b ? a : b; }\n"
+          "__global__ void k(int *o) { o[0] = max(o[1], o[2]); }\n")
+    assert "CU2SYCL_NO_GLOBAL_MINMAX" in t.text           # a global one of its own
+
+
 def test_user_min_macro_is_not_qualified():
     t = T("#define min(a, b) ((a) < (b) ? (a) : (b))\n"
           "__global__ void k(int *o) { o[0] = min(o[1], 3); }\n")
