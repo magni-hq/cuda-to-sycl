@@ -190,6 +190,21 @@ inline void device_synchronize() {
 }
 
 inline int device_count() { return (int)detail::state::get().devices.size(); }
+
+/// cudaGetDriverEntryPoint[ByVersion]: there is no CUDA driver, so every
+/// symbol is reported missing (cudaDriverEntryPointSymbolNotFound) and callers
+/// take their fallback path.
+inline int get_driver_entry_point(const char *, void **pfn, int *status) {
+  if (pfn) *pfn = nullptr;
+  if (status) *status = 1;
+  return 0;
+}
+
+/// CUtensorMap (TMA descriptor, CUDA driver API): opaque storage only, so code
+/// declaring descriptors compiles; nothing can encode one (sm_90+ only).
+struct alignas(64) tensor_map {
+  unsigned long long opaque[16];
+};
 inline int get_device() { return detail::current_device(); }
 /// NaN/Inf classification on the bit pattern: unaffected by fast-math
 /// assumptions (no NaNs/Infs) that the SYCL compiler may apply to isnan().
