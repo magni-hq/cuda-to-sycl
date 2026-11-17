@@ -221,7 +221,7 @@ INTRINSICS = {
     "__fsub_rn": "(({0}) - ({1}))",
     "__dsub_rn": "(({0}) - ({1}))",
     "__uhadd": "sycl::hadd({0}, {1})",
-    "__hadd": "sycl::hadd({0}, {1})",
+    "__hadd": "cu2sycl::hadd({0}, {1})",  # int, or __half/__nv_bfloat16 (fp16.hpp)
     "__urhadd": "sycl::rhadd({0}, {1})",
     "__rhadd": "sycl::rhadd({0}, {1})",
     "__sad": "sycl::abs_diff({0}, {1}) + ({2})",

@@ -1558,6 +1558,17 @@ def test_shim_header_lookup():
     assert shim_header("cuda_fp16.h") == "fp16.hpp"
 
 
+def test_hadd_routes_through_overloaded_helper():
+    # __hadd is both CUDA's integer halving add and the __half/__nv_bfloat16 add
+    t = T("#include <cuda_fp16.h>\n"
+          "__global__ void k(int *i, __half *h) {\n"
+          "  i[0] = __hadd(i[1], i[2]);\n"
+          "  h[0] = __hadd(h[1], h[2]);\n"
+          "}\n")
+    assert t.text.count("cu2sycl::hadd(") == 2
+    assert "sycl::hadd(" not in t.text.replace("cu2sycl::hadd(", "")
+
+
 def test_cub_block_collectives_get_the_item():
     t = T("#include <cub/cub.cuh>\n"
           "template <typename T, int B> __global__ void k(const T *in, T *out) {\n"
