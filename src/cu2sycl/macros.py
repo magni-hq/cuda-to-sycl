@@ -69,12 +69,68 @@ def _alias_body(body: str) -> bool:
     return bool(words) and all(re.fullmatch(r"[A-Za-z_]\w*", w) and _cuda_ident(w) for w in words)
 
 
+# the CUDA version the runtime declares (cu2sycl/runtime.hpp CUDART_VERSION)
+_VERSION_MACROS = {"CUDART_VERSION": "12000", "CUDA_VERSION": "12000",
+                   "__CUDACC_VER_MAJOR__": "12", "__CUDACC_VER_MINOR__": "0"}
+_VERSION_RE = re.compile(r"\b(" + "|".join(_VERSION_MACROS) + r")\b")
+
+
+def _version_cond(cond: str) -> bool | None:
+    """Value of an #if condition that tests the CUDA version, at the version
+    the runtime declares; None when it does not test it or is not that simple."""
+    if not _VERSION_RE.search(cond):
+        return None
+    e = _VERSION_RE.sub(lambda m: _VERSION_MACROS[m.group(1)], cond)
+    e = re.sub(r"//.*|/\*.*?\*/", "", e).replace("&&", " and ").replace("||", " or ")
+    e = re.sub(r"!(?!=)", " not ", e)
+    if re.search(r"[A-Za-z_]", re.sub(r"\b(and|or|not)\b", "", e)):
+        return None            # other macros involved: unknown
+    try:
+        return bool(eval(e, {"__builtins__": {}}))  # digits, comparisons, and/or/not only
+    except Exception:
+        return None
+
+
+def _dead_version_lines(text: str) -> set[int]:
+    """Line numbers inside #if/#elif/#else branches that are dead at the CUDA
+    version the runtime declares ('#if CUDART_VERSION < 11020')."""
+    dead: set[int] = set()
+    stack: list[bool] = []        # per #if: the current branch is dead
+    taken: list[bool] = []        # per #if: an earlier branch is known to be live
+    for i, ln in enumerate(text.splitlines(), 1):
+        m = re.match(r"\s*#\s*(if|ifdef|ifndef|elif|else|endif)\b(.*)", ln)
+        if m:
+            kw, cond = m.group(1), m.group(2)
+            if kw in ("if", "ifdef", "ifndef"):
+                v = _version_cond(cond) if kw == "if" else None
+                stack.append(v is False)
+                taken.append(v is True)
+            elif kw == "elif" and stack:
+                v = _version_cond(cond)
+                stack[-1] = taken[-1] or v is False
+                taken[-1] = taken[-1] or v is True
+            elif kw == "else" and stack:
+                stack[-1] = taken[-1]
+            elif kw == "endif" and stack:
+                stack.pop()
+                taken.pop()
+            continue
+        if any(stack):
+            dead.add(i)
+    return dead
+
+
 def aliases(sources: dict[str, str]) -> dict[str, Macro]:
     """Object-like CUDA alias macros.  A name defined differently in other
-    #if branches (a HIP build) takes its CUDA definition."""
+    #if branches (a HIP build) takes its CUDA definition; one defined only for
+    older CUDA versions (ggml: '#if CUDART_VERSION < 11020' / '#define
+    cublasComputeType_t cudaDataType_t') is not an alias at all."""
     out: dict[str, Macro] = {}
     for text in sources.values():
+        dead = _dead_version_lines(text) if _VERSION_RE.search(text) else set()
         for m in DEFINE.finditer(text):
+            if dead and text.count("\n", 0, m.start()) + 1 in dead:
+                continue
             if m.group(2) is None:
                 body = re.sub(r"/\*.*?\*/|//.*", "", re.sub(r"\\\r?\n", " ", m.group(3))).strip()
                 if _alias_body(body):

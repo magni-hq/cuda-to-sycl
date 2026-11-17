@@ -437,6 +437,16 @@ def test_dynamic_shared_without_size_warns():
     assert "DYN-SMEM-SIZE" in t.codes
 
 
+def test_alias_defined_only_for_old_cuda_is_not_expanded():
+    # ggml vendors/cuda.h: the compat aliases exist only before CUDA 11.2
+    t = T("#if CUDART_VERSION < 11020\n#define cublasComputeType_t cudaDataType_t\n#endif\n"
+          "#define gpuMemcpy cudaMemcpy\n"
+          "struct S { static const cublasComputeType_t ct; };\n"
+          "void f(void *d, const void *s) { gpuMemcpy(d, s, 4, cudaMemcpyDeviceToDevice); }\n")
+    assert "static const cublasComputeType_t ct;" in t.text
+    assert "gpuMemcpy(" not in t.text.split("cudaMemcpyDeviceToDevice")[0].split("void f")[1]
+
+
 def test_use_fast_math_maps_float_math_to_intrinsics():
     src = ("__global__ void k(float *y, double *d) {\n"
            "  y[0] = expf(y[1]) + powf(y[2], 0.5f) + std::sqrt(y[3]) + sqrtf(y[4]) + logf(y[5]);\n"

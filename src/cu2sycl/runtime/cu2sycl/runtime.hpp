@@ -23,6 +23,15 @@
 
 #include <sycl/sycl.hpp>
 #include "ptx.hpp"
+// DPC++ leaves SYCL_EXTERNAL undefined under -fno-sycl-rdc (no cross-TU device
+// calls); the libdevice (__nv_*) declarations here only need device linkage
+#ifndef SYCL_EXTERNAL
+#ifdef __SYCL_DEVICE_ONLY__
+#define SYCL_EXTERNAL __attribute__((sycl_device))
+#else
+#define SYCL_EXTERNAL
+#endif
+#endif
 #if __has_include(<sycl/ext/oneapi/experimental/cuda/builtins.hpp>)
 #include <sycl/ext/oneapi/experimental/cuda/builtins.hpp>
 #endif
@@ -1808,6 +1817,19 @@ struct warp_item {
   std::size_t get_group_range(int d) const { return gr[d]; }
   std::size_t get_global_id(int d) const { return grp[d] * lr[d] + lid[d]; }
   std::size_t get_global_range(int d) const { return gr[d] * lr[d]; }
+  sycl::range<D> get_global_range() const { return gr * lr; }
+  sycl::range<D> get_group_range() const { return gr; }
+  // linear ids in the CUDA shape (row-major, last dimension = x fastest)
+  std::size_t get_global_linear_id() const {
+    std::size_t r = 0;
+    for (int d = 0; d < D; ++d) r = r * get_global_range(d) + get_global_id(d);
+    return r;
+  }
+  std::size_t get_group_linear_id() const {
+    std::size_t r = 0;
+    for (int d = 0; d < D; ++d) r = r * gr[d] + grp[d];
+    return r;
+  }
   std::size_t get_local_linear_id() const { return it.get_local_linear_id(); }
   sycl::sub_group get_sub_group() const { return it.get_sub_group(); }
 };
