@@ -2254,7 +2254,11 @@ class FileTranslator:
     def _include_lines(self) -> list[str]:
         lines = ["#include <sycl/sycl.hpp>"]
         p = self.proj
-        if {"min", "max"} & (set(p.funcs) | p.user_macros) or                 any(n in ("min", "max") for u in p.units for n, _ in u.plain_protos):
+        # the program's own non-template min/max would clash with the runtime's
+        # global overloads; a template one coexists with them (as with CUDA's)
+        own = {n for n in ("min", "max") if any(not fn.tparams for fn in p.funcs.get(n, []))}
+        if own or {"min", "max"} & p.user_macros or \
+                any(n in ("min", "max") for u in p.units for n, _ in u.plain_protos):
             lines.append("#define CU2SYCL_NO_GLOBAL_MINMAX")
         lines.append('#include "cu2sycl/runtime.hpp"')
         if self.opts.fmad:

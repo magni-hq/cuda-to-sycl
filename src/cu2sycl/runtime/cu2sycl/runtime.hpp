@@ -2116,6 +2116,18 @@ CU2SYCL_MINMAX(unsigned long long)
 CU2SYCL_MINMAX(float)
 CU2SYCL_MINMAX(double)
 #undef CU2SYCL_MINMAX
+// CUDA's mixed-type overloads (math_functions.hpp): float/double give double,
+// signed/unsigned give unsigned
+#define CU2SYCL_MINMAX2(R, A, B)                                            \
+  inline R min(A a, B b) { return (R)b < (R)a ? (R)b : (R)a; }             \
+  inline R max(A a, B b) { return (R)a < (R)b ? (R)b : (R)a; }
+CU2SYCL_MINMAX2(double, double, float)
+CU2SYCL_MINMAX2(double, float, double)
+CU2SYCL_MINMAX2(unsigned int, int, unsigned int)
+CU2SYCL_MINMAX2(unsigned int, unsigned int, int)
+CU2SYCL_MINMAX2(unsigned long long, long long, unsigned long long)
+CU2SYCL_MINMAX2(unsigned long long, unsigned long long, long long)
+#undef CU2SYCL_MINMAX2
 #endif
 
 // CUDA spells these in the global namespace.
