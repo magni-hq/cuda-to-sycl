@@ -28,11 +28,15 @@ def rename_internal(sources: dict[str, str]) -> dict[str, str]:
             # only definitions are needed for files without statics too (clash partners)
             pass
         u = parse(SourceFile(Path(path), text))
+        # names this file also declares non-static (an overload set with an
+        # external function, 'static int tri(int)' next to 'void tri(int *)'):
+        # renaming would split the set, so the static keeps its name
+        external = {fn.name for fn in u.functions if not fn.in_class and not _is_static(fn)} |             {n for n, _ in u.plain_protos}
         seen = set()
         for fn in u.functions:
             if fn.body is None or fn.in_class or "::" in fn.qualname or not fn.file.is_ident(fn.name_p):
                 continue
-            key = (fn.name, _is_static(fn))
+            key = (fn.name, _is_static(fn) and fn.name not in external)
             if key in seen:
                 continue
             seen.add(key)

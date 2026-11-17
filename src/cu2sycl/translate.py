@@ -1,6 +1,7 @@
 """Code generation: CUDA translation units -> SYCL 2020 source."""
 from __future__ import annotations
 
+import os
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -273,6 +274,20 @@ class FileTranslator:
     # ------------------------------------------------------------------
     def run(self) -> str:
         f = self.f
+        cxx20 = False
+        for p in range(2, len(f.sig)):
+            s = f.t(p)
+            if not cxx20 and (s == "concept" and f.is_ident(p + 1) and f.t(p + 2) == "="
+                              or s == "requires" and f.t(p - 1) in (">", ")")):
+                cxx20 = True
+                self.diags.note(f, p, "CXX20", f"C++20 '{s}': the translation is C++20 as well; "
+                                "build it with -std=c++20")
+            if f.t(p - 1) == "::" and f.t(p - 2) == "cub" and (
+                    s in CUB_DEVICE_MISSING or s == "DeviceSelect" and f.t(p + 1) == "::"
+                    and f.t(p + 2) not in ("Flagged", "If")):
+                what = f"cub::{s}" + (f"::{f.t(p + 2)}" if f.t(p + 1) == "::" else "")
+                self.diags.error(f, p, "UNSUPPORTED-LIB", f"{what} is not provided by cu2sycl's cub.hpp; "
+                                 "port this call by hand (oneDPL has equivalents)")
         for fn in self.unit.functions:
             self._signature(fn)
             if fn.body:
@@ -385,6 +400,32 @@ class FileTranslator:
             return False
         if fn.name in getattr(self.proj, "externals", ()) or not self.f.is_ident(fn.name_p):
             return False
+        return not self._recursive(fn)
+
+    def _calls_itself(self, fn: Function) -> bool:
+        """A direct call to itself: its name with its own argument count, and no
+        other overload of that arity ('make_float2(float3 a)' calling
+        'make_float2(a.x, a.y)' is not recursion)."""
+        f = self.f
+        if fn.name in MATH_F or fn.name in MATH_D or fn.name in INTRINSICS:
+            return False                            # an overload calling the library function
+        n = len(fn.param_ranges())
+        if sum(len(g.param_ranges()) == n for g in self.proj.funcs.get(fn.name, []) if g.body) > 1:
+            return False
+        lb, rb = fn.body
+        for x in range(lb + 1, rb):
+            if f.t(x) != fn.name or f.t(x + 1) != "(" or f.t(x - 1) in (".", "->", "::"):
+                continue
+            c = f.close_of(x + 1)
+            if c == x + 2:
+                k = 0
+            else:
+                k = 1 + sum(1 for y in range(x + 2, c) if f.t(y) == "," and not f.in_brackets(y, x + 2, c))
+            if k == n:
+                return True
+        return False
+
+    def _recursive(self, fn: Function) -> bool:
         cache = self.proj.__dict__.setdefault("_recursive", {})
         if fn.name not in cache:
             facts = self.proj.facts
@@ -399,7 +440,7 @@ class FileTranslator:
                 seen.add(n)
                 stack.extend(getattr(facts.get(n), "calls", ()))
             cache[fn.name] = rec
-        return not cache[fn.name]
+        return cache[fn.name]
 
     def _signature(self, fn: Function) -> None:
         f, rw = self.f, self.rw
@@ -408,8 +449,13 @@ class FileTranslator:
                 or f.t(fn.rparen + 1) in ("override", "final") or f.t(fn.rparen + 2) in ("override", "final")):
             self.diags.error(f, fn.name_p, "DEVICE-VIRTUAL", f"virtual device function '{fn.qualname}': SYCL "
                              "device code has no virtual dispatch; calls through a base pointer do not work")
-        if fn.name in getattr(self.proj, "externals", ()) and not fn.tparams:
-            self._sycl_external(fn.spec_start)
+        # (templates and overload sets that call a different specialization or
+        # overload are not recursion: a warning, not an error)
+        if "__device__" in fn.qual_names and fn.body and not fn.tparams and self.f.is_ident(fn.name_p)                 and self._calls_itself(fn):
+            self.diags.warn(self.f, fn.name_p, "DEVICE-RECURSION", f"recursive device function '{fn.qualname}': "
+                             "SYCL device code cannot recurse; rewrite it with an explicit stack or loop")
+        if fn.name in getattr(self.proj, "externals", ()) and not fn.tparams and                 "static" not in {self.f.t(x) for x in range(fn.spec_start, fn.name_p)}:
+            self._sycl_external(fn.spec_start)      # (not a file-local overload of the name)
         force = self.opts.inline and self._inline_device(fn)
         for q in fn.quals:
             s = f.t(q)
@@ -1142,7 +1188,8 @@ class FileTranslator:
             self._cub_ctor(ctx, p)
             return p + 1
         if f.t(p - 1) in (".", "->") or (f.t(p - 1) == "::" and f.t(p - 2) not in ("",)) and \
-                not (s in ("abs", "fabs") and f.t(p - 2) == "std" and f.t(p - 3) != "::" and f.t(p + 1) == "("):
+                not ((s in ("abs", "fabs") or s in MATH_F and s.endswith("f")) and f.t(p - 2) == "std"
+                     and f.t(p - 3) != "::" and f.t(p + 1) == "("):
             return p + 1
         if s in INDEX_BUILTINS and f.t(p + 1) == "." and f.t(p + 2) in COMPONENT:
             rw.replace(p, p + 3, self._index(ctx, s, f.t(p + 2)))
@@ -1274,6 +1321,14 @@ class FileTranslator:
             elif s == "fabs" and a0 == p:
                 return p + 1                        # integer argument: (double) overload, leave it
             return lp
+        if s in MATH_F and s.endswith("f") and f.t(p - 1) == "::" and f.t(p - 2) == "std" \
+                and f.t(p - 3) != "::" and s not in proj.device_names and s not in proj.user_macros:
+            # 'std::log10f': the C name, which only CUDA's math headers put in std
+            rw.replace(p - 2, p, "")
+            if ctx.env is not None and args:
+                self._math(ctx, p, s, lp, rp, args)
+                return lp
+            return p + 1
         if (s in MATH_F or s in MATH_D) and f.t(p - 1) != "::" and ctx.env is not None \
                 and s not in proj.device_names and s not in proj.user_macros and args:
             self._math(ctx, p, s, lp, rp, args)
@@ -2543,11 +2598,89 @@ class Result:
     text: str
 
 
+# CUB device-wide algorithms cub.hpp does not implement
+CUB_DEVICE_MISSING = {"DevicePartition", "DeviceHistogram", "DeviceTopK", "DeviceRunLengthEncode",
+                      "DeviceSegmentedReduce", "DeviceSpmv", "DeviceAdjacentDifference", "DeviceMergeSort",
+                      "DeviceFor", "DeviceCopy", "DeviceMemcpy", "DeviceTransform", "DeviceFind"}
+_MAIN_RE = re.compile(r"^[ 	]*(?:int|auto)\s+main\s*\(", re.M)
+_QINCLUDE = re.compile(r'^[ 	]*#[ 	]*include[ 	]*"([^"]+)"', re.M)
+_SRC_EXTS = (".cu", ".cpp", ".cc", ".cxx", ".c", ".c++")
+
+
+def program_groups(sources: dict[str, str]) -> list[list[str]]:
+    """A directory of independent programs ('experiments/*.cu', each with its own
+    main) is translated program by program: same-named kernels and helpers in
+    different programs are different functions.  Each group is a main file and
+    the files it includes; groups sharing a file are merged.  Anything else (a
+    second source linked into the programs) keeps the whole tree together."""
+    def key(x) -> str:
+        return os.path.normcase(os.path.normpath(str(x)))
+    keys = {key(p): p for p in sources}
+    mains = [p for p, t in sources.items()
+             if str(p).lower().endswith(_SRC_EXTS) and _MAIN_RE.search(t)]
+    if len(mains) < 2:
+        return [list(sources)]
+    def closure(p) -> set:
+        seen, stack = set(), [p]
+        while stack:
+            q = stack.pop()
+            if q in seen:
+                continue
+            seen.add(q)
+            base = os.path.dirname(str(q))
+            for inc in _QINCLUDE.findall(sources[q]):
+                k = key(os.path.join(base, inc))
+                if k in keys:
+                    stack.append(keys[k])
+                else:                               # through an -I directory: by path suffix
+                    tail = key(os.sep + inc)
+                    stack += [v for kk, v in keys.items() if kk.endswith(tail)]
+        return seen
+    groups = [closure(m) for m in mains]
+    if any(len(g & set(mains)) > 1 for g in groups):
+        return [list(sources)]                      # a main file includes another
+    covered = set().union(*groups)
+    for p in sources:
+        if p in covered or not str(p).lower().endswith(_SRC_EXTS):
+            continue
+        # a source linked into programs ('kernels_b.cu' next to 'main.cu'): it
+        # joins the programs it shares a header with
+        cl = closure(p)
+        hits = [g for g in groups if (g & cl) - {p}]
+        if not hits:
+            return [list(sources)]                  # nothing ties it to a program: one tree
+        for g in hits:
+            g |= cl
+    covered = set().union(*groups)
+    merged: list[set] = []
+    for g in groups:
+        for m in [m for m in merged if m & g]:
+            merged.remove(m)
+            g = g | m
+        merged.append(g)
+    rest = [p for p in sources if p not in covered]  # headers no program includes
+    out = [[p for p in sources if p in g] for g in merged]
+    return out + ([rest] if rest else [])
+
+
 def translate_sources(sources: dict[str, str], opts: Options | None = None,
                       diags: Diagnostics | None = None) -> tuple[list[Result], Diagnostics]:
     opts = opts or Options()
     diags = diags or Diagnostics()
-    plan_out_names(list(sources))
+    groups = program_groups(sources)
+    if len(groups) == 1:
+        return _translate_group(sources, opts, diags, list(sources))
+    results: list[Result] = []
+    for g in groups:
+        r, _ = _translate_group({p: sources[p] for p in g}, opts, diags, list(sources))
+        results += r
+    return results, diags
+
+
+def _translate_group(sources: dict[str, str], opts: Options, diags: Diagnostics,
+                     all_paths: list) -> tuple[list[Result], Diagnostics]:
+    sources = dict(sources)
+    plan_out_names(all_paths)
     # a file that is not C/C++ (a vendored e-mail under a .h name) is passed through
     unlexable: dict[str, str] = {}
     for path, text in list(sources.items()):
@@ -2572,6 +2705,7 @@ def translate_sources(sources: dict[str, str], opts: Options | None = None,
     _int_consts(proj, sources)
     proj.const_macros = _const_macros(sources)
     proj.index_macros = _index_macros(sources)
+    proj.macro_syms = _macro_syms(proj, sources)
     _device_copyable(proj)
     _kernel_ptrs(proj)
     _ref_params(proj, sources)
@@ -2708,6 +2842,35 @@ def _const_macros(sources: dict[str, str]) -> set[str]:
                 ok.discard(name)
                 changed = True
     return ok
+
+
+def _macro_syms(proj: Project, sources: dict[str, str]) -> dict[str, set[str]]:
+    """Macros whose expansion (transitively) names a __constant__ / __device__
+    variable ('#define ID(i, j) ((i) * c[0] + (j))'): a function using the macro
+    uses the variable, so it gets the variable's implicit parameter (named like
+    the variable, which the macro text then finds)."""
+    from .macros import DEFINE
+    syms = {n for n, g in proj.globals.items() if g.space in ("constant", "device") and not g.tparams}
+    if not syms:
+        return {}
+    bodies: dict[str, tuple[set[str], set[str]]] = {}
+    for t in sources.values():
+        for m in DEFINE.finditer(t):
+            ps = {x.strip() for x in (m.group(2) or "()")[1:-1].split(",")}
+            body = re.sub(r'"(?:[^"\\]|\\.)*"', " ", m.group(3))
+            words = set(re.findall(r"(?<![.\w])(?<!->)(?<!::)[A-Za-z_]\w*", body)) - ps
+            old = bodies.get(m.group(1), (set(), set()))
+            bodies[m.group(1)] = (old[0] | words, ps)
+    out: dict[str, set[str]] = {n: w & syms for n, (w, _) in bodies.items() if w & syms}
+    changed = True
+    while changed:
+        changed = False
+        for n, (w, _) in bodies.items():
+            add = set().union(*(out[x] for x in w if x in out and x != n)) if w & out.keys() else set()
+            if add - out.get(n, set()):
+                out[n] = out.get(n, set()) | add
+                changed = True
+    return out
 
 
 def _index_macros(sources: dict[str, str]) -> dict[str, int]:
