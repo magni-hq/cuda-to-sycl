@@ -548,7 +548,7 @@ class FileTranslator:
             if f.t(p) != "for" or f.t(p + 1) != "(":
                 continue
             gap = f.text[f.tok(p - 1).end:f.tok(p).start]
-            if "\n" not in gap or "#pragma" in gap:
+            if "\n" not in gap or re.search(r"#\s*pragma\b", gap):
                 continue                          # not first on its line, or annotated
             lp, rp = p + 1, f.close_of(p + 1)
             semis = [x for x in range(lp + 1, rp) if f.t(x) == ";" and not f.in_brackets(x, lp + 1, rp)]
@@ -741,7 +741,8 @@ class FileTranslator:
                 (f.t(p - 1) == "::" and qualifier(f, p) and
                  any(d.qualname.endswith(f"{qualifier(f, p)}::{s}") for d in proj.funcs.get(s, [])))
                 or (global_scope(f, p) and s in proj.device_names)
-                or (f.t(p - 1) in (".", "->", "::") and proj.member_only(s))):
+                or (f.t(p - 1) == "::" and proj.member_only(s))
+                or (f.t(p - 1) in (".", "->") and proj.has_member(s))):
             # 'ns::helper(...)', '::helper(...)', 'obj.member(...)', 'Alias::member(...)'
             cp = call_parts(f, p)
             if cp and ctx.fn is not None and proj.implicit_of(s):

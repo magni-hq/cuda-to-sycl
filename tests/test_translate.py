@@ -1255,6 +1255,13 @@ def test_simd_word_intrinsics():
     assert "__v" not in t.text and "__trap" not in t.text
 
 
+def test_cvta_generic_to_shared():
+    t = T("__global__ void k(unsigned *o) {\n  __shared__ int s[32];\n"
+          "  o[0] = (unsigned) __cvta_generic_to_shared(s + 1);\n}\n")
+    assert "cu2sycl::cvta_generic_to_shared(s + 1)" in t.text
+    assert "__cvta" not in t.text
+
+
 def test_error_string_by_name_and_driver_basics():
     t = T("#define CHECK_GEN(e, ok, fn) do { if ((e) != (ok)) puts(fn(e)); } while (0)\n"
           "#define CHECK(e) CHECK_GEN(e, cudaSuccess, cudaGetErrorString)\n"
@@ -1284,6 +1291,29 @@ def test_implicit_item_through_member_calls():
           "__global__ void k(int *y) { tile<8> t; y[threadIdx.x] = use(t); }\n")
     assert "t.get_i(0, item) + tile_C::get_i(1, item) + T::get_i(2, item)" in t.text
     assert "use(t, item)" in t.text
+
+
+def test_member_call_named_like_a_free_function_gets_item():
+    # ggml gated-delta-net-mma.cu: a free store(m, x, r, c) reads threadIdx, so
+    # every 'store' takes the item, including matrix::store called as m.store()
+    # (also from a local lambda)
+    t = T("struct matrix { float v[64];\n"
+          "  __device__ void store(int r, float x) { v[r] = x; } };\n"
+          "__device__ void store(matrix &m, float x) { m.v[threadIdx.x] = x; }\n"
+          "__global__ void k(float *y) { matrix m; store(m, y[0]);\n"
+          "  auto f = [&]() { m.store(1, y[1]); }; f(); y[2] = m.v[0]; }\n")
+    assert "m.store(1, y[1], item)" in t.text
+    assert "store(m, y[0], item)" in t.text
+
+
+def test_hash_space_pragma_unroll_is_kept_single():
+    # ggml conv2d.cu writes '#    pragma unroll'; no second pragma is added
+    t = T("__global__ void k(float *y) { float a[4];\n"
+          "  for (int i = 0; i < 4; ++i) a[i] = y[i];\n"
+          "#    pragma unroll\n"
+          "  for (int i = 0; i < 4; ++i) y[i] = a[i] * 2;\n}\n")
+    assert t.text.count("#pragma unroll") == 1
+    assert t.text.count("pragma unroll") == 2
 
 
 def test_shared_with_attribute_is_hoisted():
