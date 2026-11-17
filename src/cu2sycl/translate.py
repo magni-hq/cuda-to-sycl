@@ -1081,6 +1081,10 @@ class FileTranslator:
                     parts.append(f"static_cast<float>({r(a, b)})")
                 else:
                     parts.append(r(a, b))
+            if base == "sqrt" and want == "float":
+                # CUDA's single-precision sqrt is correctly rounded; sycl::sqrt is
+                # sqrt.approx.f32 on NVIDIA
+                return f"cu2sycl::sqrt_rn({', '.join(parts)})"
             return f"sycl::{base}({', '.join(parts)})"
         self.rw.replace(p, rp + 1, gen)
 

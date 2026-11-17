@@ -2006,12 +2006,12 @@ def test_f_suffixed_math_in_templates_qualified():
     t = T("template <typename T> __device__ T f(T x) { return sqrtf(x); }\n"
           "template <typename T> __global__ void k(T *a) { a[0] = f(a[0]) + expf(a[1]); }\n"
           "void h(float *a) { k<float><<<1, 1>>>(a); }\n")
-    assert "sycl::sqrt(static_cast<float>(x))" in t.text
+    assert "cu2sycl::sqrt_rn(static_cast<float>(x))" in t.text
     assert "sycl::exp(static_cast<float>(a[1]))" in t.text
     t = T("__global__ void k(double *a, int n) { a[0] = sqrtf(a[1]) + fabsf(n); }\n")
     # any non-float argument converts to float, as C does (fabsf left as is is slow on DPC++)
-    assert "sycl::sqrt(static_cast<float>(a[1]))" in t.text and "sycl::fabs(static_cast<float>(n))" in t.text
+    assert "cu2sycl::sqrt_rn(static_cast<float>(a[1]))" in t.text and "sycl::fabs(static_cast<float>(n))" in t.text
     t = T("#define W 0.5f\n__global__ void k(float *a) { a[0] = fabsf(W * a[1]); }\n")
     assert "sycl::fabs(static_cast<float>(W * a[1]))" in t.text          # type the inference cannot see
     t = T("__global__ void k(float *a) { a[0] = sqrtf(a[1]); }\n")
-    assert "sycl::sqrt(a[1])" in t.text                            # provably float: no cast
+    assert "cu2sycl::sqrt_rn(a[1])" in t.text                            # provably float: no cast
