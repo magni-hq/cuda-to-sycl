@@ -1950,3 +1950,20 @@ def test_f_suffixed_math_in_templates_qualified():
     assert "sqrtf(a[1])" in t.text and "static_cast" not in t.text   # non-template code unchanged
     t = T("__global__ void k(float *a) { a[0] = sqrtf(a[1]); }\n")
     assert "sycl::sqrt(a[1])" in t.text                            # provably float: no cast
+
+
+def test_cub_alias_with_the_class_name():
+    # 'using BlockReduce = cub::BlockReduce<..>' (alias spelled like the CUB class,
+    # no 'using namespace cub'): constructions through the alias still get the item
+    t = T("#include <cub/cub.cuh>\n"
+          "struct Add { __device__ float operator()(float a, float b) const { return a + b; } };\n"
+          "template <typename T> __global__ void k(const T *in, float *out) {\n"
+          "  using BlockReduce = cub::BlockReduce<float, 1024>;\n"
+          "  __shared__ typename BlockReduce::TempStorage st;\n"
+          "  float v = BlockReduce(st).Reduce((float)in[threadIdx.x], Add{}, blockDim.x);\n"
+          "  if (threadIdx.x == 0) out[blockIdx.x] = v; }\n"
+          "void h(const float *p, float *q) { k<float><<<1, 256>>>(p, q); }\n")
+    n = t.norm()
+    assert "using BlockReduce = cub::BlockReduce<float, 1024>;" in n
+    assert "typename BlockReduce::TempStorage" in n
+    assert "BlockReduce(st, item).Reduce(" in n

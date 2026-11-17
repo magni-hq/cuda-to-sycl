@@ -183,6 +183,8 @@ class Project:
         """Does the identifier at p name a CUB block collective ('cub::BlockScan',
         an alias of one, or 'BlockScan' under 'using namespace cub')?"""
         s, prev = f.t(p), f.t(p - 1)
+        if s in self.cub_aliases and prev not in (".", "->", "::"):
+            return True                    # also 'using BlockReduce = cub::BlockReduce<..>' (same name)
         if s in CUB_BLOCK_CLASSES:
             if prev == "::":
                 return f.t(p - 2) == "cub"
