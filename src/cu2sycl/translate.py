@@ -19,6 +19,10 @@ from .typeinfer import MATH_D, MATH_F, VEC_RE, Ty, TypeEnv, _norm_base, float_li
 from .nvmath_table import NVMATH as _NVMATH  # noqa: E402
 from .tables import DEVICE_FUNCS  # noqa: E402
 NVMATH = {**_NVMATH, **DEVICE_FUNCS}
+# CUDA math that host code may call under nvcc but the C library lacks
+_LIBM_TOO = {"j0", "j0f", "j1", "j1f", "jn", "jnf", "y0", "y0f", "y1", "y1f", "yn", "ynf", "norm", "normf",
+             "rnorm", "rnormf"}
+HOST_CUDA_MATH = {"rsqrtf", "rsqrt"} | {k for k in _NVMATH if not k.startswith("__") and k not in _LIBM_TOO}
 from .tables import unsupported_lib  # noqa: E402
 from .internal_names import name_anonymous_shared, rename_internal, reserve_names  # noqa: E402
 from .tables import (ATOMIC_SCOPES, ATOMICS, COMPONENT, CUDA_INCLUDES, DEFAULT_STREAMS, FENCES,
@@ -739,6 +743,10 @@ class FileTranslator:
                 init = "{" + iv + "}" if iv.startswith("{") else "{" + iv + "}"
             # variable template: keep its header ('template <typename T> cu2sycl::symbol<T[N]> v;')
             tmpl = f.text_of(a, x.spec_start) + " " if x.tparams and x.spec_start is not None else ""
+            if x.is_const_value:
+                base = " ".join("const" if w == "__const__" else w for w in x.type_text.split())
+                parts.append(f"{spec}{base} {x.name}{''.join(f'[{d}]' for d in dims)} = {x.init.strip()}")
+                continue
             parts.append(f"{tmpl}{spec}cu2sycl::symbol<{t}> {x.name}{init}")
         self.rw.replace(a, b, ";\n".join(parts))
 
@@ -1176,7 +1184,8 @@ class FileTranslator:
                 rw.insert_before(p + 2, ctx.item)
                 return p + 3
             return p + 1
-        if f.t(p + 1) == "(" and s in proj.implicits and (
+        member_targs = f.t(p + 1) == "<" and f.t(p - 1) in (".", "->") and f.t(f.skip_angles(p + 1)) == "("
+        if (f.t(p + 1) == "(" or member_targs) and s in proj.implicits and (
                 (f.t(p - 1) == "::" and qualifier(f, p) and
                  any(d.qualname.endswith(f"{qualifier(f, p)}::{s}") for d in proj.funcs.get(s, [])))
                 or (global_scope(f, p) and s in proj.device_names)
@@ -1529,6 +1538,7 @@ class FileTranslator:
     def _host_body(self, fn: Function) -> None:
         f = self.f
         lb, rb = fn.body
+        self._cur_fn_body = fn.body
         qname = "q"
         idents = {f.t(x) for x in range(fn.lparen, rb) if f.is_ident(x)}
         n = 0
@@ -1607,7 +1617,21 @@ class FileTranslator:
         if s == "cooperative_groups":
             rw.replace(p, p + 1, "cu2sycl::cg")
             return p + 1
-        if s in ("min", "max") and f.t(p - 1) != "::" and f.t(p + 1) == "(" and s not in self.proj.user_macros                 and s not in self.proj.funcs:
+        if f.t(p + 1) == "(" and f.t(p - 1) != "::" and s in HOST_CUDA_MATH \
+                and s not in self.proj.funcs and s not in self.proj.user_macros:
+            # CUDA-only math (rsqrtf, erfinvf, normcdff, ...) is host-callable under
+            # nvcc; the C library has none of it
+            if s in ("rsqrtf", "rsqrt"):
+                rw.replace(p, p + 1, "sycl::rsqrt")
+                return p + 1
+            cp = call_parts(f, p)
+            tmpl = _NVMATH[s]
+            if cp and len(cp[2]) == tmpl.count("{") - tmpl.count("{{"):
+                lp, rp, args = cp
+                rw.replace(p, rp + 1, lambda r, tmpl=tmpl: tmpl.format(*[r(a, b) for a, b in args]))
+                return lp
+            return p + 1
+        if s in ("min", "max") and f.t(p - 1) != "::" and f.t(p + 1) == "(" and s not in self.proj.user_macros                and s not in self.proj.funcs:
             cp = call_parts(f, p)
             if cp and len(cp[2]) == 2:
                 rw.replace(p, p + 1, f"cu2sycl::{s}")
@@ -1628,6 +1652,7 @@ class FileTranslator:
             if cp is None:
                 return p + 1
             lp, rp, args = cp
+            self._api_p = p
             res = self._api(ctx, p, s, args)
             if res is None:
                 return p + 1
@@ -1677,7 +1702,32 @@ class FileTranslator:
             return self._q(ctx), True
         return f"cu2sycl::stream({f.text_of(*rng)})", False
 
+    def _in_capture_less_lambda(self, p: int) -> bool:
+        """Is token p inside a lambda body with no default capture ('[]', '[x]'),
+        where the function's own 'q' is not visible?"""
+        f = self.f
+        q, depth = p - 1, 0
+        lo = self._cur_fn_body[0] if getattr(self, "_cur_fn_body", None) else 0
+        while q > lo:
+            t = f.t(q)
+            if t == "}" and q in f.match:
+                q = f.match[q] - 1
+                continue
+            if t == "{":
+                r = q - 1
+                while f.is_ident(r) and f.t(r) in ("mutable", "noexcept", "constexpr"):
+                    r -= 1
+                if f.t(r) == ")" and r in f.match and f.t(f.match[r] - 1) == "]" and (f.match[r] - 1) in f.match:
+                    c = f.match[f.match[r] - 1]
+                    caps = [f.t(x) for x in range(c + 1, f.match[r] - 1)]
+                    return not caps or caps[0] not in ("&", "=")
+            q -= 1
+        return False
+
     def _q(self, ctx: Ctx) -> str:
+        if ctx.fn is not None and not ctx.device and self._in_capture_less_lambda(getattr(self, "_api_p", -1)):
+            q = "cu2sycl::default_queue()"          # inside '[](size_t n) { cudaMalloc(..); }'
+            return f"cu2sycl::legacy({q})" if self.proj.uses_streams else q
         if ctx.fn is not None and not ctx.device:
             ctx.uses_queue = True
             q = ctx.queue
@@ -2653,9 +2703,10 @@ CUB_DEVICE_MISSING = {"DevicePartition", "DeviceHistogram", "DeviceTopK", "Devic
 _MAIN_RE = re.compile(r"^[ 	]*(?:int|auto)\s+main\s*\(", re.M)
 _QINCLUDE = re.compile(r'^[ 	]*#[ 	]*include[ 	]*"([^"]+)"', re.M)
 _SRC_EXTS = (".cu", ".cpp", ".cc", ".cxx", ".c", ".c++")
+_DEVICE_DEF = re.compile(r"\b__(?:global|device)__\b[^;{}()]*?\b([A-Za-z_]\w*)\s*\([^;{}]*\)\s*\{")
 
 
-def program_groups(sources: dict[str, str]) -> list[list[str]]:
+def program_groups(sources: dict[str, str], merge: bool = True) -> list[list[str]]:
     """A directory of independent programs ('experiments/*.cu', each with its own
     main) is translated program by program: same-named kernels and helpers in
     different programs are different functions.  Each group is a main file and
@@ -2695,14 +2746,22 @@ def program_groups(sources: dict[str, str]) -> list[list[str]]:
         # joins the programs it shares a header with
         cl = closure(p)
         hits = [g for g in groups if (g & cl) - {p}]
+        # ... or the programs that name a kernel / device function it defines
+        # ('__global__ void k(int *);' declared in main.cu, defined in k.cu)
+        dev = set(_DEVICE_DEF.findall(sources[p]))
+        if dev:
+            pat = re.compile(r"\b(?:" + "|".join(map(re.escape, sorted(dev))) + r")\b")
+            hits += [g for g in groups if g not in hits and any(pat.search(sources[q]) for q in g)]
         if not hits:
-            return [list(sources)]                  # nothing ties it to a program: one tree
+            if dev:
+                return [list(sources)]              # device code nothing ties to a program
+            continue                                # host-only helper: translated on its own
         for g in hits:
             g |= cl
     covered = set().union(*groups)
     merged: list[set] = []
     for g in groups:
-        for m in [m for m in merged if m & g]:
+        for m in [m for m in merged if merge and m & g]:
             merged.remove(m)
             g = g | m
         merged.append(g)
@@ -2715,14 +2774,30 @@ def translate_sources(sources: dict[str, str], opts: Options | None = None,
                       diags: Diagnostics | None = None) -> tuple[list[Result], Diagnostics]:
     opts = opts or Options()
     diags = diags or Diagnostics()
-    groups = program_groups(sources)
+    groups = program_groups(sources, merge=False)
     if len(groups) == 1:
         return _translate_group(sources, opts, diags, list(sources))
-    results: list[Result] = []
-    for g in groups:
-        r, _ = _translate_group({p: sources[p] for p in g}, opts, diags, list(sources))
-        results += r
-    return results, diags
+    # programs sharing headers ('common/helper.h') are translated one by one; a
+    # shared file must come out the same for each, else those programs are
+    # translated together
+    for attempt in (0, 1):
+        trial = Diagnostics()
+        results: dict[str, Result] = {}
+        clash = False
+        for g in groups:
+            r, _ = _translate_group({p: sources[p] for p in g}, opts, trial, list(sources))
+            for x in r:
+                k = str(x.out_path)
+                if k in results and results[k].text != x.text:
+                    clash = True
+                results.setdefault(k, x)
+        if not clash:
+            diags.items += [d for d in trial.items if d not in diags.items]
+            return list(results.values()), diags
+        groups = program_groups(sources, merge=True)
+        if len(groups) == 1:
+            break
+    return _translate_group(sources, opts, diags, list(sources))
 
 
 def _translate_group(sources: dict[str, str], opts: Options, diags: Diagnostics,
@@ -2898,7 +2973,8 @@ def _macro_syms(proj: Project, sources: dict[str, str]) -> dict[str, set[str]]:
     uses the variable, so it gets the variable's implicit parameter (named like
     the variable, which the macro text then finds)."""
     from .macros import DEFINE
-    syms = {n for n, g in proj.globals.items() if g.space in ("constant", "device") and not g.tparams}
+    syms = {n for n, g in proj.globals.items()
+            if g.space in ("constant", "device") and not g.tparams and not g.is_const_value}
     if not syms:
         return {}
     bodies: dict[str, tuple[set[str], set[str]]] = {}

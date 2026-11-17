@@ -620,7 +620,7 @@ def test_intrinsics_table():
           " + __popc(u) + __clz(u) + __float_as_int(o[4]) + __saturatef(o[5]); }\n"
           "void h(float *o) { k<<<1,1>>>(o, 1u); }\n")
     assert t.has("sycl::rsqrt(o[1])", "sycl::native::exp(o[2])", "sycl::native::divide(o[3], 2.0f)",
-                 "sycl::popcount(u)", "sycl::clz(u)", "sycl::bit_cast<int>(o[4])",
+                 "sycl::popcount(u)", "sycl::clz(u)", "sycl::bit_cast<int>(static_cast<float>(o[4]))",
                  "sycl::clamp(o[5], 0.0f, 1.0f)")
 
 
