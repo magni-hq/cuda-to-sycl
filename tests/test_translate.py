@@ -2270,3 +2270,47 @@ def test_define_pragma_becomes_Pragma_operator():
           "void h(int *o) { k<<<1, 1>>>(o); }\n")
     assert '#define MY_UNROLL _Pragma("unroll")' in t.text
     assert '#define MY_NO_UNROLL _Pragma("unroll 1")  // x' in t.text
+
+
+def test_host_device_constexpr_spells_query_at_each_use():
+    t = T("__device__ int lane() { return threadIdx.x; }\n"
+          "template <int N> __host__ __device__ constexpr int f(int a) { return a + lane() + threadIdx.x; }\n"
+          "__global__ void k(int *o) { o[0] = f<1>(2); }\nvoid h(int *o) { k<<<1, 1>>>(o); }\n")
+    n = t.norm()
+    assert "constexpr int f(int a) { return a + lane(cu2sycl::this_nd_item<1>()) + " \
+           "unsigned(cu2sycl::this_nd_item<1>().get_local_id(0)); }" in n
+
+
+def test_pragma_macro_loop_gets_no_second_unroll():
+    t = T("#define MY_UNROLL _Pragma(\"unroll\")\n"
+          "__global__ void k(float *o) {\n  float r[4];\n  MY_UNROLL\n  for (int i = 0; i < 4; ++i) r[i] = o[i];\n"
+          "  o[0] = r[0] + r[3];\n}\nvoid h(float *o) { k<<<1, 1>>>(o); }\n")
+    assert "#pragma unroll" not in t.text
+
+
+def test_mulhi_args_take_cuda_parameter_types():
+    t = T("__global__ void k(int *o, int a, unsigned b) { o[0] = __umulhi(a, b); o[1] = __mulhi(a, b); }\n"
+          "void h(int *o) { k<<<1, 1>>>(o, 1, 2u); }\n")
+    assert "sycl::mul_hi((unsigned)(a), (unsigned)(b))" in t.text
+    assert "sycl::mul_hi((int)(a), (int)(b))" in t.text
+
+
+def test_driver_entry_point_and_tensor_map_stubs():
+    t = T("#include <cuda.h>\nint main() {\n  cudaDriverEntryPointQueryResult st; void *p = nullptr;\n"
+          "  int e = cudaGetDriverEntryPoint(\"cuTensorMapEncodeTiled\", &p, cudaEnableDefault, &st);\n"
+          "  CUtensorMap m; CUtensorMapSwizzle s = CU_TENSOR_MAP_SWIZZLE_128B;\n"
+          "  return e != 0 || st == cudaDriverEntryPointSuccess || s != 3;\n}\n")
+    n = t.norm()
+    assert "int e = cu2sycl::get_driver_entry_point(\"cuTensorMapEncodeTiled\", &p, &st);" in n
+    assert "cu2sycl::tensor_map m; int s = 3;" in n
+    assert "UNSUPPORTED-API" not in t.codes
+
+
+def test_qualified_template_call_passes_item():
+    # 'NS::f<T>(...)' (namespace spelled through a macro, as libraries do)
+    t = T("#define MY_NS mylib\nnamespace MY_NS {\n"
+          "template <typename T, bool B> __device__ void body(T *o) { o[blockIdx.x] = B ? threadIdx.x : 0; }\n}\n"
+          "template <typename T> __global__ void k(T *o) { MY_NS::body<T, true>(o); }\n"
+          "void h(int *o) { k<int><<<2, 4>>>(o); }\n")
+    n = t.norm()
+    assert "void k(T *o, const sycl::nd_item<1>& item) { MY_NS::body<T, true>(o, item); }" in n

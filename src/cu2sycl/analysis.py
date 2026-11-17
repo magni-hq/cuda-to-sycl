@@ -265,7 +265,8 @@ class Project:
             if self.is_cub_block(f, p):
                 ff.uses_item = ff.uses_nd = True      # CUB collectives take the item
                 continue
-            if prev == "::" and f.t(p + 1) == "(" and s in self.device_names and qualifier(f, p) and \
+            if prev == "::" and (f.t(p + 1) == "(" or f.t(p + 1) == "<" and f.t(f.skip_angles(p + 1)) == "(") \
+                    and s in self.device_names and qualifier(f, p) and \
                     any(d.qualname.endswith(f"{qualifier(f, p)}::{s}") for d in self.funcs.get(s, [])):
                 ff.calls.add(s)                       # 'ns::helper(...)'
                 continue

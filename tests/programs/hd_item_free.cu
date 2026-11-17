@@ -54,6 +54,16 @@ HD int block_sum(int *buf, int v) {
 #endif
 }
 
+// constexpr HD template using the item
+template <int N>
+HD constexpr int cx_lane(int a) {
+#ifdef __CUDA_ARCH__
+  return a + N * (int)threadIdx.x;
+#else
+  return a + N;
+#endif
+}
+
 // a device function calling the HD functions: gets no item from them
 DEV int combine(int *buf) {
   return lane_or_minus1() + scaled_tid(2) + pick(1, 2) + (int)pick(0.5f) + block_sum<4>(buf, 1);
@@ -61,7 +71,7 @@ DEV int combine(int *buf) {
 
 __global__ void k1(int *o) {   // 1-D
   __shared__ int buf[4];
-  o[blockIdx.x * 4 + threadIdx.x] = combine(buf);
+  o[blockIdx.x * 4 + threadIdx.x] = combine(buf) + cx_lane<10>(0);
 }
 
 __global__ void k3(int *o) {   // 3-D
@@ -78,6 +88,7 @@ int main() {
   if (scaled_tid(5) != 0) { printf("host scaled\n"); bad++; }
   if (pick(3, 4) != 4 || pick(1.5f) != 1.5f) { printf("host pick\n"); bad++; }
   if (block_sum<4>(nullptr, 2) != 8) { printf("host block_sum\n"); bad++; }
+  if (cx_lane<2>(3) != 5) { printf("host cx_lane\n"); bad++; }
 
   int *o;
   cudaMalloc(&o, 16 * sizeof(int));
@@ -86,7 +97,7 @@ int main() {
   cudaMemcpy(h, o, 8 * sizeof(int), cudaMemcpyDeviceToHost);
   for (int b = 0; b < 2; ++b)
     for (int t = 0; t < 4; ++t) {
-      int want = t + 2 * t + 2 + b + 4;
+      int want = t + 2 * t + 2 + b + 4 + 10 * t;
       if (h[b * 4 + t] != want) { printf("k1 [%d,%d]: %d != %d\n", b, t, h[b * 4 + t], want); bad++; }
     }
   k3<<<dim3(2, 2, 1), dim3(2, 2, 1)>>>(o);

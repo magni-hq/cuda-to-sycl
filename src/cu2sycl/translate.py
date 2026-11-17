@@ -550,7 +550,7 @@ class FileTranslator:
 
     def _imp_arg(self, caller: Function, imp: Implicit) -> str:
         if imp.kind == "item":
-            return self.item_name(caller.name)
+            return self._item_expr.get(id(caller), self.item_name(caller.name))
         if imp.kind == "smem":
             return imp.param_name(caller.qualname)
         if imp.kind == "dyn":
@@ -621,11 +621,19 @@ class FileTranslator:
             # see Project.op_item: the function obtains what it needs itself
             # (the whole nd_item from the free query, whose dimensionality the
             # analysis made that of every kernel reaching it, or its sub-group)
+            # A constexpr function cannot define a variable of non-literal type
+            # (before C++23): it spells the query at each use instead.
             if self._needs_nd_item(fn):
                 D = proj.dims.get(fn.name, 3)
-                self.rw.insert_after(lb, f" const sycl::nd_item<{D}> {ctx.item} = cu2sycl::this_nd_item<{D}>();")
+                if self._is_constexpr(fn):
+                    ctx.item = self._item_expr[id(fn)] = f"cu2sycl::this_nd_item<{D}>()"
+                else:
+                    self.rw.insert_after(lb, f" const sycl::nd_item<{D}> {ctx.item} = cu2sycl::this_nd_item<{D}>();")
             elif self._uses_device_state(lb, rb):
-                self.rw.insert_after(lb, f" const cu2sycl::sg_item {ctx.item}{{}};")
+                if self._is_constexpr(fn):
+                    ctx.item = self._item_expr[id(fn)] = "cu2sycl::sg_item{}"
+                else:
+                    self.rw.insert_after(lb, f" const cu2sycl::sg_item {ctx.item}{{}};")
         init = fn.init_list()
         if init:                                     # constructor member-initializer list
             q = init[0]
@@ -641,6 +649,17 @@ class FileTranslator:
             if jumped:
                 continue
             p = self._device_token(ctx, p)
+
+    @property
+    def _item_expr(self) -> dict[int, str]:
+        """Functions (by id) whose item is the free-query expression itself."""
+        if not hasattr(self, "_item_exprs"):
+            self._item_exprs: dict[int, str] = {}
+        return self._item_exprs
+
+    def _is_constexpr(self, fn: Function) -> bool:
+        f = self.f
+        return any(f.t(x) in ("constexpr", "consteval") for x in range(fn.spec_start, fn.name_p))
 
     def _needs_nd_item(self, fn: Function) -> bool:
         """Does this definition of a function that queries its item itself
@@ -746,7 +765,7 @@ class FileTranslator:
             if f.t(p) != "for" or f.t(p + 1) != "(":
                 continue
             gap = f.text[f.tok(p - 1).end:f.tok(p).start]
-            if "\n" not in gap or "#pragma" in gap:
+            if "\n" not in gap or "#pragma" in gap or f.t(p - 1) in self._pragma_macros():
                 continue                          # not first on its line, or annotated
             lp, rp = p + 1, f.close_of(p + 1)
             semis = [x for x in range(lp + 1, rp) if f.t(x) == ";" and not f.in_brackets(x, lp + 1, rp)]
@@ -792,6 +811,20 @@ class FileTranslator:
             if uses:
                 indent = gap[gap.rfind("\n") + 1:]
                 self.rw.insert_before(p, "#pragma unroll\n" + indent)
+
+    def _pragma_macros(self) -> set[str]:
+        """Project macros expanding to a pragma ('#define UNROLL #pragma unroll',
+        '_Pragma("unroll")'): a loop they annotate gets no second '#pragma unroll'
+        (clang rejects duplicate loop directives)."""
+        s = getattr(self.proj, "_pragma_macro_names", None)
+        if s is None:
+            s = set()
+            for u in self.proj.units:
+                for m in re.finditer(r"^[ \t]*#[ \t]*define[ \t]+([A-Za-z_]\w*)[ \t]+(?:#[ \t]*pragma|_Pragma)\b",
+                                     u.file.text, re.M):
+                    s.add(m.group(1))
+            self.proj._pragma_macro_names = s
+        return s
 
     def _shared_stmt(self, ctx: Ctx, a: int, b: int, sds: list[SharedDecl], lead: str = "") -> None:
         out = []
@@ -962,7 +995,8 @@ class FileTranslator:
             self.diags.warn(f, p, "COOP-GRID", f"cooperative_groups::{s} has no SYCL 2020 equivalent; "
                             "grid-wide sync() traps at run time")
             return p + 1
-        if f.t(p + 1) == "(" and s in proj.implicits and (
+        if (f.t(p + 1) == "(" or f.t(p + 1) == "<" and f.t(p - 1) == "::" and call_parts(f, p)) and \
+                s in proj.implicits and (
                 (f.t(p - 1) == "::" and qualifier(f, p) and
                  any(d.qualname.endswith(f"{qualifier(f, p)}::{s}") for d in proj.funcs.get(s, [])))
                 or (global_scope(f, p) and s in proj.device_names)
@@ -1675,6 +1709,11 @@ class FileTranslator:
             return gen, True
         if name == "cudaGetDeviceCount" and n >= 1:
             return (lambda r: f"{_deref(A(r, 0))} = cu2sycl::device_count()"), True
+        if name in ("cudaGetDriverEntryPoint", "cudaGetDriverEntryPointByVersion") and n >= 2:
+            # there is no CUDA driver: every symbol is reported missing
+            st = n - 1 if n >= (5 if name.endswith("ByVersion") else 4) else None
+            return (lambda r: f"cu2sycl::get_driver_entry_point({A(r, 0)}, {A(r, 1)}, "
+                              f"{A(r, st) if st is not None else 'nullptr'})"), False
         if name == "cudaGetDevice" and n >= 1:
             return (lambda r: f"{_deref(A(r, 0))} = cu2sycl::get_device()"), True
         if name == "cudaSetDevice" and n >= 1:
