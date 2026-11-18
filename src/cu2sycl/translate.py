@@ -4267,7 +4267,7 @@ def _macro_syms(proj: Project, sources: dict[str, str]) -> dict[str, set[str]]:
     variable ('#define ID(i, j) ((i) * c[0] + (j))'): a function using the macro
     uses the variable, so it gets the variable's implicit parameter (named like
     the variable, which the macro text then finds)."""
-    from .macros import DEFINE
+    from .macros import DEFINE, macro_params
     syms = {n for n, g in proj.globals.items()
             if g.space in ("constant", "device") and not g.tparams and not g.is_const_value}
     if not syms:
@@ -4275,7 +4275,7 @@ def _macro_syms(proj: Project, sources: dict[str, str]) -> dict[str, set[str]]:
     bodies: dict[str, tuple[set[str], set[str]]] = {}
     for t in sources.values():
         for m in DEFINE.finditer(t):
-            ps = {x.strip() for x in (m.group(2) or "()")[1:-1].split(",")}
+            ps = set(macro_params(m.group(2) or "()"))
             body = re.sub(r'"(?:[^"\\]|\\.)*"', " ", m.group(3))
             words = set(re.findall(r"(?<![.\w])(?<!->)(?<!::)[A-Za-z_]\w*", body)) - ps
             old = bodies.get(m.group(1), (set(), set()))
