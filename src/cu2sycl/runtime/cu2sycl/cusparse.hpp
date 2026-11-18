@@ -1839,6 +1839,27 @@ inline cusparseStatus_t cusparseGather(cusparseHandle_t h, cusparseDnVecDescr_t 
     });
   });
 }
+/// y = alpha * x + beta * y (x sparse, y dense; float / double)
+inline cusparseStatus_t cusparseAxpby(cusparseHandle_t h, const void *alpha, cusparseSpVecDescr_t x, const void *beta,
+                                      cusparseDnVecDescr_t y) {
+  using namespace cu2sycl::sparse::detail;
+  if (!h) return CUSPARSE_STATUS_NOT_INITIALIZED;
+  if (!y || !x || !alpha || !beta || !idx_ok(x->idx_type)) return CUSPARSE_STATUS_INVALID_VALUE;
+  return guarded([&] {
+    return by_type(y->dtype, [&](auto tag) {
+      using T = decltype(tag);
+      const scal<T> a = mk_scal<T>(h, alpha, y->dtype), b = mk_scal<T>(h, beta, y->dtype);
+      const ixp I = mk_ix(x->idx, x->idx_type);
+      T *yv = static_cast<T *>(y->val);
+      const T *xv = static_cast<const T *>(x->val);
+      const i64 base = (i64)x->base;
+      sycl::queue &q = queue_of(h);
+      pfor(q, y->size, [=](i64 i) { yv[i] = b.get() * yv[i]; });
+      pfor(q, x->nnz, [=](i64 i) { yv[I[i] - base] += a.get() * xv[i]; });   // indices are distinct
+      return CUSPARSE_STATUS_SUCCESS;
+    });
+  });
+}
 /// y[x.indices[i]] = x.values[i]
 inline cusparseStatus_t cusparseScatter(cusparseHandle_t h, cusparseSpVecDescr_t x, cusparseDnVecDescr_t y) {
   using namespace cu2sycl::sparse::detail;
