@@ -3570,14 +3570,15 @@ class FileTranslator:
                             inserted = True
                         i = j + 1
                         continue
-                    if (hdr.endswith(".cuh") or hdr.endswith(".cu")) and \
+                    if (hdr.endswith(".cuh") or hdr.endswith(".cu") or (hdr.endswith(".c") and local)) and \
                             (m.group(1) == '"' or self._project_header(hdr)):
+                        # a '.c' file the project translates is written as .cpp
                         # '<ops.cuh>' found through an include directory is a project
                         # header too (it is translated to ops.hpp)
                         tgt = Path(hdr)
                         if _out_key(self.f.path.parent / hdr) in _KEEP_SUFFIX:
                             tgt = Path(hdr + (".hpp" if hdr.endswith(".cuh") else ".cpp"))
-                        new = str(out_name(tgt) if tgt.suffix in (".cu", ".cuh") else tgt).replace("\\", "/")
+                        new = str(out_name(tgt) if tgt.suffix in (".cu", ".cuh", ".c") else tgt).replace("\\", "/")
                         full = full.replace(hdr, new, 1)
                 elif re.match(r"#\s*(if|ifdef|ifndef|elif)\b", st) and _SYCL_GUARD.search(st) and not own_sycl_port:
                     # the CUDA source's own SYCL branches are dead under nvcc; keep them dead
