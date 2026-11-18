@@ -54,6 +54,7 @@
 #include <memory>
 #include <mutex>
 #include <unordered_map>
+#include <utility>
 #include <string>
 #include <type_traits>
 #include <vector>
@@ -70,8 +71,20 @@
 #ifndef CUDART_VERSION
 #define CUDART_VERSION 12000
 #endif
+// <cuda.h> (driver API) version, consistent with CUDART_VERSION
 #ifndef CUDA_VERSION
 #define CUDA_VERSION CUDART_VERSION
+#endif
+// nvcc's own version, which feature tests in CUDA headers use
+// ('#if __CUDACC_VER_MAJOR__ >= 11' around mma / bf16 paths): the same release
+#ifndef __CUDACC_VER_MAJOR__
+#define __CUDACC_VER_MAJOR__ (CUDART_VERSION / 1000)
+#endif
+#ifndef __CUDACC_VER_MINOR__
+#define __CUDACC_VER_MINOR__ (CUDART_VERSION % 1000 / 10)
+#endif
+#ifndef __CUDACC_VER_BUILD__
+#define __CUDACC_VER_BUILD__ 0
 #endif
 // The CUDA headers this runtime replaces are "included": code guarded by their
 // include guards (cuda-samples' helper_cuda.h: '#ifdef __DRIVER_TYPES_H__')
@@ -201,6 +214,13 @@ inline sycl::queue &legacy(sycl::queue &dq) {
   if (!evs.empty()) dq.ext_oneapi_submit_barrier(evs);
   return dq;
 }
+// a default queue captured by copy in a non-mutable lambda is const there;
+// sycl::queue is a shared handle, so the copy orders the same queue
+inline sycl::queue legacy(const sycl::queue &dq) {
+  sycl::queue c = dq;
+  legacy(c);
+  return c;
+}
 inline sycl::queue &stream(sycl::queue *s) {
   if (!s) return legacy(default_queue());
   auto &dq = default_queue();
@@ -260,6 +280,21 @@ inline void device_synchronize() {
 }
 
 inline int device_count() { return (int)detail::state::get().devices.size(); }
+
+/// cudaGetDriverEntryPoint[ByVersion]: there is no CUDA driver, so every
+/// symbol is reported missing (cudaDriverEntryPointSymbolNotFound) and callers
+/// take their fallback path.
+inline int get_driver_entry_point(const char *, void **pfn, int *status) {
+  if (pfn) *pfn = nullptr;
+  if (status) *status = 1;
+  return 0;
+}
+
+/// CUtensorMap (TMA descriptor, CUDA driver API): opaque storage only, so code
+/// declaring descriptors compiles; nothing can encode one (sm_90+ only).
+struct alignas(64) tensor_map {
+  unsigned long long opaque[16];
+};
 inline int get_device() { return detail::current_device(); }
 /// NaN/Inf classification on the bit pattern: unaffected by fast-math
 /// assumptions (no NaNs/Infs) that the SYCL compiler may apply to isnan().
@@ -402,9 +437,8 @@ inline bool nvidia_cc(const sycl::device &d, int &major, int &minor) {
 }
 }  // namespace detail
 
-inline device_prop device_properties(int dev = -1) {
-  auto &s = detail::state::get();
-  const sycl::device &d = s.devices[dev < 0 ? detail::current_device() : dev];
+namespace detail {
+inline device_prop query_device_properties(const sycl::device &d) {
   device_prop p{};
   std::string n = d.get_info<sycl::info::device::name>();
   std::snprintf(p.name, sizeof(p.name), "%s", n.c_str());
@@ -489,6 +523,22 @@ inline device_prop device_properties(int dev = -1) {
     p.pciDeviceID = (int)dv;
   }
   return p;
+}
+}  // namespace detail
+
+/// cudaGetDeviceProperties / cudaDeviceGetAttribute.  The ~25 device queries
+/// behind it cost about a millisecond, and libraries query attributes on every
+/// call (e.g. the SM count before each GEMM launch), as CUDA answers them from
+/// a cache; device properties do not change, so they are queried once.
+inline device_prop device_properties(int dev = -1) {
+  auto &s = detail::state::get();
+  const int id = dev < 0 ? detail::current_device() : dev;
+  static std::mutex m;
+  static std::unordered_map<int, device_prop> cache;
+  std::lock_guard<std::mutex> lk(m);
+  auto it = cache.find(id);
+  if (it == cache.end()) it = cache.emplace(id, detail::query_device_properties(s.devices[id])).first;
+  return it->second;
 }
 
 /// cudaDeviceGetPCIBusId: "DDDD:BB:DD.F", the form CUDA 12 returns (checked
@@ -1078,6 +1128,13 @@ struct bounded_kernel<Tag, D, 0, F> {
 #undef CU2SYCL_BOUNDS_PROPS
 template <class Tag, int D, int SG = 0, class F>
 inline bounded_kernel<Tag, D, SG, F> bounded(F f) { return {f}; }
+// A kernel's __launch_bounds__(nt, mb), from the translator's <kernel>_lb_()
+// helper next to the kernel's declaration (evaluated in the kernel's scope);
+// the launch's Tag reads it.
+struct launch_bounds_t {
+  int nt;
+  int mb;
+};
 
 #if defined(SYCL_EXT_ONEAPI_ENQUEUE_FUNCTIONS)
 namespace syclex_ = sycl::ext::oneapi::experimental;
@@ -1111,6 +1168,20 @@ inline void submit(sycl::queue &q, F &&cgf) { q.submit(std::forward<F>(cgf)); }
 inline void memcpy(sycl::queue &q, void *dst, const void *src, std::size_t n) { q.memcpy(dst, src, n); }
 inline void memset(sycl::queue &q, void *p, int v, std::size_t n) { q.memset(p, v, n); }
 #endif
+// A queue captured by copy in a non-mutable lambda (`auto run = [=] { kernel<<<g, b, 0, s>>>(); }`)
+// is const there; sycl::queue is a shared handle, so submit through a copy.
+template <int D, class K>
+inline void launch(const sycl::queue &q, const sycl::nd_range<D> &r, const K &k) {
+  sycl::queue c = q;
+  launch(c, r, k);
+}
+template <class F>
+inline void submit(const sycl::queue &q, F &&cgf) {
+  sycl::queue c = q;
+  submit(c, std::forward<F>(cgf));
+}
+inline void memcpy(const sycl::queue &q, void *dst, const void *src, std::size_t n) { sycl::queue c = q; memcpy(c, dst, src, n); }
+inline void memset(const sycl::queue &q, void *p, int v, std::size_t n) { sycl::queue c = q; memset(c, p, v, n); }
 inline void memcpy(sycl::queue *q, void *dst, const void *src, std::size_t n) { memcpy(stream(q), dst, src, n); }
 // cudaMemcpy(..., cudaMemcpyDefault): device-to-device copies do not block the
 // host in CUDA; anything touching host memory does.
@@ -1136,11 +1207,37 @@ inline T ldg(const T *p) {
       return static_cast<T>(sycl::ext::oneapi::experimental::cuda::ldg(reinterpret_cast<const L *>(p)));
     else
       return *p;
-  } else if constexpr (std::is_arithmetic_v<U> && !std::is_same_v<U, bool>)
+  } else if constexpr (std::is_arithmetic_v<U> && !std::is_same_v<U, bool>) {
     return sycl::ext::oneapi::experimental::cuda::ldg(p);
-  else
-#endif
+  } else if constexpr (std::is_trivially_copyable_v<U> && alignof(U) >= sizeof(U) &&
+                       (sizeof(U) == 4 || sizeof(U) == 8 || sizeof(U) == 16)) {
+    // CUDA vector types (int4, float2, uint2, ...): one ld.global.nc{,.v2,.v4}.u32
+#if defined(__SYCL_DEVICE_ONLY__) && defined(__NVPTX__)
+    // (inline PTX: LLVM lowers __nvvm_ldg_ui2/ui4 to plain ld.global.v*)
+    const auto g = (unsigned long long)(__attribute__((opencl_global)) const void *)p;
+    struct w2 { unsigned a, b; };
+    struct w4 { unsigned a, b, c, d; };
+    if constexpr (sizeof(U) == 4) {
+      unsigned r;
+      asm("ld.global.nc.u32 %0, [%1];" : "=r"(r) : "l"(g));
+      return sycl::bit_cast<U>(r);
+    } else if constexpr (sizeof(U) == 8) {
+      w2 r;
+      asm("ld.global.nc.v2.u32 {%0, %1}, [%2];" : "=r"(r.a), "=r"(r.b) : "l"(g));
+      return sycl::bit_cast<U>(r);
+    } else {
+      w4 r;
+      asm("ld.global.nc.v4.u32 {%0, %1, %2, %3}, [%4];" : "=r"(r.a), "=r"(r.b), "=r"(r.c), "=r"(r.d) : "l"(g));
+      return sycl::bit_cast<U>(r);
+    }
+#else
     return *p;
+#endif
+  } else
+#endif
+  {
+    return *p;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -1196,7 +1293,10 @@ inline arg_arena &arena_for(sycl::queue &q) {
 #endif
 constexpr std::size_t stage_threshold = CU2SYCL_STAGE_THRESHOLD;
 // Kernel parameter type for a by-value struct: a copy when small (stays in
-// registers), a reference to the staged device copy when large.
+// registers), a reference to the staged device copy when large.  (Measured on
+// mamba's selective scan: marking it __restrict__ lets LLVM hoist the fields
+// out of loops, cutting global loads by 40% but adding ~24 registers per
+// thread, which is slower overall; CUDA reads them from the constant bank.)
 template <class T>
 using arg_t = std::conditional_t<(sizeof(T) >= stage_threshold && std::is_trivially_copyable_v<T>), T &, T>;
 template <class T>
@@ -1209,6 +1309,28 @@ inline auto stage(sycl::queue &q, const T &v) {
 }
 template <class T>
 inline auto stage(sycl::queue *q, const T &v) { return stage(stream(q), v); }
+
+// A struct the translator saw has no array member: by value, its fields are
+// read from the kernel parameter (constant) bank, as in CUDA, which beats a
+// staged copy in global memory.  Only a very large one is staged, where the
+// per-byte launch cost of DPC++ kernel arguments dominates.
+#ifndef CU2SYCL_STAGE_THRESHOLD_PLAIN
+#define CU2SYCL_STAGE_THRESHOLD_PLAIN 1024
+#endif
+constexpr std::size_t stage_threshold_plain = CU2SYCL_STAGE_THRESHOLD_PLAIN;
+template <class T>
+using plain_arg_t =
+    std::conditional_t<(sizeof(T) >= stage_threshold_plain && std::is_trivially_copyable_v<T>), T &, T>;
+template <class T>
+inline auto stage_plain(sycl::queue &q, const T &v) {
+  if constexpr (sizeof(T) >= stage_threshold_plain && std::is_trivially_copyable_v<T>) {
+    return staged<T>{static_cast<const T *>(detail::arena_for(q).put(q, &v, sizeof(T), alignof(T)))};
+  } else {
+    return v;
+  }
+}
+template <class T>
+inline auto stage_plain(sycl::queue *q, const T &v) { return stage_plain(stream(q), v); }
 
 // ---------------------------------------------------------------------------
 // Device symbols: storage for __constant__ / __device__ globals.  T may be an
@@ -1285,6 +1407,16 @@ template <class T> constexpr size_t dim_x(const T &v) {
 struct alignas(16) smem_chunk {
   unsigned char b[16];
 };
+/// The kernel's view of its dynamic shared memory (`extern __shared__ T a[]`):
+/// the local_accessor<smem_chunk> data, so aligned to alignof(smem_chunk) like
+/// CUDA's dynamic shared window.  DPC++'s CUDA backend declares that window
+/// `.extern .shared .align 4`, so without the assumption LLVM cannot merge
+/// 16-byte struct copies out of it (a CUDA `int4`-sized fragment through a
+/// 4-byte-aligned type) into ld.shared.v4 and emits four 32-bit loads.
+template <class T>
+inline T *smem_base(T *p) {
+  return static_cast<T *>(__builtin_assume_aligned(p, alignof(smem_chunk)));
+}
 
 #define CU2SYCL_VEC2(T, N, A)                                   \
   struct alignas(A) N##2 { T x, y; };                           \
@@ -1319,20 +1451,55 @@ CU2SYCL_VECS(unsigned long, ulong, 2 * sizeof(long), 16)
 #undef CU2SYCL_VEC3
 #undef CU2SYCL_VEC4
 
+// Vector load of a 16- / 8-byte CUDA vector type ('reinterpret_cast<int4 *>(p)[i]'
+// in device code, rewritten by the translator).  nvcc always emits one
+// ld.global.v4 for it; clang copies the struct with memcpy, and when the
+// destination is a byte / half array (the common "load 16 bytes into a local
+// array" idiom) SROA turns that into 16 byte loads.  Loading a vector first
+// keeps the single 128-bit access.
+typedef unsigned vload_v4u __attribute__((ext_vector_type(4), __may_alias__));
+typedef unsigned vload_v2u __attribute__((ext_vector_type(2), __may_alias__));
+template <class V>
+inline V vload(const V *p) {
+  if constexpr (sizeof(V) == 16 && alignof(V) >= 16 && std::is_trivially_copyable_v<V>)
+    return sycl::bit_cast<V>(*reinterpret_cast<const vload_v4u *>(p));
+  else if constexpr (sizeof(V) == 8 && alignof(V) >= 8 && std::is_trivially_copyable_v<V>)
+    return sycl::bit_cast<V>(*reinterpret_cast<const vload_v2u *>(p));
+  else
+    return *p;
+}
+// 'lhs = reinterpret_cast<int4 *>(p)[i];': the vector load lands in lhs by
+// memcpy, so a punned local array (read back as bytes / halves) stays valid
+// under strict aliasing, as with nvcc.
+template <class L, class V>
+inline void vassign(L &dst, const V *p) {
+  if constexpr (std::is_same_v<std::remove_cv_t<L>, V> && std::is_trivially_copyable_v<V>) {
+    const V tmp = vload(p);
+    __builtin_memcpy(&dst, &tmp, sizeof(V));
+  } else {
+    dst = vload(p);
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Device-side helpers
 // ---------------------------------------------------------------------------
 
 /// CUDA's min/max accept mixed argument types (usual arithmetic conversions).
+/// On floating-point values they are fminf/fmaxf (math_functions.hpp): a NaN
+/// operand yields the other one, and the GPU does it in one instruction
+/// (FMNMX), where a compare-and-select needs two and keeps the NaN.
 template <class A, class B>
 inline auto min(A a, B b) -> std::common_type_t<A, B> {
   using C = std::common_type_t<A, B>;
-  return C(a) < C(b) ? C(a) : C(b);
+  if constexpr (std::is_same_v<C, float> || std::is_same_v<C, double>) return sycl::fmin(C(a), C(b));
+  else return C(a) < C(b) ? C(a) : C(b);
 }
 template <class A, class B>
 inline auto max(A a, B b) -> std::common_type_t<A, B> {
   using C = std::common_type_t<A, B>;
-  return C(a) < C(b) ? C(b) : C(a);
+  if constexpr (std::is_same_v<C, float> || std::is_same_v<C, double>) return sycl::fmax(C(a), C(b));
+  else return C(a) < C(b) ? C(b) : C(a);
 }
 
 // ---------------------------------------------------------------------------
@@ -1742,6 +1909,13 @@ inline unsigned long long ptx_cas_b64(void *p, unsigned long long e, unsigned lo
 #define CU2SYCL_PTX_SCOPED_U32 CU2SYCL_PTX_SCOPED
 #endif
 
+// Types sycl::atomic_ref does not cover (__half, __nv_bfloat162, ...) specialize
+// this in their shim header with a static add<S, Sc>(T *, T).
+template <class T, class = void>
+struct custom_atomic {
+  static constexpr bool value = false;
+};
+
 /// 16-bit atomics (__half, __nv_bfloat16, short): sycl::atomic_ref has no 16-bit
 /// types, so the update is a compare-exchange loop on the aligned 32-bit word
 /// holding the value.  Returns the old value, like CUDA.
@@ -1779,6 +1953,9 @@ inline T atomic32_rmw(T *p, F f) {
 template <sycl::access::address_space S = sycl::access::address_space::generic_space,
           sycl::memory_scope Sc = sycl::memory_scope::device, class T, class U>
 inline T atomic_add(T *p, U v) {
+  if constexpr (custom_atomic<std::remove_cv_t<T>>::value) {
+    return custom_atomic<std::remove_cv_t<T>>::template add<S, Sc>(p, static_cast<T>(v));
+  } else
   if constexpr (sizeof(T) == 2) {
     const T x = static_cast<T>(v);
     return atomic16_rmw<S, Sc>(p, [x](T o) { return static_cast<T>(o + x); });
@@ -1802,19 +1979,29 @@ inline T atomic_add(T *p, U v) {
 template <sycl::access::address_space S = sycl::access::address_space::generic_space,
           sycl::memory_scope Sc = sycl::memory_scope::device, class T, class U, class V>
 inline T atomic_cas(T *p, U expected, V desired) {
-  if constexpr (sizeof(T) == 2) {
-    const T e = static_cast<T>(expected), d = static_cast<T>(desired);
-    return atomic16_rmw<S, Sc>(p, [e, d](T o) {
-      return sycl::bit_cast<unsigned short>(o) == sycl::bit_cast<unsigned short>(e) ? d : o;
-    });
-  } else
 #if defined(__SYCL_DEVICE_ONLY__) && defined(__NVPTX__)
   if constexpr (sizeof(T) == 8 && std::is_integral_v<T>) {
     return static_cast<T>(ptx_cas_b64<Sc>(p, static_cast<unsigned long long>(static_cast<T>(expected)),
                                          static_cast<unsigned long long>(static_cast<T>(desired))));
   } else
 #endif
-  {
+  if constexpr (sizeof(T) == 2) {
+    // 16-bit CAS (SYCL atomic_ref has no 16-bit types): a 32-bit CAS on the
+    // aligned word that contains the value, leaving the other half unchanged
+    const auto addr = reinterpret_cast<std::uintptr_t>(p);
+    auto *w = reinterpret_cast<unsigned int *>(addr & ~std::uintptr_t(3));
+    const unsigned sh = static_cast<unsigned>(addr & 2) * 8;
+    const unsigned short e16 = sycl::bit_cast<unsigned short>(static_cast<T>(expected));
+    const unsigned short d16 = sycl::bit_cast<unsigned short>(static_cast<T>(desired));
+    auto r = aref<S, Sc>(w);
+    unsigned int old = r.load();
+    for (;;) {
+      const unsigned short cur = static_cast<unsigned short>((old >> sh) & 0xFFFFu);
+      if (cur != e16) return sycl::bit_cast<T>(cur);
+      const unsigned int nw = (old & ~(0xFFFFu << sh)) | (static_cast<unsigned int>(d16) << sh);
+      if (r.compare_exchange_weak(old, nw)) return sycl::bit_cast<T>(cur);
+    }
+  } else {
     atomic_t<T> e = static_cast<atomic_t<T>>(static_cast<T>(expected));
     aref<S, Sc>(p).compare_exchange_strong(e, static_cast<atomic_t<T>>(static_cast<T>(desired)));
     return static_cast<T>(e);
@@ -1862,65 +2049,69 @@ inline unsigned int atomic_dec(unsigned int *p, unsigned int limit) {
   return old;
 }
 
+// CUDA's integer __hadd (halving add); cu2sycl/fp16.hpp overloads it for the
+// 16-bit float types, whose __hadd is a plain addition.
+inline int hadd(int a, int b) { return sycl::hadd(a, b); }
+
 // --- warp (sub-group) operations with exact CUDA semantics -----------------
 // SYCL leaves out-of-range shifts unspecified; CUDA returns the caller's own
 // value.  `width` partitions the warp into independent segments like CUDA.
 #if defined(__SYCL_DEVICE_ONLY__) && defined(__NVPTX__)
-// On NVIDIA the PTX shuffle is CUDA's: its clamp/segment operand
-// ((32 - width) << 8 | clamp) gives the out-of-range and width semantics with
-// no extra instructions.  DPC++ issues the same instruction for its sub-group
-// shifts (full member mask, lanes = sub-group ids), minus the segment operand.
-namespace detail {
-enum { shfl_idx, shfl_down_, shfl_up_, shfl_bfly };
-template <int M>
-inline unsigned ptx_shfl32(unsigned v, unsigned b, unsigned c) {
-  unsigned r;
-  if constexpr (M == shfl_idx)
-    asm volatile("shfl.sync.idx.b32 %0, %1, %2, %3, -1;" : "=r"(r) : "r"(v), "r"(b), "r"(c));
-  else if constexpr (M == shfl_down_)
-    asm volatile("shfl.sync.down.b32 %0, %1, %2, %3, -1;" : "=r"(r) : "r"(v), "r"(b), "r"(c));
-  else if constexpr (M == shfl_up_)
-    asm volatile("shfl.sync.up.b32 %0, %1, %2, %3, -1;" : "=r"(r) : "r"(v), "r"(b), "r"(c));
-  else
-    asm volatile("shfl.sync.bfly.b32 %0, %1, %2, %3, -1;" : "=r"(r) : "r"(v), "r"(b), "r"(c));
-  return r;
+// NVPTX: a sub-group is a hardware warp, so the shuffles lower to one
+// shfl.sync per 32-bit word with CUDA's own operand c = ((32 - width) << 8) |
+// clamp (cuda's sm_30_intrinsics), whose segment and out-of-range rules are
+// the CUDA semantics above: no lane-id arithmetic or selects around them.
+// The member mask is the full warp, as everywhere else in cu2sycl.
+namespace warp_detail {
+template <class T>
+inline constexpr bool shfl_words = std::is_trivially_copyable_v<T> && sizeof(T) <= 32;
+enum kind { idx, down, up, bfly };
+template <kind K>
+inline int shfl1(int v, int b, int c) {
+  if constexpr (K == idx) return __nvvm_shfl_sync_idx_i32(0xffffffffu, v, b, c);
+  else if constexpr (K == down) return __nvvm_shfl_sync_down_i32(0xffffffffu, v, b, c);
+  else if constexpr (K == up) return __nvvm_shfl_sync_up_i32(0xffffffffu, v, b, c);
+  else return __nvvm_shfl_sync_bfly_i32(0xffffffffu, v, b, c);
 }
-template <int M, class T>
-inline T ptx_shfl(T v, unsigned b, int width) {
-  const unsigned c = ((32u - (unsigned)width) << 8) | (M == shfl_up_ ? 0u : 0x1fu);
-  if constexpr (sizeof(T) == 4) {
-    return sycl::bit_cast<T>(ptx_shfl32<M>(sycl::bit_cast<unsigned>(v), b, c));
+template <kind K, class T>
+inline T shfl(T v, int b, int c) {
+  if constexpr (sizeof(T) < 4) {
+    int w = 0;
+    __builtin_memcpy(&w, &v, sizeof(T));
+    w = shfl1<K>(w, b, c);
+    T r;
+    __builtin_memcpy(&r, &w, sizeof(T));
+    return r;
   } else {
-    constexpr int W = (sizeof(T) + 3) / 4;
-    unsigned w[W] = {};
+    // one shfl per 32-bit word; a size that is not a multiple of 4 is padded
+    constexpr int n = (sizeof(T) + 3) / 4;
+    int w[n] = {};
     __builtin_memcpy(w, &v, sizeof(T));
 #pragma unroll
-    for (int i = 0; i < W; ++i) w[i] = ptx_shfl32<M>(w[i], b, c);
+    for (int i = 0; i < n; ++i) w[i] = shfl1<K>(w[i], b, c);
     T r;
     __builtin_memcpy(&r, w, sizeof(T));
     return r;
   }
 }
-template <class T>
-inline constexpr bool ptx_shfl_ok = std::is_trivially_copyable_v<T> && sizeof(T) <= 16;
-}  // namespace detail
-#define CU2SYCL_PTX_SHFL(MODE, B)                                                   \
-  if constexpr (detail::ptx_shfl_ok<T>) {                                           \
-    if (sg.get_max_local_range()[0] == 32) return detail::ptx_shfl<MODE>(v, B, width); \
-  }
-#else
-#define CU2SYCL_PTX_SHFL(MODE, B)
+}  // namespace warp_detail
 #endif
 template <class T>
 inline T shfl(sycl::sub_group sg, T v, int src, int width = 32) {
-  CU2SYCL_PTX_SHFL(detail::shfl_idx, (unsigned)src)
+#if defined(__SYCL_DEVICE_ONLY__) && defined(__NVPTX__)
+  if constexpr (warp_detail::shfl_words<T>)
+    return warp_detail::shfl<warp_detail::idx>(v, src, ((32 - width) << 8) | 0x1f);
+#endif
   unsigned lane = sg.get_local_linear_id();
   unsigned base = lane & ~(unsigned)(width - 1);
   return sycl::select_from_group(sg, v, base + ((unsigned)src & (unsigned)(width - 1)));
 }
 template <class T>
 inline T shfl_down(sycl::sub_group sg, T v, unsigned d, int width = 32) {
-  CU2SYCL_PTX_SHFL(detail::shfl_down_, d)
+#if defined(__SYCL_DEVICE_ONLY__) && defined(__NVPTX__)
+  if constexpr (warp_detail::shfl_words<T>)
+    return warp_detail::shfl<warp_detail::down>(v, (int)d, ((32 - width) << 8) | 0x1f);
+#endif
   d &= 31u;                                       // shfl uses the low 5 bits, like PTX
   unsigned lane = sg.get_local_linear_id();
   T r = sycl::shift_group_left(sg, v, d);
@@ -1930,7 +2121,10 @@ inline T shfl_down(sycl::sub_group sg, T v, unsigned d, int width = 32) {
 }
 template <class T>
 inline T shfl_up(sycl::sub_group sg, T v, unsigned d, int width = 32) {
-  CU2SYCL_PTX_SHFL(detail::shfl_up_, d)
+#if defined(__SYCL_DEVICE_ONLY__) && defined(__NVPTX__)
+  if constexpr (warp_detail::shfl_words<T>)
+    return warp_detail::shfl<warp_detail::up>(v, (int)d, (32 - width) << 8);
+#endif
   d &= 31u;
   unsigned lane = sg.get_local_linear_id();
   T r = sycl::shift_group_right(sg, v, d);
@@ -1939,7 +2133,10 @@ inline T shfl_up(sycl::sub_group sg, T v, unsigned d, int width = 32) {
 }
 template <class T>
 inline T shfl_xor(sycl::sub_group sg, T v, unsigned m, int width = 32) {
-  CU2SYCL_PTX_SHFL(detail::shfl_bfly, m)
+#if defined(__SYCL_DEVICE_ONLY__) && defined(__NVPTX__)
+  if constexpr (warp_detail::shfl_words<T>)
+    return warp_detail::shfl<warp_detail::bfly>(v, (int)m, ((32 - width) << 8) | 0x1f);
+#endif
   m &= 31u;
   if (width == 32) return sycl::permute_group_by_xor(sg, v, m);
   unsigned lane = sg.get_local_linear_id();
@@ -1948,8 +2145,10 @@ inline T shfl_xor(sycl::sub_group sg, T v, unsigned m, int width = 32) {
   if (dst >= base + (unsigned)width) dst = lane;
   return sycl::select_from_group(sg, v, dst);
 }
-#undef CU2SYCL_PTX_SHFL
 inline unsigned int ballot(sycl::sub_group sg, bool p) {
+#if defined(__SYCL_DEVICE_ONLY__) && defined(__NVPTX__)
+  return __nvvm_vote_ballot_sync(0xffffffffu, p);  // one vote.sync.ballot, as in CUDA
+#endif
   unsigned lane = sg.get_local_linear_id();
   return sycl::reduce_over_group(sg, p ? (1u << lane) : 0u, sycl::bit_or<unsigned int>());
 }
@@ -1958,8 +2157,63 @@ inline unsigned int ballot(sycl::sub_group sg, bool p) {
 // SYCL does not specify how sub-groups are formed from a 2-D/3-D work-group,
 // while CUDA forms warps from consecutive linear thread ids (x fastest).  For
 // kernels that use warp operations with multi-dimensional blocks, cu2sycl
-// launches a 1-D nd_range and reconstructs the N-D ids here, so sub-groups are
+// launches CUDA's grid with each block flattened into the last dimension
+// (warp_nd_range) and reconstructs the N-D thread ids here, so sub-groups are
 // exactly CUDA warps.  The interface mirrors sycl::nd_item<D>.
+//
+// The launch builds a warp_layout on the host: the block extents with a
+// multiply-high divisor for each (Granlund-Montgomery, 32-bit), so the device
+// rebuilds the thread ids with mul.hi/add/shift instead of integer division
+// (a div.u32/rem.u32 pair is ~40 SASS instructions per dimension).
+struct fast_div32 {
+  uint32_t d = 1, mul = 1, shift = 0;  // n / d == (mulhi(n, mul) + n) >> shift for n < 2^32
+  fast_div32() = default;
+  explicit fast_div32(uint32_t divisor) : d(divisor ? divisor : 1) {
+    uint32_t l = 0;
+    while ((uint64_t(1) << l) < d) ++l;
+    mul = static_cast<uint32_t>(((uint64_t(1) << 32) * ((uint64_t(1) << l) - d)) / d + 1);
+    shift = l;
+  }
+  uint32_t div(uint32_t n) const {
+    const uint32_t hi = static_cast<uint32_t>((uint64_t(n) * mul) >> 32);
+    return static_cast<uint32_t>((uint64_t(hi) + n) >> shift);
+  }
+  /// n < 2^31 (a thread id): hi <= n, so hi + n fits 32 bits: mul.hi, add,
+  /// shift, without the 64-bit carry chain of div()
+  uint32_t div31(uint32_t n) const {
+    const uint32_t hi = static_cast<uint32_t>((uint64_t(n) * mul) >> 32);
+    return (hi + n) >> shift;
+  }
+};
+namespace detail {
+/// On the CUDA backend a SYCL N-D work-group is a CUDA block (SYCL dimension
+/// D-1 is x), and its sub-groups are the hardware warps, formed from the
+/// linear thread id with x fastest exactly as in CUDA.  There the block is
+/// launched as is: the thread ids are the hardware %tid registers, which the
+/// compiler treats as opaque values, like nvcc.  (Rebuilding them from a
+/// flattened id instead let LLVM fold the divide chain into every address
+/// computation: FlashInfer's prefill kernels went from ~180 to 255 registers
+/// with spills.)  Other backends do not promise that sub-group layout, so
+/// they keep the flattened launch.
+inline bool native_warp_blocks() {
+#ifdef __SYCL_DEVICE_ONLY__
+  return false;
+#else
+  static const bool v = default_queue().get_device().get_backend() == sycl::backend::ext_oneapi_cuda;
+  return v;
+#endif
+}
+}  // namespace detail
+template <int D>
+struct warp_layout {
+  sycl::range<D> lr, gr;
+  fast_div32 ld[D];
+  bool native = false;  // launched unflattened (CUDA backend): see native_warp_blocks
+  warp_layout(const sycl::range<D> &local, const sycl::range<D> &groups)
+      : lr(local), gr(groups), native(detail::native_warp_blocks()) {
+    for (int d = 0; d < D; ++d) ld[d] = fast_div32((uint32_t)local[d]);
+  }
+};
 template <int D>
 struct warp_item {
   sycl::nd_item<D> it;
@@ -1967,7 +2221,29 @@ struct warp_item {
   sycl::id<D> lid, grp;
   /// i: an item of warp_nd_range(groups, local): the CUDA grid shape with the
   /// block flattened into the last dimension, so block ids are hardware ids
-  /// and only the thread id is decomposed
+  /// and only the thread id is decomposed, with the layout's multiply-high
+  /// divisors (the outermost id is the remaining quotient: no division for it)
+  warp_item(const sycl::nd_item<D> &i, const warp_layout<D> &w) : it(i), lr(w.lr), gr(w.gr) {
+    for (int d = 0; d < D; ++d) grp[d] = i.get_group(d);
+#if defined(__SYCL_DEVICE_ONLY__) && defined(__NVPTX__)
+    // NVPTX code runs on the CUDA backend only, whose launches are unflattened
+    (void)w.native;
+    for (int d = 0; d < D; ++d) lid[d] = (uint32_t)i.get_local_id(d);
+    return;
+#else
+    if (w.native) {
+      for (int d = 0; d < D; ++d) lid[d] = (uint32_t)i.get_local_id(d);
+      return;
+    }
+#endif
+    uint32_t a = (uint32_t)i.get_local_id(D - 1);  // < 1024
+    for (int d = D - 1; d > 0; --d) {
+      const uint32_t q = w.ld[d].div31(a);
+      lid[d] = a - q * w.ld[d].d;
+      a = q;
+    }
+    lid[0] = a;
+  }
   warp_item(const sycl::nd_item<D> &i, const sycl::range<D> &local, const sycl::range<D> &groups)
       : it(i), lr(local), gr(groups) {
     // 32-bit decomposition: 64-bit division is emulated on GPUs
@@ -2014,6 +2290,7 @@ struct warp_item {
 /// of `local` threads flattened into the last (fastest) dimension
 template <int D>
 inline sycl::nd_range<D> warp_nd_range(const sycl::range<D> &groups, const sycl::range<D> &local) {
+  if (detail::native_warp_blocks()) return sycl::nd_range<D>(groups * local, local);
   sycl::range<D> g = groups, l = groups;
   for (int d = 0; d < D; ++d) l[d] = 1;
   l[D - 1] = local.size();
@@ -2117,7 +2394,7 @@ struct thread_group {
   int kind_ = 0;   // 1..3: a work-group of that SYCL dimensionality; 0: the sub-group
   template <int D, class I>
   thread_group(const thread_block<D, I> &b)
-      : rank_(b.thread_rank()), size_(b.size()), kind_(std::is_same_v<I, sycl::nd_item<D>> ? D : 1) {}
+      : rank_(b.thread_rank()), size_(b.size()), kind_(D) {}
   template <unsigned N>
   thread_group(const thread_block_tile<N> &t) : rank_(t.thread_rank()), size_(N), kind_(0) {}
   unsigned thread_rank() const { return rank_; }
@@ -2447,6 +2724,71 @@ inline unsigned int match_all(const sycl::sub_group &sg, T v, int *pred) {
   return n >= 32 ? 0xffffffffu : ((1u << n) - 1u);
 }
 
+// ---------------------------------------------------------------------------
+// Kernel pointers.  The translator gives every kernel whose address is used a
+// host launch stub with the kernel's original signature; the address of the
+// kernel is the stub's address.  A launch through a pointer stores the launch
+// configuration in a thread-local slot and calls the stub, which takes it
+// back and submits the SYCL kernel exactly as a direct launch would.  Each
+// stub registers an unpacker for cudaLaunchKernel's void** argument arrays.
+// ---------------------------------------------------------------------------
+struct pending_launch_t {
+  dim3 grid, block;
+  std::size_t smem = 0;
+  sycl::queue *stream = nullptr;
+};
+inline pending_launch_t &pending_launch() {
+  static thread_local pending_launch_t p;
+  return p;
+}
+inline pending_launch_t take_pending_launch() { return pending_launch(); }
+
+using packed_launcher_t = void (*)(void **);
+inline std::unordered_map<const void *, packed_launcher_t> &kernel_registry() {
+  static std::unordered_map<const void *, packed_launcher_t> m;
+  return m;
+}
+namespace detail {
+template <class... P, std::size_t... I>
+inline void call_packed(void (*fn)(P...), void **a, std::index_sequence<I...>) {
+  fn(*static_cast<std::remove_reference_t<P> *>(a[I])...);
+}
+}  // namespace detail
+template <auto F> struct kernel_ptr {
+  template <class... P> static void unpack(void (*fn)(P...), void **a) {
+    detail::call_packed(fn, a, std::index_sequence_for<P...>{});
+  }
+  static void packed(void **a) { unpack(F, a); }
+  static inline const bool registered =
+      (kernel_registry()[reinterpret_cast<const void *>(F)] = &packed, true);
+};
+
+/// 'ptr<<<grid, block, smem, stream>>>(args...)' with 'ptr' a kernel pointer
+template <class F, class... A>
+inline void launch_ptr(F fn, const dim3 &grid, const dim3 &block, std::size_t smem, sycl::queue *stream,
+                       A &&...args) {
+  if constexpr (std::is_pointer_v<F>)
+    if (!fn) return;
+  pending_launch() = pending_launch_t{grid, block, smem, stream};
+  fn(std::forward<A>(args)...);
+}
+
+/// cudaLaunchKernel(func, grid, block, args, smem, stream)
+inline int launch_kernel(const void *fn, const dim3 &grid, const dim3 &block, void **args,
+                         std::size_t smem = 0, sycl::queue *stream = nullptr) {
+  auto &reg = kernel_registry();
+  auto it = reg.find(fn);
+  if (it == reg.end()) return 98;   // cudaErrorInvalidDeviceFunction
+  pending_launch() = pending_launch_t{grid, block, smem, stream};
+  it->second(args);
+  return 0;
+}
+template <class... P>
+inline int launch_kernel(void (*fn)(P...), const dim3 &grid, const dim3 &block, void **args,
+                         std::size_t smem = 0, sycl::queue *stream = nullptr) {
+  return launch_kernel(reinterpret_cast<const void *>(fn), grid, block, args, smem, stream);
+}
+
 }  // namespace cu2sycl
 
 // CUDA's global min/max overloads (math_functions.hpp) for code that calls
@@ -2461,9 +2803,12 @@ CU2SYCL_MINMAX(long)
 CU2SYCL_MINMAX(unsigned long)
 CU2SYCL_MINMAX(long long)
 CU2SYCL_MINMAX(unsigned long long)
-CU2SYCL_MINMAX(float)
-CU2SYCL_MINMAX(double)
 #undef CU2SYCL_MINMAX
+// floating point: fminf/fmaxf, as CUDA's (NaN-ignoring, one FMNMX instruction)
+inline float min(float a, float b) { return sycl::fmin(a, b); }
+inline float max(float a, float b) { return sycl::fmax(a, b); }
+inline double min(double a, double b) { return sycl::fmin(a, b); }
+inline double max(double a, double b) { return sycl::fmax(a, b); }
 // CUDA's mixed-type overloads (math_functions.hpp): float/double give double,
 // signed/unsigned give unsigned
 #define CU2SYCL_MINMAX2(R, A, B)                                            \
@@ -2594,6 +2939,19 @@ CU2SYCL_CABI int cudaMemset(void *p, int v, std::size_t n) {
 }
 #undef CU2SYCL_CABI
 #endif
+
+namespace cu2sycl {
+// cudaOccupancyMaxPotentialClusterSize: clusters are not translated, so the
+// largest cluster a launch can use is one block.
+template <class F>
+inline int occupancy_max_potential_cluster_size(int *size, F, const cudaLaunchConfig_t *) {
+  *size = 1;
+  return 0;
+}
+}  // namespace cu2sycl
+
+// CUDA bit intrinsics as functions (also for host-device library code)
+#include "cu2sycl/intrinsics.hpp"
 
 // CUDA rounding intrinsics and CUDA-only math functions
 #include "nvmath.hpp"

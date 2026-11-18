@@ -98,6 +98,30 @@ def test_launch_bounds_removed():
     assert re.search(r"void k\(int \*a\)", t.text)
 
 
+def test_device_only_definitions_always_inline():
+    # nvcc inlines __device__ helpers into the kernel; a real call in DPC++
+    # copies by-value kernel structs into local memory, so they are forced
+    t = T("struct P { int n[100]; };\n"
+          "template <int B> inline __device__ void body(const P &p, float *o) { o[0] = p.n[B]; }\n"
+          "__device__ float twice(float v);\n"
+          "__device__ float twice(float v) { return 2 * v; }\n"
+          "__host__ __device__ float both(float v) { return v; }\n"
+          "__noinline__ __device__ float kept(float v) { return v; }\n"
+          "struct S { __device__ int get() const { return 1; } };\n"
+          "__global__ void k(const P p, float *o) { body<3>(p, o); o[1] = twice(kept(both(o[2]))); }\n"
+          "void h(const P &p, float *o) { k<<<1, 32>>>(p, o); }\n")
+    n = t.norm()
+    assert "template <int B> inline __attribute__((always_inline)) void body(const P &p, float *o)" in n
+    assert "__attribute__((always_inline)) float twice(float v) {" in n
+    assert "float twice(float v);" in n                       # the prototype stays as it was
+    assert "__attribute__((always_inline)) float both(float v)" in n   # __host__ __device__ too, as nvcc
+    assert "__attribute__((noinline)) float kept(float v)" in n       # __noinline__: a call, as in CUDA
+    assert "always_inline)) float kept" not in n
+    assert "__attribute__((always_inline)) int get() const" in n
+    # the kernel is inlined into its SYCL kernel lambda (the call is always_inline too)
+    assert re.search(r"always_inline\)\) void k\(", n)
+
+
 def test_forceinline_and_inline():
     t = T("__forceinline__ __device__ float sq(float x) { return x * x; }\n"
           "static __device__ __inline__ float cu(float x) { return x; }\n"
@@ -106,6 +130,8 @@ def test_forceinline_and_inline():
     assert re.search(r"inline\s+float sq\(float x\)", t.text)
     assert re.search(r"static inline\s+float cu", t.text)
     assert not re.search(r"inline\s+inline", t.text)
+    t = T("static __device__ __inline__ float cu(float x) { return x; }\n")     # inlining on (the default)
+    assert re.search(r"static __attribute__\(\(always_inline\)\) inline\s+float cu", t.text)
 
 
 def test_device_functions_inlined_like_nvcc():
@@ -416,8 +442,8 @@ def test_dynamic_shared_memory():
           " dyn[threadIdx.x] = 1; dyn2[0] = 2; o[0] = dyn[0]; }\n"
           "void h(float *o, int n, cudaStream_t s) { k<<<1, 64, n * sizeof(float), s>>>(o, n); }\n")
     assert "cu2sycl::smem_chunk* dyn_smem" in kernel_sig(t.text, "k")
-    assert "float* dyn = reinterpret_cast<float*>(dyn_smem);" in t.text
-    assert "int* dyn2 = reinterpret_cast<int*>(dyn_smem);" in t.text
+    assert "float (&dyn)[] = *reinterpret_cast<float (*)[]>(cu2sycl::smem_base(dyn_smem));" in t.text
+    assert "int (&dyn2)[] = *reinterpret_cast<int (*)[]>(cu2sycl::smem_base(dyn_smem));" in t.text
     assert "sycl::local_accessor<cu2sycl::smem_chunk, 1> dyn_smem_acc(sycl::range<1>(((n * sizeof(float)) + 15) / 16), cgh);" in t.text
     assert "cu2sycl::submit(cu2sycl::stream(s), " in t.text
     assert "k(o, n, item, &dyn_smem_acc[0]);" in t.text
@@ -460,12 +486,42 @@ def test_launch_bounds_become_maxntid_and_minnctapersm():
           "__global__ void __launch_bounds__(256) k2(float *y) { y[threadIdx.x] = 2; }\n"
           "__global__ void k3(float *y) { y[threadIdx.x] = 3; }\n"
           "void h(float *y) { k<128, 2><<<4, 128>>>(y); k2<<<4, 256>>>(y); k3<<<1, 32>>>(y); }\n")
-    assert ("struct c2s_lb0_ { static constexpr int c2s_threads() { return CU2SYCL_DEVICE_VALUE((128), 1024); } "
-            "static constexpr int c2s_blocks() { return CU2SYCL_DEVICE_VALUE((2), 1); } };") in t.text
+    # the bounds are a helper next to the kernel (evaluated in its scope); the
+    # launch's tag reads it
+    assert ("template <int nt, int occ>\nconstexpr cu2sycl::launch_bounds_t k_lb_() { return "
+            "{CU2SYCL_DEVICE_VALUE((int)(nt), 1024), CU2SYCL_DEVICE_VALUE((int)(occ), 1)}; }") in t.text
+    assert ("struct c2s_lb0_ { static constexpr int c2s_threads() { return CU2SYCL_DEVICE_VALUE((k_lb_<128, 2>().nt), 1024); } "
+            "static constexpr int c2s_blocks() { return CU2SYCL_DEVICE_VALUE((k_lb_<128, 2>().mb), 1); } };") in t.text
     assert "cu2sycl::bounded<c2s_lb0_, 1>([=](sycl::nd_item<1> item) __attribute__((always_inline)) {" in t.text
-    assert "CU2SYCL_DEVICE_VALUE((256), 1024)" in t.text and "CU2SYCL_DEVICE_VALUE((1), 1)" in t.text
+    assert "{CU2SYCL_DEVICE_VALUE((int)(256), 1024), CU2SYCL_DEVICE_VALUE((int)(1), 1)}" in t.text
     assert t.text.count("cu2sycl::bounded<") == 2          # k3 has no bounds
     assert "__launch_bounds__" not in t.text
+
+
+def test_launch_bounds_named_in_the_kernels_namespace():
+    # vLLM fp8 quant: '__launch_bounds__(kFp8QuantBlockSize)' names a constant of
+    # the kernel's namespace; the launch outside it reads the helper
+    t = T("namespace nn {\nconstexpr int kB = 256;\n"
+          "template <typename P> __global__ __launch_bounds__(kB) void k(float *a) { a[0] = 0; }\n}\n"
+          "struct P8 {};\nvoid h(float *a) { nn::k<P8><<<2, 256>>>(a); }\n")
+    assert "CU2SYCL_DEVICE_VALUE((nn::k_lb_<P8>().nt), 1024)" in t.text
+    assert "CU2SYCL_DEVICE_VALUE((kB)" not in t.text
+
+
+def test_launch_bounds_helper_from_an_included_cu_file():
+    # a driver that #includes the .cu file defining the kernel uses its helper
+    res, _ = translate_sources({
+        "k.cu": "namespace nn {\nconstexpr int kB = 256;\n__global__ __launch_bounds__(kB) void k(float *a) { a[0] = 0; }\n}\n",
+        "main.cu": '#include "k.cu"\nvoid h(float *a) { nn::k<<<2, 256>>>(a); }\n'}, Options())
+    text = "\n".join(r.text for r in res)
+    assert "CU2SYCL_DEVICE_VALUE((nn::k_lb_().nt), 1024)" in text and "CU2SYCL_DEVICE_VALUE((kB)" not in text
+
+
+def test_launch_bounds_text_at_the_launch_when_the_helper_is_not_usable():
+    # deduced template arguments: no helper call; the bounds text is substituted
+    t = T("template <typename T> __global__ void __launch_bounds__(256) d(T *a) { a[0] = 0; }\n"
+          "void h(int *a) { d<<<1, 32>>>(a); }\n")
+    assert "CU2SYCL_DEVICE_VALUE((256), 1024)" in t.text and "d_lb_<" not in t.text
 
 
 def test_pragma_above_if_annotates_the_else_loop():
@@ -541,9 +597,54 @@ def test_device_function_without_builtins_unchanged():
     assert "k(o);" in t.text  # no nd_item needed at all
 
 
-def test_host_device_with_device_state_warns():
+def test_host_device_queries_item_itself():
+    # no implicit item parameter: host code calls it with its CUDA arguments
     t = T("__host__ __device__ int tid() { return threadIdx.x; }\n__global__ void k(int *o) { o[0] = tid(); }\n"
-          "void h(int *o) { k<<<1, 1>>>(o); }\n")
+          "void h(int *o) { k<<<1, 1>>>(o); int x = tid(); }\n")
+    assert "HD-IMPLICIT" not in t.codes
+    n = t.norm()
+    assert "int tid() { const sycl::nd_item<1> item = cu2sycl::this_nd_item<1>();" in t.text
+    assert "o[0] = tid();" in n and "int x = tid();" in n
+
+
+def test_host_device_item_via_callee_and_macro_qualifier():
+    t = T("#define HD __host__ __device__\n"
+          "__device__ int lane() { return threadIdx.x; }\n"
+          "HD int twice() { return 2 * lane(); }\n"
+          "__device__ int outer() { return twice() + 1; }\n"
+          "__global__ void k(int *o) { o[0] = outer(); }\nvoid h(int *o) { k<<<1, 1>>>(o); }\n")
+    n = t.norm()
+    assert "int lane(const sycl::nd_item<1>& item)" in n
+    # (the pure-qualifier alias macro is expanded at its uses)
+    assert "int twice() { const sycl::nd_item<1> item = cu2sycl::this_nd_item<1>(); return 2 * lane(item); }" in n
+    # the HD function does not spread the item to its callers
+    assert "int outer() { return twice() + 1; }" in n
+
+
+def test_host_device_item_free_unifies_kernel_dims():
+    # get_nd_item<D> must match the kernel: both kernels reaching 'tid' get D = 3
+    t = T("__host__ __device__ int tid() { return threadIdx.x + threadIdx.y; }\n"
+          "__global__ void k1(int *o) { o[0] = tid(); }\n"
+          "__global__ void k3(int *o) { o[blockIdx.z] = tid(); }\n"
+          "__global__ void other(int *o) { o[threadIdx.x] = 0; }\n"
+          "void h(int *o) { k1<<<1, 4>>>(o); k3<<<dim3(1, 1, 2), dim3(2, 2)>>>(o); other<<<1, 4>>>(o); }\n")
+    assert "cu2sycl::this_nd_item<3>()" in t.text
+    assert "sycl::nd_range<3>(sycl::range<3>(1, 1, 1) * sycl::range<3>(1, 1, 4)" in t.text   # k1
+    assert "void other(int *o, const sycl::nd_item<1>& item)" in t.text
+
+
+def test_host_device_without_device_state_untouched():
+    # same name, one overload uses the item: the other gets no query (it may be constexpr)
+    t = T("__host__ __device__ constexpr int pick(int a, int b) { return a > b ? a : b; }\n"
+          "__host__ __device__ float pick(float a) { return a + blockIdx.x; }\n"
+          "__global__ void k(float *o) { o[0] = pick(1.f) + pick(1, 2); }\nvoid h(float *o) { k<<<1, 1>>>(o); }\n")
+    assert "constexpr int pick(int a, int b) { return a > b ? a : b; }" in t.text
+    assert "float pick(float a) { const sycl::nd_item<1> item = cu2sycl::this_nd_item<1>();" in t.text
+
+
+def test_host_device_with_shared_memory_param_still_warns():
+    t = T("__device__ int table[4];\n__host__ __device__ int get(int i) { return table[i]; }\n"
+          "__global__ void k(int *o) { o[0] = get(threadIdx.x); }\nvoid h(int *o) { k<<<1, 1>>>(o); }\n")
     assert "HD-IMPLICIT" in t.codes
 
 
@@ -1090,9 +1191,8 @@ def test_same_shared_name_in_sibling_scopes():
 
 def test_templated_device_function_gets_item():
     t = T("template <typename T> __device__ T addtid(T x) { return x + threadIdx.x; }\n"
-          "__global__ void k(float *o) { o[0] = addtid<float>(o[0]) + addtid(1.0f); }\nvoid h(float *o) { k<<<1, 1>>>(o); }\n",
-          inline=False)
-    assert "template <typename T> T addtid(T x, const sycl::nd_item<1>& item)" in t.text
+          "__global__ void k(float *o) { o[0] = addtid<float>(o[0]) + addtid(1.0f); }\nvoid h(float *o) { k<<<1, 1>>>(o); }\n")
+    assert "template <typename T> __attribute__((always_inline)) T addtid(T x, const sycl::nd_item<1>& item)" in t.text
     assert "addtid<float>(o[0], item) + addtid(1.0f, item)" in t.text
 
 
@@ -1118,7 +1218,17 @@ def test_memcpy_2d():
 def test_extern_shared_with_align():
     t = T("__global__ void k(unsigned char *o) { extern __shared__ __align__(16) unsigned char raw[]; o[0] = raw[0]; }\n"
           "void h(unsigned char *o) { k<<<1, 1, 16>>>(o); }\n")
-    assert "unsigned char* raw = reinterpret_cast<unsigned char*>(dyn_smem);" in t.text
+    assert "unsigned char (&raw)[] = *reinterpret_cast<unsigned char (*)[]>(cu2sycl::smem_base(dyn_smem));" in t.text
+
+
+def test_extern_shared_array_reinterpreted_as_storage():
+    # 'reinterpret_cast<T&>(smem_)' must alias the shared memory (CUDA's smem_ is an array)
+    t = T("struct S { float a[64]; };\n"
+          "__global__ void k(float *o) { extern __shared__ char smem_[]; auto &s = reinterpret_cast<S&>(smem_);\n"
+          "  float *tail = reinterpret_cast<float *>(smem_ + sizeof(S)); s.a[0] = 1; tail[0] = 2; o[0] = s.a[0]; }\n"
+          "void h(float *o) { k<<<1, 1, 512>>>(o); }\n")
+    assert "char (&smem_)[] = *reinterpret_cast<char (*)[]>(cu2sycl::smem_base(dyn_smem));" in t.text
+    assert "auto &s = reinterpret_cast<S&>(smem_);" in t.text
 
 
 def test_shared_struct_atomic_member():
@@ -1195,6 +1305,24 @@ def test_class_template_with_device_member_and_call_operator():
     assert "op(1, p, item);" in t.text
 
 
+def test_warp_only_operators_query_their_sub_group():
+    # a warp-reducing functor must not give every other functor (or conversion
+    # operator) of the project an item parameter: it queries its sub-group
+    t = T("struct R { __device__ float operator()(float v) const { return __shfl_xor_sync(0xffffffff, v, 1); } };\n"
+          "struct T2 { __device__ float operator()(float v) const { return 2.f * v; } };\n"
+          "struct C { float x; __device__ operator float() const { return x; } "
+          "__device__ bool operator==(const C &o) const { return x == o.x; } };\n"
+          "template <class Op> __device__ float apply(Op op, float v) { return op(v); }\n"
+          "template <class Op> __global__ void k(float *o, Op op) { o[0] = apply(op, float(C{o[1]})); }\n"
+          "void h(float *o) { k<<<1, 32>>>(o, R{}); k<<<1, 32>>>(o, T2{}); }\n")
+    n = t.norm()
+    assert "float operator()(float v) const { const cu2sycl::sg_item item{};" in n
+    assert "float operator()(float v) const { return 2.f * v; }" in n
+    assert "operator float() const { return x; }" in n
+    assert "bool operator==(const C &o) const { return x == o.x; }" in n
+    assert "float apply(Op op, float v) { return op(v); }" in n
+
+
 def test_device_constructor_gets_implicit_args():
     t = T("struct L { int x; __device__ L(int p) { x = threadIdx.x + p; } };\n"
           "__global__ void k(int *o) { const L l(2); o[0] = l.x; }\nvoid h(int *o) { k<<<1, 1>>>(o); }\n")
@@ -1206,6 +1334,20 @@ def test_stray_qualifiers_align_and_lambda():
           "void h() { auto f = [=] __device__ (int i) { return i; }; }\n")
     assert "typedef struct __attribute__((aligned(8)))" in t.text and "[=] (int i)" in t.text
 
+
+
+def test_global_minmax_kept_beside_namespaced_max():
+    # CUTLASS/CuTe define cute::max; CUDA's ::max(float, float) (fmaxf) still
+    # exists there, and FlashAttention's MaxOp<float> relies on it
+    src = ("namespace ns { template <class A, class B> __device__ A max(A a, B b) { return a < b ? b : a; } }\n"
+           "using namespace ns;\n"
+           "__global__ void k(float *o) { o[0] = max(o[1], o[2]); }\n")
+    t = T(src)
+    assert "CU2SYCL_NO_GLOBAL_MINMAX" not in t.text
+    assert "o[0] = max(o[1], o[2]);" in t.text
+    t = T("__device__ int max(int a, int b) { return a > b ? a : b; }\n"
+          "__global__ void k(int *o) { o[0] = max(o[1], o[2]); }\n")
+    assert "CU2SYCL_NO_GLOBAL_MINMAX" in t.text           # a global one of its own
 
 
 def test_user_min_macro_is_not_qualified():
@@ -1272,6 +1414,24 @@ def test_struct_kernel_params_are_staged_by_reference():
     assert "k(cu2sycl::unstage(m_arg), o, item);" in t.text
 
 
+def test_struct_params_without_arrays_use_plain_staging():
+    # no array member (also through a base class or a class-type member):
+    # by value up to the plain threshold; any array keeps the default staging
+    t = T("struct Inner { int v[4]; };\n"
+          "struct Base { long s0; float *p0; };\n"
+          "struct Flat : public Base { int n; double *q; void *r; };\n"
+          "struct Nest { int n; Inner in; };\n"
+          "struct WithOp { int n; __device__ int operator[](int i) const { return n + i; } };\n"
+          "__global__ void k(Flat f, Nest s, WithOp w, float *o) {\n"
+          "  o[threadIdx.x] = f.n + s.in.v[threadIdx.x & 3] + w[threadIdx.x]; }\n"
+          "void h(Flat f, Nest s, WithOp w, float *o) { k<<<1, 32>>>(f, s, w, o); }\n")
+    assert ("void k(cu2sycl::plain_arg_t<Flat> f, cu2sycl::arg_t<Nest> s, cu2sycl::plain_arg_t<WithOp> w, "
+            "float *o, const sycl::nd_item<1>& item)") in t.text
+    assert "auto f_arg = cu2sycl::stage_plain(q, f);" in t.text
+    assert "auto s_arg = cu2sycl::stage(q, s);" in t.text
+    assert "auto w_arg = cu2sycl::stage_plain(q, w);" in t.text
+
+
 def test_modified_or_called_struct_params_stay_by_value():
     t = T("struct S { int n; __device__ int get() { return n; } };\n"
           "__global__ void k1(S s, int *o) { s.n = 3; o[0] = s.n; }\n"
@@ -1290,14 +1450,14 @@ def test_macro_with_component_parameter_is_expanded():
     assert "get_global_id(0)" in t.text and "get_global_id(1)" in t.text
 
 
-def test_kernel_pointer_launch_dispatches_on_host():
+def test_kernel_pointer_launch_goes_through_host_stubs():
     t = T("__global__ void a(float *o) { o[threadIdx.x] = 1; }\n"
           "__global__ void b(float *o) { o[threadIdx.x] = 2; }\n"
           "void h(float *o, int w) { void (*kernel)(float *); if (w) kernel = &a; else kernel = &b;\n"
           "  if (kernel == &a) w = 3;\n  kernel<<<1, 32>>>(o); }\n")
-    assert "inline void a(float *o) {}" in t.text and "inline void b(float *o) {}" in t.text
-    assert "if (kernel == static_cast<decltype(kernel)>(&a)) cu2sycl::launch(q," in t.text
-    assert "else if (kernel == static_cast<decltype(kernel)>(&b))" in t.text
+    assert "void a_ptr_(float *o) {" in t.text and "void b_ptr_(float *o) {" in t.text
+    assert "kernel = &a_ptr_; else kernel = &b_ptr_;" in t.text and "if (kernel == &a_ptr_)" in t.text
+    assert "cu2sycl::launch_ptr(kernel, 1, 32, 0, nullptr, o);" in t.text
 
 
 def test_coalesced_threads_maps_to_runtime():
@@ -1415,8 +1575,68 @@ def test_kernel_args_restrict_when_all_pointers_are_restrict():
           "void h(float *x, float *y) { a<<<1, 32>>>(x, y, 1); b<<<1, 32>>>(x, y, 1); c<<<1, 32>>>(x, y); }\n")
     lams = [ln for ln in t.text.splitlines() if "[=](" in ln]
     assert len(lams) == 3
+    # one plain pointer (or template-typed parameter) next to restrict ones cannot
+    # alias them either: C's restrict already rules every such pair out
+    assert all("kernel_args_restrict" in ln for ln in lams)
+
+
+def test_ldg_through_walks_over_readonly_params():
+    # exllamav2 gemm shape: a local pointer walks a 'const T* __restrict__' parameter
+    # and is read through a vector cast; every read goes through the read-only cache
+    t = T("struct alignas(16) v4 { int x, y, z, w; };\n"
+          "__global__ void k(const unsigned * __restrict__ w, float * __restrict__ out, int n, int s) {\n"
+          "  const unsigned *p = w + threadIdx.x * 4;\n"
+          "  float acc = 0;\n"
+          "  for (int i = 0; i < n; ++i) {\n"
+          "    const v4 *p4 = (v4 *) p;\n"
+          "    v4 q = *p4;\n"
+          "    acc += q.x + q.w + p[1] + *(p + 2);\n"
+          "    p += s;\n"
+          "  }\n"
+          "  out[threadIdx.x] = acc;\n"
+          "}\n"
+          "void h(unsigned *w, float *o) { k<<<1, 32>>>(w, o, 4, 128); }\n")
+    n = code_only(t.text)
+    assert "v4 q = cu2sycl::ldg(p4);" in n
+    assert "cu2sycl::ldg(&p[1])" in n and "cu2sycl::ldg(p + 2)" in n
+    assert "p += s;" in n
+
+
+def test_ldg_walk_disqualified_by_other_uses():
+    # passed to a function, address taken, assigned from a plain pointer, cast to a
+    # writable pointer, or a param written through a cast: plain loads stay plain
+    t = T("__device__ float use(const float *q) { return q[0]; }\n"
+          "__global__ void a(const float * __restrict__ x, float * __restrict__ o) {\n"
+          "  const float *p = x + threadIdx.x; o[0] = *p + use(p); }\n"
+          "__global__ void b(const float * __restrict__ x, float * __restrict__ o) {\n"
+          "  const float *p = x + threadIdx.x; const float **pp = &p; o[0] = *p + **pp; }\n"
+          "__global__ void c(const float * __restrict__ x, const float *y, float * __restrict__ o) {\n"
+          "  const float *p = x; if (threadIdx.x) p = y; o[0] = *p; }\n"
+          "__global__ void d(const float * __restrict__ x, float * __restrict__ o) {\n"
+          "  float *w = (float *) x; w[threadIdx.x] = 1.f; const float *p = x + 1; o[0] = *p; }\n"
+          "__global__ void e(const float * __restrict__ x, float * __restrict__ o) {\n"
+          "  const float *p = threadIdx.x ? x : o; o[1] = *p; }\n"
+          "void h(float *x, float *o) { a<<<1, 32>>>(x, o); b<<<1, 32>>>(x, o); c<<<1, 32>>>(x, x, o);\n"
+          "  d<<<1, 32>>>(x, o); e<<<1, 32>>>(x, o); }\n")
+    n = code_only(t.text)
+    assert "cu2sycl::ldg(p)" not in n
+    assert "o[0] = *p" in n and "o[1] = *p" in n
+
+
+def test_kernel_args_restrict_needs_at_most_one_plain_pointer():
+    # exllamav2 gemm shape: restrict inputs plus one plain 'const half* r_weights'
+    t = T("__global__ void a(const int * __restrict__ w, const float * __restrict__ s, float * __restrict__ c,\n"
+          "                  const float *r, int n) { c[n] = w[n] * s[n] + (r ? r[n] : 0.f); }\n"
+          "__global__ void b(const float * __restrict__ x, float *y, float *z, int n) { y[n] = x[n]; z[n] = y[n]; }\n"
+          "__global__ void c(float *x, float *y, int n) { y[n] = x[n]; }\n"
+          "template <typename T> __global__ void d(T x, T y, float * __restrict__ o) { o[0] = x[0] + y[0]; }\n"
+          "void h(int *w, float *s, float *x, float *y) { a<<<1, 32>>>(w, s, x, nullptr, 1);\n"
+          "  b<<<1, 32>>>(x, y, y, 1); c<<<1, 32>>>(x, y, 1); d<<<1, 32>>>(x, y, s); }\n")
+    lams = [ln for ln in t.text.splitlines() if "[=](" in ln]
+    assert len(lams) == 4
     assert "kernel_args_restrict" in lams[0]
-    assert "kernel_args_restrict" not in lams[1] and "kernel_args_restrict" not in lams[2]
+    # two plain pointers (b, c) or two template-typed parameters (d) may alias each other
+    assert not any("kernel_args_restrict" in ln for ln in lams[1:])
 
 
 def test_higher_order_device_helper_is_always_inline():
@@ -1445,6 +1665,7 @@ def test_forceinline_is_always_inline():
           "__global__ void k(int *y) { y[0] = h(y[1]); }\n")
     assert "static __attribute__((always_inline)) inline int f(int x)" in t.text
     assert "__attribute__((always_inline)) inline int g(int x)" in t.text
+    assert "inline int h(int x)" in t.text
     assert "__forceinline__" not in t.text and "__inline__" not in t.text
 
 
@@ -1747,7 +1968,7 @@ def test_pack_expansion_launch_args_evaluated_on_host():
           "template <typename... A> void g(int * o, A... a) { k<<<1, 32>>>(o, a...); }\n")
     h = t.text.split("void h")[1].split("void g")[0]
     assert "auto pk0_ = std::make_tuple((const int *) srcs[I]->data...);" in h
-    assert "std::apply([&](auto... p0_) { k(o, item, p0_...); }, pk0_);" in h
+    assert "std::apply([&](auto... p0_) { [[clang::always_inline]] k(o, item, p0_...); }, pk0_);" in h
     # a bare parameter pack is captured by value as before
     assert "k(o, item, a...);" in t.text.split("void g")[1]
 
@@ -1779,6 +2000,31 @@ def test_shim_header_lookup():
     assert shim_header("cuda/iterator") == "cub.hpp"
     assert shim_header("iterator") is None
     assert shim_header("cuda_fp16.h") == "fp16.hpp"
+    assert shim_header("curand_kernel.h") == "curand.hpp"
+    assert shim_header("curand.h") == "curand.hpp"
+
+
+def test_curand_include_maps_to_runtime_header():
+    t = T("#include <curand_kernel.h>\n"
+          "__global__ void k(float *o) {\n"
+          "  curandStatePhilox4_32_10_t s;\n"
+          "  curand_init(1234, threadIdx.x, 0, &s);\n"
+          "  o[threadIdx.x] = curand_uniform(&s);\n"
+          "}\n")
+    assert '#include "cu2sycl/curand.hpp"' in t.text
+    assert "curand_kernel.h" not in t.text
+    assert "curand_uniform(&s)" in t.text
+
+
+def test_hadd_routes_through_overloaded_helper():
+    # __hadd is both CUDA's integer halving add and the __half/__nv_bfloat16 add
+    t = T("#include <cuda_fp16.h>\n"
+          "__global__ void k(int *i, __half *h) {\n"
+          "  i[0] = __hadd(i[1], i[2]);\n"
+          "  h[0] = __hadd(h[1], h[2]);\n"
+          "}\n")
+    assert t.text.count("cu2sycl::hadd(") == 2
+    assert "sycl::hadd(" not in t.text.replace("cu2sycl::hadd(", "")
 
 
 def test_cub_block_collectives_get_the_item():
@@ -1804,6 +2050,117 @@ def test_cub_block_collectives_get_the_item():
     assert "return R(ts, item).Sum(v)" in n
     assert re.search(r"float bsum\(float v, const sycl::nd_item<\d>& item\)", n)
     assert "cub::BlockLoad<float, 128, 2> ld(item);" in n
+
+
+def test_cub_member_alias_of_traits_class_gets_the_item():
+    t = T("#include <cub/cub.cuh>\n"
+          "template <int B> struct Traits {\n"
+          "  using LoadT = cub::BlockLoad<float, B, 4, cub::BLOCK_LOAD_WARP_TRANSPOSE>;\n"
+          "  using ScanT = cub::BlockScan<float, B>; };\n"
+          "template <class Kt> __global__ void k(const float *in, float *out) {\n"
+          "  __shared__ typename Kt::LoadT::TempStorage ls;\n"
+          "  __shared__ typename Kt::ScanT::TempStorage ss;\n"
+          "  float v[4];\n"
+          "  typename Kt::LoadT(ls).Load(in, v);\n"
+          "  typename Kt::ScanT scan(ss);\n"
+          "  scan.InclusiveSum(v, v);\n"
+          "  out[threadIdx.x] = v[0]; }\n"
+          "void h(float *p, float *q) { k<Traits<128>><<<1, 128>>>(p, q); }\n")
+    n = t.norm()
+    assert "typename Kt::LoadT(ls, item).Load(in, v)" in n
+    assert "typename Kt::ScanT scan(ss, item);" in n
+    assert "typename Kt::LoadT::TempStorage" in n and "TempStorage(" not in n
+    assert re.search(r"void k\(const float \*in, float \*out, const sycl::nd_item<\d>& item", n)
+
+
+def test_vector_type_reads_become_vector_loads():
+    t = T("__global__ void k(const unsigned char *B, const float *A, int4 *o, int i) {\n"
+          "  unsigned char lb[16]; float la[4];\n"
+          "  reinterpret_cast<int4(&)[1]>(lb)[0] = reinterpret_cast<const int4*>(B)[i + 1];\n"
+          "  reinterpret_cast<float4&>(la) = *reinterpret_cast<const float4 *>(A);\n"
+          "  reinterpret_cast<int4*>(o)[i] = reinterpret_cast<const int4*>(B)[0];\n"
+          "  int x = reinterpret_cast<const int4*>(B)[i].x;\n"
+          "  volatile int4 *vp = reinterpret_cast<volatile int4*>(o); o[1].y = vp[0].x;\n"
+          "  o[0].x = lb[3] + (int)la[1] + x; }\n"
+          "void h(const unsigned char *b, const float *a, int4 *o) { k<<<1, 32>>>(b, a, o, 0); }\n")
+    n = t.norm()
+    # assignments land by memcpy (the destination may be a punned local array)
+    assert "cu2sycl::vassign(reinterpret_cast<int4(&)[1]>(lb)[0] , reinterpret_cast<const int4*>(B) + (i + 1));" in n
+    assert "cu2sycl::vassign(reinterpret_cast<float4&>(la) , reinterpret_cast<const float4 *>(A));" in n
+    assert "cu2sycl::vassign(reinterpret_cast<int4*>(o)[i] , reinterpret_cast<const int4*>(B) + (0));" in n
+    assert "int x = reinterpret_cast<const int4*>(B)[i].x;" in n           # member read: unchanged
+    assert n.count("cu2sycl::vassign(") == 3 and "vload" not in n
+    t = T("__global__ void k(const int4 *p, int *o) { int4 v = p[0]; const int4 w = reinterpret_cast<const int4*>(o)[1];\n"
+          "  o[0] = v.x + w.y; }\nvoid h(const int4 *p, int *o) { k<<<1, 1>>>(p, o); }\n")
+    assert "const int4 w = cu2sycl::vload(reinterpret_cast<const int4*>(o) + (1));" in t.norm()
+
+
+def test_cub_alias_through_traits_member_alias():
+    t = T("#include <cub/cub.cuh>\n"
+          "template <bool V, int B> struct Pick { using Type = cub::BlockRadixSort<unsigned, B, 4>; };\n"
+          "template <int B> __global__ void k(unsigned *o) {\n"
+          "  using SortT = typename Pick<B != 0, B>::Type;\n"
+          "  __shared__ typename SortT::TempStorage ts;\n"
+          "  unsigned x[4] = {o[0], o[1], o[2], o[3]};\n"
+          "  SortT(ts).Sort(x, 0, 16);\n"
+          "  cub::BlockAdjacentDifference<unsigned, B>(ts.u.keys).SubtractLeft(x, x, cub::Sum()); o[0] = x[0]; }\n"
+          "void h(unsigned *p) { k<64><<<1, 64>>>(p); }\n")
+    n = t.norm()
+    assert "SortT(ts, item).Sort(x, 0, 16)" in n
+    assert "cub::BlockAdjacentDifference<unsigned, B>(ts.u.keys, item)" in n
+
+
+def test_cub_namespace_alias_and_warp_reduce():
+    t = T("#include <cub/cub.cuh>\nnamespace my_cub = cub;\n"
+          "template <int B> __global__ void k(const float *in, float *out) {\n"
+          "  typedef my_cub::BlockLoad<float, B, 2, my_cub::BLOCK_LOAD_WARP_TRANSPOSE> LoadT;\n"
+          "  typedef my_cub::WarpReduce<float, 8> WR;\n"
+          "  __shared__ typename LoadT::TempStorage lt;\n"
+          "  __shared__ typename WR::TempStorage wr[B / 8];\n"
+          "  float v[2];\n"
+          "  LoadT(lt).Load(in, v);\n"
+          "  float m = WR(wr[threadIdx.x / 8]).Reduce(v[0] + v[1], my_cub::Max());\n"
+          "  out[threadIdx.x] = my_cub::BlockReduce<float, B>().Sum(m); }\n"
+          "void h(float *p, float *q) { k<64><<<1, 64>>>(p, q); }\n")
+    n = t.norm()
+    assert "LoadT(lt, item).Load(in, v)" in n
+    assert "WR(wr[unsigned(item.get_local_id(0)) / 8], item).Reduce(" in n
+    assert "my_cub::BlockReduce<float, B>(item).Sum(m)" in n
+
+
+def test_shared_anonymous_union_of_temp_storages():
+    t = T("#include <cub/cub.cuh>\n"
+          "template <int B> __global__ void k(const float *in, float *out) {\n"
+          "  typedef cub::BlockLoad<float, B, 2, cub::BLOCK_LOAD_WARP_TRANSPOSE> Load;\n"
+          "  typedef cub::BlockReduce<float, B> Reduce;\n"
+          "  __shared__ union {\n"
+          "    typename Load::TempStorage load;\n"
+          "    typename Reduce::TempStorage reduce;\n"
+          "  } temp_storage;\n"
+          "  __shared__ struct Pair { half a; float b; } pairs[4], one;\n"
+          "  float v[2];\n"
+          "  Load(temp_storage.load).Load(in, v);\n"
+          "  __syncthreads();\n"
+          "  pairs[0].b = one.b;\n"
+          "  out[threadIdx.x] = Reduce(temp_storage.reduce).Sum(v[0]); }\n"
+          "void h(float *p, float *q) { k<64><<<1, 64>>>(p, q); }\n")
+    n = t.norm()
+    assert "__shared__" not in n
+    assert "union cu2sycl_shared_k_temp_storage {" in n
+    assert ("cu2sycl_shared_k_temp_storage& temp_storage = *sycl::ext::oneapi::group_local_memory_for_overwrite"
+            "<cu2sycl_shared_k_temp_storage>(item.get_group());") in n
+    assert re.search(r"struct Pair \{ half a; float b; \} ;", n)
+    assert "Pair (&pairs)[4] = *sycl::ext::oneapi::group_local_memory_for_overwrite<Pair[4]>(" in n
+    assert "Pair& one = " in n
+    assert "Load(temp_storage.load, item).Load(in, v)" in n
+
+
+def test_angle_include_of_project_cuh_is_renamed():
+    res, _ = translate_sources({"a/k.cu": "#include <ops.cuh>\n#include <cub/cub.cuh>\n#include <other.cuh>\n",
+                                "a/inc/ops.cuh": "#pragma once\n"}, Options())
+    by = {r.path.name: r for r in res}
+    assert "#include <ops.hpp>" in by["k.cu"].text
+    assert "#include <other.cuh>" in by["k.cu"].text          # not a project file: left alone
 
 
 def test_cub_unqualified_under_using_namespace():
@@ -2205,3 +2562,275 @@ def test_f_suffixed_math_in_templates_qualified():
     assert "sycl::fabs(static_cast<float>(W * a[1]))" in t.text          # type the inference cannot see
     t = T("__global__ void k(float *a) { a[0] = sqrtf(a[1]); }\n")
     assert "cu2sycl::sqrt_rn(a[1])" in t.text                            # provably float: no cast
+
+
+def test_cub_alias_with_the_class_name():
+    # 'using BlockReduce = cub::BlockReduce<..>' (alias spelled like the CUB class,
+    # no 'using namespace cub'): constructions through the alias still get the item
+    t = T("#include <cub/cub.cuh>\n"
+          "struct Add { __device__ float operator()(float a, float b) const { return a + b; } };\n"
+          "template <typename T> __global__ void k(const T *in, float *out) {\n"
+          "  using BlockReduce = cub::BlockReduce<float, 1024>;\n"
+          "  __shared__ typename BlockReduce::TempStorage st;\n"
+          "  float v = BlockReduce(st).Reduce((float)in[threadIdx.x], Add{}, blockDim.x);\n"
+          "  if (threadIdx.x == 0) out[blockIdx.x] = v; }\n"
+          "void h(const float *p, float *q) { k<float><<<1, 256>>>(p, q); }\n")
+    n = t.norm()
+    assert "using BlockReduce = cub::BlockReduce<float, 1024>;" in n
+    assert "typename BlockReduce::TempStorage" in n
+    assert "BlockReduce(st, item).Reduce(" in n
+
+
+def test_kernel_defined_by_function_like_macro():
+    # '#define DEFINE_K(name, ...) template <..., __VA_ARGS__> __global__ void name(...)':
+    # the macro is expanded at its use so the kernel is seen (item, dynamic smem)
+    t = T("struct P { float *o; int n; };\n"
+          "#define DEFINE_K(kernelName, ...) \\\n"
+          "template <typename T, __VA_ARGS__> \\\n"
+          "__global__ void kernelName(__grid_constant__ const P params)\n"
+          "DEFINE_K(kern, int M, bool B) {\n"
+          "  extern __shared__ char smem[];\n"
+          "  if (threadIdx.x < params.n) params.o[threadIdx.x] = M + smem[0];\n"
+          "}\n"
+          "int main() { P p; kern<float, 3, true><<<1, 32, 64>>>(p); }\n")
+    assert "UNKNOWN-KERNEL" not in t.codes
+    n = t.norm()
+    assert "template <typename T, int M, bool B>" in n
+    assert re.search(r"void kern\(const P params, const sycl::nd_item<1>& item, "
+                     r"cu2sycl::smem_chunk\* dyn_smem\)", n)
+    assert "kern<float, 3, true>(p, item, &dyn_smem_acc[0]);" in n
+
+
+def test_static_local_kernel_args_are_copied_before_launch():
+    # a lambda does not capture function-local statics: the kernel would use
+    # the host variable itself; CUDA passes its value at launch
+    t = T("__global__ void k(float *p, int n) { if (threadIdx.x < n) p[threadIdx.x] = 1.f; }\n"
+          "void run(int n) {\n"
+          "  static float *sink = nullptr;\n"
+          "  static int calls = 0, m = 4;\n"
+          "  float *local = sink;\n"
+          "  k<<<1, 32>>>(sink, n);\n"
+          "  k<<<1, 32>>>(local, m);\n"
+          "  ++calls;\n"
+          "}\n")
+    n = t.norm()
+    assert "auto p_arg = sink;" in n and "k(p_arg, n, item);" in n
+    assert "auto n_arg = m;" in n and "k(local, n_arg, item);" in n
+
+
+def test_qualifier_macros_mark_device_functions():
+    # '#define DEV __forceinline__ __device__' (with a non-CUDA '#else inline'
+    # definition, as libraries write it): functions declared with the macro are
+    # device code; __forceinline__ inside the macro becomes always_inline
+    t = T("#if defined(__CUDACC__)\n"
+          "#define MY_HD __forceinline__ __device__ __host__\n"
+          "#define MY_DEV __forceinline__ __device__\n"
+          "#else\n#define MY_HD inline\n#define MY_DEV inline\n#endif\n"
+          "MY_DEV int lane() { return threadIdx.x % 32; }\n"
+          "MY_HD bool first() {\n#if defined(__CUDA_ARCH__)\n"
+          "  return threadIdx.x == 0 && blockIdx.x == 0;\n#else\n  return false;\n#endif\n}\n"
+          "__global__ void k(int *o) { o[threadIdx.x] = lane() + (first() ? 100 : 0); }\n"
+          "int main() { int *o; k<<<1, 64>>>(o); return 0; }\n")
+    n = t.norm()
+    # (pure-qualifier alias macros are expanded at their uses, the CUDA definition)
+    assert "inline __attribute__((always_inline)) int lane(const sycl::nd_item<1>& item)" in n
+    assert "inline __attribute__((always_inline)) bool first() { const sycl::nd_item<1> item = " \
+           "cu2sycl::this_nd_item<1>();" in n
+    assert "lane(item) + (first() ? 100 : 0)" in n
+    assert "__forceinline__" not in n and "MY_DEV" not in code_only(t.text).split("#endif", 1)[-1]
+    assert "threadIdx" not in code_only(t.text).split("#else")[-1]
+
+
+def test_define_pragma_becomes_Pragma_operator():
+    # nvcc expands '#pragma' in an object-like macro body; clang needs _Pragma
+    t = T("#if defined(__CUDA_ARCH__)\n#define MY_UNROLL #pragma unroll\n#define MY_NO_UNROLL #pragma unroll 1  // x\n"
+          "#else\n#define MY_UNROLL\n#endif\n"
+          "__global__ void k(int *o) { MY_UNROLL for (int i = 0; i < 4; ++i) o[i] = i; }\n"
+          "void h(int *o) { k<<<1, 1>>>(o); }\n")
+    assert '#define MY_UNROLL _Pragma("unroll")' in t.text
+    assert '#define MY_NO_UNROLL _Pragma("unroll 1")  // x' in t.text
+
+
+def test_host_device_constexpr_spells_query_at_each_use():
+    t = T("__device__ int lane() { return threadIdx.x; }\n"
+          "template <int N> __host__ __device__ constexpr int f(int a) { return a + lane() + threadIdx.x; }\n"
+          "__global__ void k(int *o) { o[0] = f<1>(2); }\nvoid h(int *o) { k<<<1, 1>>>(o); }\n")
+    n = t.norm()
+    assert "constexpr int f(int a) { return a + lane(cu2sycl::this_nd_item<1>()) + " \
+           "unsigned(cu2sycl::this_nd_item<1>().get_local_id(0)); }" in n
+
+
+def test_pragma_macro_loop_gets_no_second_unroll():
+    t = T("#define MY_UNROLL _Pragma(\"unroll\")\n"
+          "__global__ void k(float *o) {\n  float r[4];\n  MY_UNROLL\n  for (int i = 0; i < 4; ++i) r[i] = o[i];\n"
+          "  o[0] = r[0] + r[3];\n}\nvoid h(float *o) { k<<<1, 1>>>(o); }\n")
+    assert "#pragma unroll" not in t.text
+
+
+def test_mulhi_args_take_cuda_parameter_types():
+    t = T("__global__ void k(int *o, int a, unsigned b) { o[0] = __umulhi(a, b); o[1] = __mulhi(a, b); }\n"
+          "void h(int *o) { k<<<1, 1>>>(o, 1, 2u); }\n")
+    assert "sycl::mul_hi((unsigned)(a), (unsigned)(b))" in t.text
+    assert "sycl::mul_hi((int)(a), (int)(b))" in t.text
+
+
+def test_driver_entry_point_and_tensor_map_stubs():
+    t = T("#include <cuda.h>\nint main() {\n  cudaDriverEntryPointQueryResult st; void *p = nullptr;\n"
+          "  int e = cudaGetDriverEntryPoint(\"cuTensorMapEncodeTiled\", &p, cudaEnableDefault, &st);\n"
+          "  CUtensorMap m; CUtensorMapSwizzle s = CU_TENSOR_MAP_SWIZZLE_128B;\n"
+          "  return e != 0 || st == cudaDriverEntryPointSuccess || s != 3;\n}\n")
+    n = t.norm()
+    assert "int e = cu2sycl::get_driver_entry_point(\"cuTensorMapEncodeTiled\", &p, &st);" in n
+    assert "cu2sycl::tensor_map m; int s = 3;" in n
+    assert "UNSUPPORTED-API" not in t.codes
+
+
+def test_qualified_template_call_passes_item():
+    # 'NS::f<T>(...)' (namespace spelled through a macro, as libraries do)
+    t = T("#define MY_NS mylib\nnamespace MY_NS {\n"
+          "template <typename T, bool B> __device__ void body(T *o) { o[blockIdx.x] = B ? threadIdx.x : 0; }\n}\n"
+          "template <typename T> __global__ void k(T *o) { MY_NS::body<T, true>(o); }\n"
+          "void h(int *o) { k<int><<<2, 4>>>(o); }\n")
+    n = t.norm()
+    assert "void k(T *o, const sycl::nd_item<1>& item) { MY_NS::body<T, true>(o, item); }" in n
+
+
+def test_host_device_item_in_linearised_kernel_queries_flattened_item():
+    # warp ops + a block not provably 1-D: the kernel runs with its block
+    # flattened into the last dimension (cu2sycl::warp_nd_range), so the HD
+    # function queries that nd_item<2> (diagnosed: it cannot see the N-D block)
+    t = T("__host__ __device__ int tid() { return threadIdx.x; }\n"
+          "__global__ void k(int *o, dim3 b) { o[threadIdx.x] = __shfl_sync(0xffffffffu, tid(), 0) + threadIdx.y; }\n"
+          "void h(int *o, dim3 b) { k<<<dim3(2, 2), b>>>(o, b); }\n")
+    assert "HD-ITEM-LINEAR" in t.codes
+    assert "cu2sycl::this_nd_item<2>()" in t.text
+    assert "cu2sycl::warp_item<2>" in t.text
+    assert "cu2sycl::warp_nd_range(groups_, wg_)" in t.text
+
+
+def test_device_function_passed_by_name_becomes_forwarding_lambda():
+    t = T("struct Op { __host__ __device__ static void fma(float &d, float a) { d += a; } };\n"
+          "namespace ns { __device__ int lane() { return threadIdx.x; } }\n"
+          "__device__ float x() { return 1.f; }\n"
+          "template <class Fn, class... A> __device__ auto apply(Fn fn, A&&... a) { return fn(a...); }\n"
+          "__global__ void k(float *o) { float d = 0, x = 2; apply(Op::fma, d, 1.f);\n"
+          "  o[0] = d + apply(ns::lane) + apply(Op::fma, d, x); }\n"
+          "void h(float *o) { k<<<1, 1>>>(o); }\n")
+    n = t.norm()
+    assert "apply([](auto&&... cu2sycl_fa) -> decltype(auto) { return Op::fma(static_cast<decltype(cu2sycl_fa)&&>" \
+           "(cu2sycl_fa)...); }, d, 1.f)" in n
+    assert "apply([&](auto&&... cu2sycl_fa) -> decltype(auto) { return ns::lane(static_cast<decltype(cu2sycl_fa)&&>" \
+           "(cu2sycl_fa)..., item); })" in n
+    assert "(cu2sycl_fa)...); }, d, x)" in n        # unqualified names (often locals) stay
+
+
+def test_nvcc_identity_guards_hold():
+    t = T("#if defined(__NVCC__) || defined(__CUDACC_RTC__)\n#define HAS_LDSM 1\n#endif\n"
+          "#ifdef __NVCC__\n#define A 1\n#endif\n#ifndef __NVCC__\n#define B 1\n#endif\n"
+          "#if defined __NVCC__ && X  // c\n#endif\n__global__ void k() {}\nvoid h() { k<<<1, 1>>>(); }\n")
+    # (__CUDACC_RTC__ is nvrtc's, undefined under nvcc)
+    assert "#if 1 || 0\n#define HAS_LDSM 1" in t.text
+    assert "#if 1 /* cu2sycl: ifdef __NVCC__ (defined under nvcc) */\n#define A 1" in t.text
+    assert "#if 0 /* cu2sycl: ifndef __NVCC__ (defined under nvcc) */\n#define B 1" in t.text
+    assert "#if 1 && X  // c" in t.text
+
+
+def test_multi_backend_header_keeps_its_sycl_port():
+    # a type with conversions per compiler (CUDA, HIP, SYCL): the CUDA ones are
+    # dead here (no __CUDACC__), so the library's own SYCL branch must stay live
+    t = T("struct H { unsigned short x;\n"
+          "#if defined(__CUDACC__) || defined(__HIPCC__)\n  __host__ __device__ operator __half() const;\n#endif\n"
+          "#ifdef SYCL_LANGUAGE_VERSION\n  operator sycl::half() const;\n#endif\n};\n"
+          "#if defined(__SYCL_DEVICE_ONLY__)\nint d = 1;\n#endif\n"
+          "__global__ void k() {}\nvoid h() { k<<<1, 1>>>(); }\n")
+    assert "#ifdef SYCL_LANGUAGE_VERSION\n  operator sycl::half() const;" in t.text
+    assert "#if defined(__SYCL_DEVICE_ONLY__)\nint d = 1;" in t.text
+    # a source without its own CUDA / HIP tests: its SYCL branches stay dead
+    u = T("#ifdef SYCL_LANGUAGE_VERSION\nint b = 1;\n#endif\n__global__ void k() {}\n")
+    assert "#if 0 /* cu2sycl: ifdef SYCL_LANGUAGE_VERSION" in u.text
+
+
+def test_linearised_launch_builds_warp_layout_on_host():
+    # warp ops + 2-D block: launched 1-D; the id divisors are prepared on the host
+    t = T("__global__ void k(int *o) { o[threadIdx.y * blockDim.x + threadIdx.x] =\n"
+          "    __shfl_sync(0xffffffff, (int)blockIdx.y, 0); }\n"
+          "void h(int *o, dim3 g, dim3 b) { k<<<g, b>>>(o); }\n")
+    out = code_only(t.text)
+    assert "cu2sycl::warp_layout<2> wl_(wg_, groups_);" in out or "cu2sycl::warp_layout<3> wl_(wg_, groups_);" in out
+    assert "(it_, wl_)" in out and "(it_, wg_, groups_)" not in out
+
+
+def test_alias_of_an_alias_macro_is_expanded():
+    # '#define MAYBE_HD HD' where HD aliases CUDA qualifiers (defined per backend)
+    t = T("#if defined(__CUDACC__)\n#define HD __host__ __device__\n#else\n#define HD\n#endif\n"
+          "#define MAYBE_HD HD\n"
+          "MAYBE_HD inline float twice(float x) { return 2.f * x; }\n"
+          "__global__ void k(float *o) { o[threadIdx.x] = twice(o[threadIdx.x]); }\n")
+    code = code_only(t.text)
+    assert "MAYBE_HD" not in code and " HD " not in code
+    assert "twice(float x)" in code
+
+
+def test_class_template_header_closing_with_shift_token():
+    # the header's last '>' is part of a '>>' token: still a class definition
+    src = ("#include <type_traits>\n"
+           "template <typename T, typename = std::enable_if_t<std::is_same_v<T, float>>>\n"
+           "struct msf {\n  __device__ static float val() { return 1.f; }\n};\n"
+           "__global__ void k(float *o) { o[0] = msf<float>::val(); }\n")
+    out = code_only(T(src).text)
+    assert "cu2sycl::symbol" not in out
+    assert "struct msf {" in out and "msf<float>::val()" in out
+
+
+def test_alias_macro_inside_another_macro_body_is_spelled_out():
+    # the alias's #define is removed, so a macro that stays must not refer to it
+    src = ("#define HD __forceinline__ __host__ __device__\n"
+           "#define BINOP(NAME, OP) HD inline int NAME(int a, int b) { return a OP b; }\n"
+           "BINOP(add, +)\n"
+           "__global__ void k(int *o) { o[threadIdx.x] = add(o[threadIdx.x], 1); }\n")
+    out = code_only(T(src).text)
+    assert not re.search(r"\bHD\b", out), out
+    assert "add(" in out
+
+
+def test_runtime_bound_loop_annotated_by_pragma_macro_gets_no_second_unroll():
+    src = ('#define MY_UNROLL _Pragma("unroll")\n'
+           "__global__ void k(float *o, int n) {\n"
+           "  MY_UNROLL\n"
+           "  for (int i = 0; i < n; ++i) {\n"
+           "    o[i] = 1.f;\n"
+           "  }\n"
+           "}\n")
+    out = code_only(T(src).text)
+    assert "#pragma unroll" not in out, out
+
+
+def test_function_qualifier_macro_on_device_variable_is_not_part_of_its_type():
+    # CUTLASS: '#define CUTLASS_DEVICE __forceinline__ __device__' also declares a global
+    src = ("#define DEV __forceinline__ __device__\n"
+           "DEV unsigned *log_buf;\n"
+           "DEV void note(unsigned v) { if (log_buf) log_buf[0] = v; }\n"
+           "__global__ void k() { note(threadIdx.x); }\n")
+    out = code_only(T(src).text)
+    assert "__forceinline__ unsigned" not in out and "__forceinline__" not in out, out
+
+
+def test_conditionally_declared_device_symbol_is_passed_under_its_condition():
+    # CUTLASS synclog: the symbol exists only with ENABLE_LOG, as do the kernel's uses:
+    # those uses make no implicit parameter
+    src = ("#ifndef LOG_H\n#define LOG_H\n#if defined(ENABLE_LOG)\n__device__ unsigned *log_buf;\n#endif\n"
+           "__global__ void k(float *o) {\n#if defined(ENABLE_LOG)\n  if (log_buf) log_buf[0] = 1;\n#endif\n"
+           "  o[threadIdx.x] = 1.f;\n}\nvoid run(float *o) { k<<<1, 32>>>(o); }\n#endif\n")
+    t = T(src, name="log.cu")
+    run0 = t.text[t.text.find("void run"):]
+    assert "log_buf_ptr" not in run0 and "k(o, item);" in run0, run0
+    assert "COND-SYMBOL" in t.codes
+    # a use outside the condition still passes it, under the declaration's condition
+    out = T(src.replace("#if defined(ENABLE_LOG)\n  if (log_buf)", "#if 1\n  if (log_buf)"), name="log.cu").text
+    run = out[out.find("void run"):]
+    assert re.search(r"#if \(\(defined \( ENABLE_LOG \)\)\)\s*\n\s*auto\* log_buf_ptr = log_buf\.ptr\(\);", run), run
+    assert "std::add_pointer_t<unsigned*> log_buf_ptr = nullptr;" in run
+    assert "LOG_H" not in run                      # the include guard is not a condition
+    # unconditional symbols are unchanged
+    plain = T("__device__ int g;\n__global__ void k(int *o) { o[0] = g; }\nvoid run(int *o) { k<<<1, 1>>>(o); }\n").text
+    assert "auto* g_ptr = g.ptr();" in plain and "#if" not in plain[plain.find("void run"):]

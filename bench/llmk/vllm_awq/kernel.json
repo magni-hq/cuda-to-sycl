@@ -1,0 +1,8 @@
+{
+ "sources": [
+  {"repo": "vllm", "path": "csrc/quantization/awq/gemm_kernels.cu", "dest": "vllm/csrc/quantization/awq/gemm_kernels.cu",
+   "strip": {"drop_includes": ["torch/csrc/stable/", "torch_utils.h"], "cut_from": "^torch::stable::Tensor awq_dequantize\\("}},
+  {"repo": "vllm", "glob": ["csrc/quantization/awq/dequantize.cuh"]}
+ ],
+ "includes": [".", "vllm/csrc"]
+}

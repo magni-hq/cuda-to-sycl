@@ -129,34 +129,3 @@ def reserve_names(sources: dict[str, str]) -> dict[str, str]:
             text = re.sub(rf"\b{a}\b", b, text)
         out[path] = text
     return out
-
-
-_ANON_SHARED = re.compile(r"__shared__(\s+(?:volatile\s+|static\s+)*)(union|struct)(\s*)\{")
-
-
-def name_anonymous_shared(sources: dict[str, str]) -> dict[str, str]:
-    """'__shared__ union { int a[32]; float b[32]; } u;': an unnamed type can
-    not be named in the work-group memory allocation, so it is split into a
-    named type and a declaration of it."""
-    out = {}
-    for path, text in sources.items():
-        if "__shared__" not in text or not _ANON_SHARED.search(text):
-            out[path] = text
-            continue
-        res, pos, n = [], 0, 0
-        for m in _ANON_SHARED.finditer(text):
-            if m.start() < pos:
-                continue
-            depth, i = 1, m.end()
-            while i < len(text) and depth:
-                depth += (text[i] == "{") - (text[i] == "}")
-                i += 1
-            body = text[m.end() - 1:i]                    # '{ ... }'
-            tag = f"cu2sycl_shared_t{n}"
-            n += 1
-            res.append(text[pos:m.start()])
-            res.append(f"{m.group(2)} {tag} {body}; __shared__{m.group(1)}{m.group(2)} {tag}")
-            pos = i
-        res.append(text[pos:])
-        out[path] = "".join(res)
-    return out

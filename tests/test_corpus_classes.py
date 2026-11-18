@@ -45,10 +45,13 @@ def test_b2_compute_mode_enumerators_and_attribute():
 
 
 def test_l1_l2_unsupported_libraries_are_reported():
-    for hdr, lib in (("cusolverSp.h", "cuSOLVER sparse"), ("cusolverRf.h", "cuSOLVER refactorization"),
-                     ("cub/device/device_scan.cuh", "CUB device-wide")):
+    for hdr, lib in (("cusolverSp.h", "cuSOLVER sparse"), ("cusolverRf.h", "cuSOLVER refactorization")):
         t = T(f"#include <{hdr}>\n__global__ void k() {{}}\n")
         assert "UNSUPPORTED-LIB" in t.codes and lib in str(t.diags.items), hdr
+    # cuRAND's device API and CUB's device-wide algorithms have runtime shims: not reported
+    for hdr, shim in (("curand_kernel.h", "curand.hpp"), ("cub/device/device_scan.cuh", "cub.hpp")):
+        t = T(f"#include <{hdr}>\n__global__ void k() {{}}\n")
+        assert "UNSUPPORTED-LIB" not in t.codes and f'#include "cu2sycl/{shim}"' in t.text, hdr
 
 
 def test_lib_thrust_cusparse_curand_headers_map_to_runtime_shims():
@@ -200,7 +203,8 @@ def test_sd_ws_shared_complex_types_and_warpsize_names():
           " return __shfl_down_sync(0xffffffff, v, d, width); }\n"
           "__device__ int red(int v) { int warpSize = 32; return sd(v, warpSize / 2); }\n")
     code = code_only(t.text)
-    assert "union cu2sycl_shared_t0& u = *sycl::ext::oneapi::group_local_memory_for_overwrite<union cu2sycl_shared_t0>" in code
+    assert "union cu2sycl_shared_k_u { int a[32]; float b[32]; } ;" in code
+    assert "cu2sycl_shared_k_u& u = *sycl::ext::oneapi::group_local_memory_for_overwrite<cu2sycl_shared_k_u>" in code
     assert "::type (&ws)[32] = *sycl::ext::oneapi::group_local_memory_for_overwrite<" in code
     assert "int width = 32)" in code and "int warpSize = 32;" in code and "__shared__" not in code
 
@@ -270,7 +274,8 @@ def test_dn_lb_gk_reserved_names_launch_bounds_macro_grid_constant():
           "void h(P p) { k<<<1, 128, 16>>>(p); }\n")
     code = code_only(t.text)
     assert "void  k(const P p, const sycl::nd_item<1>& item, cu2sycl::smem_chunk* dyn_smem)" in code
-    assert "char* dyn_smem_user = reinterpret_cast<char*>(dyn_smem);" in code and "__grid_constant__" not in code
+    assert "char (&dyn_smem_user)[] = *reinterpret_cast<char (*)[]>(cu2sycl::smem_base(dyn_smem));" in code
+    assert "__grid_constant__" not in code
 
 
 def test_er_cr_ka_struct_return_cg_reduce_fn_op_auto_kernel_alias():
@@ -660,7 +665,7 @@ def test_bc3_device_array_symbols_used_as_pointers_in_host_code():
 def test_bc3_inline_ptx_is_kept_to_the_device_pass():
     t = T('__device__ float f(float a) { float r; asm("mov.f32 %0, %1;" : "=f"(r) : "f"(a)); return r; }\n'
           "__global__ void k(float *o) { if (o) asm volatile(\"membar.gl;\"); o[0] = f(o[1]); }\n")
-    assert t.text.count("#ifdef CU2SYCL_DEVICE_PASS") == 2
+    assert t.text.count("CU2SYCL_DEVICE_ASM(") == 2
 
 
 def test_bc3_kernel_file_symbol_next_to_a_host_variable_of_the_same_name_is_local():
@@ -725,3 +730,12 @@ def test_bc3_program_scalar_min_still_hides_the_global_overloads():
     t = T("inline int min(int a, int b) { return a < b ? a : b; }\n"
           "__global__ void k(int *o) { o[0] = min(o[1], o[2]); }\n")
     assert "#define CU2SYCL_NO_GLOBAL_MINMAX" in t.text
+
+
+def test_bc3_multi_backend_header_leaves_cudacc_alone():
+    # its own SYCL port stands in for the __CUDACC__ branch (c10::Half)
+    t = T("struct H { unsigned short x;\n"
+          "#if defined(__CUDACC__) || defined(__HIPCC__)\n  int cuda_only() const;\n#endif\n"
+          "#ifdef SYCL_LANGUAGE_VERSION\n  int sycl_port() const;\n#endif\n};\n"
+          "__global__ void k() {}\nvoid h() { k<<<1, 1>>>(); }\n")
+    assert "#if defined(__CUDACC__) || defined(__HIPCC__)" in t.text

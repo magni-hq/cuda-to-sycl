@@ -71,6 +71,7 @@ class TypeEnv:
         self.f = f
         self.vars: dict[str, Ty] = {}
         self.ret = ret_types or {}
+        self._walked: set[int] = set()
         self._scan(a, b)
 
     # -- declarations ----------------------------------------------------
@@ -105,7 +106,15 @@ class TypeEnv:
 
     def _declarators(self, q: int, b: int, base: str) -> None:
         f = self.f
+        walked = self._walked
         while q < b:
+            # a walk from a declarator start depends only on that position, and
+            # names only take their first type: from a start an earlier walk
+            # passed (a long parameter list, read once per type in it) nothing
+            # new is declared
+            if q in walked:
+                return
+            walked.add(q)
             ptr = 0
             while f.t(q) in ("*", "&", "&&") or f.t(q) in QUALS:
                 if f.t(q) == "*":

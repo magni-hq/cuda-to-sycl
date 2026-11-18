@@ -14,6 +14,7 @@ import re
 
 from . import fnptr
 from .diagnostics import Diagnostics
+from .kernel_ptrs import CFG as STUB_CFG, SUFFIX as STUB_SUFFIX
 from .parse import Function, GlobalVar, Launch, SharedDecl, Unit
 from .source import SourceFile
 from .tables import ATOMICS, COMPONENT, CUB_BLOCK_CLASSES, FENCES, INDEX_BUILTINS, LEGACY_SHUFFLES, SHUFFLES
@@ -141,6 +142,7 @@ class FnFacts:
     fn: Function
     dims_used: int = 0
     uses_item: bool = False
+    uses_nd: bool = False      # uses the item for more than its sub-group (indices, barriers, ...)
     uses_sg: bool = False
     calls: set[str] = field(default_factory=set)
     shared: list[SharedDecl] = field(default_factory=list)
@@ -157,13 +159,12 @@ class Project:
         self.device_allocs: set[str] = set()
         self.device_setters: set[str] = {"cudaSetDevice"}   # functions that may switch devices
         self.ref_params: dict[str, set[int]] = {}
-        self.kernel_ptrs: dict[str, list[str]] = {}
+        self.ref_plain: set[tuple[str, int]] = set()   # staged params whose struct has no arrays
         self.device_copyable: set[str] = set()
         self.int_consts: dict[str, int] = {}
         self.const_macros: set[str] = set()      # object-like macros for constant expressions
         self.index_macros: dict[str, int] = {}   # macros reaching threadIdx etc. -> dimensions used
         self.macro_syms: dict[str, set[str]] = {}  # macros naming device symbols -> those symbols
-        self.ptr_kernels: set[str] = set()
         self.uses_streams = True
         self.funcs: dict[str, list[Function]] = {}
         self.globals: dict[str, GlobalVar] = {}
@@ -193,19 +194,37 @@ class Project:
         cub_rx = "|".join(sorted(CUB_BLOCK_CLASSES))
         self.cub_aliases: set[str] = set()
         self.cub_files: set[SourceFile] = set()   # files with 'using namespace cub;'
+        # namespace aliases of cub ('namespace my_cub = cub;' in portability layers)
+        self.cub_ns: set[str] = {"cub"}
+        for u in units:
+            for m in re.finditer(r"\bnamespace\s+([A-Za-z_]\w*)\s*=\s*(?:::)?cub\s*;", u.file.text):
+                self.cub_ns.add(m.group(1))
+        ns_rx = "|".join(sorted(self.cub_ns))
         for u in units:
             t = u.file.text
-            ns = re.search(r"\busing\s+namespace\s+(?:::)?cub\s*;", t) is not None
+            ns = re.search(rf"\busing\s+namespace\s+(?:::)?(?:{ns_rx})\s*;", t) is not None
             if ns:
                 self.cub_files.add(u.file)
-            q = r"(?:(?:::)?cub::)" + ("?" if ns else "")
+            q = rf"(?:(?:::)?(?:{ns_rx})::)" + ("?" if ns else "")
             for m in re.finditer(rf"\busing\s+([A-Za-z_]\w*)\s*=\s*(?:typename\s+)?{q}(?:{cub_rx})\s*<", t):
                 self.cub_aliases.add(m.group(1))
             for m in re.finditer(rf"\btypedef\s+(?:typename\s+)?{q}(?:{cub_rx})\s*<[^;{{}}]*>\s+([A-Za-z_]\w*)\s*;", t):
                 self.cub_aliases.add(m.group(1))
+        # aliases of a member alias: 'using SortT = typename Pick<..>::Type;' where Type is one
+        member_rx = re.compile(r"\busing\s+([A-Za-z_]\w*)\s*=\s*(?:typename\s+)?[^;{}]*?::\s*([A-Za-z_]\w*)\s*;")
+        grew = True
+        while grew:
+            grew = False
+            for u in units:
+                for m in member_rx.finditer(u.file.text):
+                    if m.group(2) in self.cub_aliases and m.group(1) not in self.cub_aliases:
+                        self.cub_aliases.add(m.group(1))
+                        grew = True
         self.kernel_names = {n for n, fs in self.funcs.items() if any(f.is_kernel for f in fs)}
         self.facts: dict[str, FnFacts] = {}
         self.implicits: dict[str, list[Implicit]] = {}
+        self.op_item: set[str] = set()   # functions that query the item themselves (no item parameter)
+        self.self_nd: set[str] = set()   # those of op_item that need the whole nd_item (not just the sub-group)
         self.dims: dict[str, int] = {}          # function name -> nd_item dimensionality
         self.sg_required: dict[str, bool] = {}  # function name -> needs sub-group size 32
         self.hoisted: set[str] = set()          # SharedDecl keys hoisted to local_accessor
@@ -216,13 +235,17 @@ class Project:
         """Does the identifier at p name a CUB block collective ('cub::BlockScan',
         an alias of one, or 'BlockScan' under 'using namespace cub')?"""
         s, prev = f.t(p), f.t(p - 1)
+        if s in self.cub_aliases and prev not in (".", "->", "::"):
+            return True                    # also 'using BlockReduce = cub::BlockReduce<..>' (same name)
+        if s in self.cub_aliases and prev == "::" and f.t(p - 2) not in self.cub_ns and \
+                (f.is_ident(p - 2) or f.t(p - 2) == ">") and f.t(p + 1) != "::":
+            # member alias of a traits class: 'typename Traits::BlockLoadT(ts).Load(..)'
+            # (callers only act on a following '(' / declarator, not on '::TempStorage')
+            return True
         if s in CUB_BLOCK_CLASSES:
             if prev == "::":
-                return f.t(p - 2) == "cub"
-            # 'BlockReduce' under 'using namespace cub', or an alias of the same name
-            # ('using BlockReduce = cub::BlockReduce<float, N>;' inside a kernel)
-            return prev not in (".", "->") and (f in self.cub_files or s in self.cub_aliases) \
-                and s not in self.funcs
+                return f.t(p - 2) in self.cub_ns
+            return prev not in (".", "->") and f in self.cub_files and s not in self.funcs
         return s in self.cub_aliases and prev not in (".", "->", "::")
 
     # ------------------------------------------------------------------
@@ -253,6 +276,14 @@ class Project:
             if f.is_ident(p) and f.t(p) in self.globals and f.t(p + 1) in ("=", ";", ",", "[", "{") and \
                     f.is_ident(p - 1) and f.t(p - 1) not in ("return", "case", "else", "do", "goto", "throw"):
                 locals_.add(f.t(p))
+        # index builtins in default arguments ('const uint32_t tx = threadIdx.x')
+        # are read at the call site, in the caller's work-item: the function
+        # joins the item-taking call graph so it learns the launch's dimensions
+        for p in range(fn.lparen + 1, fn.rparen):
+            if f.t(p) in INDEX_BUILTINS and f.t(p - 1) not in (".", "->", "::"):
+                ff.uses_item = ff.uses_nd = True
+                if f.t(p + 1) == "." and f.t(p + 2) in COMPONENT:
+                    ff.dims_used = max(ff.dims_used, COMPONENT[f.t(p + 2)] + 1)
         init = fn.init_list()
         for p in [*range(*init), *range(lb + 1, rb)] if init else range(lb + 1, rb):
             s = f.t(p)
@@ -261,7 +292,7 @@ class Project:
             prev = f.t(p - 1)
             if s in CG_FUNCS and prev == "::":
                 if s in ("this_thread_block", "tiled_partition", "this_grid", "coalesced_threads"):
-                    ff.uses_item = True
+                    ff.uses_item = ff.uses_nd = True
                 if s in ("tiled_partition", "thread_block_tile", "coalesced_threads"):
                     ff.uses_sg = True
                 continue
@@ -270,9 +301,10 @@ class Project:
                 ff.uses_sg = True                     # wmma fragments live on the warp-sized sub-group
                 continue
             if self.is_cub_block(f, p):
-                ff.uses_item = True                   # CUB collectives take the item
+                ff.uses_item = ff.uses_nd = True      # CUB collectives take the item
                 continue
-            if prev == "::" and f.t(p + 1) == "(" and s in self.device_names and qualifier(f, p) and \
+            if prev == "::" and (f.t(p + 1) == "(" or f.t(p + 1) == "<" and f.t(f.skip_angles(p + 1)) == "(") \
+                    and s in self.device_names and qualifier(f, p) and \
                     any(d.qualname.endswith(f"{qualifier(f, p)}::{s}") for d in self.funcs.get(s, [])):
                 ff.calls.add(s)                       # 'ns::helper(...)'
                 continue
@@ -281,8 +313,7 @@ class Project:
                 continue
             # (with explicit template arguments: 'obj.template f<A>(...)', 'obj.f<true>(...)')
             nxt = f.skip_angles(p + 1) if f.t(p + 1) == "<" and prev in (".", "->", "::") else p + 1
-            if f.t(nxt) == "(" and (prev == "::" and self.member_only(s) or
-                                    prev in (".", "->") and self.has_member(s)):
+            if prev in (".", "->", "::") and f.t(nxt) == "(" and self.member_call(s, prev):
                 ff.calls.add(s)                       # 'obj.member(...)', 'Alias::member(...)'
                 continue
             if prev in (".", "->", "::"):
@@ -290,16 +321,18 @@ class Project:
             if s in self.macro_syms and s not in locals_:
                 ff.syms |= self.macro_syms[s] - locals_     # a macro that names a device symbol
             if s in INDEX_BUILTINS and f.t(p + 1) == "." and f.t(p + 2) in COMPONENT:
-                ff.uses_item = True
+                ff.uses_item = ff.uses_nd = True
                 ff.dims_used = max(ff.dims_used, COMPONENT[f.t(p + 2)] + 1)
+            elif s in INDEX_BUILTINS and f.t(p + 1) != "." and s not in locals_:
+                ff.uses_item = ff.uses_nd = True      # 'dim3 t = threadIdx'
             elif s in self.index_macros:
                 # 'IDX(i)' -> 'base + lane' -> 'threadIdx.x': thread indices a macro level down
                 ff.uses_item = True
                 ff.dims_used = 3       # macro bodies are translated for a 3-D nd_item
             elif s in GROUP_FUNCS:
-                ff.uses_item = True
+                ff.uses_item = ff.uses_nd = True
             elif s in CG_FUNCS:
-                ff.uses_item = True
+                ff.uses_item = ff.uses_nd = True
                 if s in ("tiled_partition", "thread_block_tile", "coalesced_threads"):
                     ff.uses_sg = True
             elif s in WARP_FUNCS or s == "warpSize":
@@ -318,6 +351,8 @@ class Project:
             elif s in params and f.t(p + 1) == "(" and "operator()" in self.device_names:
                 ff.calls.add("operator()")            # functor parameter 'op(x)' 
             elif s in self.globals and s not in locals_ and f.t(p + 1) != "(" and not self.globals[s].is_const_value:
+                if self._under_own_condition(self.globals[s], f, p):
+                    continue                          # see _under_own_condition
                 if self.globals[s].tparams and f.t(p + 1) == "<":
                     end = f.skip_angles(p + 1)       # 'v<T>': one implicit per instantiation
                     ff.syms.add(f"{s}<{f.compact(p + 2, end - 1)}>")
@@ -364,6 +399,8 @@ class Project:
                     and not owner.is_kernel:
                 pass
             local_dep = _local_type_names(owner, sd)
+            if sd.class_def is not None:
+                local_dep = local_dep | {sd.type_text}   # the type is defined by the declaration
             if owner.in_class and not local_dep:
                 local_dep = {"<class member>"}     # member typedefs are not visible at the launch
             if local_dep:
@@ -383,7 +420,7 @@ class Project:
                     self.diags.note(owner.file, sd.stmt[0], "SHM-GROUPLOCAL",
                                     f"__shared__ '{sd.name}' allocated with group_local_memory because {why}")
                 # needs the group -> item
-                self.facts[owner.name].uses_item = True
+                self.facts[owner.name].uses_item = self.facts[owner.name].uses_nd = True
 
     def unit_paths(self) -> dict[Path, SourceFile]:
         """Resolved path -> project file."""
@@ -459,13 +496,21 @@ class Project:
             own[name] = lst
             self.sg_required[name] = ff.uses_sg
         result = {n: list(v) for n, v in own.items()}
+        op_free = {n for n in own if n.startswith("operator") and self._operator_without_item_param(n)}
+        hd_free = self._hd_item_free()
         changed = True
         while changed:
             changed = False
             for name, ff in self.facts.items():
                 keys = {i.key for i in result[name]}
                 for c in sorted(ff.calls):
-                    for imp in result.get(c, []):
+                    # op_free operators and __host__ __device__ functions fetch the
+                    # item / sub-group themselves (op_item), so it does not spread
+                    # to their callers; their callers' kernels still need 32-wide
+                    # sub-groups.  (op_free operators pass on no other implicit either.)
+                    for imp in ([] if c in op_free else result.get(c, [])):
+                        if imp.kind == "item" and c in hd_free:
+                            continue
                         if imp.key not in keys:
                             result[name].append(imp)
                             keys.add(imp.key)
@@ -474,14 +519,57 @@ class Project:
                         self.sg_required[name] = True
                         changed = True
         order = {"item": 0, "smem": 1, "dyn": 2, "sym": 3}
+        # Operators other than operator() (conversions, operator== ...) cannot take
+        # an extra parameter, and all same-spelled operators of a project share one
+        # name here, so one warp-reducing functor would spread the item to every
+        # functor.  Such operators (see _operator_without_item_param) get no item
+        # parameter; one whose body uses warp operations queries its sub-group
+        # (or, using indices, its item) itself.  The same holds for __host__
+        # __device__ functions (see _hd_item_free).
+        for name, lst in result.items():
+            if name in op_free or name in hd_free:
+                if any(i.kind == "item" for i in lst):
+                    self.op_item.add(name)
+                lst[:] = [i for i in lst if i.kind != "item"]
+        # those that need the whole nd_item (indices, barriers, a callee taking
+        # it) rather than only their sub-group
+        for name in self.op_item:
+            ff = self.facts[name]
+            if ff.uses_nd or any(any(i.kind == "item" for i in result.get(c, [])) for c in ff.calls):
+                self.self_nd.add(name)
         for name, lst in result.items():
             lst.sort(key=lambda i: (order[i.kind], i.key))
             self.implicits[name] = lst
             for fn in self.funcs.get(name, []):            # (function-pointer type nodes have none)
                 if lst and fn.is_host_device:
+                    what = ", ".join(sorted({i.kind for i in lst}))
                     self.diags.warn(fn.file, fn.name_p, "HD-IMPLICIT",
-                                    f"__host__ __device__ function '{name}' uses device-only state; "
-                                    "the host overload will not compile")
+                                    f"__host__ __device__ function '{name}' uses device-only state "
+                                    f"({what}); the host overload will not compile")
+
+    def _hd_item_free(self) -> set[str]:
+        """Names whose functions get no implicit nd_item parameter because a
+        definition is __host__ __device__ (also via a qualifier macro): host
+        code and unanalysed callers call it with its CUDA arguments only, and in
+        large template libraries the name-based call graph would spread the
+        item from one such function to every same-named one and their callers.
+        The device pass obtains the item with SYCL's free-function query
+        instead (translate: cu2sycl::this_nd_item).  Names reached through a
+        function-pointer type keep the parameter (calls through the pointer
+        pass the type's implicits), as do functions whose default arguments
+        read index builtins (evaluated with the caller's item)."""
+        out: set[str] = set()
+        nodes = {n for n in self.facts if n not in self.funcs}     # function-pointer type nodes
+        for name, ff in self.facts.items():
+            defs = self.funcs.get(name, [])
+            if not any(d.is_host_device for d in defs) or any(d.is_kernel for d in defs):
+                continue
+            if ff.calls & nodes:
+                continue
+            if any(d.file.t(x) in INDEX_BUILTINS for d in defs for x in range(d.lparen + 1, d.rparen)):
+                continue
+            out.add(name)
+        return out
 
     # ------------------------------------------------------------------
     def launch_dims(self, ln: Launch, i: int) -> int:
@@ -719,6 +807,9 @@ class Project:
         launch_need: dict[str, int] = {}
         block1: dict[str, bool] = {}  # every launch of the kernel has a 1-D block
         for ln in self.launches:
+            if ln.func is not None and ln.func.name.endswith(STUB_SUFFIX) and len(ln.cfg) > 2 and \
+                    ln.file.t(ln.cfg[2][0]) == STUB_CFG:
+                continue    # a kernel's host launch stub forwards whatever configuration it is given
             d = max(self.launch_dims(ln, 0), self.launch_dims(ln, 1))
             launch_need[ln.callee] = max(launch_need.get(ln.callee, 1), d)
             block1[ln.callee] = block1.get(ln.callee, True) and self.block_is_1d(ln)
@@ -735,12 +826,25 @@ class Project:
                 x = parent[x]
             return x
 
+        def takes_item(n: str) -> bool:
+            return any(i.kind == "item" for i in self.implicits.get(n, []))
+
         for name, ff in self.facts.items():
-            if not any(i.kind == "item" for i in self.implicits.get(name, [])):
+            if not takes_item(name) and name not in self.self_nd:
                 continue
             for c in ff.calls:
-                if c in parent and any(i.kind == "item" for i in self.implicits.get(c, [])):
+                if c in parent and takes_item(c):
                     parent[find(name)] = find(c)
+        # A function querying its nd_item itself (Project.self_nd) must name the
+        # dimensionality of every kernel it runs in (SYCL requires
+        # get_nd_item<D> to match the kernel): it joins the component of each
+        # kernel reaching it, which gives those kernels one common dimensionality.
+        if self.self_nd:
+            reach = self._kernels_reaching()
+            for name in self.self_nd:
+                for k in reach.get(name, ()):
+                    if k in parent and name in parent:
+                        parent[find(name)] = find(k)
         comp: dict[str, int] = {}
         for name in self.facts:
             r = find(name)
@@ -765,11 +869,40 @@ class Project:
             if self.dims[name] > 1 and comp_sg[find(name)] and not comp_b1.get(find(name), False) and \
                     any(i.kind == "item" for i in self.implicits.get(name, [])):
                 self.linear.add(name)
+        for name in sorted(self.self_nd):
+            r = find(name)
+            if self.dims.get(name, 1) > 1 and comp_sg[r] and not comp_b1.get(r, False):
+                # its kernels run with each block flattened into the last
+                # dimension (warp_item rebuilds the N-D thread ids from launch
+                # ranges a free query cannot see): the item it queries has
+                # CUDA's grid but a flattened block
+                for fn in self.funcs.get(name, [])[:1]:
+                    self.diags.warn(fn.file, fn.name_p, "HD-ITEM-LINEAR",
+                                    f"'{name}' queries its nd_item itself, but a kernel reaching it uses warp "
+                                    "operations with a multi-dimensional block and is launched with the block "
+                                    "flattened: there threadIdx.x is the linear thread index and threadIdx.y/.z "
+                                    "are 0 (blockIdx and gridDim are CUDA's)")
         # kernels without device facts (empty bodies etc.)
         for k in self.kernel_names:
             self.dims.setdefault(k, 3 if not self.opts.nd1 else max(1, launch_need.get(k, 1)))
 
     # ------------------------------------------------------------------
+    def _operator_without_item_param(self, name: str) -> bool:
+        """Operators that get no implicit item parameter: every non-call
+        operator, and operator() when no definition uses thread / block indices
+        or barriers (warp operations only need the sub-group, which a free
+        query provides without knowing the kernel's dimensionality)."""
+        if name != "operator()":
+            return True
+        idx = {"threadIdx", "blockIdx", "blockDim", "gridDim", "__syncthreads", "__syncthreads_count",
+               "__syncthreads_and", "__syncthreads_or", "this_thread_block", "this_grid"}
+        for fn in self.funcs.get(name, []):
+            if fn.body and fn.is_device_code:
+                f = fn.file
+                if any(f.t(x) in idx for x in range(fn.body[0], fn.body[1])):
+                    return False
+        return True
+
     def implicit_of(self, name: str) -> list[Implicit]:
         return self.implicits.get(name, [])
 
@@ -794,13 +927,41 @@ class Project:
             cache[key] = out
         return cache[key]
 
-    def has_member(self, name: str) -> bool:
-        """Some device definition of `name` is a class member function: a call
-        through an object ('t.store(...)') reaches a member, and implicit
-        parameters are given to every definition of a name, so it needs them
-        even when a free function of the same name exists."""
-        return name in self.device_names and \
-            any(d.in_class and d.is_device_code for d in self.funcs.get(name, []))
+    _COMPILER_MACROS = frozenset({"__NVCC__", "__CUDA__", "__clang__", "__CUDACC__", "__CUDA_ARCH__",
+                                  "__GNUC__", "_MSC_VER", "__HIPCC__"})
+
+    def _under_own_condition(self, g: GlobalVar, f: SourceFile, p: int) -> bool:
+        """A use of a device symbol that exists only under a feature macro
+        ('#if defined(CUTLASS_ENABLE_SYNCLOG)' / 'CUTLASS_DEVICE uint32_t*
+        synclog_buf;'), sitting under the same macro.  Such uses (debug logging
+        compiled in on request) make no implicit symbol parameter: with the
+        macro off they are not compiled, and the parameter would have to be
+        threaded through every caller, including calls the analysis cannot
+        rewrite (functions passed as values).  With the macro on, the device
+        code names the symbol directly and the build reports it."""
+        cache = self.__dict__.setdefault("_cond_cache", {})
+        key = id(g)
+        if key not in cache:
+            dc = g.file.pp_condition(g.decl[0]) if g.decl else None
+            macros = set(re.findall(r"defined\s*\(\s*([A-Za-z_]\w*)\s*\)", dc or "")) - self._COMPILER_MACROS
+            # only positive feature tests ('!defined(X)' would mean "unless X")
+            if dc and any(re.search(r"!\s*\(?\s*defined\s*\(\s*" + m + r"\b", dc) for m in macros):
+                macros = set()
+            cache[key] = macros
+        macros = cache[key]
+        if not macros:
+            return False
+        uc = f.pp_condition(p) or ""
+        if not all(re.search(r"(?<!!)(?<!!\()\s*defined\s*\(\s*" + m + r"\s*\)", uc) for m in macros):
+            return False
+        noted = self.__dict__.setdefault("_cond_noted", set())
+        if g.name not in noted:
+            noted.add(g.name)
+            self.diags.note(g.file, g.decl[0], "COND-SYMBOL",
+                            f"device symbol '{g.name}' exists only with {', '.join(sorted(macros))} defined; its uses "
+                            "under that condition get no implicit parameter (the translation targets the build "
+                            "without it)")
+        return True
 
     def member_only(self, name: str) -> bool:
         """Every device definition of `name` is a class member function, so a
@@ -809,6 +970,16 @@ class Project:
         defs = self.funcs.get(name, [])
         return bool(defs) and name in self.device_names and \
             all(d.in_class and d.is_device_code for d in defs)
+
+    def member_call(self, name: str, via: str) -> bool:
+        """A call 'obj.name(...)' / 'p->name(...)' reaches only member
+        functions, even when a free function shares the name
+        ('smem.stmatrix_m8n8x4(...)' next to 'mma::stmatrix_m8n8x4(...)');
+        'X::name(...)' may also name a namespace function."""
+        if via in (".", "->"):
+            members = [d for d in self.funcs.get(name, []) if d.in_class]
+            return bool(members) and name in self.device_names and all(d.is_device_code for d in members)
+        return self.member_only(name)
 
 
 def _mentions(text: str, names: set[str]) -> bool:

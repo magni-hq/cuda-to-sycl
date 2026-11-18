@@ -1,0 +1,12 @@
+{
+ "sources": [
+  {"repo": "vllm", "path": "csrc/pos_encoding_kernels.cu", "dest": "vllm/csrc/pos_encoding_kernels.cu",
+   "strip": {"drop_includes": ["torch_utils.h"], "cut_from": "^void rotary_embedding\\("}},
+  {"repo": "vllm", "glob": ["csrc/core/cuda_compat.h", "csrc/dispatch_utils.h"]},
+  {"repo": "pytorch", "glob": ["torch/headeronly/**/*.h"], "dest_dir": "."},
+  {"repo": "pytorch", "path": "torch/headeronly/macros/cmake_macros.h.in", "dest": "torch/headeronly/macros/cmake_macros.h",
+   "configure": {}}
+ ],
+ "includes": ["."],
+ "nvcc_flags": ["--expt-relaxed-constexpr", "--expt-extended-lambda"]
+}

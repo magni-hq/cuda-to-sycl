@@ -10,13 +10,15 @@ preprocessor lines that are not touched.
 from __future__ import annotations
 import re
 
+from bisect import bisect_left, bisect_right
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
-from .lexer import K, Token, tokenize
+from .lexer import K, Token, tokenize, view
 
 OPEN = {"(": ")", "[": "]", "{": "}"}
+_IDENT = K.IDENT
 CLOSE = {v: k for k, v in OPEN.items()}
 
 
@@ -25,35 +27,47 @@ class SourceFile:
         self.path = Path(path)
         self.text = text
         self.toks: list[Token] = tokenize(text)
+        # a text seen before shares its tokens (lexer cache), and with them
+        # the sig view and bracket matches (not modified after this)
+        self.sig, self.match, self._stoks, self._stext = view(self.toks, self._views)
+        self._n = len(self.sig)
+
+    def _views(self) -> tuple[list[int], dict[int, int], list[Token], list[str]]:
         dead = _dead_regions(self.toks)
         # significant tokens: not trivia, not preprocessor, not EOF, not in '#if 0'
         self.sig: list[int] = [
             i for i, t in enumerate(self.toks)
             if not t.trivia and not t.in_pp and t.kind is not K.EOF and i not in dead
         ]
+        self._stoks = [self.toks[i] for i in self.sig]      # sig tokens and their texts, for tok() / t()
+        self._stext = [t.text for t in self._stoks]
+        self._n = len(self.sig)
         self.match: dict[int, int] = {}
         self._match_brackets()
+        return self.sig, self.match, self._stoks, self._stext
 
     # -- basic access -----------------------------------------------------
     def __len__(self) -> int:
         return len(self.sig)
 
     def tok(self, p: int) -> Token:
-        if 0 <= p < len(self.sig):
-            return self.toks[self.sig[p]]
+        if 0 <= p < self._n:
+            return self._stoks[p]
         return self.toks[-1]  # EOF
 
     def t(self, p: int) -> str:
         """Text of significant token p ('' when out of range)."""
-        if 0 <= p < len(self.sig):
-            return self.toks[self.sig[p]].text
+        if 0 <= p < self._n:
+            return self._stext[p]
         return ""
 
     def kind(self, p: int) -> K:
-        return self.tok(p).kind
+        if 0 <= p < self._n:
+            return self._stoks[p].kind
+        return self.toks[-1].kind
 
     def is_ident(self, p: int) -> bool:
-        return self.kind(p) is K.IDENT
+        return 0 <= p < self._n and self._stoks[p].kind is _IDENT
 
     def adjacent(self, p: int, q: int) -> bool:
         """True if sig tokens p and q touch in the source (no trivia between)."""
@@ -86,6 +100,62 @@ class SourceFile:
 
     def line_of(self, p: int) -> int:
         return self.text.count("\n", 0, self.tok(p).start) + 1
+
+    def pp_condition(self, p: int) -> str | None:
+        """The preprocessor condition under which sig token p is compiled, as an
+        '#if' expression ('defined(A) && !(B > 1)'), or None when p is not
+        inside a conditional branch.  Include guards ('#ifndef X' directly
+        followed by '#define X') are not conditions."""
+        ti = self.sig[p]
+        frames: list[list[str]] = []   # per open #if: the branch conditions so far (last = current)
+        i, n = 0, len(self.toks)
+        while i < n and i < ti:
+            t = self.toks[i]
+            if t.kind is not K.PP_BEGIN:
+                i += 1
+                continue
+            j, words = i + 1, []
+            while j < n and self.toks[j].kind is not K.PP_END:
+                if not self.toks[j].trivia:
+                    words.append(self.toks[j].text)
+                j += 1
+            d, arg = (words[0] if words else ""), " ".join(words[1:])
+            if d in ("if", "ifdef", "ifndef"):
+                c = {"if": f"({arg})", "ifdef": f"defined({arg})", "ifndef": f"!defined({arg})"}[d]
+                if d == "ifndef" and self._defines_next(j, arg):
+                    c = ""                                  # include guard
+                frames.append([c])
+            elif d == "elif" and frames:
+                frames[-1].append(f"({arg})")
+            elif d == "else" and frames:
+                frames[-1].append("")
+            elif d == "endif" and frames:
+                frames.pop()
+            i = j
+        conds = []
+        for fr in frames:
+            *prev, cur = fr
+            neg = [f"!({c})" for c in prev if c]
+            if not cur and not neg:
+                continue
+            conds.append(" && ".join(([cur] if cur else []) + neg))
+        conds = [c for c in conds if c]
+        return " && ".join(f"({c})" for c in conds) if conds else None
+
+    def _defines_next(self, j: int, name: str) -> bool:
+        """The directive after token j is '#define name' (an include guard)."""
+        n = len(self.toks)
+        while j < n and self.toks[j].kind is not K.PP_BEGIN:
+            if not self.toks[j].trivia and self.toks[j].kind is not K.PP_END:
+                return False
+            j += 1
+        words = []
+        j += 1
+        while j < n and self.toks[j].kind is not K.PP_END:
+            if not self.toks[j].trivia:
+                words.append(self.toks[j].text)
+            j += 1
+        return words[:2] == ["define", name]
 
     # -- brackets ---------------------------------------------------------
     def _match_brackets(self) -> None:
@@ -167,6 +237,54 @@ class SourceFile:
             parts.append((start, b))
         return parts
 
+    def split_args(self, a: int, b: int) -> list[tuple[int, int]]:
+        """split_commas that also keeps template-ids whole: an identifier
+        followed by '<' whose matching '>' is followed by ',', ')', '(', '::',
+        '>' or the end ('k<A, B, C>' and 'f<T>(x)', but not 'a < b, c > d')."""
+        parts: list[tuple[int, int]] = []
+        start = p = a
+        while p < b:
+            s = self.t(p)
+            if s in OPEN and p in self.match:
+                p = self.match[p] + 1
+                continue
+            if s == "<" and p > a and self.is_ident(p - 1):
+                e = self._template_close(p, b)
+                if e is not None:
+                    p = e
+                    continue
+            if s == ",":
+                parts.append((start, p))
+                start = p + 1
+            p += 1
+        if start < b or parts:
+            parts.append((start, b))
+        return parts
+
+    def _template_close(self, p: int, b: int) -> int | None:
+        """p at '<' after an identifier: index just past the matching '>' if
+        the bracket looks like a template argument list, else None."""
+        depth = 0
+        q = p
+        while q < b:
+            s = self.t(q)
+            if s in OPEN and q in self.match:
+                q = self.match[q] + 1
+                continue
+            if s == "<":
+                depth += 1
+            elif s in (">", ">>"):
+                depth -= 1 if s == ">" else 2
+                if depth <= 0:
+                    if depth < 0:
+                        return None
+                    nxt = self.t(q + 1) if q + 1 < b else ","
+                    return q + 1 if nxt in (",", ")", "(", "::", ">", "{") else None
+            elif s in (";", "{", "}", "&&", "||", "?"):
+                return None
+            q += 1
+        return None
+
     def _looks_template_open(self, p: int) -> bool:
         prev = self.t(p - 1)
         return prev in ("static_cast", "reinterpret_cast", "const_cast", "dynamic_cast",
@@ -237,12 +355,46 @@ def _cudacc_cond(d: str, arg: str):
     return None
 
 
+SYCL_GUARD_NAMES = {"SYCL_LANGUAGE_VERSION", "CL_SYCL_LANGUAGE_VERSION", "__SYCL_DEVICE_ONLY__", "SYCL_EXTERNAL"}
+_BACKEND_NAMES = {"__CUDACC__", "__HIPCC__"}
+
+
+def own_sycl_port_toks(toks: list[Token]) -> bool:
+    """Conditional directives test both a SYCL macro and __CUDACC__ / __HIPCC__."""
+    seen_sycl = seen_backend = False
+    i, n = 0, len(toks)
+    while i < n:
+        if toks[i].kind is K.PP_BEGIN:
+            j = i + 1
+            words = []
+            while j < n and toks[j].kind is not K.PP_END:
+                if not toks[j].trivia:
+                    words.append(toks[j].text)
+                j += 1
+            if words and words[0] in ("if", "ifdef", "ifndef", "elif"):
+                ws = set(words[1:])
+                seen_sycl = seen_sycl or bool(ws & SYCL_GUARD_NAMES)
+                seen_backend = seen_backend or bool(ws & _BACKEND_NAMES)
+                if seen_sycl and seen_backend:
+                    return True
+            i = j
+        i += 1
+    return False
+
+
+def own_sycl_port(text: str) -> bool:
+    return own_sycl_port_toks(tokenize(text))
+
+
 def _dead_regions(toks: list[Token]) -> set[int]:
     """Token indices inside '#if 0' (or '#elif 0') branches, and inside the
     branches nvcc's identity macros rule out ('#ifndef __CUDACC__')."""
     dead: set[int] = set()
     stack: list[tuple[bool, bool]] = []   # per #if level: (outer dead, a branch surely taken)
     i, n = 0, len(toks)
+    # a multi-backend library (it tests the SYCL compiler as well as CUDA / HIP)
+    # keeps its own SYCL port: there nvcc's identity macros are left alone
+    cudacc = not own_sycl_port_toks(toks)
     cur_dead = False
     while i < n:
         t = toks[i]
@@ -256,12 +408,13 @@ def _dead_regions(toks: list[Token]) -> set[int]:
             d = words[0] if words else ""
             arg = " ".join(words[1:])
             if d in ("if", "ifdef", "ifndef"):
-                c = False if d == "if" and arg in ("0", "(0)") else _cudacc_cond(d, arg)
+                c = False if d == "if" and arg in ("0", "(0)") else (_cudacc_cond(d, arg) if cudacc else None)
                 stack.append((cur_dead, c is True))
                 cur_dead = cur_dead or c is False
             elif d in ("else", "elif") and stack:
                 outer, taken = stack[-1]
-                c = None if d == "else" else (False if arg in ("0", "(0)") else _cudacc_cond("if", arg))
+                c = None if d == "else" else (False if arg in ("0", "(0)") else
+                                              _cudacc_cond("if", arg) if cudacc else None)
                 cur_dead = outer or taken or c is False
                 stack[-1] = (outer, taken or (d == "else") or c is True)
             elif d == "endif" and stack:
@@ -332,7 +485,23 @@ class Rewriter:
         self.after.setdefault(p, []).append(text)
 
     def covered(self, p: int) -> bool:
-        return any(e.a <= p < e.b for e in self.edits)
+        """Some replace() edit spans sig token p."""
+        # the union of the edit ranges as sorted disjoint [a, b) intervals,
+        # brought up to date with the edits added since the last call
+        starts, ends, seen = self.__dict__.setdefault("_cov", ([], [], [0]))
+        for e in self.edits[seen[0]:]:
+            a, b = e.a, e.b
+            if a >= b:
+                continue
+            i = bisect_right(ends, a - 1)          # first interval ending at or after a
+            j = bisect_left(starts, b + 1)         # intervals [i, j) touch [a, b)
+            if i < j:
+                a, b = min(a, starts[i]), max(b, ends[j - 1])
+            starts[i:j] = [a]
+            ends[i:j] = [b]
+        seen[0] = len(self.edits)
+        i = bisect_right(starts, p) - 1
+        return i >= 0 and p < ends[i]
 
     def render_file(self) -> str:
         self._index()

@@ -1,0 +1,16 @@
+{
+ "sources": [
+  {"repo": "vllm", "path": "csrc/moe/topk_softmax_kernels.cu", "dest": "vllm/csrc/moe/topk_softmax_kernels.cu",
+   "strip": {"drop_includes": ["torch/csrc/", "torch_utils.h"],
+             "cut_from": "^template<typename ComputeType, vllm::moe::ScoringFunc SF>"}},
+  {"repo": "vllm", "path": "csrc/moe/moe_align_sum_kernels.cu", "dest": "vllm/csrc/moe/moe_align_sum_kernels.cu",
+   "strip": {"drop_includes": ["torch/csrc/", "torch_utils.h"], "cut_from": "^void moe_align_block_size\\("}},
+  {"repo": "vllm", "glob": ["csrc/cub_helpers.h", "csrc/core/cuda_compat.h", "csrc/core/utils.hpp",
+                            "csrc/dispatch_utils.h", "csrc/quantization/vectorization.cuh"]},
+  {"repo": "pytorch", "glob": ["torch/headeronly/**/*.h"], "dest_dir": "."},
+  {"repo": "pytorch", "path": "torch/headeronly/macros/cmake_macros.h.in", "dest": "torch/headeronly/macros/cmake_macros.h",
+   "configure": {}}
+ ],
+ "includes": [".", "vllm/csrc"],
+ "nvcc_flags": ["--expt-relaxed-constexpr", "--expt-extended-lambda"]
+}

@@ -7,13 +7,17 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from types import SimpleNamespace
 
-from .analysis import GROUP_FUNCS, WARP_FUNCS, Implicit, Options, Project, global_scope, qualifier, resolved
+from .analysis import CG_FUNCS, GROUP_FUNCS, WARP_FUNCS, Implicit, Options, Project, global_scope, qualifier, resolved
 from .diagnostics import Diag, Diagnostics
 from .lexer import K, LexError, tokenize
 from .macros import DEFINE, defined_names, expand_project
-from .parse import Function, GlobalVar, Launch, SharedDecl, TYPE_KEYWORDS, Unit, parse
-from .source import CUDACC_UNDEF, CUDACC_VALUES, Rewriter, SourceFile
+from .parse import Function, GlobalVar, Launch, SharedDecl, TYPE_KEYWORDS, Unit, parse, set_qualifier_macros
+from .parse import _stmt_start as parse_stmt_start
+from .source import CUDACC_UNDEF, CUDACC_VALUES, Rewriter, SourceFile, own_sycl_port_toks
+from . import inline_asm
+from .inline_asm import ASM_KEYWORDS
 from .launch_ex import lower_launch_ex
+from .kernel_ptrs import SUFFIX as STUB_SUFFIX, lower_kernel_ptrs
 from .launch_pp import expand_launch_conditionals
 from .shared_globals import lift_shared_globals
 from .wrappers import inline_launch_wrappers
@@ -26,7 +30,7 @@ _LIBM_TOO = {"j0", "j0f", "j1", "j1f", "jn", "jnf", "y0", "y0f", "y1", "y1f", "y
              "rnorm", "rnormf"}
 HOST_CUDA_MATH = {"rsqrtf", "rsqrt"} | {k for k in _NVMATH if not k.startswith("__") and k not in _LIBM_TOO}
 from .tables import unsupported_lib  # noqa: E402
-from .internal_names import name_anonymous_shared, rename_internal, reserve_names  # noqa: E402
+from .internal_names import rename_internal, reserve_names  # noqa: E402
 from .tables import (ATOMIC_SCOPES, ATOMICS, COMPONENT, CUDA_INCLUDES, DEFAULT_STREAMS, FENCES,
                      FAST_MATH, INDEX_BUILTINS, INTRINSICS, LEGACY_SHUFFLES, NOOP_APIS, NV_ATOMICS, SHUFFLES, STATUS_APIS,
                      PDL_DEVICE_NOOPS, TYPE_MAP, shim_header)
@@ -60,6 +64,9 @@ FULL_MASKS = {"0xffffffff", "0xFFFFFFFF", "0xffffffffu", "0xFFFFFFFFu", "0xfffff
               "0xFFFFFFFFU", "~0", "~0u", "-1", "0xffffffffUL", "FULL_MASK", "__activemask()",
               "FULLMASK", "MASK", "WARP_MASK", "FULL_WARP_MASK", "full_mask", "mask"}
 EXT_LOCAL = "sycl::ext::oneapi::group_local_memory_for_overwrite"
+# CUDA vector types (cu2sycl/runtime.hpp, 16- / 8-byte aligned) read with one vector load
+VLOAD_TYPES = {"int4", "uint4", "float4", "double2", "longlong2", "ulonglong2",
+               "int2", "uint2", "float2"}
 LOCAL_AS = "sycl::access::address_space::local_space"
 GENERIC_AS = "sycl::access::address_space::generic_space"
 
@@ -190,6 +197,9 @@ VT_SUFFIX = "__cu2sycl_vt"
 _SYCL_GUARD = re.compile(r"\b(SYCL_LANGUAGE_VERSION|CL_SYCL_LANGUAGE_VERSION|__SYCL_DEVICE_ONLY__|SYCL_EXTERNAL)\b")
 
 
+_PORTABLE_GUARD = re.compile(r"^[ \t]*#[ \t]*(?:if|ifdef|ifndef|elif)\b[^\n]*\b(?:__CUDACC__|__HIPCC__)\b", re.M)
+
+
 def _dead_sycl_guard(line: str) -> str:
     """'#if defined(SYCL_LANGUAGE_VERSION)' in a CUDA source: false under nvcc."""
     m = re.match(r"(\s*#\s*)(ifdef|ifndef)(\s+)(\w+)(.*)", line, re.S)
@@ -310,6 +320,8 @@ class Ctx:
     uses_queue: bool = False
     env: TypeEnv | None = None
     ldg_params: set[str] = field(default_factory=set)   # kernel 'const T* __restrict__' params
+    ldg_derived: set[str] = field(default_factory=set)  # local 'const U*' walks over those params
+    ldg_reads: dict = field(default_factory=dict)       # their read sites: token -> 'deref' | 'index'
 
 
 _LDG_TYPES = {"float", "double", "int", "unsigned", "char", "short", "long", "signed",
@@ -346,8 +358,10 @@ class FileTranslator:
                                  "port this call by hand (oneDPL has equivalents)")
         for fn in self.unit.functions:
             self._signature(fn)
+            self._launch_bounds_helper(fn)
             if fn.body:
                 self.covered_bodies.append(fn.body)
+                self._dependent_template_kw(fn)
                 if fn.is_device_code:
                     self._device_body(fn)
                 else:
@@ -377,11 +391,6 @@ class FileTranslator:
             p = self._host_token(ctx, p)
         if self.proj.device_copyable:
             self._device_copyable_specializations()
-        if self.proj.ptr_kernels:
-            # 'kernel == &copy' with 'copy' now overloaded (device kernel + host stub)
-            for p in range(2, len(f.sig) - 1):
-                if f.t(p) == "&" and f.t(p + 1) in self.proj.ptr_kernels and f.t(p - 1) in ("==", "!=")                         and f.is_ident(p - 2) and not self.rw.covered(p):
-                    self.rw.replace(p, p + 2, f"static_cast<decltype({f.t(p - 2)})>(&{f.t(p + 1)})")
         for name, sp in self.unit.plain_protos:
             if name in getattr(self.proj, "externals", ()):
                 self._sycl_external(sp)
@@ -389,6 +398,116 @@ class FileTranslator:
         text = self.rw.render_file()
         text = self._pp_pass(text)
         return text
+
+    # ------------------------------------------------------------------
+    # __launch_bounds__
+    # ------------------------------------------------------------------
+    def _bounds_decl(self, kname: str):
+        """(declaration, [maxThreads, minBlocks?] texts, end token) of the one
+        declaration of kernel 'kname' that carries __launch_bounds__, or None
+        (no bounds, overloads, a member kernel, ...).  The helper
+        '<kname>_lb_()' is emitted after that declaration's end token."""
+        cache = self.proj.__dict__.setdefault("_bounds_cache", {})
+        if kname in cache:
+            return cache[kname]
+        res = None
+        seen, decls = set(), []
+        for d in self.proj.funcs.get(kname, []):
+            key = (str(d.file.path), d.name_p)
+            if d.is_kernel and key not in seen:
+                seen.add(key)
+                decls.append(d)
+        bounded = [d for d in decls if "__launch_bounds__" in d.qual_names]
+        defs = [d for d in decls if d.body]
+        if bounded and len(defs) <= 1 and not any(d.in_class for d in decls):
+            d = next((x for x in bounded if x.body), None) or (bounded[0] if len(bounded) == 1 else None)
+            if d is not None:
+                g = d.file
+                q = next((q for q in d.quals if g.t(q) == "__launch_bounds__" and g.t(q + 1) == "("), None)
+                if q is not None:
+                    parts = [g.text_of(a, b).strip() for a, b in g.split_commas(q + 2, g.close_of(q + 1))]
+                    if d.body:
+                        end = d.body[1]
+                    else:
+                        end = d.rparen
+                        while end < len(g.sig) and g.t(end) != ";":
+                            end += 1
+                    if parts and parts[0] and end < len(g.sig):
+                        res = (d, parts[:2], end)
+        cache[kname] = res
+        return res
+
+    def _launch_bounds_helper(self, fn: Function) -> None:
+        """After the declaration of a kernel with __launch_bounds__(T, B):
+        'constexpr cu2sycl::launch_bounds_t <kernel>_lb_() { return {T, B}; }'
+        (with the kernel's template header), evaluated in the kernel's own
+        scope; launches read it to give the SYCL kernel the same bounds."""
+        if not fn.is_kernel:
+            return
+        b = self._bounds_decl(fn.name)
+        if b is None or b[0] is not fn:
+            return
+        d, parts, end = b
+        f = self.f
+        hdr = f.text_of(fn.decl_start, fn.spec_start).strip()
+        static = "static " if "static" in {f.t(x) for x in range(fn.spec_start, fn.name_p)} else ""
+        mb = parts[1] if len(parts) > 1 else "1"
+        self.rw.insert_after(end, f"\n{hdr + chr(10) if hdr else ''}{static}constexpr cu2sycl::launch_bounds_t "
+                                  f"{fn.name}_lb_() {{ return {{CU2SYCL_DEVICE_VALUE((int)({parts[0]}), 1024), "
+                                  f"CU2SYCL_DEVICE_VALUE((int)({mb}), 1)}}; }}")
+
+    @staticmethod
+    def _targs_complete(d: Function, n: int) -> bool:
+        """Do n explicit template arguments determine every template parameter
+        of declaration d (the rest have defaults, or a pack takes them)?"""
+        g = d.file
+        lt = next((x for x in range(d.decl_start, d.spec_start) if g.t(x) == "<"), None)
+        if lt is None:
+            return False
+        gt, depth, x = None, 0, lt
+        while x < d.spec_start:
+            t = g.t(x)
+            if t in ("(", "[", "{"):
+                x = g.close_of(x)
+            elif t == "<":
+                depth += 1
+            elif t in (">", ">>"):
+                depth -= len(t)
+                if depth <= 0:
+                    gt = x
+                    break
+            x += 1
+        if gt is None:
+            return False
+        parts = g.split_commas(lt + 1, gt)
+        for i, (a, b) in enumerate(parts):
+            toks = [g.t(x) for x in range(a, b)]
+            if "..." in toks:
+                return True
+            if i >= n and "=" not in toks:
+                return False
+        return n <= len(parts)
+
+    def _launch_bounds_ref(self, ln: Launch, kname: str, callee: str):
+        """Text of the '<kernel>_lb_<targs>()' call for this launch, or None
+        when the kernel has no bounds or the helper is not visible here."""
+        b = self._bounds_decl(kname)
+        if b is None:
+            return None
+        d, _, end = b
+        if d.tparams and ln.targs is None:
+            return None                       # deduced template arguments
+        if d.tparams and not self._targs_complete(d, len(ln.targs)):
+            return None                       # trailing ones deduced: moeTopK<TPB>(..., IndType*)
+        if d.file is self.f or d.file.path == self.f.path:
+            if end >= ln.stmt[0]:
+                return None                   # declared after this launch
+        elif d.file.path.suffix.lower() in (".cu", ".cpp", ".cc", ".cxx", ".c") and \
+                d.file not in self.proj.includes_of(self.f):
+            return None                       # another translation unit (not #included here)
+        base = callee.split("<", 1)[0].strip() if ln.targs is not None else callee
+        targs = "<" + ", ".join(t.strip() for t in ln.targs) + ">" if ln.targs is not None else ""
+        return f"{base}_lb_{targs}()"
 
     def _device_copyable_specializations(self) -> None:
         f = self.f
@@ -559,13 +678,11 @@ class FileTranslator:
                     rw.insert_before(name_p, "&")          # deduced template type: T&
                 else:
                     # by value when small, by reference to the staged copy when large
-                    rw.replace(a, name_p, lambda r, a=a, name_p=name_p: f"cu2sycl::arg_t<{r(a, name_p).strip()}>")
-        if fn.is_kernel and fn.body and not fn.tparams and fn.name in self.proj.ptr_kernels:
-            orig = f.text_of(fn.lparen + 1, fn.rparen)
-            rw.insert_after(fn.body[1], f"\n// address-only host stub: '{fn.name}' is launched through a kernel pointer\n"
-                                        f"inline void {fn.name}({orig}) {{}}")
+                    at = "plain_arg_t" if (fn.name, i) in self.proj.ref_plain else "arg_t"
+                    rw.replace(a, name_p, lambda r, a=a, name_p=name_p, at=at: f"cu2sycl::{at}<{r(a, name_p).strip()}>")
         if not fn.is_device_code:
             return
+        self._builtin_default_args(fn)
         for x in range(fn.lparen + 1, fn.rparen):
             if f.t(x) == "warpSize" and f.t(x - 1) == "=":
                 rw.replace(x, x + 1, str(self.opts.sg_size))     # 'int width = warpSize'
@@ -596,6 +713,119 @@ class FileTranslator:
                 rw.insert_before(params[k][0], ", ".join(decls) + ", ")
             else:
                 rw.insert_before(fn.rparen, ", " + ", ".join(decls))
+
+    def _trailing_return_type(self, p: int) -> bool:
+        """p follows the '->' of a trailing return type ('[&](...) -> T {',
+        'auto f(...) -> T'), not a member access."""
+        f = self.f
+        return f.t(p - 1) == "->" and f.t(p - 2) in (")", "mutable", "noexcept", "const") \
+            and f.t(p) in TYPE_MAP
+
+    def _dependent_template_kw(self, fn: Function) -> None:
+        """'C<T>::f<N>(x)' in a template, C<T> dependent on its parameters:
+        nvcc's front end accepts the member template call without the
+        'template' keyword that C++ requires ('C<T>::template f<N>(x)'), clang
+        (DPC++) rejects it.  The keyword is inserted."""
+        if not fn.tparams:
+            return
+        f = self.f
+        tnames = {tp.name for tp in fn.tparams}
+        lb, rb = fn.body
+        # local aliases of dependent types ('using DTypeO = typename KTraits::DTypeO;')
+        for p in range(lb + 1, rb):
+            if f.t(p) == "using" and f.is_ident(p + 1) and f.t(p + 2) == "=":
+                q = p + 3
+                while q < rb and f.t(q) != ";":
+                    if f.t(q) in tnames:
+                        tnames.add(f.t(p + 1))
+                        break
+                    q += 1
+        for p in range(lb + 1, rb):
+            if f.t(p) != "::" or f.t(p - 1) != ">" or not f.is_ident(p + 1) or f.t(p + 2) != "<":
+                continue
+            if f.t(p + 1) == "template":
+                continue
+            # the qualifier's template argument list: back to its '<'
+            depth, q = 0, p - 1
+            while q > lb:
+                s = f.t(q)
+                if s in (")", "]") and q in f.match:
+                    q = f.match[q] - 1
+                    continue
+                if s == ">":
+                    depth += 1
+                elif s == ">>":
+                    depth += 2
+                elif s == "<":
+                    depth -= 1
+                    if depth == 0:
+                        break
+                elif s in (";", "{", "}"):
+                    q = lb
+                    break
+                q -= 1
+            if q <= lb or not f.is_ident(q - 1):
+                continue
+            if not any(f.t(x) in tnames for x in range(q + 1, p - 1)):
+                continue
+            end = f.skip_angles(p + 2)
+            if f.t(end - 1) in (">", ">>") and f.t(end) == "(":
+                self.rw.insert_before(p + 1, "template ")
+
+    def _builtin_defaults(self, name: str) -> tuple[int, list[str]] | None:
+        """Functions with a default argument that reads an index builtin
+        ('const uint32_t tx = threadIdx.x'): (index of the last such parameter,
+        default texts by parameter index, '' where none), else None."""
+        cache = self.proj.__dict__.setdefault("_builtin_defaults", {})
+        if name not in cache:
+            res = None
+            for d in self.proj.funcs.get(name, []):
+                f = d.file
+                texts, last = [], -1
+                for i, (a, b) in enumerate(d.param_ranges()):
+                    eq = next((x for x in range(a, b) if f.t(x) == "=" and not f.in_brackets(x, a, b)), None)
+                    texts.append("" if eq is None else f.text_of(eq + 1, b).strip())
+                    if eq is not None and any(f.t(x) in INDEX_BUILTINS and f.t(x - 1) not in (".", "->", "::")
+                                              for x in range(eq + 1, b)):
+                        last = i
+                if last >= 0:
+                    res = (last, texts)
+                    break
+            cache[name] = res
+        return cache[name]
+
+    def _builtin_default_args(self, fn: Function) -> None:
+        """'const uint32_t tx = threadIdx.x' in a device function's parameter
+        list: a default argument cannot name the function's nd_item parameter
+        (and the item may be a linearised warp_item), so the defaults up to the
+        last such parameter are removed and every call that omits them passes
+        the expressions, evaluated with the caller's item -- the CUDA meaning,
+        since a default argument is evaluated at the call site."""
+        bd = self._builtin_defaults(fn.name)
+        if bd is None:
+            return
+        f = self.f
+        for i, (a, b) in enumerate(fn.param_ranges()):
+            if i > bd[0]:
+                break
+            eq = next((x for x in range(a, b) if f.t(x) == "=" and not f.in_brackets(x, a, b)), None)
+            if eq is not None:
+                self.rw.replace(eq, b, "")
+                self._drop_gaps.add(eq - 1)
+
+    def _omitted_builtin_defaults(self, ctx: Ctx, name: str, nargs: int) -> str:
+        """', <defaults>' for the builtin-reading defaults a call omits."""
+        bd = self._builtin_defaults(name)
+        if bd is None or nargs > bd[0]:
+            return ""
+        out = []
+        for t in bd[1][nargs:bd[0] + 1]:
+            t = re.sub(r"\b(threadIdx|blockIdx|blockDim|gridDim)\s*\.\s*([xyz])\b",
+                       lambda m: self._index(ctx, m.group(1), m.group(2)), t)
+            t = re.sub(r"(?<![\w.>:])\b(threadIdx|blockIdx|blockDim|gridDim)\b(?!\s*\.)",
+                       lambda m: self._index3(ctx, m.group(1)), t)
+            out.append(t)
+        return "".join(", " + t for t in out)
 
     def _fnptr_decls(self) -> None:
         """Function-pointer declarators in this file whose pointees take
@@ -679,6 +909,18 @@ class FileTranslator:
         if dims:
             return f"{const}{ty} (&{name}){''.join('[' + d + ']' for d in dims)}"
         return f"{const}{ty}& {name}"
+
+    def _sym_condition(self, g) -> str | None:
+        """The '#if' condition a device symbol is declared under (None when
+        unconditional, or when the condition depends on the compilation pass:
+        __CUDA_ARCH__ / SYCL tests are not evaluated the same at a host launch)."""
+        try:
+            cond = g.file.pp_condition(g.decl[0])
+        except (IndexError, AttributeError):
+            return None
+        if not cond or re.search(r"__CUDA_ARCH__|SYCL|__CUDACC_RTC__", cond):
+            return None
+        return _nvcc_directive("#if " + cond)[4:]
 
     def _sym_ref(self, g, ctx: Ctx) -> str:
         """A symbol as named at a launch: qualified unless the launching function
@@ -814,7 +1056,7 @@ class FileTranslator:
 
     def _imp_arg(self, caller: Function, imp: Implicit) -> str:
         if imp.kind == "item":
-            return self.item_name(caller.name)
+            return self._item_expr.get(id(caller), self.item_name(caller.name))
         if imp.kind == "smem":
             return imp.param_name(caller.qualname)
         if imp.kind == "dyn":
@@ -877,6 +1119,8 @@ class FileTranslator:
         ctx.env = TypeEnv(f, fn.lparen, rb, self._ret_types())
         if fn.is_kernel and self.opts.ldg:
             ctx.ldg_params = self._ldg_params(fn)
+            ctx.ldg_derived, ctx.ldg_reads, unsafe = self._ldg_derived(fn, ctx.ldg_params)
+            ctx.ldg_params -= unsafe   # cast to a writable pointer: maybe written
         # shared declarations owned by this function
         own = [sd for sd in self.unit.shared if sd.owner is fn]
         ctx.shared_names = {sd.name for sd in own}
@@ -888,12 +1132,39 @@ class FileTranslator:
             stmts.setdefault(sd.stmt, []).append(sd)
         skip: list[tuple[int, int]] = []
         for (a, b), sds in stmts.items():
+            if sds[0].class_def is not None:
+                # '__shared__ union [Tag] { ... } x;' -> 'union Tag { ... }; Tag& x = ...;'
+                # (the members are translated as usual)
+                key_p, _cl, cr = sds[0].class_def
+                self.rw.replace(a, key_p, "")
+                if sds[0].anon_tag:
+                    self.rw.insert_after(key_p, " " + sds[0].type_text)
+                self._shared_stmt(ctx, cr + 1, b, sds, lead=";\n" + self.f.line_indent(a))
+                skip.extend([(a, key_p), (cr + 1, b)])
+                continue
             self._shared_stmt(ctx, a, b, sds)
             skip.append((a, b))
         if self.opts.unroll:
             self._unroll_register_loops(fn)
             self._unroll_runtime_loops(fn)
         p = lb + 1
+        if fn.name in proj.op_item:
+            # see Project.op_item: the function obtains what it needs itself
+            # (the whole nd_item from the free query, whose dimensionality the
+            # analysis made that of every kernel reaching it, or its sub-group)
+            # A constexpr function cannot define a variable of non-literal type
+            # (before C++23): it spells the query at each use instead.
+            if self._needs_nd_item(fn):
+                D = proj.dims.get(fn.name, 3)
+                if self._is_constexpr(fn):
+                    ctx.item = self._item_expr[id(fn)] = f"cu2sycl::this_nd_item<{D}>()"
+                else:
+                    self.rw.insert_after(lb, f" const sycl::nd_item<{D}> {ctx.item} = cu2sycl::this_nd_item<{D}>();")
+            elif self._uses_device_state(lb, rb):
+                if self._is_constexpr(fn):
+                    ctx.item = self._item_expr[id(fn)] = "cu2sycl::sg_item{}"
+                else:
+                    self.rw.insert_after(lb, f" const cu2sycl::sg_item {ctx.item}{{}};")
         init = fn.init_list()
         if init:                                     # constructor member-initializer list
             q = init[0]
@@ -909,6 +1180,57 @@ class FileTranslator:
             if jumped:
                 continue
             p = self._device_token(ctx, p)
+
+    @property
+    def _item_expr(self) -> dict[int, str]:
+        """Functions (by id) whose item is the free-query expression itself."""
+        if not hasattr(self, "_item_exprs"):
+            self._item_exprs: dict[int, str] = {}
+        return self._item_exprs
+
+    def _is_constexpr(self, fn: Function) -> bool:
+        f = self.f
+        return any(f.t(x) in ("constexpr", "consteval") for x in range(fn.spec_start, fn.name_p))
+
+    def _needs_nd_item(self, fn: Function) -> bool:
+        """Does this definition of a function that queries its item itself
+        (Project.op_item) need the whole nd_item: thread indices, barriers,
+        cooperative groups, CUB collectives, work-group local memory, macros
+        using those, or a call to a function taking the item as a parameter?
+        (Only such bodies get the query: a constexpr function must not.)"""
+        proj, f = self.proj, self.f
+        if fn.name not in proj.self_nd:
+            return False
+        lb, rb = fn.body
+        if any(sd.owner is fn for sd in self.unit.shared):
+            return True
+
+        def takes_item(n: str | None) -> bool:
+            return n is not None and any(i.kind == "item" for i in proj.implicit_of(n))
+
+        params = set(fn.param_names())
+        macros = getattr(proj, "builtin_macros", set())
+        for x in range(lb + 1, rb):
+            s = f.t(x)
+            if not f.is_ident(x):
+                continue
+            if s in INDEX_BUILTINS or s in GROUP_FUNCS or s in CG_FUNCS or s in macros:
+                return True
+            if proj.is_cub_block(f, x):
+                return True
+            if s != fn.name and (takes_item(s) or takes_item(proj.type_alias.get(s))):
+                return True
+            if s in params and f.t(x + 1) == "(" and takes_item("operator()"):
+                return True
+        return False
+
+    def _uses_device_state(self, a: int, b: int, index_only: bool = False) -> bool:
+        """Does the token range use thread-index / group (/ warp) builtins?"""
+        f = self.f
+        if index_only:
+            return any(f.t(x) in INDEX_BUILTINS or f.t(x) in GROUP_FUNCS for x in range(a, b))
+        return any(f.t(x) in INDEX_BUILTINS or f.t(x) in GROUP_FUNCS or f.t(x) in WARP_FUNCS
+                   or f.t(x) in ("warpSize", "__syncthreads", "__syncwarp") for x in range(a, b))
 
     def _shadowed(self, ctx: Ctx, name: str) -> bool:
         """Does the function declare its own variable called `name`
@@ -971,6 +1293,193 @@ class FileTranslator:
                 out.discard(f.t(x))
         return out
 
+    def _ldg_derived(self, fn: Function, params: set[str]) -> tuple[set[str], dict[int, str], set[str]]:
+        """Local pointer variables of kernel `fn` that only ever point into the
+        read-only data of `params` ('const T* __restrict__' kernel parameters):
+
+            const uint32_t* b_ptr = b_q_weight + qk * size_n + n;   // a walk
+            ...  const int4* b_ptr4 = (int4*) b_ptr;  int4 w = *b_ptr4;  b_ptr += size_n;
+
+        nvcc reads them with ld.global.nc (the kernel argument is noalias and
+        readonly, and so is every pointer based on it); the SYCL kernel's
+        arguments never are, so such reads are translated to cu2sycl::ldg too.
+        A variable qualifies when it is declared once as a pointer to const,
+        initialised and assigned only with '[cast] base [+|- int]...' where base
+        is such a parameter or another qualifying variable, moved only with
+        +=, -=, ++, --, and otherwise only read ('*v', 'v[i]', '*(v + i)') or
+        compared.  Any other use (address taken, passed to a function, a cast
+        whose result is not such a variable, ...) disqualifies it, and a
+        parameter cast to a pointer that is not such a variable is not a base."""
+        f = self.f
+        if not params:
+            return set(), {}, set()
+        lb, rb = fn.body
+        if any(f.t(x) == "const_cast" for x in range(lb + 1, rb)):
+            return set(), {}, set(params)
+        stop = {"return", "case", "else", "sizeof", "delete", "new", "goto", "throw"}
+        bad_tail = {"?", ":", ",", "=", "<", ">", "<=", ">=", "==", "!=", "<<", ">>", "&", "|", "^",
+                    "&&", "||", "!", "~", ";", "{", "}"} | _ASSIGN
+
+        def type_paren(o: int) -> bool:
+            # '(T)' / '(const U *)': a C-style cast, not a call or a grouping
+            inner = [f.t(x) for x in range(o + 1, f.close_of(o))]
+            return bool(inner) and all(t in ("*", "const", "::", "<", ">") or t.isidentifier() for t in inner) \
+                and not (f.is_ident(o - 1) and f.t(o - 1) not in stop) and f.t(o - 1) not in (")", "]")
+
+        def unary_star(p: int) -> bool:
+            q = f.t(p - 1)
+            if f.t(p) != "*":
+                return False
+            if q == ")" and (p - 1) in f.match:
+                return type_paren(f.match[p - 1])        # '(float)*p'
+            return not (f.is_ident(p - 1) and q not in stop) and f.kind(p - 1) is not K.NUMBER and q != "]"
+
+        def expr_end(a: int) -> int:
+            # end of an initializer / assignment right-hand side starting at a
+            depth, x = 0, a
+            while x < rb:
+                s = f.t(x)
+                if s in ("(", "[", "{"):
+                    x = f.close_of(x) + 1
+                    continue
+                if s in (")", "]", "}") or (s in (";", ",") and depth == 0):
+                    return x
+                x += 1
+            return x
+
+        def derived(a: int, b: int, known: set[str]) -> int | None:
+            """Token index of the base pointer when [a, b) is '[cast] base [+|- term]...'."""
+            i = a
+            while i < b:
+                if f.t(i) == "(" and f.close_of(i) < b - 1:
+                    inner = [f.t(x) for x in range(i + 1, f.close_of(i))]
+                    if inner and "*" in inner and all(t in ("*", "const", "::", "<", ">") or t.isidentifier()
+                                                      for t in inner):
+                        i = f.close_of(i) + 1      # C-style cast to a pointer type
+                        continue
+                if f.t(i) in ("reinterpret_cast", "static_cast") and f.t(i + 1) == "<":
+                    j = f.skip_angles(i + 1)
+                    if f.t(j) == "(" and f.close_of(j) < b:
+                        base = derived(j + 1, f.close_of(j), known)
+                        if base is None:
+                            return None
+                        i = f.close_of(j) + 1
+                        break
+                    return None
+                if f.t(i) == "(" and f.close_of(i) < b:
+                    base = derived(i + 1, f.close_of(i), known)
+                    if base is None:
+                        return None
+                    i = f.close_of(i) + 1
+                    break
+                if f.t(i) in known and f.t(i + 1) not in ("[", "(", ".", "->", "::"):
+                    base, i = i, i + 1
+                    break
+                return None
+            else:
+                return None
+            if i < b and f.t(i) not in ("+", "-"):
+                return None
+            x = i
+            while x < b:
+                s = f.t(x)
+                if s in ("(", "["):
+                    x = f.close_of(x) + 1
+                    continue
+                if s in bad_tail or s in known:
+                    return None
+                x += 1
+            return base
+
+        # every declaration of each name in the body; candidate 'const U *v = init;'
+        ndecl: dict[str, int] = {}
+        cands: dict[str, tuple[int, int, int]] = {}
+        for x in range(lb + 1, rb):
+            if not f.is_ident(x) or f.t(x + 1) not in ("=", ";", ",", "[", "{", "(", ")", ":"):
+                continue
+            q, toks = x - 1, []
+            while f.t(q) in ("*", "&", "const", "::", "volatile") or (f.is_ident(q) and f.t(q) not in stop):
+                toks.append(f.t(q))
+                q -= 1
+            if not any(t.isidentifier() and t not in ("const", "volatile") for t in toks) or \
+                    f.t(q) not in (";", "{", "}", "(", ","):
+                continue
+            ndecl[f.t(x)] = ndecl.get(f.t(x), 0) + 1
+            toks.reverse()
+            if f.t(x + 1) == "=" and toks[-1] == "*" and toks.count("*") == 1 and "&" not in toks and \
+                    "volatile" not in toks and "const" in toks[:-1] and f.t(q) != ",":
+                end = expr_end(x + 2)
+                if f.t(end) == ";":
+                    cands[f.t(x)] = (x, x + 2, end)
+        cands = {v: c for v, c in cands.items() if ndecl.get(v) == 1 and v not in params}
+        seeds = set(params)
+        known: set[str] = set()
+        while True:
+            # grow: variables whose initialiser is derived from the current set
+            prev_known = None
+            known = set(seeds)
+            while prev_known != known:
+                prev_known = set(known)
+                for v, (_, a, b) in cands.items():
+                    if v not in known and derived(a, b, known) is not None:
+                        known.add(v)
+            # validate every use against the current set; drop offenders and redo
+            consumed: set[int] = set()
+            reads: dict[int, str] = {}   # '*' / 'v' token -> 'deref' | 'index'
+            for v, (_, a, b) in cands.items():
+                if v in known:
+                    base = derived(a, b, known)
+                    if base is not None:
+                        consumed.add(base)
+            drop: set[str] = set()
+            for x in range(lb + 1, rb):          # 'v = base + i': the base is a sanctioned use
+                s = f.t(x)
+                if s in known and s not in params and f.t(x + 1) == "=" and cands[s][0] != x and \
+                        f.t(x - 1) not in (".", "->", "::"):
+                    base = derived(x + 2, expr_end(x + 2), known)
+                    if base is None:
+                        drop.add(s)
+                    else:
+                        consumed.add(base)
+            for x in range(lb + 1, rb):
+                s = f.t(x)
+                if s not in known or f.t(x - 1) in (".", "->", "::"):
+                    continue
+                if s in cands and cands[s][0] == x:
+                    continue
+                if s in params:
+                    # a cast of the parameter must be consumed by a qualifying variable
+                    if x not in consumed and (f.t(x - 1) == ")" or (f.t(x - 1) == "(" and f.t(x - 2) == ">")):
+                        drop.add(s)
+                    continue
+                nxt, prv = f.t(x + 1), f.t(x - 1)
+                if nxt == "=":
+                    continue                     # checked above
+                if nxt in ("+=", "-=", "++", "--") or prv in ("++", "--"):
+                    continue
+                if x in consumed:
+                    continue
+                if prv == "*" and unary_star(x - 1) and nxt not in ("[", "(", ".", "->") and \
+                        nxt not in _ASSIGN and not self._lvalue_context(x - 1):
+                    reads[x - 1] = "deref"
+                    continue                     # '*v'
+                if nxt == "[" and f.t(f.close_of(x + 1) + 1) not in _ASSIGN and prv != "&" and \
+                        f.t(f.close_of(x + 1) + 1) not in ("[", ".", "->", "("):
+                    reads[x] = "index"
+                    continue                     # 'v[i]'
+                if prv == "(" and unary_star(x - 2) and derived(x, f.close_of(x - 1), known) is not None and \
+                        f.t(f.close_of(x - 1) + 1) not in _ASSIGN:
+                    reads[x - 2] = "deref"
+                    continue                     # '*(v + i)'
+                if nxt in ("<", ">", "<=", ">=", "==", "!=") or prv in ("<", ">", "<=", ">=", "==", "!="):
+                    continue                     # 'v < end'
+                drop.add(s)
+            if not drop:
+                break
+            seeds -= drop
+            cands = {v: c for v, c in cands.items() if v not in drop}
+        return known - params, reads, params - seeds
+
     def _unroll_register_loops(self, fn: Function) -> None:
         """nvcc fully unrolls small constant-trip loops, which keeps per-thread
         arrays indexed by the loop variable in registers.  DPC++ is less eager
@@ -1014,12 +1523,32 @@ class FileTranslator:
                 return False
             return True
 
+        # locals bounded by a constant: 'int m_min = min(size_m - off, M);' --
+        # a loop to such a bound has a constant maximum trip count, which nvcc
+        # unrolls (guarding each copy) and LLVM unrolls under the pragma
+        bounded: set[str] = set()
+        for p in range(lb + 1, rb):
+            if not (f.is_ident(p) and f.t(p + 1) == "=" and (f.is_ident(p - 1) or f.t(p - 1) == ",")):
+                continue
+            q = p + 2
+            while f.t(q) in ("::", "std", "cu2sycl", "sycl") or (f.t(q + 1) == "::" and f.is_ident(q)):
+                q += 1
+            if f.t(q) not in ("min", "umin", "fminf") or f.t(q + 1) != "(":
+                continue
+            close = f.close_of(q + 1)
+            if f.t(close + 1) != ";":
+                continue
+            args = f.split_commas(q + 2, close)
+            if len(args) == 2 and any(const_expr(a, b) for a, b in args):
+                bounded.add(f.t(p))
+
         for p in range(lb + 1, rb):
             if f.t(p) != "for" or f.t(p + 1) != "(":
                 continue
             gap = f.text[f.tok(p - 1).end:f.tok(p).start]
             # (a commented-out '//#pragma unroll' is not an annotation)
-            if "\n" not in gap or re.search(r"^[ \t]*#[ \t]*pragma", gap, re.M):
+            if "\n" not in gap or re.search(r"^[ \t]*#[ \t]*pragma", gap, re.M) or \
+                    f.t(p - 1) in self._pragma_macros():
                 continue                          # not first on its line, or annotated
             lp, rp = p + 1, f.close_of(p + 1)
             semis = [x for x in range(lp + 1, rp) if f.t(x) == ";" and not f.in_brackets(x, lp + 1, rp)]
@@ -1030,14 +1559,20 @@ class FileTranslator:
             if eq is None or not f.is_ident(eq - 1) or not const_expr(eq + 1, init[1]):
                 continue
             var = f.t(eq - 1)
-            if f.t(cond[0]) != var or f.t(cond[0] + 1) not in ("<", "<=") or not const_expr(cond[0] + 2, cond[1]):
+            if f.t(cond[0]) != var or f.t(cond[0] + 1) not in ("<", "<="):
+                continue
+            if not const_expr(cond[0] + 2, cond[1]) and not (
+                    cond[1] - cond[0] == 3 and f.t(cond[0] + 2) in bounded):
                 continue
             # loop body: a statement or a block
             body_a = rp + 1
             body_b = f.close_of(body_a) + 1 if f.t(body_a) == "{" else next(
                 (x + 1 for x in range(body_a, rb) if f.t(x) == ";"), rb)
             # like nvcc, only small loops: few iterations when the bound is a
-            # literal, a short body, and no calls into user device functions
+            # literal, a short body, and no calls into user device functions.
+            # The body budget is per loop, so a loop of 2-5 iterations may
+            # have a longer body (nvcc fully unrolls those too).
+            n = None
             if cond[1] - cond[0] == 3:
                 bound = f.t(cond[0] + 2)
                 n = None
@@ -1054,7 +1589,15 @@ class FileTranslator:
                 if f.t(x) not in self.proj.device_names or f.t(x + 1) != "(":
                     return False
                 return any(d.body and d.body[1] - d.body[0] > 200 for d in self.proj.funcs.get(f.t(x), []))
-            if body_b - body_a > 400 or any(big_call(x) for x in range(body_a, body_b)):
+            trips = None
+            if n is not None:
+                lo = f.t(eq + 1) if init[1] - eq == 2 and f.kind(eq + 1) is K.NUMBER else None
+                try:
+                    trips = n - int(lo.rstrip("uUlL"), 0) + (f.t(cond[0] + 1) == "<=") if lo else None
+                except ValueError:
+                    trips = None
+            budget = max(400, 2400 // trips) if trips and trips > 0 else 400
+            if body_b - body_a > budget or any(big_call(x) for x in range(body_a, body_b)):
                 continue
             uses = any(f.t(x) in arrays and f.t(x + 1) == "[" and
                        var in {f.t(y) for y in range(x + 2, f.close_of(x + 1))}
@@ -1107,8 +1650,8 @@ class FileTranslator:
             if f.t(p) != "for" or f.t(p + 1) != "(" or p in getattr(self, "_unrolled", ()):
                 continue
             gap = f.text[f.tok(p - 1).end:f.tok(p).start]
-            if "\n" not in gap or self._pragma_before(p):
-                continue
+            if "\n" not in gap or self._pragma_before(p) or f.t(p - 1) in self._pragma_macros():
+                continue                          # annotated (also through a pragma macro)
             lp, rp = p + 1, f.close_of(p + 1)
             semis = [x for x in range(lp + 1, rp) if f.t(x) == ";" and not f.in_brackets(x, lp + 1, rp)]
             if len(semis) != 2:
@@ -1147,12 +1690,30 @@ class FileTranslator:
             indent = gap[gap.rfind("\n") + 1:]
             self.rw.insert_before(p, f"#pragma unroll {self._RUNTIME_UNROLL}\n" + indent)
 
-    def _shared_stmt(self, ctx: Ctx, a: int, b: int, sds: list[SharedDecl]) -> None:
+    def _pragma_macros(self) -> set[str]:
+        """Project macros expanding to a pragma ('#define UNROLL #pragma unroll',
+        '_Pragma("unroll")'): a loop they annotate gets no second '#pragma unroll'
+        (clang rejects duplicate loop directives)."""
+        s = getattr(self.proj, "_pragma_macro_names", None)
+        if s is None:
+            s = set()
+            for u in self.proj.units:
+                for m in re.finditer(r"^[ \t]*#[ \t]*define[ \t]+([A-Za-z_]\w*)[ \t]+(?:#[ \t]*pragma|_Pragma)\b",
+                                     u.file.text, re.M):
+                    s.add(m.group(1))
+            self.proj._pragma_macro_names = s
+        return s
+
+    def _shared_stmt(self, ctx: Ctx, a: int, b: int, sds: list[SharedDecl], lead: str = "") -> None:
         out = []
         for sd in sds:
             if sd.is_extern:
                 vol = "volatile " if sd.is_volatile else ""
-                out.append(f"{vol}{sd.type_text}* {sd.name} = reinterpret_cast<{vol}{sd.type_text}*>(dyn_smem);")
+                # an array (of unknown bound), as in CUDA: 'reinterpret_cast<T&>(smem)'
+                # must alias the shared memory, not a local pointer variable
+                dims = "".join(f"[{d}]" for d in sd.dims) if sd.dims else "[]"
+                out.append(f"{vol}{sd.type_text} (&{sd.name}){dims} = "
+                           f"*reinterpret_cast<{vol}{sd.type_text} (*){dims}>(cu2sycl::smem_base(dyn_smem));")
             elif sd.key in self.proj.hoisted:
                 continue
             else:
@@ -1172,8 +1733,8 @@ class FileTranslator:
                     out.append(f"{vol}{sd.type_text}& {sd.name} = *{EXT_LOCAL}<{sd.type_text}>({ctx.item}.get_group());")
         indent = self.f.line_indent(a)
         text = ("\n" + indent).join(out)
-        self.rw.replace(a, b, text)
-        if not out:
+        self.rw.replace(a, b, lead + text if out else ";" if lead else text)
+        if not out and not lead:
             self._remove_line_if_empty(a, b)
 
     def _remove_line_if_empty(self, a: int, b: int) -> None:
@@ -1189,6 +1750,54 @@ class FileTranslator:
                 self.rw.drop_line_before = set()
             self.rw.drop_line_after.add(b - 1)
             self.rw.drop_line_before.add(a)
+
+    def _function_value_arg(self, ctx: Ctx, p: int) -> bool:
+        """A device function passed by qualified name as a call argument
+        ('explode(Op::fma, a, b)', 'apply(ns::helper, x)'): the callee calls it
+        through a function-pointer parameter, which SYCL device code rejects
+        even when inlining would resolve it.  The name becomes a forwarding
+        generic lambda (a distinct type per function, so the call is direct;
+        a captureless one still converts to a function pointer), which also
+        passes the function's implicit arguments."""
+        f, proj, fn = self.f, self.proj, ctx.fn
+        s = f.t(p)
+        if s not in proj.device_names or f.t(p + 1) not in (",", ")") or s in proj.ctor_names \
+                or any(d.is_kernel or not d.is_device_code for d in proj.funcs.get(s, [])):
+            return False
+        if any(s in t.pointees for t in getattr(proj, "fnptr_types", [])):
+            return False                       # a typed function pointer's target (see fnptr)
+        q = p
+        while f.t(q - 1) == "::" and f.is_ident(q - 2):
+            q -= 2
+        if f.t(q - 1) == "::" or q == p:
+            # '::f' / 'C<T>::f' are left alone, and so are unqualified names: a
+            # name like 'x' or 'shape' passed as an argument is far more often a
+            # same-named local (lambda parameters included) than a function
+            return False
+        if f.t(q - 1) not in ("(", ","):
+            return False
+        # the enclosing parenthesis must be a call's argument list
+        lo = fn.body[0] if fn.body else fn.lparen
+        open_p = q - 1
+        while open_p > lo and not (f.t(open_p) == "(" and f.close_of(open_p) > p):
+            open_p -= 1
+        before = f.t(open_p - 1)
+        if f.t(open_p) != "(" or not (f.is_ident(open_p - 1) or before == ">") or before in (
+                "if", "while", "for", "switch", "return", "sizeof", "decltype", "alignof", "noexcept",
+                "static_assert", "catch", "__attribute__"):
+            return False
+        imps = proj.implicit_of(s)
+        extra = "".join(", " + self._imp_arg(fn, i) for i in imps)
+        self.rw.insert_before(q, f"[{'&' if imps else ''}](auto&&... cu2sycl_fa) -> decltype(auto) {{ return ")
+        self.rw.insert_after(p, f"(static_cast<decltype(cu2sycl_fa)&&>(cu2sycl_fa)...{extra}); }}")
+        return True
+
+    def _locals_or_empty(self) -> set[str]:
+        return getattr(self, "_locals", None) or set()
+
+    def _index3(self, ctx: Ctx, builtin: str) -> str:
+        """threadIdx / blockIdx / blockDim / gridDim as a dim3 value."""
+        return "dim3(" + ", ".join(self._index(ctx, builtin, c) for c in ("x", "y", "z")) + ")"
 
     def _index(self, ctx: Ctx, builtin: str, comp: str) -> str:
         c = COMPONENT[comp]
@@ -1277,19 +1886,31 @@ class FileTranslator:
         if s == "<<" and f.t(p + 1) == "<" and f.adjacent(p, p + 1):
             self.diags.error(f, p, "DYN-PARALLELISM", "kernel launch from device code (dynamic parallelism) is not supported in SYCL")
             return p + 1
-        if s in ("asm", "__asm__", "__asm") and f.t(p - 1) in (";", "{", "}", ")", ":", "else", "do"):
-            q = p + 1
-            while f.t(q) in ("volatile", "__volatile__", "__volatile", "goto", "inline"):
-                q += 1
-            if f.t(q) == "(":
-                close = f.close_of(q)
-                if f.t(close + 1) == ";":
-                    # inline PTX: SYCL compiles device code for the host too, where its
-                    # constraints ('f', 'h') do not exist; keep it to the device pass
-                    rw.insert_before(p, "{\n#ifdef CU2SYCL_DEVICE_PASS\n")
-                    rw.insert_after(close + 1, "\n#endif\n}")
+        if ctx.ldg_reads.get(p) == "deref":
+            # '*v' / '*(v + i)' with v a walk over a read-only parameter: ld.global.nc, as nvcc
+            a, b = (p + 2, f.close_of(p + 1)) if f.t(p + 1) == "(" else (p + 1, p + 2)
+            end = b + 1 if f.t(p + 1) == "(" else b
+            rw.replace(p, end, lambda r, a=a, b=b: f"cu2sycl::ldg({r(a, b)})")
+            return p + 1
+        if ctx.ldg_reads.get(p) == "index":
+            close = f.close_of(p + 1)
+            rw.replace(p, close + 1, lambda r, p=p, close=close: f"cu2sycl::ldg(&{r(p, close + 1)})")
+            return p + 1
         if not f.is_ident(p):
             return p + 1
+        if s == "reinterpret_cast" and f.t(p + 1) == "<":
+            self._vector_load(p)
+            return p + 1
+        if s in ASM_KEYWORDS and f.t(p - 1) not in (".", "->", "::"):
+            q = inline_asm.asm_paren(f, p)
+            if q is not None:
+                inline_asm.guard(rw, f, p, q)
+                if not getattr(self, "_asm_noted", False):
+                    self._asm_noted = True
+                    self.diags.warn(f, p, "INLINE-PTX",
+                                    "inline PTX is kept verbatim (CU2SYCL_DEVICE_ASM): it is compiled only for "
+                                    "NVIDIA GPUs (DPC++ CUDA backend); on other SYCL devices the statement traps")
+                return q + 1                         # operand expressions are translated as usual
         if s in ctx.ldg_params and f.t(p + 1) == "[" and f.t(p - 1) not in (".", "->", "::", "&") \
                 and not self._lvalue_context(p):
             close = f.close_of(p + 1)
@@ -1307,6 +1928,8 @@ class FileTranslator:
                 if imp is not None:
                     rw.replace(p, end, imp.param_name(ctx.fn.qualname))
                     return end
+        if ctx.fn is not None and self._function_value_arg(ctx, p):
+            return p + 1
         ct = getattr(proj, "fnptr_calls", {}).get((f, p)) if ctx.fn is not None else None
         if ct is not None and proj.implicit_of(ct.node):     # call through a device function pointer
             extra = ", ".join(self._imp_arg(ctx.fn, i) for i in proj.implicit_of(ct.node))
@@ -1340,25 +1963,34 @@ class FileTranslator:
                 return p + 3
             return p + 1
         member_targs = f.t(p + 1) == "<" and f.t(p - 1) in (".", "->") and f.t(f.skip_angles(p + 1)) == "("
-        if (f.t(p + 1) == "(" or member_targs) and s in proj.implicits and (
+        if (f.t(p + 1) == "(" or member_targs or
+                f.t(p + 1) == "<" and f.t(p - 1) == "::" and call_parts(f, p)) and s in proj.implicits and (
                 (f.t(p - 1) == "::" and qualifier(f, p) and
                  any(d.qualname.endswith(f"{qualifier(f, p)}::{s}") for d in proj.funcs.get(s, [])))
                 or (global_scope(f, p) and s in proj.device_names)
-                or (f.t(p - 1) == "::" and proj.member_only(s))
-                or (f.t(p - 1) in (".", "->") and proj.has_member(s))):
+                or (f.t(p - 1) in (".", "->", "::") and proj.member_call(s, f.t(p - 1)))):
             # 'ns::helper(...)', '::helper(...)', 'obj.member(...)', 'Alias::member(...)'
             cp = call_parts(f, p)
             if cp and ctx.fn is not None and proj.implicit_of(s):
                 lp, rp, args = cp
                 extra = ", ".join(self._imp_arg(ctx.fn, i) for i in proj.implicit_of(s))
                 k = self._first_default(s)
+                omitted = self._omitted_builtin_defaults(ctx, s, len(args))
                 if k is not None and k < len(args):
                     rw.insert_before(args[k][0], extra + ", ")
+                    if omitted:
+                        rw.insert_before(rp, omitted)
                 else:
-                    rw.insert_before(rp, (", " if args else "") + extra)
+                    rw.insert_before(rp, (", " if args else "") + extra + omitted)
             return p + 1
         if proj.is_cub_block(f, p):
             self._cub_ctor(ctx, p)
+            return p + 1
+        if s in TYPE_MAP and f.t(p + 1) == "::" and f.t(p + 2) in TYPE_MAP and f.t(p - 1) != "::":
+            rw.replace(p, p + 2, "")
+            return p + 2
+        if self._trailing_return_type(p) and s in TYPE_MAP:
+            rw.replace(p, p + 1, self._type_text(p, s))
             return p + 1
         if f.t(p - 1) in (".", "->") or (f.t(p - 1) == "::" and f.t(p - 2) not in ("",)) and \
                 not ((s in ("abs", "fabs") or s in MATH_F and s.endswith("f")) and f.t(p - 2) == "std"
@@ -1367,6 +1999,10 @@ class FileTranslator:
         if s in INDEX_BUILTINS and f.t(p + 1) == "." and f.t(p + 2) in COMPONENT:
             rw.replace(p, p + 3, self._index(ctx, s, f.t(p + 2)))
             return p + 3
+        if s in INDEX_BUILTINS and f.t(p + 1) != "." and s not in self._locals_or_empty():
+            # the whole builtin as a value ('const dim3 tid = threadIdx')
+            rw.replace(p, p + 1, self._index3(ctx, s))
+            return p + 1
         if s == "warpSize" and not self._shadowed(ctx, s):
             rw.replace(p, p + 1, str(self.opts.sg_size))
             return p + 1
@@ -1527,10 +2163,13 @@ class FileTranslator:
             if callee_imps and ctx.fn is not None:
                 extra = ", ".join(self._imp_arg(ctx.fn, i) for i in callee_imps)
                 k = self._first_default(s)
+                omitted = self._omitted_builtin_defaults(ctx, s, len(args))
                 if k is not None and k < len(args):
                     rw.insert_before(args[k][0], extra + ", ")
+                    if omitted:
+                        rw.insert_before(rp, omitted)
                 else:
-                    rw.insert_before(rp, (", " if args else "") + extra)
+                    rw.insert_before(rp, (", " if args else "") + extra + omitted)
             return lp
         if s in PDL_DEVICE_NOOPS and not args and f.t(p - 1) not in (".", "->", "::"):
             # programmatic dependent launch: kernels on a SYCL in-order queue
@@ -1816,23 +2455,43 @@ class FileTranslator:
                                            or not (f.is_ident(p - 3) or f.t(p - 3) in (
                                                ";", "{", "}", ",", "(", ")", ">", "::", "*", "&"))):
                     continue  # dereference / address-of / multiplication expression
-                q = p - 1
-                while q > lb and f.t(q) not in (";", "{", "}"):
-                    if f.t(q) == "static":
-                        break
-                    q -= 1
-                if f.t(q) == "static":
-                    continue  # static storage: a kernel lambda cannot capture it, launches copy it
+                if self._static_decl(p, lb):
+                    continue  # a static local is not captured by a kernel lambda: not a local here
                 names.add(f.t(p))
         return names
+
+    def _static_decl(self, p: int, lb: int) -> bool:
+        """Is the declarator at p part of a 'static ...' declaration statement?"""
+        f = self.f
+        q = p - 1
+        depth = 0
+        while q > lb:
+            t = f.t(q)
+            if t in (")", "]"):
+                depth += 1
+            elif t in ("(", "["):
+                if depth == 0:
+                    return False      # inside a parameter list / condition
+                depth -= 1
+            elif depth == 0 and t in (";", "{", "}"):
+                return False
+            elif depth == 0 and t == "static":
+                return True
+            q -= 1
+        return False
 
     def _host_token(self, ctx: Ctx, p: int) -> int:
         f, rw = self.f, self.rw
         s = f.t(p)
         if not f.is_ident(p):
             return p + 1
-        if f.t(p - 1) in (".", "->"):
+        if f.t(p - 1) in (".", "->") and not self._trailing_return_type(p):
             return p + 1
+        if s in TYPE_MAP and f.t(p + 1) == "::" and f.t(p + 2) in TYPE_MAP:
+            # 'cudaStreamCaptureStatus::cudaStreamCaptureStatusActive': the
+            # enumerator's own mapping is the value; the enum type is not a scope
+            rw.replace(p, p + 2, "")
+            return p + 2
         if self._managed_ref(ctx, p):
             return p + 1
         if s in TYPE_MAP:
@@ -1899,6 +2558,59 @@ class FileTranslator:
             return lp
         return p + 1
 
+    def _vector_load(self, p: int) -> None:
+        """Read of a CUDA vector type through a cast pointer in device code,
+        'reinterpret_cast<int4 *>(ptr)[i]' / '*reinterpret_cast<const float4 *>(ptr)':
+        -> 'cu2sycl::vload(reinterpret_cast<int4 *>(ptr) + (i))', one 128/64-bit load
+        as nvcc emits (clang may split the struct copy into byte loads).  Stores,
+        member accesses and address-of are left alone."""
+        f, rw = self.f, self.rw
+        q = f.skip_angles(p + 1)                         # just past '>'
+        ty = [f.t(x) for x in range(p + 2, q - 1)]
+        if not ty or ty[-1] != "*" or "volatile" in ty:
+            return
+        names = [t for t in ty[:-1] if t != "const"]
+        if len(names) != 1 or names[0] not in VLOAD_TYPES or f.t(q) != "(":
+            return
+        c = f.close_of(q)
+        if f.t(c + 1) == "[":
+            e = f.close_of(c + 1)
+            start, end = p, e + 1
+        elif f.t(p - 1) == "*" and f.t(p - 2) in ("=", "(", ",", "return", "{", ";", "?", ":"):
+            start, end, e = p - 1, c + 1, None
+        else:
+            return
+        nxt = f.t(end)
+        if nxt in ("=", ".", "->", "[", "++", "--") or (nxt.endswith("=") and nxt not in ("==", "!=", "<=", ">=")):
+            return                                       # written, or a member / element of it
+        if f.t(start - 1) in ("&", "++", "--"):
+            return
+        if f.t(start - 1) == "=" and f.t(end) == ";":
+            # 'lhs = <read>;' -> 'cu2sycl::vassign(lhs, ptr + (i));': the value lands
+            # through memcpy, so lhs may be a punned local array ('reinterpret_cast<
+            # int4 (&)[1]>(bytes)[0] = ...', read back as bytes) as nvcc tolerates
+            a = parse_stmt_start(f, start - 1, 0)
+            lhs = list(range(a, start - 1))
+            decl = any((f.is_ident(x) or f.t(x) in (">", "*", "&")) and f.is_ident(x + 1) and
+                       f.t(x) not in ("return", "else") for x in lhs[:-1]) or \
+                (lhs and f.t(lhs[0]) in TYPE_KEYWORDS)
+            if lhs and not decl:
+                rw.insert_before(a, "cu2sycl::vassign(")
+                rw.replace(start - 1, start, ",")
+                if e is not None:
+                    rw.replace(c + 1, c + 2, " + (")
+                    rw.replace(e, e + 1, "))")
+                else:
+                    rw.replace(p - 1, p, "")
+                    rw.insert_after(c, ")")
+                return
+        if e is not None:
+            rw.insert_before(p, "cu2sycl::vload(")
+            rw.replace(c + 1, c + 2, " + (")
+            rw.replace(e, e + 1, "))")
+        else:
+            rw.replace(p - 1, p, "cu2sycl::vload(")
+            rw.insert_after(c, ")")
     def _managed_ref(self, ctx: Ctx, p: int) -> bool:
         """Host access of a __managed__ variable: through its shared-USM storage.
         A __device__ / __constant__ array used as a pointer in host code (decayed,
@@ -2046,6 +2758,14 @@ class FileTranslator:
             # estimate from the block size and dynamic shared memory; the kernel
             # itself (its registers / static shared memory) is not inspected
             return (lambda r: f"cu2sycl::occupancy_max_active_blocks({A(r, 0)}, {A(r, 2)}, {A(r, 3)})"), True
+        if name == "cudaOccupancyMaxPotentialClusterSize" and n >= 3:
+            # thread-block clusters are not translated: every launch has clusters
+            # of one block (the size the CUDA API reports for a non-cluster launch)
+            return (lambda r: f"cu2sycl::occupancy_max_potential_cluster_size({A(r, 0)}, {A(r, 1)}, {A(r, 2)})"), True
+        if name == "cudaLaunchKernel" and n >= 4:
+            # 'func' is a kernel's host launch stub (kernel_ptrs.py), found by its address
+            return (lambda r: f"cu2sycl::launch_kernel({A(r, 0)}, {A(r, 1)}, {A(r, 2)}, {A(r, 3)}, "
+                              f"{A(r, 4) if n > 4 else '0'}, {A(r, 5) if n > 5 else 'nullptr'})"), False
         if name == "cudaFuncSetAttribute" and n >= 3:
             if f.compact(*args[1]) in ("cudaFuncAttributeMaxDynamicSharedMemorySize", "8"):
                 # the backend opts kernels in by itself; fail like CUDA past the device limit
@@ -2231,6 +2951,11 @@ class FileTranslator:
             return gen, True
         if name == "cudaGetDeviceCount" and n >= 1:
             return (lambda r: f"{_deref(A(r, 0))} = cu2sycl::device_count()"), True
+        if name in ("cudaGetDriverEntryPoint", "cudaGetDriverEntryPointByVersion") and n >= 2:
+            # there is no CUDA driver: every symbol is reported missing
+            st = n - 1 if n >= (5 if name.endswith("ByVersion") else 4) else None
+            return (lambda r: f"cu2sycl::get_driver_entry_point({A(r, 0)}, {A(r, 1)}, "
+                              f"{A(r, st) if st is not None else 'nullptr'})"), False
         if name == "cudaGetDevice" and n >= 1:
             return (lambda r: f"{_deref(A(r, 0))} = cu2sycl::get_device()"), True
         if name == "cudaSetDevice" and n >= 1:
@@ -2282,22 +3007,25 @@ class FileTranslator:
         for a, b in list(ln.cfg) + list(ln.args):     # managed variables in the launch's host expressions
             for x in range(a, b):
                 self._managed_ref(ctx, x)
-        targets = proj.kernel_ptrs.get(ln.callee) if ln.callee not in proj.funcs else None
-        if targets:
-            # launch through a kernel pointer: dispatch on the host to each kernel
-            # the pointer is ever assigned (SYCL kernels can't be called indirectly)
-            ptr = ln.callee
-            gens = [(k, self._launch_gen(ctx, ln, k)) for k in targets]
-            indent = f.line_indent(ln.stmt[0])
+        alias = self._kernel_alias(ln) if ln.callee not in proj.funcs else None
+        if not alias and ln.callee not in proj.funcs and self._is_ptr_var(ln):
+            # launch through a kernel pointer: it holds a kernel's host launch
+            # stub (kernel_ptrs.py), which receives the configuration this way
+            cfg = ln.cfg
+            has_semi = f.t(ln.stmt[1]) == ";"
 
             def gen(r):
-                parts = [f"if ({ptr} == static_cast<decltype({ptr})>(&{k})) {g(r)}" for k, g in gens]
-                return f"\n{indent}else ".join(parts)
-            has_semi = f.t(ln.stmt[1]) == ";"
+                c = [r(*x) for x in cfg] + ["1", "1", "0", "nullptr"][len(cfg):]
+                callee = r(*ln.callee_range)
+                if ln.targs is not None:
+                    callee += "<" + ", ".join(t.strip() for t in ln.targs) + ">"
+                args = "".join(", " + r(*a) for a in ln.args)
+                return f"cu2sycl::launch_ptr({callee}, {c[0]}, {c[1]}, {c[2]}, {c[3]}{args})" + (";" if has_semi else "")
             rw.replace(ln.stmt[0], ln.stmt[1] + 1 if has_semi else ln.stmt[1], gen)
+            if len(ln.cfg) < 2:
+                self.diags.error(f, ln.stmt[0], "LAUNCH-CONFIG", "kernel launch without grid/block configuration")
             return
         kname = ln.callee
-        alias = self._kernel_alias(ln) if ln.callee not in proj.funcs else None
         if alias:
             # 'auto kern = fill<int>; kern<<<..>>>(..)': launch the kernel itself
             kname, targs = alias
@@ -2312,6 +3040,26 @@ class FileTranslator:
         if not ln.cfg or len(ln.cfg) < 2:
             self.diags.error(f, ln.stmt[0], "LAUNCH-CONFIG", "kernel launch without grid/block configuration")
 
+    def _is_ptr_var(self, ln: Launch) -> bool:
+        """Is the launch callee a variable (a kernel pointer): a parameter,
+        local or template parameter of the launching function, or a variable
+        declared at file scope?"""
+        f, fn, name = self.f, ln.func, ln.callee
+        if not name.isidentifier():
+            return True                      # 'table[i]', 'ops.kernel'
+        if fn is not None:
+            if name in {tp.name for tp in fn.tparams} or name in self._local_names(fn):
+                return True
+            lb = fn.body[0] if fn.body else ln.stmt[0]
+            for p in range(lb, ln.stmt[0]):       # 'void (*name)(...) = ...' declarator
+                if f.t(p) == name and f.t(p - 1) in ("*", "const") and f.t(p + 1) == ")" and f.t(p + 2) == "(":
+                    return True
+        for p in range(len(f.sig) - 1):
+            if f.t(p) == name and f.t(p + 1) in ("=", ";", ",", "{") and f.t(p - 1) not in (".", "->", "::") and \
+                    (f.is_ident(p - 1) or f.t(p - 1) in ("*", ">", ")")) and f.t(p - 1) not in ("return", "case"):
+                return True
+        return False
+
     def _kernel_alias(self, ln: Launch):
         """'auto kern = fill<int>;' (or '= &fill;') before 'kern<<<..>>>' in the
         launching function: (kernel name, template argument texts or None)."""
@@ -2323,6 +3071,8 @@ class FileTranslator:
             if f.t(q) == ln.callee and f.t(q - 1) == "auto" and f.t(q + 1) == "=":
                 r = q + 2 + (f.t(q + 2) == "&")
                 k = f.t(r)
+                if k.endswith(STUB_SUFFIX) and k[:-len(STUB_SUFFIX)] in self.proj.kernel_names:
+                    k = k[:-len(STUB_SUFFIX)]        # the kernel's host launch stub (kernel_ptrs.py)
                 if k in self.proj.kernel_names:
                     if f.t(r + 1) == "<":
                         e = f.skip_angles(r + 1)
@@ -2507,6 +3257,7 @@ class FileTranslator:
                 if linear:
                     hoist.append(f"const sycl::range<{D}> groups_ = {rg};")
                     hoist.append(f"const sycl::range<{D}> wg_ = {rb_};")
+                    hoist.append(f"const cu2sycl::warp_layout<{D}> wl_(wg_, groups_);")
                     nd = "cu2sycl::warp_nd_range(groups_, wg_)"
                 else:
                     nd = f"sycl::nd_range<{D}>({rg} * {rb_}, {rb_})"
@@ -2546,7 +3297,8 @@ class FileTranslator:
                     if ptype in tmap:
                         # 'scale<float><<<..>>>(d, n, 1.5)': the parameter is a float
                         txt = f"static_cast<{tmap[ptype]}>({txt})"
-                    hoist.append(f"auto {nm} = cu2sycl::stage({q}, {txt});")
+                    st = "stage_plain" if (kname, i) in self.proj.ref_plain else "stage"
+                    hoist.append(f"auto {nm} = cu2sycl::{st}({q}, {txt});")
                     kargs.append(f"cu2sycl::unstage({nm})")
                 elif self._needs_hoist(a, b2, locals_):
                     nm = arg_name(i)
@@ -2583,7 +3335,19 @@ class FileTranslator:
                     pn = imp.param_name(kname)
                     nm = f"{pn}_ptr"
                     if imp.targs is None:
-                        hoist.append(f"auto* {nm} = {self._sym_ref(imp.sym, ctx)}.ptr();")
+                        cond = self._sym_condition(imp.sym)
+                        if cond:
+                            # declared only under '#if C' (CUTLASS's synclog_buf under
+                            # CUTLASS_ENABLE_SYNCLOG): the kernel's uses sit under the same
+                            # condition, so without it there is no symbol and nothing to pass
+                            t = imp.sym.type_text + "".join(f"[{d}]" for d in imp.sym.dims)
+                            hoist.append(f"\n#if {cond}")
+                            hoist.append(f"auto* {nm} = {self._sym_ref(imp.sym, ctx)}.ptr();")
+                            hoist.append(f"\n#else")
+                            hoist.append(f"std::add_pointer_t<{t}> {nm} = nullptr;")
+                            hoist.append(f"\n#endif")
+                        else:
+                            hoist.append(f"auto* {nm} = {self._sym_ref(imp.sym, ctx)}.ptr();")
                     elif not self._vt_dependent(imp):
                         hoist.append(f"auto* {nm} = {imp.sym.name}<{', '.join(imp.targs)}>.ptr();")
                     else:
@@ -2597,6 +3361,7 @@ class FileTranslator:
             if kfd is not None and kfd < n_user:
                 kargs = kargs[:kfd] + kargs[n_user:] + kargs[kfd:n_user]
             callee = r(*ln.callee_range) if kname == ln.callee else kname
+            lb_ref = self._launch_bounds_ref(ln, kname, callee)
             if ln.targs is not None:
                 callee += "<" + ", ".join(t.strip() for t in ln.targs) + ">"
             attr = f" [[sycl::reqd_sub_group_size({sg})]]" if sg else ""
@@ -2605,11 +3370,19 @@ class FileTranslator:
                 # lambda they lose __restrict__, and with it read-only
                 # (ld.global.nc) loads and free scheduling around stores
                 attr += " [[intel::kernel_args_restrict]]"
-            call = f"{callee}({', '.join(kargs)});"
+            # the kernel body is inlined into the SYCL kernel: as a separate
+            # function its pointer parameters (dynamic shared memory included)
+            # are generic, and LLVM can no longer prove which accesses are to
+            # shared memory (generic ld/st, 64-bit addresses, more registers)
+            call = f"{ALWAYS_INLINE_CALL}{callee}({', '.join(kargs)});"
             for j in reversed(range(len(packs))):
                 call = f"std::apply([&](auto... p{j}_) {{ {call} }}, pk{j}_);"
             ind2 = indent + "    "
             lbs = _launch_bounds(kdef, tmap) if kdef is not None else None
+            if lb_ref is not None:
+                # evaluated in the kernel's own scope (names of its namespace,
+                # its class's members): the helper next to its declaration
+                lbs = (f"{lb_ref}.nt", f"{lb_ref}.mb")
             if lbs is None and len(ln.cfg) > 1:
                 # a large constant block without __launch_bounds__: nvcc's code fits it
                 # (registers), the SYCL compiler does not know it -- give it the bound
@@ -2645,7 +3418,7 @@ class FileTranslator:
                 lines.append(f"{inner}{nd},")
                 if linear:
                     lines.append(f"{inner}{wrap_open}[=](sycl::nd_item<{D}> it_){attr} {{")
-                    lines.append(f"{inner}    const cu2sycl::warp_item<{D}> {lam_item}(it_, wg_, groups_);")
+                    lines.append(f"{inner}    const cu2sycl::warp_item<{D}> {lam_item}(it_, wl_);")
                 else:
                     lines.append(f"{inner}{wrap_open}[=](sycl::nd_item<{D}> {lam_item}){attr} {{")
                 lines.append(f"{inner}    {call}")
@@ -2656,7 +3429,7 @@ class FileTranslator:
                 lines.append(f"{ind2}{nd},")
                 if linear:
                     lines.append(f"{ind2}{wrap_open}[=](sycl::nd_item<{D}> it_){attr} {{")
-                    lines.append(f"{ind2}    const cu2sycl::warp_item<{D}> {lam_item}(it_, wg_, groups_);")
+                    lines.append(f"{ind2}    const cu2sycl::warp_item<{D}> {lam_item}(it_, wl_);")
                 else:
                     lines.append(f"{ind2}{wrap_open}[=](sycl::nd_item<{D}> {lam_item}){attr} {{")
                 lines.append(f"{ind2}    {call}")
@@ -2728,6 +3501,13 @@ class FileTranslator:
         uses_arch = "__CUDA_ARCH_LIST__" in text
         arch_noted = False
         is_cu = self.f.path.suffix.lower() in (".cu", ".cuh")
+        # a header that also tells the CUDA / HIP compilers apart itself is a
+        # multi-backend library: its SYCL branches are its own port for a SYCL
+        # compiler (c10::Half's sycl::half conversions stand in for the
+        # __half ones it declares under __CUDACC__), so they keep their meaning
+        own_sycl_port = _PORTABLE_GUARD.search(self.f.text) is not None
+        # ... and there nvcc's identity macros keep their SYCL-compiler meaning
+        cudacc = not own_sycl_port_toks(self.f.toks)
         i = 0
         while i < len(lines):
             line = lines[i]
@@ -2738,8 +3518,11 @@ class FileTranslator:
                 j += 1
                 full += "\n" + lines[j]
             st = full.lstrip()
-            if re.match(r"#\s*(if|ifdef|ifndef|elif)\b", st) and _CUDACC_GUARD.search(st):
+            if cudacc and re.match(r"#\s*(if|ifdef|ifndef|elif)\b", st) and _CUDACC_GUARD.search(st):
                 full = _cudacc_guard(full)
+                st = full.lstrip()
+            elif re.match(r"#\s*(if|ifdef|ifndef|elif)\b", st) and "__NVCC__" in st:
+                full = _nvcc_directive(full)
                 st = full.lstrip()
             if st.startswith("#"):
                 m = re.match(r"#\s*include\s*([<\"])([^>\"]+)[>\"]", st)
@@ -2769,13 +3552,16 @@ class FileTranslator:
                             inserted = True
                         i = j + 1
                         continue
-                    if m.group(1) == '"' and (hdr.endswith(".cuh") or hdr.endswith(".cu")):
+                    if (hdr.endswith(".cuh") or hdr.endswith(".cu")) and \
+                            (m.group(1) == '"' or self._project_header(hdr)):
+                        # '<ops.cuh>' found through an include directory is a project
+                        # header too (it is translated to ops.hpp)
                         tgt = Path(hdr)
                         if _out_key(self.f.path.parent / hdr) in _KEEP_SUFFIX:
                             tgt = Path(hdr + (".hpp" if hdr.endswith(".cuh") else ".cpp"))
                         new = str(out_name(tgt) if tgt.suffix in (".cu", ".cuh") else tgt).replace("\\", "/")
                         full = full.replace(hdr, new, 1)
-                elif re.match(r"#\s*(if|ifdef|ifndef|elif)\b", st) and _SYCL_GUARD.search(st):
+                elif re.match(r"#\s*(if|ifdef|ifndef|elif)\b", st) and _SYCL_GUARD.search(st) and not own_sycl_port:
                     # the CUDA source's own SYCL branches are dead under nvcc; keep them dead
                     full = _dead_sycl_guard(full)
                 elif re.match(r"#\s*(if|ifdef|ifndef|elif)\b", st) and "__CUDA_ARCH__" in st:
@@ -2786,12 +3572,22 @@ class FileTranslator:
                                         f"__CUDA_ARCH__ comparisons resolve to {self.opts.cuda_arch} in device code "
                                         f"(--cuda-arch; undefined on the host)")
                     uses_arch |= arch_value
+                elif re.match(r"#\s*define\s+[A-Za-z_]\w*\s+#\s*pragma\b", st) and "\n" not in full:
+                    # '#define UNROLL #pragma unroll': nvcc's front end expands the
+                    # directive, clang rejects a '#' in an object-like macro body
+                    # ("expected expression"); _Pragma is the portable spelling
+                    mp = re.match(r"(\s*#\s*define\s+[A-Za-z_]\w*\s+)#\s*pragma\s+(.*?)\s*(//.*)?$", full)
+                    if mp:
+                        arg = mp.group(2).replace("\\", "\\\\").replace('"', '\\"')
+                        full = f'{mp.group(1)}_Pragma("{arg}"){"  " + mp.group(3) if mp.group(3) else ""}'
                 elif re.match(r"#\s*(if|ifdef|ifndef|elif)\b", st) and \
                         re.search(r"\b(CUDA_VERSION|CUDART_VERSION|__CUDACC_VER_MAJOR__|__CUDACC_VER_MINOR__)\b", st):
                     self.diags.warn(self.f, -1, "VERSION-GUARD",
-                                    f"'{st.strip()}' tests the CUDA version, which is not defined in the SYCL "
-                                    "build (it evaluates as 0 or undefined): the pre-CUDA-version branch is kept; "
-                                    "check that it does not rely on CUDA-only builtins")
+                                    f"'{st.strip()}' tests the CUDA version: CUDART_VERSION and CUDA_VERSION are "
+                                    "12000 in the SYCL build (cu2sycl/runtime.hpp, override with -D), "
+                                    "__CUDACC_VER_MAJOR__/MINOR__ follow it (12.0); check that the selected branch "
+                                    "does not rely "
+                                    "on CUDA-only builtins")
                 elif re.match(r"#\s*define\b", st):
                     full = fold_pow_text(self._macro(full))
                     full, used = _arch_value_uses(full)
@@ -2822,14 +3618,25 @@ class FileTranslator:
             out[k:k] = arch_prologue(self.opts.cuda_arch)
         return "\n".join(out)
 
+    def _project_header(self, hdr: str) -> bool:
+        """Is '<hdr>' (an angle-bracket include) one of the project's files, as
+        found through an include directory?  Matched on trailing path components."""
+        want = tuple(p for p in hdr.split("/") if p not in ("", "."))
+        if not want or ".." in want:
+            return False
+        return any(path.parts[-len(want):] == want for path in self.proj.unit_paths())
+
     def _include_lines(self) -> list[str]:
         lines = ["#include <sycl/sycl.hpp>"]
         p = self.proj
+        # CUDA's global overloads clash only with global ones of the project
+        # (or macros); a namespaced template max (cute::max) coexists with
+        # them in CUDA, where 'max(float, float)' still means fmaxf
         # the program's own non-template min/max would clash with the runtime's
         # global overloads; a template one coexists with them (as with CUDA's)
         # (overloads for the program's own types, 'int2 min(int2, int2)', do not)
-        own = {n for n in ("min", "max") if any(not fn.tparams and not fn.in_class and _scalar_params(fn)
-                                                for fn in p.funcs.get(n, []))}
+        own = {n for n in ("min", "max") if any(fn.qualname == n and not fn.in_class and not fn.tparams
+                                                and _scalar_params(fn) for fn in p.funcs.get(n, ()))}
         if own or {"min", "max"} & p.user_macros or \
                 any(n in ("min", "max") for u in p.units for n, _ in u.plain_protos):
             lines.append("#define CU2SYCL_NO_GLOBAL_MINMAX")
@@ -2846,7 +3653,7 @@ class FileTranslator:
         if not m:
             return full
         head, body = m.group(1), m.group(2)
-        if not re.search(r"\b(cuda\w+|CUDA_SUCCESS|CUresult|CUdevice|cuGetError\w+|threadIdx|blockIdx|blockDim|gridDim|__syncthreads|__shfl\w*|atomic\w+|warpSize|__global__|__device__|__host__|__forceinline__|__align__|__launch_bounds__)\b", body):
+        if not re.search(r"\b(cuda\w+|CUDA_SUCCESS|CUresult|CUdevice|cuGetError\w+|threadIdx|blockIdx|blockDim|gridDim|__syncthreads|__shfl\w*|__ld\w+|__trap|__brkpt|atomic\w+|warpSize|__global__|__device__|__host__|__forceinline__|__align__|__launch_bounds__)\b", body):
             # device intrinsics and CUDA math with a device mapping ('sincosf(..)', '__expf(..)')
             if not any(w in INTRINSICS for w in re.findall(r"\b([A-Za-z_]\w*)\s*\(", body)):
                 return full
@@ -2894,6 +3701,22 @@ def _split_comment(line: str) -> tuple[str, str]:
     return (line, "") if i < 0 else (line[:i], line[i:])
 
 
+def _nvcc_directive(full: str) -> str:
+    """'#if defined(__NVCC__)' asks "is this the CUDA compiler?", mostly to
+    gate inline-PTX features (ldmatrix, cvta) and nvcc-only attributes.  The
+    translation is the code nvcc would compile, its inline PTX kept for the
+    NVIDIA backend, so the test holds (in both passes, as for nvcc); without
+    it such code falls into 'unsupported' branches that trap at run time."""
+    out = []
+    for ln in full.split("\n"):
+        code, com = _split_comment(ln)
+        code = re.sub(r"^(\s*#\s*)ifdef\s+__NVCC__\b", r"\1if 1 /* __NVCC__ */", code)
+        code = re.sub(r"^(\s*#\s*)ifndef\s+__NVCC__\b", r"\1if 0 /* !__NVCC__ */", code)
+        code = re.sub(r"\bdefined\s*\(\s*__NVCC__\s*\)|\bdefined\s+__NVCC__\b", "1 /* __NVCC__ */", code)
+        out.append(code + com)
+    return "\n".join(out)
+
+
 def _arch_directive(full: str) -> tuple[str, bool]:
     """Rewrite __CUDA_ARCH__ in an #if/#ifdef/#ifndef/#elif directive.
     Returns the new text and whether a value use (needs the prologue) remained."""
@@ -2923,6 +3746,7 @@ def _arch_value_uses(full: str) -> tuple[str, bool]:
 
 
 ALWAYS_INLINE = "__attribute__((always_inline))"
+ALWAYS_INLINE_CALL = "[[clang::always_inline]] "   # statement attribute: inline this call
 
 
 def _launch_bounds(fn, tmap: dict[str, str]) -> tuple[str, str] | None:
@@ -2946,12 +3770,17 @@ def _launch_bounds(fn, tmap: dict[str, str]) -> tuple[str, str] | None:
 
 
 def _all_pointer_params_restrict(fn) -> bool:
-    """Every parameter of kernel `fn` that is a pointer is __restrict__, and
-    there is at least one; a parameter of template-parameter type (maybe a
-    pointer) makes the answer no."""
+    """No two pointer parameters of kernel `fn` may alias (what
+    [[intel::kernel_args_restrict]] asserts), and at least one is __restrict__.
+    That holds when at most one pointer parameter is not __restrict__: C's
+    restrict already forbids every pair that involves a restrict pointer from
+    aliasing (an object a restrict pointer accesses and anything modifies is
+    accessed through that pointer only), so only two plain pointers may alias.
+    A parameter of template-parameter type (maybe a pointer) counts as a plain
+    pointer."""
     f = fn.file
     tnames = {tp.name for tp in fn.tparams}
-    n_ptr = 0
+    n_restrict = n_plain = 0
     for a, b in fn.param_ranges():
         toks = [f.t(x) for x in range(a, b)]
         depth = 0
@@ -2964,12 +3793,12 @@ def _all_pointer_params_restrict(fn) -> bool:
             elif t == "*" and depth == 0:
                 ptr = True
         if ptr:
-            if not {"__restrict__", "__restrict", "restrict"} & set(toks):
-                return False
-            n_ptr += 1
+            restrict = bool({"__restrict__", "__restrict", "restrict"} & set(toks))
+            n_restrict += restrict
+            n_plain += not restrict
         elif any(t in tnames for t in toks[:2]) and "&" not in toks:
-            return False
-    return n_ptr > 0
+            n_plain += 1
+    return n_restrict > 0 and n_plain <= 1
 STRAY_QUALS = {"__host__", "__device__", "__global__", "__forceinline__", "__inline__", "__noinline__",
                "__align__", "__launch_bounds__", "__cluster_dims__", "__maxnreg__"}
 
@@ -3024,19 +3853,20 @@ def translate_fragment(text: str, proj: Project) -> str:
     ctx_h = Ctx(None, device=False)
     p = 0
     has_device = any(f.t(x) in INDEX_BUILTINS or f.t(x) in GROUP_FUNCS or f.t(x) in WARP_FUNCS
-                     or f.t(x) in ATOMICS or (f.t(x) in INTRINSICS and f.t(x + 1) == "(")
+                     or f.t(x) in ATOMICS or f.t(x).startswith("__ld")
+                     or f.t(x) in ("__trap", "__brkpt") or (f.t(x) in INTRINSICS and f.t(x + 1) == "(")
                      for x in range(len(f.sig)))
     while p < len(f.sig):
         s = f.t(p)
         if s in ("__device__", "__host__", "__global__", "__forceinline__", "__noinline__"):
-            ft.rw.replace(p, p + 1, "" if s != "__forceinline__" else "inline")
+            ft.rw.replace(p, p + 1, "" if s != "__forceinline__" else f"{ALWAYS_INLINE} inline")
             p += 1
         elif s.startswith("cuda") or s in TYPE_MAP or s in ("cuGetErrorString", "cuGetErrorName"):
             p = ft._host_token(ctx_h, p)
         elif has_device:
             p = ft._device_token(ctx_d, p)
         elif s in ("__device__", "__host__", "__global__", "__forceinline__"):
-            ft.rw.replace(p, p + 1, "" if s != "__forceinline__" else "inline")
+            ft.rw.replace(p, p + 1, "" if s != "__forceinline__" else f"{ALWAYS_INLINE} inline")
             p += 1
         else:
             p += 1
@@ -3131,6 +3961,21 @@ def program_groups(sources: dict[str, str], merge: bool = True) -> list[list[str
 
 def translate_sources(sources: dict[str, str], opts: Options | None = None,
                       diags: Diagnostics | None = None) -> tuple[list[Result], Diagnostics]:
+    from . import lexer
+    if lexer._cache_budget:
+        return _translate_sources(sources, opts, diags)
+    # the passes tokenize each file text several times: keep token lists for
+    # about one version of the tree while this runs (the passes go over the
+    # files in order, so the previous version is dropped as the next comes)
+    lexer.set_token_cache(sum(map(len, sources.values())) + (1 << 20))
+    try:
+        return _translate_sources(sources, opts, diags)
+    finally:
+        lexer.set_token_cache(0)
+
+
+def _translate_sources(sources: dict[str, str], opts: Options | None = None,
+                       diags: Diagnostics | None = None) -> tuple[list[Result], Diagnostics]:
     opts = opts or Options()
     diags = diags or Diagnostics()
     groups = program_groups(sources, merge=False)
@@ -3177,9 +4022,14 @@ def _translate_group(sources: dict[str, str], opts: Options, diags: Diagnostics,
     sources = inline_launch_wrappers(sources, diags)
     sources, expanded = expand_project(sources)
     sources = rename_internal(sources)
-    sources = name_anonymous_shared(reserve_names(sources))
+    sources = reserve_names(sources)
+    set_qualifier_macros(sources)
     files = [SourceFile(p, t) for p, t in sources.items()]
     units = [parse(f) for f in files]
+    changed = lower_kernel_ptrs(units, diags)
+    if changed:
+        files = [SourceFile(f.path, changed[str(f.path)]) if str(f.path) in changed else f for f in files]
+        units = [parse(f) if str(f.path) in changed else u for f, u in zip(files, units)]
     proj = Project(units, opts, diags)
     proj.user_macros = defined_names(sources) - expanded
     _device_allocs(proj)
@@ -3189,7 +4039,6 @@ def _translate_group(sources: dict[str, str], opts: Options, diags: Diagnostics,
     proj.index_macros = _index_macros(sources)
     proj.macro_syms = _macro_syms(proj, sources)
     _device_copyable(proj)
-    _kernel_ptrs(proj)
     _ref_params(proj, sources)
     _macro_facts(proj)
     proj.run()
@@ -3328,35 +4177,27 @@ def _device_copyable(proj: Project) -> None:
         for fn in fns:
             if fn.in_class and fn.is_device_code and "::" in fn.qualname:
                 need.add(fn.qualname.split("::")[-2])
+    # one scan per file for each form ('~T(', 'T &operator=', 'T(const T &'),
+    # collecting the class names it is spelled with; names that are not plain
+    # identifiers keep a pattern of their own
+    plain = {n for n in need if _PLAIN_IDENT.fullmatch(n)}
     found: set[str] = set()
     for u in proj.units:
         t = u.file.text
-        for n in need:
+        named = {m.group(1) for m in _DTOR_RE.finditer(t)}
+        named |= {m.group(1) for m in _ASSIGN_RE.finditer(t)}
+        named |= {m.group(1) for m in _COPY_CTOR_RE.finditer(t) if m.group(1) == m.group(2)}
+        found |= plain & named
+        for n in need - plain:
             if re.search(rf"~\s*{n}\s*\(|\b{n}\s*&\s*operator\s*=|\b{n}\s*\(\s*const\s+{n}\s*&", t):
                 found.add(n)
     proj.device_copyable = found
 
 
-def _kernel_ptrs(proj: Project) -> None:
-    """Launches through a pointer variable ('kernel<<<g, b>>>(...)' after
-    'kernel = &copy;'): map pointer name -> kernels assigned to it."""
-    kernels = {n for n, fs in proj.funcs.items() if any(fn.is_kernel for fn in fs)}
-    ptrs: dict[str, list[str]] = {}
-    for u in proj.units:
-        f = u.file
-        for ln in u.launches:
-            if ln.callee in proj.funcs or ln.callee in ptrs:
-                continue
-            cands: list[str] = []
-            for p in range(len(f.sig) - 2):
-                if f.t(p) == ln.callee and f.t(p + 1) == "=" and f.t(p - 1) not in (".", "->"):
-                    q = p + 2 + (f.t(p + 2) == "&")
-                    if f.t(q) in kernels and f.t(q + 1) == ";" and f.t(q) not in cands:
-                        cands.append(f.t(q))
-            if cands:
-                ptrs[ln.callee] = cands
-    proj.kernel_ptrs = ptrs
-    proj.ptr_kernels = {k for ks in ptrs.values() for k in ks}
+_PLAIN_IDENT = re.compile(r"[A-Za-z_]\w*")
+_DTOR_RE = re.compile(r"~\s*([A-Za-z_]\w*)\s*\(")
+_ASSIGN_RE = re.compile(r"\b([A-Za-z_]\w*)\s*&\s*operator\s*=")
+_COPY_CTOR_RE = re.compile(r"\b([A-Za-z_]\w*)\s*\(\s*const\s+([A-Za-z_]\w*)\s*&")
 
 
 def _int_consts(proj: Project, sources: dict[str, str]) -> None:
@@ -3544,6 +4385,8 @@ def _ref_params(proj: Project, sources: dict[str, str]) -> None:
     classes = {m.group(2) for t in sources.values()
                for m in re.finditer(r"\b(struct|class)\s+([A-Za-z_]\w*)\s*(?:final\s*)?[:{<]", t)}
     out: dict[str, set[int]] = {}
+    plain: set[tuple[str, int]] = set()     # (kernel, param) whose struct has no array member
+    cidx, cmemo = None, {}
     for name, fns in proj.funcs.items():
         defs = [d for d in fns if d.body and d.is_kernel]
         if len(defs) != 1 or len(fns) > 1 and any(d.is_kernel != defs[0].is_kernel for d in fns):
@@ -3577,9 +4420,67 @@ def _ref_params(proj: Project, sources: dict[str, str]) -> None:
             if _modified(f, k.body, pname, proj, set(k.param_names())):
                 continue
             ix.add(i)
+            if base in classes and cidx is None:
+                cidx = _class_index(sources)
+            if base in classes and not _class_has_array(sources, base, cidx, cmemo):
+                plain.add((name, i))
         if ix:
             out[name] = ix
     proj.ref_params = out
+    proj.ref_plain = plain
+
+
+_BRACE = re.compile(r"[{}]")
+_CLASS_HEAD = re.compile(r"\b(?:struct|class)\s+([A-Za-z_]\w*)\b\s*(?:final\s*)?(:[^{;]*)?\{")
+
+
+def _class_index(sources: dict[str, str]) -> dict[str, list[tuple[str, str]]]:
+    """name -> [(base-clause, member text at the class's own brace depth)]
+    for every class definition in the sources (nested braces removed,
+    comments and preprocessor lines blanked)."""
+    idx: dict[str, list[tuple[str, str]]] = {}
+    for t in sources.values():
+        for m in _CLASS_HEAD.finditer(t):
+            depth, pos, parts = 1, m.end(), []
+            for b in _BRACE.finditer(t, m.end()):
+                if depth == 1:
+                    parts.append(t[pos:b.start()])
+                depth += 1 if b.group() == "{" else -1
+                pos = b.end()
+                if depth == 0:
+                    break
+            body = "".join(parts)
+            body = re.sub(r"//[^\n]*|/\*.*?\*/", " ", body, flags=re.S)
+            body = re.sub(r"^\s*#[^\n]*", " ", body, flags=re.M)
+            body = re.sub(r"\[\[.*?\]\]|operator\s*\[\s*\]|\boperator\b[^(]*\(", " ", body)
+            idx.setdefault(m.group(1), []).append((m.group(2) or "", body))
+    return idx
+
+
+def _class_has_array(sources: dict[str, str], name: str, idx=None, memo=None) -> bool:
+    """Does class 'name' (with its bases and class-type members) declare an
+    array data member?  DPC++ copies a by-value kernel struct with an array
+    indexed at run time into per-thread local memory; one without arrays is
+    read from the parameter (constant) bank, which is faster than a staged
+    copy in global memory.  Unknown classes count as having arrays."""
+    if idx is None:
+        idx = _class_index(sources)
+    memo = {} if memo is None else memo
+    if name in memo:
+        return memo[name]
+    memo[name] = False                     # in progress (recursive types)
+    bodies = idx.get(name)
+    res = not bodies
+    for bases, body in bodies or ():
+        if any("[" in d and "(" not in d.split("[", 1)[0] for d in body.split(";")):
+            res = True
+            break
+        words = set(re.findall(r"[A-Za-z_]\w*", bases + " " + body)) & idx.keys()
+        if any(_class_has_array(sources, w, idx, memo) for w in sorted(words - {name})):
+            res = True
+            break
+    memo[name] = res
+    return res
 
 
 _SCALARS = {"int", "unsigned", "long", "short", "char", "float", "double", "bool", "size_t",
@@ -3720,7 +4621,7 @@ def _macro_facts(proj: Project) -> None:
         lb, rb = fn.body
         for p in range(lb + 1, rb):
             if f.t(p) in mac_builtin:
-                ff.uses_item = True
+                ff.uses_item = ff.uses_nd = True     # (translated with the 3-D 'item')
                 ff.dims_used = 3
                 if f.t(p) in mac_warp:
                     ff.uses_sg = True

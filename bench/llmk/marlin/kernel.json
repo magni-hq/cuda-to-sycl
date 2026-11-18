@@ -1,0 +1,9 @@
+{
+ "sources": [
+  {"repo": "marlin", "path": "marlin/marlin_cuda_kernel.cu"}
+ ],
+ "includes": ["."],
+ "nvcc_flags": ["--expt-relaxed-constexpr", "-D__CUDA_NO_HALF_OPERATORS__", "-D__CUDA_NO_HALF_CONVERSIONS__",
+                "-D__CUDA_NO_BFLOAT16_CONVERSIONS__", "-D__CUDA_NO_HALF2_OPERATORS__"],
+ "_note": "marlin is built with torch.utils.cpp_extension, which always adds these nvcc flags (COMMON_NVCC_FLAGS)"
+}

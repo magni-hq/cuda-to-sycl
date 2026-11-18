@@ -1,0 +1,8 @@
+{
+ "sources": [
+  {"repo": "llm-awq", "path": "awq/kernels/csrc/quantization_new/gemv/gemv_cuda.cu",
+   "strip": {"drop_includes": ["torch/", "gemv_cuda.h", "../dispatch_utils.cuh"], "cut_from": "^torch::Tensor gemv_forward_cuda_new\\("}},
+  {"repo": "llm-awq", "glob": ["awq/kernels/csrc/quantization_new/dequantize.cuh"]}
+ ],
+ "includes": ["."]
+}
