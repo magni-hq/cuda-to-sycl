@@ -2,33 +2,43 @@
 
 Qwen2.5-0.5B-Instruct q4_0, `llama-bench -ngl 99`, nvcc CUDA backend vs cu2sycl's
 translation built with DPC++ 7.2 for sm_89. All variants ran in one L4 container.
-Raw numbers: `ggml_gap_sm89i.json` (final), `ggml_gap_sm89{e,g,h}.json` (steps).
-`perf-final` is the previous translation (sm_72 policy, cuBLAS shim on tensor cores,
+Raw numbers: `ggml_gap_final.json` (final), `ggml_gap_sm89{e,g,h,i}.json` (steps).
+`perf-final` is the first translation (sm_72 policy, cuBLAS shim on tensor cores,
 `ggml_prefill.md`).
 
-| | CUDA | before (sm_72 policy) | now (sm_89) |
+| | CUDA | first translation (sm_72) | now (sm_89) |
 |---|---:|---:|---:|
-| pp512 (t/s) | 32,677 | 18,232 (0.56x) | **27,296 (0.84x)** |
-| tg128 (t/s) | 336 ± 15 | 314 | **343** |
-| tg128 GPU time per run (ms) | 214.0 | 249.1 (0.86x) | **237.4 (0.90x)** |
+| pp512 (t/s) | 31,617 | 17,496 (0.55x) | **27,698 (0.88x)** |
+| pp512 GPU time per run | 12.55 ms | 24.35 ms | **14.72 ms (0.85x)** |
+| tg128 (t/s) | 375 | 324 | **357 (0.95x)** |
+| tg128 GPU time per run | 213.9 ms | 249.2 ms | **226.7 ms (0.94x)** |
 | Perplexity, WikiText-2, 40 x 512 | 15.919 ± 0.467 | 15.875 ± 0.466 | 15.939 ± 0.468 |
 | test-backend-ops, all ops | 20,539 pass | 20,485 pass | **20,539 / 20,539 pass** |
-
-CUDA's tg128 is noisy in this container (± 15 t/s; other runs gave 358-379), so
-the decode ratio to trust is the GPU-time one, 0.90x.
 
 Ollama v0.40.16 (llama.cpp b12177), qwen2.5:0.5b Q4_K_M, `ollama_modal.py::run`,
 one container (`ollama.json`):
 
 | | CUDA, stock build | CUDA, same build options | translated |
 |---|---:|---:|---:|
-| eval (t/s) | 328 | 293 | **277 (0.94x)** |
-| prompt eval (t/s) | 26,981 | 31,099 | 25,621 (0.82x) |
+| eval (t/s) | 334 | 307 | **289 (0.94x)** |
+| prompt eval (t/s) | 25,142 | 32,002 | 27,919 (0.87x) |
 
 "Same build options" leaves out what the translation does not have: CUDA graphs
-and NCCL. The previous translation reached 0.91x. Answers are sensible and the
-chat answer matches CUDA's; the longer free-form answer differs in wording, as
-expected when matmuls take different numeric paths.
+and NCCL. The chat answer matches CUDA's; the longer free-form answer differs in
+wording, as expected when matmuls take different numeric paths.
+
+**llama.cpp's own SYCL backend on NVIDIA** cannot be built at this commit: its CMake
+accepts only Intel GPUs (`ggml_modal.py::native_sycl_configure`, same DPC++,
+`ggml_native_sycl_nvidia.json`):
+
+```
+CMake Error at ggml/src/ggml-sycl/CMakeLists.txt:4 (message):
+  GGML_SYCL_TARGET: Invalid target, the supported options are [INTEL]
+```
+
+So there is no hand-written SYCL number for this GPU and commit; the feasibility
+study (README section 2) compares individual ggml-sycl kernels compiled for NVPTX
+by the harness instead.
 
 ## What changed (all generic: translator, runtime or build flags)
 
@@ -64,19 +74,41 @@ expected when matmuls take different numeric paths.
    blocking; ggml's streams are non-blocking. With it, decode was 238 t/s on the
    same GPU time; without it 343.
 
+7. **`__launch_bounds__` become `.maxntid` / `.minnctapersm`** (second round).
+   The translator dropped them, so ptxas had no occupancy target. DPC++ 7.2 has
+   no lambda attribute for either, but a functor can carry both: the
+   `max_linear_work_group_size<T>` kernel property gives `.maxntid` and
+   `[[intel::min_work_groups_per_cu(B)]]` on its `operator()` gives
+   `.minnctapersm`. Launches of bounded kernels go through
+   `cu2sycl::bounded<Tag, D>(lambda)`. `Tag` is a local struct whose bounds are
+   evaluated in the device pass only (they can depend on `__CUDA_ARCH__`), and both
+   the wrapper's `operator()` and the lambda are `always_inline`. Without that,
+   the kernel body went back to the stack (MMQ 0 → 368 B), which first made the
+   bounds look harmful. Effect per run: decode mul_mat_vec_q 179.4 → 171.8 ms,
+   flash-attention vec 15.5 → 12.4 ms; prefill MMQ 9.6 → 8.9 ms. `.maxntid` alone
+   changes nothing measurable; `-DCU2SYCL_LAUNCH_NO_MIN_BLOCKS` drops the min-blocks
+   part.
+8. **dp4a/dp2a through clang's NVVM builtins** when available (inline asm is a
+   convergent call).
+
 Tried without effect: `[[intel::kernel_args_restrict]]` on all-`__restrict__`
 kernels (USM pointers are generic address space, so loads never become
-`ld.global.nc`; casting to the global space did not change that either).
+`ld.global.nc`; casting to the global space did not change that either). Also
+tried: unrolling ggml's mul_mat_vec_q block loop 2x as nvcc does, first with
+`#pragma unroll 2`, then in the translated source. The pragma is ignored: LLVM
+allows no remainder loop when the body holds convergent calls
+(`-Rpass-analysis=loop-unroll`, via `ggml_modal.py::compile_remarks`). The source
+unroll made no difference (179.6 ms either way), so it was removed.
 
 ## Where the time goes now
 
-pp512 (ms per run): MMQ 9.9 vs 8.3 (nvcc, incl. its fixup kernel), MMA flash
-attention 1.7 vs 1.0, quantize_mmq_q8_1 0.92 vs 0.70.
+pp512 (ms per run): MMQ 9.35 vs 8.52 (nvcc, incl. its fixup kernel), MMA flash
+attention 1.79 vs 0.75, quantize_mmq_q8_1 0.94 vs 0.72, and small elementwise
+kernels (glu, add, rope) about 1.2x each.
 
-tg128 (ms per run): mul_mat_vec_q 179.4 vs 162.9 (executes 1.29x nvcc's
-instructions at 71% vs 80% of DRAM bandwidth; nvcc unrolls its block loop 2x and
-keeps more loads in flight), flash-attention vec 15.6 vs 11.9 incl. combine
-(79 vs 122 registers, 1.3x per launch), quantize_q8_1 21.2 vs 19.5.
+tg128 (ms per run): mul_mat_vec_q 171.9 vs 162.9, flash-attention vec 12.4 vs
+11.9 incl. combine, quantize_q8_1 21.2 vs 19.4, rms_norm 10.3 vs 9.5, rope 7.2 vs
+6.4.
 
 Tools for this (run on the L4 through `ggml_modal.py::diag_cmd`):
 `cubin_usage.py` (registers/stack per kernel), `ncu_cmp.sh` (Nsight Compute

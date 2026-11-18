@@ -1011,8 +1011,36 @@ class FileTranslator:
                 self.rw.insert_before(p, "#pragma unroll\n" + indent)
                 self._unrolled.add(p)
 
-    _RUNTIME_UNROLL = 4
+    def _pragma_before(self, p: int) -> bool:
+        """A '#pragma' applies to the loop at sig index p: directly before it, or
+        before the '#if' whose #else/#elif branch it starts (ggml:
+        '#pragma unroll / #ifdef GGML_USE_HIP / for .. / #else / for ..')."""
+        f = self.f
+        start = f.tok(p).start
+        gap = f.text[f.tok(p - 1).end:start]
+        if re.search(r"^[ \t]*#[ \t]*pragma", gap, re.M):
+            return True
+        if not re.search(r"^[ \t]*#[ \t]*(else|elif)\b", gap, re.M):
+            return False
+        # the opening #if of this conditional: scan back keeping the nesting depth
+        lines = f.text[:start].splitlines()
+        depth = 0
+        for i in range(len(lines) - 1, -1, -1):
+            m = re.match(r"[ \t]*#[ \t]*(if|ifdef|ifndef|endif)\b", lines[i])
+            if not m:
+                continue
+            if m.group(1) == "endif":
+                depth += 1
+            elif depth:
+                depth -= 1
+            else:
+                j = i - 1
+                while j >= 0 and not lines[j].strip():
+                    j -= 1
+                return j >= 0 and re.match(r"[ \t]*#[ \t]*pragma", lines[j]) is not None
+        return False
 
+    _RUNTIME_UNROLL = 4
     def _unroll_runtime_loops(self, fn: Function) -> None:
         """nvcc runtime-unrolls small innermost counted loops with a run-time trip
         count by 4 (and a remainder loop); LLVM's NVPTX heuristics stop at 2 or 1.
@@ -1026,7 +1054,7 @@ class FileTranslator:
             if f.t(p) != "for" or f.t(p + 1) != "(" or p in getattr(self, "_unrolled", ()):
                 continue
             gap = f.text[f.tok(p - 1).end:f.tok(p).start]
-            if "\n" not in gap or re.search(r"^[ \t]*#[ \t]*pragma", gap, re.M):
+            if "\n" not in gap or self._pragma_before(p):
                 continue
             lp, rp = p + 1, f.close_of(p + 1)
             semis = [x for x in range(lp + 1, rp) if f.t(x) == ";" and not f.in_brackets(x, lp + 1, rp)]
@@ -2454,6 +2482,23 @@ class FileTranslator:
             for j in reversed(range(len(packs))):
                 call = f"std::apply([&](auto... p{j}_) {{ {call} }}, pk{j}_);"
             ind2 = indent + "    "
+            lbs = _launch_bounds(kdef, tmap) if kdef is not None else None
+            wrap_open = wrap_close = ""
+            if lbs is not None:
+                # __launch_bounds__ -> .maxntid / .minnctapersm (cu2sycl::bounded)
+                k = self.__dict__.setdefault("_lb_count", [0])
+                tag = f"c2s_lb{k[0]}_"
+                k[0] += 1
+                # the bounds are evaluated in the device pass only (host: placeholders)
+                hoist.append(f"struct {tag} {{ "
+                             f"static constexpr int c2s_threads() {{ return CU2SYCL_DEVICE_VALUE(({lbs[0]}), 1024); }} "
+                             f"static constexpr int c2s_blocks() {{ return CU2SYCL_DEVICE_VALUE(({lbs[1]}), 1); }} }};")
+                wrap_open = f"cu2sycl::bounded<{tag}, {D}{', ' + str(sg) if sg else ''}>("
+                wrap_close = ")"
+                attr = attr.replace(f" [[sycl::reqd_sub_group_size({sg})]]", "")
+                # the kernel body is now a call from the wrapper: out of line, its
+                # captures and arrays land on the stack (ggml MMQ: 0 -> 376 B)
+                attr = " __attribute__((always_inline))" + attr
             if cg:
                 inner = ind2 + "    "
                 if self.opts.eventless:
@@ -2466,23 +2511,23 @@ class FileTranslator:
                     lines.append(f"{ind2}cgh.parallel_for(")
                 lines.append(f"{inner}{nd},")
                 if linear:
-                    lines.append(f"{inner}[=](sycl::nd_item<{D}> it_){attr} {{")
+                    lines.append(f"{inner}{wrap_open}[=](sycl::nd_item<{D}> it_){attr} {{")
                     lines.append(f"{inner}    const cu2sycl::warp_item<{D}> {lam_item}(it_, wg_, groups_);")
                 else:
-                    lines.append(f"{inner}[=](sycl::nd_item<{D}> {lam_item}){attr} {{")
+                    lines.append(f"{inner}{wrap_open}[=](sycl::nd_item<{D}> {lam_item}){attr} {{")
                 lines.append(f"{inner}    {call}")
-                lines.append(f"{inner}}});")
+                lines.append(f"{inner}}}{wrap_close});")
                 lines.append(f"{indent}}})")
             else:
                 lines = [f"cu2sycl::launch({q}," if self.opts.eventless else f"{q}.parallel_for("]
                 lines.append(f"{ind2}{nd},")
                 if linear:
-                    lines.append(f"{ind2}[=](sycl::nd_item<{D}> it_){attr} {{")
+                    lines.append(f"{ind2}{wrap_open}[=](sycl::nd_item<{D}> it_){attr} {{")
                     lines.append(f"{ind2}    const cu2sycl::warp_item<{D}> {lam_item}(it_, wg_, groups_);")
                 else:
-                    lines.append(f"{ind2}[=](sycl::nd_item<{D}> {lam_item}){attr} {{")
+                    lines.append(f"{ind2}{wrap_open}[=](sycl::nd_item<{D}> {lam_item}){attr} {{")
                 lines.append(f"{ind2}    {call}")
-                lines.append(f"{ind2}}})")
+                lines.append(f"{ind2}}}{wrap_close})")
             body = ("\n" + indent).join([lines[0]]) + "\n" + "\n".join(lines[1:])
             if hoist:
                 hs = "".join(f"\n{ind2}{h}" for h in hoist)
@@ -2738,6 +2783,26 @@ def _arch_value_uses(full: str) -> tuple[str, bool]:
 
 
 ALWAYS_INLINE = "__attribute__((always_inline))"
+
+
+def _launch_bounds(fn, tmap: dict[str, str]) -> tuple[str, str] | None:
+    """The kernel's '__launch_bounds__(maxThreads[, minBlocks])' with its
+    template parameters replaced by the launch's arguments; None when it has
+    none, or uses a template parameter the launch does not name."""
+    f = fn.file
+    q = next((x for x in fn.quals if f.t(x) == "__launch_bounds__" and f.t(x + 1) == "("), None)
+    if q is None:
+        return None
+    parts = f.split_commas(q + 2, f.close_of(q + 1))
+    if not parts or not 1 <= len(parts) <= 3:
+        return None
+    tnames = {tp.name for tp in fn.tparams}
+    texts = []
+    for a, b in parts[:2]:
+        if any(f.is_ident(x) and f.t(x) in tnames and f.t(x) not in tmap for x in range(a, b)):
+            return None
+        texts.append(subst_words(f.text_of(a, b).strip(), tmap))
+    return texts[0], (texts[1] if len(texts) > 1 else "1")
 
 
 def _all_pointer_params_restrict(fn) -> bool:
