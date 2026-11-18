@@ -9,6 +9,7 @@ preprocessor lines that are not touched.
 """
 from __future__ import annotations
 
+from bisect import bisect_left, bisect_right
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
@@ -420,7 +421,23 @@ class Rewriter:
         self.after.setdefault(p, []).append(text)
 
     def covered(self, p: int) -> bool:
-        return any(e.a <= p < e.b for e in self.edits)
+        """Some replace() edit spans sig token p."""
+        # the union of the edit ranges as sorted disjoint [a, b) intervals,
+        # brought up to date with the edits added since the last call
+        starts, ends, seen = self.__dict__.setdefault("_cov", ([], [], [0]))
+        for e in self.edits[seen[0]:]:
+            a, b = e.a, e.b
+            if a >= b:
+                continue
+            i = bisect_right(ends, a - 1)          # first interval ending at or after a
+            j = bisect_left(starts, b + 1)         # intervals [i, j) touch [a, b)
+            if i < j:
+                a, b = min(a, starts[i]), max(b, ends[j - 1])
+            starts[i:j] = [a]
+            ends[i:j] = [b]
+        seen[0] = len(self.edits)
+        i = bisect_right(starts, p) - 1
+        return i >= 0 and p < ends[i]
 
     def render_file(self) -> str:
         self._index()
