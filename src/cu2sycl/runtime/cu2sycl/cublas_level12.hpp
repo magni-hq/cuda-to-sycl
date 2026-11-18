@@ -8,8 +8,10 @@
 //             GemmEx / GemmStridedBatchedEx / GemmBatchedEx with CUDA_R_64F,
 //             CUBLAS_COMPUTE_64F): tiled GEMM, 64x64 tile, 4x4 register block,
 //             local-memory staging;
-//             cublas{S,D}geam, cublas{S,D}dgmm, cublasGemmGroupedBatchedEx,
-//             cublas{S,D}getrfBatched
+//             cublas{S,D}syrk, cublas{S,D}trsm (blocked: diagonal-block solves
+//             plus GEMM updates), cublas{S,D}trmm (v2 out-of-place form, C may
+//             alias B), cublas{S,D}geam, cublas{S,D}dgmm,
+//             cublasGemmGroupedBatchedEx, cublas{S,D}getrfBatched
 //   level 2   cublas{S,D}gemv (per-output reductions, split for wide / tall
 //             shapes)
 //   level 1   axpy, scal, copy, swap, dot, nrm2, asum, I*amax, I*amin, rot,
@@ -75,6 +77,7 @@ inline int compute_units(cublasContext *h, sycl::queue &q) {
 }
 inline int ceil_div(long long a, long long b) { return (int)((a + b - 1) / b); }
 inline bool valid_op(cublasOperation_t t) { return t == CUBLAS_OP_N || t == CUBLAS_OP_T || t == CUBLAS_OP_C; }
+inline bool valid_fill(cublasFillMode_t u) { return u == CUBLAS_FILL_MODE_LOWER || u == CUBLAS_FILL_MODE_UPPER; }
 
 // ---------------------------------------------------------------------------
 // Tiled GEMM for float and double, used by D/S gemm (and the 64F GemmEx path),
@@ -412,6 +415,192 @@ inline cublasStatus_t gemv(cublasContext *h, cublasOperation_t t, int m, int n, 
   return CUBLAS_STATUS_SUCCESS;
 }
 
+// ---------------------------------------------------------------------------
+// syrk: C = alpha op(A) op(A)^T + beta C on the uplo triangle of the n x n C
+// (op(A) is n x k: A for CUBLAS_OP_N, A^T for T / C).  The tiled GEMM with
+// B = A and a triangular output mask; tiles outside the triangle do no work.
+// ---------------------------------------------------------------------------
+template <class T>
+inline cublasStatus_t syrk(cublasContext *h, cublasFillMode_t uplo, cublasOperation_t trans, int n, int k,
+                           const T *alpha, const T *A, int lda, const T *beta, T *C, int ldc) {
+  if (!h) return CUBLAS_STATUS_NOT_INITIALIZED;
+  if (!valid_fill(uplo) || !valid_op(trans) || n < 0 || k < 0 || !alpha || !beta) return CUBLAS_STATUS_INVALID_VALUE;
+  const bool tr = trans != CUBLAS_OP_N;
+  const int rows_a = tr ? k : n;
+  if (lda < (rows_a > 1 ? rows_a : 1) || ldc < (n > 1 ? n : 1)) return CUBLAS_STATUS_INVALID_VALUE;
+  if (n == 0) return CUBLAS_STATUS_SUCCESS;
+  gemm_p<T> g = gemm_params(tr ? CUBLAS_OP_T : CUBLAS_OP_N, tr ? CUBLAS_OP_N : CUBLAS_OP_T, n, n, k,
+                            scalar_arg(h, alpha), A, lda, A, lda, scalar_arg(h, beta), C, ldc);
+  g.cmask = uplo == CUBLAS_FILL_MODE_LOWER ? 1 : 2;
+  try {
+    launch_tiled(queue_of(h), g);
+  } catch (const sycl::exception &) {
+    return CUBLAS_STATUS_EXECUTION_FAILED;
+  }
+  return CUBLAS_STATUS_SUCCESS;
+}
+
+// ---------------------------------------------------------------------------
+// trsm: op(A) X = alpha B (left) or X op(A) = alpha B (right); X overwrites B.
+// Both sides are the same blocked solve M x = alpha b over "lines" of B
+// (columns for the left side, rows for the right side) with M = op(A) (left)
+// or op(A)^T (right).  M is processed in diagonal blocks of TRSM_NB: each
+// block is solved by trsm_block (the block of M in local memory, one item per
+// (row, line), one barrier per row) and the not-yet-solved part of B is then
+// updated with tiled GEMMs: within an outer block of TRSM_OB after each
+// diagonal block, and for the rest of B once per outer block (k = TRSM_OB).
+// alpha is applied by the first block's solve and folded into the first
+// inner and first outer update as their beta, so B is scaled exactly once.
+// ---------------------------------------------------------------------------
+constexpr int TRSM_NB = 64, TRSM_OB = 256;
+
+/// Solve the nb x nb triangular block M (M(r,c) = D[c + r ld] if tre, else
+/// D[r + c ld]; lower or upper; unit diagonal not read) for `lines`
+/// right-hand sides; element p of line l lives at X[p ps + l ls].
+template <class T>
+inline void trsm_block(sycl::queue &q, const T *D, long long ld, int nb, bool tre, bool lower, bool unit, T *X,
+                       long long ps, long long ls, int lines, sarg<T> al) {
+  const int lpg = GWG / nb, wg = lpg * nb;
+  const std::size_t groups = (std::size_t)ceil_div(lines, lpg);
+  const bool pfast = ps == 1;  // consecutive items walk the contiguous direction of B
+  q.submit([&](sycl::handler &cgh) {
+    sycl::local_accessor<T, 1> Ms(sycl::range<1>((std::size_t)nb * nb), cgh);
+    sycl::local_accessor<T, 1> Xs(sycl::range<1>((std::size_t)nb * lpg), cgh);
+    cgh.parallel_for(sycl::nd_range<1>(groups * wg, wg), [=](sycl::nd_item<1> it) {
+      const int lid = (int)it.get_local_id(0);
+      const int p = pfast ? lid % nb : lid / lpg, l = pfast ? lid / nb : lid % lpg;
+      const int line = (int)it.get_group(0) * lpg + l;
+      const bool valid = line < lines;
+      for (int e = lid; e < nb * nb; e += wg) {
+        const int r = e % nb, c = e / nb;
+        T v = T(0);
+        if (r == c && unit) v = T(1);
+        else if (lower ? r >= c : r <= c) v = tre ? D[c + (long long)r * ld] : D[r + (long long)c * ld];
+        Ms[r + c * nb] = v;
+      }
+      T *xp = X + (long long)p * ps + (long long)line * ls;
+      Xs[p + l * nb] = valid ? al.get() * *xp : T(0);
+      sycl::group_barrier(it.get_group());
+      for (int s = 0; s < nb; ++s) {
+        const int r = lower ? s : nb - 1 - s;
+        // Xs[r] is final here (only later rows are written in this step)
+        const T xr = Xs[r + l * nb] / Ms[r + r * nb];
+        if (lower ? p > r : p < r) Xs[p + l * nb] -= Ms[p + r * nb] * xr;
+        sycl::group_barrier(it.get_group());
+      }
+      if (valid) *xp = Xs[p + l * nb] / Ms[p + p * nb];
+    });
+  });
+}
+
+template <class T>
+inline cublasStatus_t trsm(cublasContext *h, cublasSideMode_t side, cublasFillMode_t uplo, cublasOperation_t trans,
+                           cublasDiagType_t diag, int m, int n, const T *alpha, const T *A, int lda, T *B, int ldb) {
+  if (!h) return CUBLAS_STATUS_NOT_INITIALIZED;
+  if ((side != CUBLAS_SIDE_LEFT && side != CUBLAS_SIDE_RIGHT) || !valid_fill(uplo) || !valid_op(trans) ||
+      (diag != CUBLAS_DIAG_UNIT && diag != CUBLAS_DIAG_NON_UNIT) || m < 0 || n < 0 || !alpha)
+    return CUBLAS_STATUS_INVALID_VALUE;
+  const bool left = side == CUBLAS_SIDE_LEFT, tr = trans != CUBLAS_OP_N, unit = diag == CUBLAS_DIAG_UNIT;
+  const int na = left ? m : n;
+  if (lda < (na > 1 ? na : 1) || ldb < (m > 1 ? m : 1)) return CUBLAS_STATUS_INVALID_VALUE;
+  if (m == 0 || n == 0) return CUBLAS_STATUS_SUCCESS;
+  const bool tre = left ? tr : !tr;                         // M(r, c) = A[c + r lda] when tre
+  const bool lower = (uplo == CUBLAS_FILL_MODE_LOWER) != tre;  // M lower: forward substitution
+  const long long ps = left ? 1 : ldb, ls = left ? ldb : 1;
+  const int lines = left ? n : m;
+  const sarg<T> al = scalar_arg(h, alpha);
+  const cublasOperation_t opA = tr ? CUBLAS_OP_T : CUBLAS_OP_N;
+  // op(A)[i0.., j0..] as a GEMM operand with transpose opA
+  auto sub = [&](int i0, int j0) { return tr ? A + j0 + (long long)i0 * lda : A + i0 + (long long)j0 * lda; };
+  try {
+    sycl::queue &q = queue_of(h);
+    // B[t0:t1] = be B[t0:t1] - M[t0:t1, p0:p1] X[p0:p1] (positions along the solve)
+    auto update = [&](int p0, int p1, int t0, int t1, sarg<T> be) {
+      if (t1 <= t0) return;
+      if (left)  // B[t0:t1, :] -= op(A)[t0:t1, p0:p1] X[p0:p1, :]
+        launch_tiled(q, gemm_params(opA, CUBLAS_OP_N, t1 - t0, n, p1 - p0, sval(T(-1)), sub(t0, p0), (long long)lda,
+                                    (const T *)(B + p0), (long long)ldb, be, B + t0, (long long)ldb));
+      else  // B[:, t0:t1] -= X[:, p0:p1] op(A)[p0:p1, t0:t1]
+        launch_tiled(q, gemm_params(CUBLAS_OP_N, opA, m, t1 - t0, p1 - p0, sval(T(-1)),
+                                    (const T *)(B + (long long)p0 * ldb), (long long)ldb, sub(p0, t0),
+                                    (long long)lda, be, B + (long long)t0 * ldb, (long long)ldb));
+    };
+    // outer blocks of TRSM_OB (deep GEMM updates of the rest of B), each solved
+    // as inner blocks of TRSM_NB with updates confined to the outer block
+    const int nob = ceil_div(na, TRSM_OB);
+    for (int so = 0; so < nob; ++so) {
+      const int ob = lower ? so : nob - 1 - so;
+      const int o0 = ob * TRSM_OB, o1 = sycl::min(na, o0 + TRSM_OB);
+      const int nib = ceil_div(o1 - o0, TRSM_NB);
+      for (int si = 0; si < nib; ++si) {
+        const int ib = lower ? si : nib - 1 - si;
+        const int p0 = o0 + ib * TRSM_NB, p1 = sycl::min(o1, p0 + TRSM_NB);
+        const bool first = so == 0 && si == 0;
+        trsm_block(q, A + p0 + (long long)p0 * lda, lda, p1 - p0, tre, lower, unit, B + p0 * ps, ps, ls, lines,
+                   first ? al : sval(T(1)));
+        update(p0, p1, lower ? p1 : o0, lower ? o1 : p0, first ? al : sval(T(1)));
+      }
+      update(o0, o1, lower ? o1 : 0, lower ? na : o0, so == 0 ? al : sval(T(1)));
+    }
+  } catch (const sycl::exception &) {
+    return CUBLAS_STATUS_EXECUTION_FAILED;
+  }
+  return CUBLAS_STATUS_SUCCESS;
+}
+
+// ---------------------------------------------------------------------------
+// trmm (cuBLAS v2, out of place): C = alpha op(A) B (left) or alpha B op(A)
+// (right).  One tiled GEMM with op(A) masked to its triangle (and its k loop
+// clipped to the triangle).  C may be B (BLAS-style in place) or overlap it:
+// the product then goes through the handle's scratch buffer.
+// ---------------------------------------------------------------------------
+template <class T>
+inline cublasStatus_t trmm(cublasContext *h, cublasSideMode_t side, cublasFillMode_t uplo, cublasOperation_t trans,
+                           cublasDiagType_t diag, int m, int n, const T *alpha, const T *A, int lda, const T *B,
+                           int ldb, T *C, int ldc) {
+  if (!h) return CUBLAS_STATUS_NOT_INITIALIZED;
+  if ((side != CUBLAS_SIDE_LEFT && side != CUBLAS_SIDE_RIGHT) || !valid_fill(uplo) || !valid_op(trans) ||
+      (diag != CUBLAS_DIAG_UNIT && diag != CUBLAS_DIAG_NON_UNIT) || m < 0 || n < 0 || !alpha)
+    return CUBLAS_STATUS_INVALID_VALUE;
+  const bool left = side == CUBLAS_SIDE_LEFT, tr = trans != CUBLAS_OP_N;
+  const int na = left ? m : n;
+  if (lda < (na > 1 ? na : 1) || ldb < (m > 1 ? m : 1) || ldc < (m > 1 ? m : 1))
+    return CUBLAS_STATUS_INVALID_VALUE;
+  if (m == 0 || n == 0) return CUBLAS_STATUS_SUCCESS;
+  const int tmask = ((uplo == CUBLAS_FILL_MODE_LOWER) != tr) ? 1 : 2;  // triangle of op(A)
+  const bool unit = diag == CUBLAS_DIAG_UNIT;
+  const cublasOperation_t opA = tr ? CUBLAS_OP_T : CUBLAS_OP_N;
+  try {
+    sycl::queue &q = queue_of(h);
+    const T *bl = B, *bh = B + (long long)(n - 1) * ldb + m;
+    T *cl = C, *ch = C + (long long)(n - 1) * ldc + m;
+    const bool overlap = (const T *)cl < bh && bl < (const T *)ch;
+    T *out = C;
+    long long ldo = ldc;
+    if (overlap) {
+      out = static_cast<T *>(scratch(h, q, (std::size_t)m * n * sizeof(T)));
+      if (!out) return CUBLAS_STATUS_ALLOC_FAILED;
+      ldo = m;
+    }
+    gemm_p<T> g = left ? gemm_params(opA, CUBLAS_OP_N, m, n, m, scalar_arg(h, alpha), A, lda, B, ldb, sval(T(0)),
+                                     out, ldo)
+                       : gemm_params(CUBLAS_OP_N, opA, m, n, n, scalar_arg(h, alpha), B, ldb, A, lda, sval(T(0)),
+                                     out, ldo);
+    if (left) { g.amask = tmask; g.aunit = unit; }
+    else { g.bmask = tmask; g.bunit = unit; }
+    launch_tiled(q, g);
+    if (overlap) {
+      const T *src = out;
+      q.parallel_for(sycl::range<2>((std::size_t)n, (std::size_t)m), [=](sycl::id<2> id) {
+        C[id[1] + (long long)id[0] * ldc] = src[id[1] + (long long)id[0] * m];
+      });
+    }
+  } catch (const sycl::exception &) {
+    return CUBLAS_STATUS_EXECUTION_FAILED;
+  }
+  return CUBLAS_STATUS_SUCCESS;
+}
+
 template <class T>
 inline cublasStatus_t dgmm(cublasContext *h, cublasSideMode_t side, int m, int n, const T *A, int lda, const T *x,
                            int incx, T *C, int ldc) {
@@ -592,6 +781,19 @@ inline cublasStatus_t gemm_f64(cublasContext *h, cublasOperation_t ta, cublasOpe
                            const T *x, int incx, const T *beta, T *y, int incy)
 CU2SYCL_BLAS_SD(S, D, gemv, CU2SYCL_A_GEMV,
                 cu2sycl::blas::l12::gemv(h, t, m, n, alpha, A, lda, x, incx, beta, y, incy))
+#define CU2SYCL_A_SYRK(T) (cublasHandle_t h, cublasFillMode_t uplo, cublasOperation_t trans, int n, int k,            \
+                           const T *alpha, const T *A, int lda, const T *beta, T *C, int ldc)
+CU2SYCL_BLAS_SD(S, D, syrk, CU2SYCL_A_SYRK,
+                cu2sycl::blas::l12::syrk(h, uplo, trans, n, k, alpha, A, lda, beta, C, ldc))
+#define CU2SYCL_A_TRSM(T) (cublasHandle_t h, cublasSideMode_t side, cublasFillMode_t uplo, cublasOperation_t trans,   \
+                           cublasDiagType_t diag, int m, int n, const T *alpha, const T *A, int lda, T *B, int ldb)
+CU2SYCL_BLAS_SD(S, D, trsm, CU2SYCL_A_TRSM,
+                cu2sycl::blas::l12::trsm(h, side, uplo, trans, diag, m, n, alpha, A, lda, B, ldb))
+#define CU2SYCL_A_TRMM(T) (cublasHandle_t h, cublasSideMode_t side, cublasFillMode_t uplo, cublasOperation_t trans,   \
+                           cublasDiagType_t diag, int m, int n, const T *alpha, const T *A, int lda, const T *B,      \
+                           int ldb, T *C, int ldc)
+CU2SYCL_BLAS_SD(S, D, trmm, CU2SYCL_A_TRMM,
+                cu2sycl::blas::l12::trmm(h, side, uplo, trans, diag, m, n, alpha, A, lda, B, ldb, C, ldc))
 #define CU2SYCL_A_DGMM(T) (cublasHandle_t h, cublasSideMode_t side, int m, int n, const T *A, int lda, const T *x, \
                            int incx, T *C, int ldc)
 CU2SYCL_BLAS_SD(S, D, dgmm, CU2SYCL_A_DGMM, cu2sycl::blas::l12::dgmm(h, side, m, n, A, lda, x, incx, C, ldc))
@@ -996,6 +1198,9 @@ CU2SYCL_BLAS_SD(S, D, rotg, CU2SYCL_A_ROTG, cu2sycl::blas::l12::rotg(h, a, b, c,
 
 #undef CU2SYCL_A_GEMM
 #undef CU2SYCL_A_GEMV
+#undef CU2SYCL_A_SYRK
+#undef CU2SYCL_A_TRSM
+#undef CU2SYCL_A_TRMM
 #undef CU2SYCL_A_DGMM
 #undef CU2SYCL_A_GEAM
 #undef CU2SYCL_A_AXPY

@@ -11,6 +11,8 @@
 //                cublasGemmBatchedEx (CUDA_R_64F operands with
 //                CUBLAS_COMPUTE_64F run the double GEMM of cublas_level12.hpp)
 //   TRSM         cublasStrsmBatched
+//   level 1/2/3  cublas_level12.hpp (included at the end): real level-1,
+//                gemv, D/S gemm, syrk, trsm, trmm, geam, dgmm, ...
 //   cuBLASLt     handle / descriptor / preference objects.  cublasLtMatmul is
 //                NOT implemented: cublasLtMatmulAlgoGetHeuristic reports no
 //                algorithm (returnedAlgoCount = 0, CUBLAS_STATUS_NOT_SUPPORTED)
