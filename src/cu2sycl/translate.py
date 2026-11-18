@@ -3768,6 +3768,20 @@ def program_groups(sources: dict[str, str], merge: bool = True) -> list[list[str
 
 def translate_sources(sources: dict[str, str], opts: Options | None = None,
                       diags: Diagnostics | None = None) -> tuple[list[Result], Diagnostics]:
+    from . import lexer
+    if lexer._cache_budget:
+        return _translate_sources(sources, opts, diags)
+    # the passes tokenize each file text several times: keep token lists for
+    # about two versions of the tree while this runs
+    lexer.set_token_cache(2 * sum(map(len, sources.values())) + (1 << 20))
+    try:
+        return _translate_sources(sources, opts, diags)
+    finally:
+        lexer.set_token_cache(0)
+
+
+def _translate_sources(sources: dict[str, str], opts: Options | None = None,
+                       diags: Diagnostics | None = None) -> tuple[list[Result], Diagnostics]:
     opts = opts or Options()
     diags = diags or Diagnostics()
     groups = program_groups(sources, merge=False)

@@ -97,7 +97,65 @@ _master_re = re.compile(
     re.X)
 
 
+# Token lists by text, while a translation runs: its passes tokenize the same
+# file text several times.  Least recently used texts are dropped beyond the
+# budget (in characters); budget 0 disables the cache.  The lists are shared,
+# so callers must not modify them.
+_cache: dict[str, list[Token]] = {}
+_views: dict[int, object] = {}     # id of a cached list -> data derived from it (see view())
+_cache_chars = 0
+_cache_budget = 0
+
+
+def set_token_cache(budget: int) -> None:
+    """Empty the token cache and let it hold texts totalling `budget` chars."""
+    global _cache_chars, _cache_budget
+    _cache.clear()
+    _views.clear()
+    _ids.clear()
+    _cache_chars, _cache_budget = 0, budget
+
+
+def view(toks: list[Token], make=None):
+    """Data derived from a token list that tokenize() returned from its cache,
+    kept as long as the list is: the stored value, or make() stored (when
+    `make` is given and the list is cached)."""
+    k = id(toks)
+    if k in _views:
+        return _views[k]
+    if make is None:
+        return None
+    v = make()
+    if _cache_budget and k in _ids:
+        _views[k] = v
+    return v
+
+
+_ids: set[int] = set()
+
+
 def tokenize(src: str) -> list[Token]:
+    global _cache_chars
+    if not _cache_budget:
+        return _tokenize(src)
+    toks = _cache.pop(src, None)
+    if toks is None:
+        toks = _tokenize(src)
+        if len(src) > _cache_budget:
+            return toks
+        _cache_chars += len(src)
+        while _cache_chars > _cache_budget:
+            old = next(iter(_cache))
+            gone = _cache.pop(old)
+            _ids.discard(id(gone))
+            _views.pop(id(gone), None)
+            _cache_chars -= len(old)
+        _ids.add(id(toks))
+    _cache[src] = toks
+    return toks
+
+
+def _tokenize(src: str) -> list[Token]:
     toks: list[Token] = []
     append = toks.append
     match = _master_re.match

@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
-from .lexer import K, Token, tokenize
+from .lexer import K, Token, tokenize, view
 
 OPEN = {"(": ")", "[": "]", "{": "}"}
 CLOSE = {v: k for k, v in OPEN.items()}
@@ -24,6 +24,11 @@ class SourceFile:
         self.path = Path(path)
         self.text = text
         self.toks: list[Token] = tokenize(text)
+        # a text seen before shares its tokens (lexer cache), and with them
+        # the sig view and bracket matches (not modified after this)
+        self.sig, self.match = view(self.toks, self._views)
+
+    def _views(self) -> tuple[list[int], dict[int, int]]:
         dead = _dead_regions(self.toks)
         # significant tokens: not trivia, not preprocessor, not EOF, not in '#if 0'
         self.sig: list[int] = [
@@ -32,6 +37,7 @@ class SourceFile:
         ]
         self.match: dict[int, int] = {}
         self._match_brackets()
+        return self.sig, self.match
 
     # -- basic access -----------------------------------------------------
     def __len__(self) -> int:
