@@ -98,7 +98,10 @@ if (SYCL_CUDA_PATH AND SYCL_TARGET MATCHES "nvptx|nvidia")
 endif()
 # ggml-cuda is compiled by nvcc without -rdc (no cross-TU device calls), so
 # skip SYCL's whole-program device link as well
-list(APPEND SYCL_FLAGS -fno-sycl-rdc)
+option(CU2SYCL_SYCL_RDC "link device code of all translation units together (-fsycl-rdc)" OFF)
+if (NOT CU2SYCL_SYCL_RDC)
+    list(APPEND SYCL_FLAGS -fno-sycl-rdc)
+endif()
 # CUDA grids can exceed INT_MAX work-items (e.g. pad_reflect_1d in test-backend-ops);
 # DPC++ otherwise assumes id/range queries fit in an int and throws at launch.
 list(APPEND SYCL_FLAGS -fsycl-id-queries-range=size_t)
@@ -135,6 +138,12 @@ if (CU2SYCL_FAST_MATH)
                            "SHELL:-Xsycl-target-frontend -fgpu-flush-denormals-to-zero")
 endif()
 
+# the vendor BLAS for the cuBLAS shim's GEMMs, as ggml-sycl links it
+option(CU2SYCL_ONEMKL "run cuBLAS GEMMs through Intel oneMKL" OFF)
+if (CU2SYCL_ONEMKL)
+    find_package(MKL REQUIRED)
+endif()
+
 add_library(ggml-base SHARED IMPORTED)
 set_target_properties(ggml-base PROPERTIES IMPORTED_LOCATION ${GGML_BASE_LIB})
 if (WIN32)
@@ -157,6 +166,11 @@ function(cu2sycl_ggml_module target)
         target_include_directories(${target} PRIVATE ${CU2SYCL_STUBS})
     endif()
     target_link_libraries(${target} PRIVATE ggml-base)
+    if (CU2SYCL_ONEMKL)
+        # cuBLAS GEMMs -> oneMKL (cu2sycl/cublas.hpp, CU2SYCL_USE_ONEMKL)
+        target_compile_definitions(${target} PRIVATE CU2SYCL_USE_ONEMKL)
+        target_link_libraries(${target} PRIVATE MKL::MKL_SYCL::BLAS)
+    endif()
     set_target_properties(${target} PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
 endfunction()
 
