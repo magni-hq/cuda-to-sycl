@@ -120,9 +120,14 @@ struct state {
     try {
       sycl::device d{sycl::default_selector_v};
       devices.push_back(d);
+      // the other devices of the default device's type on its backend, as
+      // CUDA lists each GPU of its one driver once: an Intel GPU is also an
+      // OpenCL device next to its Level Zero one, and listing both made
+      // ggml split a model across two "GPUs" that are the same hardware
       for (auto &x : sycl::device::get_devices())
-        if (x != d && x.get_info<sycl::info::device::device_type>() ==
-                          d.get_info<sycl::info::device::device_type>())
+        if (x != d && x.get_backend() == d.get_backend() &&
+            x.get_info<sycl::info::device::device_type>() ==
+                d.get_info<sycl::info::device::device_type>())
           devices.push_back(x);
     } catch (...) {
       devices = sycl::device::get_devices();
