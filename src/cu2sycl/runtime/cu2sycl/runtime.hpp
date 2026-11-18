@@ -1008,6 +1008,16 @@ inline int &last_error() {
   static thread_local int e = 0;
   return e;
 }
+/// A launch SYCL rejected: cudaErrorInvalidConfiguration, and with
+/// CU2SYCL_LAUNCH_ERRORS=1 the SYCL runtime's reason on stderr.
+inline void launch_rejected(const sycl::exception &ex) {
+  static const bool verbose = [] {
+    const char *v = std::getenv("CU2SYCL_LAUNCH_ERRORS");
+    return v && v[0] && v[0] != '0';
+  }();
+  if (verbose) std::fprintf(stderr, "cu2sycl: launch rejected: %s\n", ex.what());
+  last_error() = 9;
+}
 }  // namespace detail
 inline int get_last_error() {
   const int e = detail::last_error();
@@ -1085,8 +1095,8 @@ template <int D, class K>
 inline void launch(sycl::queue &q, const sycl::nd_range<D> &r, const K &k) {
   try {
     syclex_::nd_launch(q, r, k);
-  } catch (const sycl::exception &) {
-    detail::last_error() = 9;
+  } catch (const sycl::exception &ex) {
+    detail::launch_rejected(ex);
   }
 }
 template <int D, class K>
@@ -1095,8 +1105,8 @@ template <class F>
 inline void submit(sycl::queue &q, F &&cgf) {
   try {
     syclex_::submit(q, std::forward<F>(cgf));
-  } catch (const sycl::exception &) {
-    detail::last_error() = 9;
+  } catch (const sycl::exception &ex) {
+    detail::launch_rejected(ex);
   }
 }
 inline void memcpy(sycl::queue &q, void *dst, const void *src, std::size_t n) { syclex_::memcpy(q, dst, src, n); }
