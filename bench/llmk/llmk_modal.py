@@ -135,7 +135,7 @@ def shell(src_tgz: bytes, cmd: str) -> str:
     return (r.stdout + r.stderr).decode(errors="replace")[-60000:]
 
 
-@app.function(gpu=GPU, cpu=4.0, memory=16384, timeout=1800, volumes={"/bins": VOL})
+@app.function(gpu=GPU, cpu=8.0, memory=32768, timeout=3600, volumes={"/bins": VOL})
 def gpu_shell(src_tgz: bytes, cmd: str) -> str:
     return shell.local(src_tgz, cmd)
 
