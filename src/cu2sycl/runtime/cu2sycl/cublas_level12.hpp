@@ -1,9 +1,21 @@
-// cuBLAS level-1 and level-2 routines and double-precision GEMM (real types),
-// included by cu2sycl/cublas.hpp.  Straightforward SYCL kernels on the handle's
-// stream, following cuBLAS semantics: column-major storage, 1-based index
-// results, increments (negative ones walk the vector backwards), alpha/beta and
-// results through the handle's pointer mode.
+// cuBLAS level-1, level-2 and level-3 routines (real types), included by
+// cu2sycl/cublas.hpp.  SYCL kernels on the handle's stream, following cuBLAS
+// semantics: column-major storage, 1-based index results, increments
+// (negative ones walk the vector backwards), alpha/beta and results through
+// the handle's pointer mode, C not read when beta == 0.
+//
+//   level 3   cublasDgemm, cublasDgemmStridedBatched, cublasDgemmBatched:
+//             tiled GEMM, 64x64 tile, 4x4 register block, local-memory staging;
+//             cublas{S,D}geam, cublas{S,D}dgmm, cublasGemmGroupedBatchedEx,
+//             cublas{S,D}getrfBatched
+//   level 2   cublas{S,D}gemv
+//   level 1   axpy, scal, copy, swap, dot, nrm2, asum, I*amax, I*amin, rot,
+//             rotg (S, D; C / Z where cuBLAS has them), cublasDotEx
+//
+// The level-1/2/3 routines also have their _v2 and _64 names (the batched
+// LAPACK-style routines, DotEx and GemmGroupedBatchedEx only the plain ones).
 #pragma once
+#include <atomic>
 #include <limits>
 
 namespace cu2sycl {
@@ -33,29 +45,207 @@ inline cublasStatus_t put_result(const cublasContext *h, sycl::queue &q, const T
   return CUBLAS_STATUS_SUCCESS;
 }
 
+inline int ceil_div(long long a, long long b) { return (int)((a + b - 1) / b); }
+inline bool valid_op(cublasOperation_t t) { return t == CUBLAS_OP_N || t == CUBLAS_OP_T || t == CUBLAS_OP_C; }
+
+// ---------------------------------------------------------------------------
+// Tiled GEMM for float and double, used by D/S gemm (and the 64F GemmEx path),
+// syrk, trsm and trmm: C = alpha op(A) op(B) + beta C.  Same structure as the
+// portable fp32 kernel in cublas.hpp: a 64x64 output tile per 256-item
+// work-group (32x32 per 64 items for small problems), a 4x4 register block per
+// item, 16-deep k slices of op(A) and
+// op(B) staged through local memory (loads coalesced for both transposes),
+// accumulation in T.  Options for the level-3 routines:
+//   cmask  only the lower (1) / upper (2) triangle of C is computed and
+//          written; tiles entirely outside it exit at once (syrk)
+//   amask  op(A) is lower (1) / upper (2) triangular, entries outside the
+//          triangle are not read and count as 0, aunit: unit diagonal (trmm)
+//   bmask  the same for op(B) (trmm, right side)
+// The k loop is clipped to the range the triangular masks leave non-zero.
+// alpha == 0: A and B are not read; beta == 0: C is not read.
+// ---------------------------------------------------------------------------
+constexpr int GTM = 64, GTN = 64, GTK = 16, GRM = 4, GRN = 4;
+constexpr int GWG = (GTM / GRM) * (GTN / GRN);  // 256
+
+template <class T>
+struct gemm_p {
+  cublasOperation_t ta, tb;
+  int m, n, k;
+  sarg<T> alpha, beta;
+  const T *A;
+  long long lda, sA;
+  const T *B;
+  long long ldb, sB;
+  T *C;
+  long long ldc, sC;
+  const T *const *Aa;
+  const T *const *Ba;
+  T *const *Ca;
+  int batch;
+  int cmask, amask, bmask;
+  bool aunit, bunit;
+};
+template <class T>
+inline gemm_p<T> gemm_params(cublasOperation_t ta, cublasOperation_t tb, int m, int n, int k, sarg<T> alpha,
+                             const T *A, long long lda, const T *B, long long ldb, sarg<T> beta, T *C,
+                             long long ldc) {
+  return gemm_p<T>{ta, tb, m, n, k, alpha, beta, A, lda, 0, B, ldb, 0, C, ldc, 0,
+                   nullptr, nullptr, nullptr, 1, 0, 0, 0, false, false};
+}
+template <class T>
+inline sarg<T> sval(T v) { return sarg<T>{v, nullptr}; }
+
+template <class T, int GTM, int GTN, int GWG = (GTM / GRM) * (GTN / GRN)>
+inline void launch_tiled_t(sycl::queue &q, const gemm_p<T> &g) {
+  static_assert((GTM * GTK) % GWG == 0 && (GTN * GTK) % GWG == 0, "tile shape");
+  const int tiles_m = ceil_div(g.m, GTM), tiles_n = ceil_div(g.n, GTN);
+  const std::size_t groups = (std::size_t)tiles_m * tiles_n * g.batch;
+  const gemm_p<T> a = g;
+  q.submit([&](sycl::handler &h) {
+    sycl::local_accessor<T, 2> As(sycl::range<2>(GTK, GTM + 1), h);
+    sycl::local_accessor<T, 2> Bs(sycl::range<2>(GTK, GTN + 1), h);
+    h.parallel_for(sycl::nd_range<1>(groups * GWG, GWG), [=](sycl::nd_item<1> it) {
+      const std::size_t grp = it.get_group(0);
+      const int tm = (int)(grp % tiles_m);
+      const int tn = (int)((grp / tiles_m) % tiles_n);
+      const int bi = (int)(grp / ((std::size_t)tiles_m * tiles_n));
+      const int m0 = tm * GTM, n0 = tn * GTN;
+      // a tile with no element in C's triangle has nothing to do (uniform: before any barrier)
+      if (a.cmask == 1 && m0 + GTM - 1 < n0) return;
+      if (a.cmask == 2 && n0 + GTN - 1 < m0) return;
+      const int lid = (int)it.get_local_id(0);
+      const int tx = lid % (GTM / GRM), ty = lid / (GTM / GRM);
+      const T *A = a.Aa ? a.Aa[bi] : a.A + (long long)bi * a.sA;
+      const T *B = a.Ba ? a.Ba[bi] : a.B + (long long)bi * a.sB;
+      T *C = a.Ca ? a.Ca[bi] : a.C + (long long)bi * a.sC;
+      const bool ta = a.ta != CUBLAS_OP_N, tb = a.tb != CUBLAS_OP_N;
+      const T alpha = a.alpha.get();
+      int kb = 0, ke = alpha == T(0) ? 0 : a.k;
+      if (a.amask == 1) ke = sycl::min(ke, m0 + GTM);
+      else if (a.amask == 2) kb = m0;
+      if (a.bmask == 1) kb = sycl::max(kb, n0);
+      else if (a.bmask == 2) ke = sycl::min(ke, n0 + GTN);
+      T acc[GRM][GRN];
+#pragma unroll
+      for (int r = 0; r < GRM; ++r)
+#pragma unroll
+        for (int c = 0; c < GRN; ++c) acc[r][c] = T(0);
+
+      for (int k0 = kb; k0 < ke; k0 += GTK) {
+        // op(A)[m0:m0+TM, k0:k0+TK] -> As[l][i]
+#pragma unroll
+        for (int q4 = 0; q4 < (GTM * GTK) / GWG; ++q4) {
+          const int e = lid + q4 * GWG;
+          int il, ll;
+          if (!ta) { il = e % GTM; ll = e / GTM; }
+          else { ll = e % GTK; il = e / GTK; }
+          const int i = m0 + il, l = k0 + ll;
+          T v = T(0);
+          if (i < a.m && l < ke) {
+            bool rd = true;
+            if (a.amask) {
+              if (a.amask == 1 ? l > i : l < i) rd = false;
+              else if (l == i && a.aunit) { rd = false; v = T(1); }
+            }
+            if (rd) v = ta ? A[l + (long long)i * a.lda] : A[i + (long long)l * a.lda];
+          }
+          As[ll][il] = v;
+        }
+        // op(B)[k0:k0+TK, n0:n0+TN] -> Bs[l][j]
+#pragma unroll
+        for (int q4 = 0; q4 < (GTN * GTK) / GWG; ++q4) {
+          const int e = lid + q4 * GWG;
+          int jl, ll;
+          if (!tb) { ll = e % GTK; jl = e / GTK; }
+          else { jl = e % GTN; ll = e / GTN; }
+          const int j = n0 + jl, l = k0 + ll;
+          T v = T(0);
+          if (j < a.n && l < ke) {
+            bool rd = true;
+            if (a.bmask) {
+              if (a.bmask == 1 ? l < j : l > j) rd = false;
+              else if (l == j && a.bunit) { rd = false; v = T(1); }
+            }
+            if (rd) v = tb ? B[j + (long long)l * a.ldb] : B[l + (long long)j * a.ldb];
+          }
+          Bs[ll][jl] = v;
+        }
+        sycl::group_barrier(it.get_group());
+#pragma unroll
+        for (int l = 0; l < GTK; ++l) {
+          T av[GRM], bv[GRN];
+#pragma unroll
+          for (int r = 0; r < GRM; ++r) av[r] = As[l][tx + r * (GTM / GRM)];
+#pragma unroll
+          for (int c = 0; c < GRN; ++c) bv[c] = Bs[l][ty + c * (GTN / GRN)];
+#pragma unroll
+          for (int r = 0; r < GRM; ++r)
+#pragma unroll
+            for (int c = 0; c < GRN; ++c) acc[r][c] = sycl::fma(av[r], bv[c], acc[r][c]);
+        }
+        sycl::group_barrier(it.get_group());
+      }
+      const T beta = a.beta.get();
+#pragma unroll
+      for (int c = 0; c < GRN; ++c) {
+        const int j = n0 + ty + c * (GTN / GRN);
+        if (j >= a.n) continue;
+#pragma unroll
+        for (int r = 0; r < GRM; ++r) {
+          const int i = m0 + tx + r * (GTM / GRM);
+          if (i >= a.m) continue;
+          if (a.cmask == 1 ? i < j : (a.cmask == 2 && i > j)) continue;
+          T &cij = C[i + (long long)j * a.ldc];
+          T v = alpha * acc[r][c];
+          if (beta != T(0)) v = sycl::fma(beta, cij, v);  // C is not read when beta == 0
+          cij = v;
+        }
+      }
+    });
+  });
+}
+
+/// 64x64 tiles; 32x32 tiles (64-item work-groups) when 64x64 tiles would
+/// leave the device under-occupied.
+template <class T>
+inline void launch_tiled(sycl::queue &q, const gemm_p<T> &g) {
+  if (g.m <= 0 || g.n <= 0 || g.batch <= 0) return;
+  static std::atomic<int> cus{0};
+  int cu = cus.load(std::memory_order_relaxed);
+  if (cu <= 0) {
+    cu = (int)q.get_device().get_info<sycl::info::device::max_compute_units>();
+    cus.store(cu > 0 ? cu : 1, std::memory_order_relaxed);
+  }
+  const long long tiles = (long long)ceil_div(g.m, GTM) * ceil_div(g.n, GTN) * g.batch;
+  if (tiles < 2LL * cu) launch_tiled_t<T, 32, 32>(q, g);
+  else launch_tiled_t<T, GTM, GTN>(q, g);
+}
+
 template <class T>
 inline cublasStatus_t gemm(cublasContext *h, cublasOperation_t ta, cublasOperation_t tb, int m, int n, int k,
                            const T *alpha, const T *A, int lda, long long sA, const T *B, int ldb, long long sB,
                            const T *beta, T *C, int ldc, long long sC, int batch, const T *const *Aa = nullptr,
                            const T *const *Ba = nullptr, T *const *Ca = nullptr) {
   if (!h) return CUBLAS_STATUS_NOT_INITIALIZED;
+  if (!alpha || !beta || !valid_op(ta) || !valid_op(tb)) return CUBLAS_STATUS_INVALID_VALUE;
   if (m < 0 || n < 0 || k < 0 || batch < 0) return CUBLAS_STATUS_INVALID_VALUE;
+  const int rows_a = ta == CUBLAS_OP_N ? m : k, rows_b = tb == CUBLAS_OP_N ? k : n;
+  if (lda < (rows_a > 1 ? rows_a : 1) || ldb < (rows_b > 1 ? rows_b : 1) || ldc < (m > 1 ? m : 1))
+    return CUBLAS_STATUS_INVALID_VALUE;
   if (m == 0 || n == 0 || batch == 0) return CUBLAS_STATUS_SUCCESS;
-  auto al = scalar_arg(h, alpha), be = scalar_arg(h, beta);
-  const bool at = ta != CUBLAS_OP_N, bt = tb != CUBLAS_OP_N;
-  queue_of(h).parallel_for(sycl::range<3>((size_t)batch, (size_t)n, (size_t)m), [=](sycl::item<3> it) {
-    const long long b = it[0], j = it[1], i = it[2];
-    const T *a = Aa ? Aa[b] : A + b * sA;
-    const T *bb = Ba ? Ba[b] : B + b * sB;
-    T *c = Ca ? Ca[b] : C + b * sC;
-    T s = T(0);
-    for (int l = 0; l < k; ++l)
-      s += (at ? a[l + i * (long long)lda] : a[i + l * (long long)lda]) *
-           (bt ? bb[j + l * (long long)ldb] : bb[l + j * (long long)ldb]);
-    const T bv = be.get();
-    T &cij = c[i + j * (long long)ldc];
-    cij = bv == T(0) ? al.get() * s : al.get() * s + bv * cij;
-  });
+  gemm_p<T> g = gemm_params(ta, tb, m, n, k, scalar_arg(h, alpha), A, lda, B, ldb, scalar_arg(h, beta), C, ldc);
+  g.sA = sA;
+  g.sB = sB;
+  g.sC = sC;
+  g.Aa = Aa;
+  g.Ba = Ba;
+  g.Ca = Ca;
+  g.batch = batch;
+  try {
+    launch_tiled(queue_of(h), g);
+  } catch (const sycl::exception &) {
+    return CUBLAS_STATUS_EXECUTION_FAILED;
+  }
   return CUBLAS_STATUS_SUCCESS;
 }
 
