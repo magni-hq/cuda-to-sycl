@@ -75,6 +75,14 @@ class Function:
         return bool(self.tparams)
 
     def param_ranges(self) -> list[tuple[int, int]]:
+        key = (self.file, self.lparen, self.rparen)
+        c = self.__dict__.get("_param_ranges")
+        if c is None or c[0] != key:
+            c = (key, self._param_ranges())
+            self.__dict__["_param_ranges"] = c
+        return list(c[1])
+
+    def _param_ranges(self) -> list[tuple[int, int]]:
         f = self.file
         parts = _split_params(f, self.lparen + 1, self.rparen)
         if len(parts) == 1 and parts[0][0] == parts[0][1]:
@@ -94,6 +102,14 @@ class Function:
         return (q + 1, self.body[0]) if q < self.body[0] else None
 
     def param_names(self) -> list[str]:
+        key = (self.file, self.lparen, self.rparen)
+        c = self.__dict__.get("_param_names")
+        if c is None or c[0] != key:
+            c = (key, self._param_names())
+            self.__dict__["_param_names"] = c
+        return list(c[1])
+
+    def _param_names(self) -> list[str]:
         out = []
         f = self.file
         for a, b in self.param_ranges():

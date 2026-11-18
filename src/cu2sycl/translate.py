@@ -3768,6 +3768,21 @@ def program_groups(sources: dict[str, str], merge: bool = True) -> list[list[str
 
 def translate_sources(sources: dict[str, str], opts: Options | None = None,
                       diags: Diagnostics | None = None) -> tuple[list[Result], Diagnostics]:
+    from . import lexer
+    if lexer._cache_budget:
+        return _translate_sources(sources, opts, diags)
+    # the passes tokenize each file text several times: keep token lists for
+    # about one version of the tree while this runs (the passes go over the
+    # files in order, so the previous version is dropped as the next comes)
+    lexer.set_token_cache(sum(map(len, sources.values())) + (1 << 20))
+    try:
+        return _translate_sources(sources, opts, diags)
+    finally:
+        lexer.set_token_cache(0)
+
+
+def _translate_sources(sources: dict[str, str], opts: Options | None = None,
+                       diags: Diagnostics | None = None) -> tuple[list[Result], Diagnostics]:
     opts = opts or Options()
     diags = diags or Diagnostics()
     groups = program_groups(sources, merge=False)
@@ -3969,13 +3984,27 @@ def _device_copyable(proj: Project) -> None:
         for fn in fns:
             if fn.in_class and fn.is_device_code and "::" in fn.qualname:
                 need.add(fn.qualname.split("::")[-2])
+    # one scan per file for each form ('~T(', 'T &operator=', 'T(const T &'),
+    # collecting the class names it is spelled with; names that are not plain
+    # identifiers keep a pattern of their own
+    plain = {n for n in need if _PLAIN_IDENT.fullmatch(n)}
     found: set[str] = set()
     for u in proj.units:
         t = u.file.text
-        for n in need:
+        named = {m.group(1) for m in _DTOR_RE.finditer(t)}
+        named |= {m.group(1) for m in _ASSIGN_RE.finditer(t)}
+        named |= {m.group(1) for m in _COPY_CTOR_RE.finditer(t) if m.group(1) == m.group(2)}
+        found |= plain & named
+        for n in need - plain:
             if re.search(rf"~\s*{n}\s*\(|\b{n}\s*&\s*operator\s*=|\b{n}\s*\(\s*const\s+{n}\s*&", t):
                 found.add(n)
     proj.device_copyable = found
+
+
+_PLAIN_IDENT = re.compile(r"[A-Za-z_]\w*")
+_DTOR_RE = re.compile(r"~\s*([A-Za-z_]\w*)\s*\(")
+_ASSIGN_RE = re.compile(r"\b([A-Za-z_]\w*)\s*&\s*operator\s*=")
+_COPY_CTOR_RE = re.compile(r"\b([A-Za-z_]\w*)\s*\(\s*const\s+([A-Za-z_]\w*)\s*&")
 
 
 def _int_consts(proj: Project, sources: dict[str, str]) -> None:

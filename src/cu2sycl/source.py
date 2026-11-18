@@ -9,13 +9,15 @@ preprocessor lines that are not touched.
 """
 from __future__ import annotations
 
+from bisect import bisect_left, bisect_right
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
-from .lexer import K, Token, tokenize
+from .lexer import K, Token, tokenize, view
 
 OPEN = {"(": ")", "[": "]", "{": "}"}
+_IDENT = K.IDENT
 CLOSE = {v: k for k, v in OPEN.items()}
 
 
@@ -24,35 +26,47 @@ class SourceFile:
         self.path = Path(path)
         self.text = text
         self.toks: list[Token] = tokenize(text)
+        # a text seen before shares its tokens (lexer cache), and with them
+        # the sig view and bracket matches (not modified after this)
+        self.sig, self.match, self._stoks, self._stext = view(self.toks, self._views)
+        self._n = len(self.sig)
+
+    def _views(self) -> tuple[list[int], dict[int, int], list[Token], list[str]]:
         dead = _dead_regions(self.toks)
         # significant tokens: not trivia, not preprocessor, not EOF, not in '#if 0'
         self.sig: list[int] = [
             i for i, t in enumerate(self.toks)
             if not t.trivia and not t.in_pp and t.kind is not K.EOF and i not in dead
         ]
+        self._stoks = [self.toks[i] for i in self.sig]      # sig tokens and their texts, for tok() / t()
+        self._stext = [t.text for t in self._stoks]
+        self._n = len(self.sig)
         self.match: dict[int, int] = {}
         self._match_brackets()
+        return self.sig, self.match, self._stoks, self._stext
 
     # -- basic access -----------------------------------------------------
     def __len__(self) -> int:
         return len(self.sig)
 
     def tok(self, p: int) -> Token:
-        if 0 <= p < len(self.sig):
-            return self.toks[self.sig[p]]
+        if 0 <= p < self._n:
+            return self._stoks[p]
         return self.toks[-1]  # EOF
 
     def t(self, p: int) -> str:
         """Text of significant token p ('' when out of range)."""
-        if 0 <= p < len(self.sig):
-            return self.toks[self.sig[p]].text
+        if 0 <= p < self._n:
+            return self._stext[p]
         return ""
 
     def kind(self, p: int) -> K:
-        return self.tok(p).kind
+        if 0 <= p < self._n:
+            return self._stoks[p].kind
+        return self.toks[-1].kind
 
     def is_ident(self, p: int) -> bool:
-        return self.kind(p) is K.IDENT
+        return 0 <= p < self._n and self._stoks[p].kind is _IDENT
 
     def adjacent(self, p: int, q: int) -> bool:
         """True if sig tokens p and q touch in the source (no trivia between)."""
@@ -407,7 +421,23 @@ class Rewriter:
         self.after.setdefault(p, []).append(text)
 
     def covered(self, p: int) -> bool:
-        return any(e.a <= p < e.b for e in self.edits)
+        """Some replace() edit spans sig token p."""
+        # the union of the edit ranges as sorted disjoint [a, b) intervals,
+        # brought up to date with the edits added since the last call
+        starts, ends, seen = self.__dict__.setdefault("_cov", ([], [], [0]))
+        for e in self.edits[seen[0]:]:
+            a, b = e.a, e.b
+            if a >= b:
+                continue
+            i = bisect_right(ends, a - 1)          # first interval ending at or after a
+            j = bisect_left(starts, b + 1)         # intervals [i, j) touch [a, b)
+            if i < j:
+                a, b = min(a, starts[i]), max(b, ends[j - 1])
+            starts[i:j] = [a]
+            ends[i:j] = [b]
+        seen[0] = len(self.edits)
+        i = bisect_right(starts, p) - 1
+        return i >= 0 and p < ends[i]
 
     def render_file(self) -> str:
         self._index()
