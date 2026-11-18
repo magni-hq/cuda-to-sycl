@@ -137,10 +137,10 @@ class GlobalVar:
 
     @property
     def is_const_value(self) -> bool:
-        """'__constant__ const T x = init;': a read-only value, not a symbol
-        (no cudaMemcpyToSymbol can change it); SYCL device code may read a
-        const, constant-initialized global directly."""
-        return (self.space == "constant" and self.init is not None and not self.is_extern and not self.tparams
+        """'__constant__ const T x = init;' (or '__device__ const'): a read-only
+        value, not a symbol (no cudaMemcpyToSymbol can change it); SYCL device
+        code may read a const, constant-initialized global directly."""
+        return (self.space in ("constant", "device") and self.init is not None and not self.is_extern and not self.tparams
                 and any(w in ("const", "__const__") for w in re.findall(r"\w+", self.type_text)))
 
 

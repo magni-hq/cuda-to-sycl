@@ -764,9 +764,17 @@ def test_variable_template_symbols():
     assert not t.codes
 
 
-def test_managed_global_warns():
-    t = T("__managed__ int m;\n")
-    assert "MANAGED-GLOBAL" in t.codes and "cu2sycl::symbol<int> m;" in t.text
+def test_managed_global_is_shared_usm_symbol():
+    t = T("__managed__ int m;\n__managed__ int a[4];\n"
+          "__global__ void k(int n) { m += n; a[0] = n; }\n"
+          "int main() { m = 0; k<<<1, 1>>>(m); cudaDeviceSynchronize();\n"
+          "  cudaMemcpyToSymbol(m, &m, sizeof(int)); int *p = &a[1]; return m + a[0] + *p; }\n"
+          "int f(int m) { return m; }\n")
+    assert "MANAGED-GLOBAL" in t.codes and "cu2sycl::symbol<int, true> m;" in t.text
+    assert "(*m.ptr()) = 0;" in t.text and "auto n_arg = (*m.ptr());" in t.text
+    assert "memcpy_to_symbol(m, &(*m.ptr())" in t.text
+    assert "&(*a.ptr())[1]" in t.text and "return (*m.ptr()) + (*a.ptr())[0]" in t.text
+    assert "int f(int m) { return m; }" in t.text            # a parameter of the same name
 
 
 def test_local_shadowing_symbol_not_threaded():
