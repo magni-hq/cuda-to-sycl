@@ -11,9 +11,15 @@
 //               pivoting), {S,D}getrs (CUBLAS_OP_N / T / C)
 //   QR          cusolverDn{S,D}geqrf(_bufferSize), {S,D}orgqr(_bufferSize),
 //               {S,D}ormqr(_bufferSize) (left / right, N / T)
-//   eigen       cusolverDn{S,D}syevd(_bufferSize) (cyclic parallel Jacobi;
-//               eigenvalues ascending, eigenvectors in A with
-//               CUSOLVER_EIG_MODE_VECTOR)
+//   eigen       cusolverDn{S,D}syevd(_bufferSize), {S,D}syevj(_bufferSize),
+//               {S,D}syevjBatched(_bufferSize), cusolverDnXsyevd(_bufferSize)
+//               (cyclic parallel Jacobi; eigenvalues ascending, eigenvectors
+//               in A with CUSOLVER_EIG_MODE_VECTOR), syevjInfo_t objects
+//   SVD         cusolverDn{S,D}gesvd(_bufferSize), {S,D}gesvdj(_bufferSize),
+//               {S,D}gesvdjBatched(_bufferSize), cusolverDnXgesvd(_bufferSize)
+//               (one-sided Jacobi, see cusolver_jacobi.hpp), gesvdjInfo_t
+//   64-bit API  cusolverDnParams_t, cusolverDnX{potrf,potrs,getrf,getrs,geqrf}
+//               (_bufferSize) for CUDA_R_32F / CUDA_R_64F
 //
 // Semantics are LAPACK's: column-major storage, only the `uplo` triangle is
 // read (potrf / syevd), devInfo / infoArray are written to device memory
@@ -25,7 +31,10 @@
 // algorithm in global memory with work-group barriers between steps
 // (reductions via sycl::reduce_over_group).  This targets the small and
 // moderate sizes of typical programs (n up to a few hundred), not peak
-// throughput for large single matrices.
+// throughput for large single matrices.  The Jacobi solvers (eigen, SVD)
+// spread larger matrices over the whole device, one launch per round; they
+// return after the factorization completes (the host checks convergence
+// once per sweep).  All work runs on the device.
 #pragma once
 
 #include <sycl/sycl.hpp>
@@ -33,6 +42,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <type_traits>
 
 #include "cu2sycl/runtime.hpp"
 #include "cu2sycl/cublas.hpp"
@@ -513,8 +523,8 @@ inline cusolverStatus_t potrs_batched(cusolverDnHandle_t h, cublasFillMode_t upl
 // ---------------------------------------------------------------------------
 // LU with partial pivoting (LAPACK getf2 order)
 // ---------------------------------------------------------------------------
-template <class T>
-inline void getrf_body(sycl::nd_item<1> &it, T *A, i64 lda, int m, int n, int *ipiv, int *info) {
+template <class T, class IP>
+inline void getrf_body(sycl::nd_item<1> &it, T *A, i64 lda, int m, int n, IP *ipiv, int *info) {
   auto g = it.get_group();
   const int lid = (int)it.get_local_id(0), ls = (int)it.get_local_range(0);
   auto a = [=](i64 i, i64 j) -> T & { return A[i + j * lda]; };
@@ -531,7 +541,7 @@ inline void getrf_body(sycl::nd_item<1> &it, T *A, i64 lda, int m, int n, int *i
         if (sycl::fabs(a(i, k)) == amax) li = std::min(li, i);
       p = sycl::reduce_over_group(g, li, sycl::minimum<int>());
       if (p >= m) p = k;  // NaN column
-      if (lid == 0) ipiv[k] = p + 1;
+      if (lid == 0) ipiv[k] = (IP)(p + 1);
     }
     const T piv = a(p, k);
     bar(it);
@@ -558,13 +568,13 @@ inline void getrf_body(sycl::nd_item<1> &it, T *A, i64 lda, int m, int n, int *i
   if (lid == 0 && info) *info = bad;
 }
 
-template <class T>
-inline void getrs_body(sycl::nd_item<1> &it, const T *A, i64 lda, int n, int nrhs, const int *ipiv, T *B, i64 ldb,
+template <class T, class IP>
+inline void getrs_body(sycl::nd_item<1> &it, const T *A, i64 lda, int n, int nrhs, const IP *ipiv, T *B, i64 ldb,
                        bool trans) {
   const int lid = (int)it.get_local_id(0), ls = (int)it.get_local_range(0);
   auto a = [=](i64 i, i64 j) { return A[i + j * lda]; };
   auto swap_rows = [&](int k) {
-    const int p = ipiv[k] - 1;
+    const int p = (int)ipiv[k] - 1;
     if (p != k)
       for (int c = lid; c < nrhs; c += ls) {
         T t = B[k + c * ldb];
@@ -616,20 +626,21 @@ inline void getrs_body(sycl::nd_item<1> &it, const T *A, i64 lda, int n, int nrh
   }
 }
 
-template <class T>
-inline cusolverStatus_t getrf(cusolverDnHandle_t h, int m, int n, T *A, int lda, int *ipiv, int *info) {
+template <class T, class IP = int>
+inline cusolverStatus_t getrf(cusolverDnHandle_t h, int m, int n, T *A, int lda, IP *ipiv, int *info) {
   if (!h) return CUSOLVER_STATUS_NOT_INITIALIZED;
   if (m < 0 || n < 0 || lda < std::max(1, m)) return CUSOLVER_STATUS_INVALID_VALUE;
   return guarded([&] {
     sycl::queue &q = queue_of(h);
+    if (large_path(m, n)) return getrf_large(q, A, (i64)lda, m, n, ipiv, info);
     const int wg = wg_size(q, 512);
     launch(q, 1, wg, [=](sycl::nd_item<1> it, i64) { getrf_body(it, A, lda, m, n, ipiv, info); });
   });
 }
 
-template <class T>
+template <class T, class IP = int>
 inline cusolverStatus_t getrs(cusolverDnHandle_t h, cublasOperation_t trans, int n, int nrhs, const T *A, int lda,
-                              const int *ipiv, T *B, int ldb, int *info) {
+                              const IP *ipiv, T *B, int ldb, int *info) {
   if (!h) return CUSOLVER_STATUS_NOT_INITIALIZED;
   if (n < 0 || nrhs < 0 || lda < std::max(1, n) || ldb < std::max(1, n) ||
       (trans != CUBLAS_OP_N && trans != CUBLAS_OP_T && trans != CUBLAS_OP_C))
@@ -807,123 +818,243 @@ inline cusolverStatus_t ormqr(cusolverDnHandle_t h, cublasSideMode_t side, cubla
 }
 
 // ---------------------------------------------------------------------------
-// symmetric eigensolver: cyclic Jacobi with round-robin (parallel) ordering.
-// work: Aw (n x n) | V (n x n)
+// symmetric eigensolver, single work-group: cyclic Jacobi with round-robin
+// (parallel) ordering on Aw (n x n) with rotations accumulated in V (n x n);
+// cs is 2 * npairs of local memory.  Stops when off(Aw)^2 <= tol^2 ||A||^2.
+// Larger matrices go to eig_run (cusolver_jacobi.hpp).
 // ---------------------------------------------------------------------------
-inline int syevd_lwork(int n) { return std::max(1, 2 * n * n); }
+template <class T, class CS>
+inline void eig_group(sycl::nd_item<1> &it, CS cs, T *A, i64 lda, int n, bool lower, bool vec, T *W, T *Aw, T *V,
+                      T tol, int max_sweeps, bool sort, int *info, int *sweeps_out, T *resid_out) {
+  auto g = it.get_group();
+  const int lid = (int)it.get_local_id(0), ls = (int)it.get_local_range(0);
+  const int Np = n + (n & 1), npairs = Np / 2;
+  auto aw = [=](i64 i, i64 j) -> T & { return Aw[i + j * n]; };
+  auto vv = [=](i64 i, i64 j) -> T & { return V[i + j * n]; };
+  for (i64 e = lid; e < (i64)n * n; e += ls) {
+    const i64 j = e / n, i = e - j * n;
+    const bool mine = lower ? i >= j : i <= j;
+    aw(i, j) = mine ? A[i + j * lda] : A[j + i * lda];
+    vv(i, j) = i == j ? T(1) : T(0);
+  }
+  bar(it);
+  T part = T(0);
+  for (i64 e = lid; e < (i64)n * n; e += ls) part += Aw[e] * Aw[e];
+  const T nrm = sycl::reduce_over_group(g, part, sycl::plus<T>());
+  auto pair = [=](int pi, int r, int &p, int &qq) {
+    auto idx = [=](int x) { return x == 0 ? 0 : ((x - 1 + r) % (Np - 1)) + 1; };
+    p = idx(pi);
+    qq = idx(Np - 1 - pi);
+  };
+  int sweep = 0;
+  T off = T(0);
+  for (;;) {
+    T op = T(0);
+    for (i64 e = lid; e < (i64)n * n; e += ls) {
+      const i64 j = e / n, i = e - j * n;
+      if (i != j) op += Aw[e] * Aw[e];
+    }
+    off = sycl::reduce_over_group(g, op, sycl::plus<T>());
+    if (!(off > tol * tol * nrm) || sweep == max_sweeps) break;
+    ++sweep;
+    for (int r = 0; r < Np - 1; ++r) {
+      for (int pi = lid; pi < npairs; pi += ls) {
+        int p, qq;
+        pair(pi, r, p, qq);
+        T c = T(1), s = T(0);
+        if (p < n && qq < n) {
+          const T apq = aw(p, qq);
+          if (apq != T(0)) {
+            const T app = aw(p, p), aqq = aw(qq, qq);
+            const T th = (aqq - app) / (T(2) * apq);
+            const T t = sycl::copysign(T(1), th) / (sycl::fabs(th) + sycl::hypot(th, T(1)));
+            c = T(1) / sycl::sqrt(t * t + T(1));
+            s = t * c;
+          }
+        }
+        cs[2 * pi] = c;
+        cs[2 * pi + 1] = s;
+      }
+      bar(it);
+      for (i64 e = lid; e < (i64)npairs * n; e += ls) {  // A J and V J (columns p, q)
+        const int pi = (int)(e / n), row = (int)(e - (i64)pi * n);
+        const T s = cs[2 * pi + 1];
+        if (s == T(0)) continue;
+        const T c = cs[2 * pi];
+        int p, qq;
+        pair(pi, r, p, qq);
+        T x = aw(row, p), y = aw(row, qq);
+        aw(row, p) = c * x - s * y;
+        aw(row, qq) = s * x + c * y;
+        x = vv(row, p);
+        y = vv(row, qq);
+        vv(row, p) = c * x - s * y;
+        vv(row, qq) = s * x + c * y;
+      }
+      bar(it);
+      for (i64 e = lid; e < (i64)npairs * n; e += ls) {  // J^T (A J) (rows p, q)
+        const int pi = (int)(e / n), col = (int)(e - (i64)pi * n);
+        const T s = cs[2 * pi + 1];
+        if (s == T(0)) continue;
+        const T c = cs[2 * pi];
+        int p, qq;
+        pair(pi, r, p, qq);
+        const T x = aw(p, col), y = aw(qq, col);
+        aw(p, col) = c * x - s * y;
+        aw(qq, col) = s * x + c * y;
+      }
+      bar(it);
+    }
+  }
+  // ascending order by rank (ties broken by index)
+  for (int i = lid; i < n; i += ls) {
+    const T wi = aw(i, i);
+    int rank = i;
+    if (sort) {
+      rank = 0;
+      for (int j = 0; j < n; ++j) {
+        const T wj = aw(j, j);
+        rank += (wj < wi) || (wj == wi && j < i);
+      }
+    }
+    W[rank] = wi;
+    if (vec)
+      for (int r = 0; r < n; ++r) A[r + (i64)rank * lda] = vv(r, i);
+  }
+  if (lid == 0) {
+    if (info) *info = 0;
+    if (sweeps_out) *sweeps_out = sweep;
+    if (resid_out) *resid_out = sycl::sqrt(off);
+  }
+}
+
+}  // namespace solver
+}  // namespace cu2sycl
+
+#include "cu2sycl/cusolver_jacobi.hpp"
+
+namespace cu2sycl {
+namespace solver {
+
+/// largest n solved by one work-group (eig_group); larger n use eig_run
+constexpr int eig_group_max = 32;
 
 template <class T>
-inline cusolverStatus_t syevd(cusolverDnHandle_t h, cusolverEigMode_t jobz, cublasFillMode_t uplo, int n, T *A,
-                              int lda, T *W, T *work, int lwork, int *info) {
+inline int syevd_lwork(int n) {
+  const std::size_t b = std::max<std::size_t>(eig_work_bytes<T>(n), 2 * (std::size_t)n * n * sizeof(T) + 512);
+  return (int)std::max<std::size_t>(1, (b + sizeof(T) - 1) / sizeof(T));
+}
+
+inline bool eig_args_ok(cusolverEigMode_t jobz, cublasFillMode_t uplo, int n, i64 lda) {
+  return n >= 0 && lda >= std::max(1, n) && (uplo == CUBLAS_FILL_MODE_LOWER || uplo == CUBLAS_FILL_MODE_UPPER) &&
+         (jobz == CUSOLVER_EIG_MODE_NOVECTOR || jobz == CUSOLVER_EIG_MODE_VECTOR);
+}
+
+/// syevd / syevj / Xsyevd: one work-group for small n (asynchronous), the
+/// device-wide Jacobi otherwise (returns when done).  `stats` (syevj) makes
+/// the small path wait too, to report sweeps and residual.
+template <class T>
+inline cusolverStatus_t eig(cusolverDnHandle_t h, cusolverEigMode_t jobz, cublasFillMode_t uplo, int n, T *A,
+                            i64 lda, T *W, void *work, std::size_t wbytes, int *info, const jacobi_opts &o,
+                            jacobi_stats *stats) {
   if (!h) return CUSOLVER_STATUS_NOT_INITIALIZED;
-  if (n < 0 || lda < std::max(1, n) || (uplo != CUBLAS_FILL_MODE_LOWER && uplo != CUBLAS_FILL_MODE_UPPER) ||
-      (jobz != CUSOLVER_EIG_MODE_NOVECTOR && jobz != CUSOLVER_EIG_MODE_VECTOR))
-    return CUSOLVER_STATUS_INVALID_VALUE;
-  if (!work || lwork < syevd_lwork(n)) return CUSOLVER_STATUS_INVALID_VALUE;
-  if (n == 0) return CUSOLVER_STATUS_SUCCESS;
+  if (!eig_args_ok(jobz, uplo, n, lda)) return CUSOLVER_STATUS_INVALID_VALUE;
+  const bool lower = uplo == CUBLAS_FILL_MODE_LOWER, vec = jobz == CUSOLVER_EIG_MODE_VECTOR;
+  if (n == 0) {
+    if (info) queue_of(h).fill(info, 0, 1);
+    return CUSOLVER_STATUS_SUCCESS;
+  }
   return guarded([&] {
     sycl::queue &q = queue_of(h);
-    const int wg = wg_size(q, 256);
-    const bool lower = uplo == CUBLAS_FILL_MODE_LOWER, vec = jobz == CUSOLVER_EIG_MODE_VECTOR;
-    const int Np = n + (n & 1), npairs = Np / 2;
-    const T eps = std::numeric_limits<T>::epsilon();
-    const int max_sweeps = sizeof(T) == 4 ? 20 : 30;
+    if (n > eig_group_max) {
+      jacobi_stats st = eig_run(q, vec, lower, n, A, lda, W, o, work, wbytes, info);
+      if (stats) *stats = st;
+      return;
+    }
+    scratch sc(q, work, wbytes, 2 * carve((std::size_t)n * n * sizeof(T)) + 2 * carve(sizeof(double)));
+    T *Aw = sc.take<T>((std::size_t)n * n), *V = sc.take<T>((std::size_t)n * n);
+    int *sw = stats ? sc.take<int>(1) : nullptr;
+    T *rs = stats ? sc.take<T>(1) : nullptr;
+    const int wg = wg_size(q, 256), npairs = (n + (n & 1)) / 2;
+    // off(A) at the rounding level of n eps ||A|| is converged (eps ||A|| alone is
+    // below what the rotations themselves leave behind)
+    const T tol = std::max(jacobi_tol<T>(o), std::numeric_limits<T>::epsilon() * T(n));
+    const int max_sweeps = o.max_sweeps > 0 ? o.max_sweeps : (sizeof(T) == 4 ? 20 : 30);
+    const bool sort = o.sort;
     q.submit([&](sycl::handler &cgh) {
       sycl::local_accessor<T, 1> cs(sycl::range<1>(2 * (std::size_t)npairs), cgh);
       cgh.parallel_for(sycl::nd_range<1>(sycl::range<1>((std::size_t)wg), sycl::range<1>((std::size_t)wg)),
                        [=](sycl::nd_item<1> it) {
-        auto g = it.get_group();
-        const int lid = (int)it.get_local_id(0), ls = (int)it.get_local_range(0);
-        T *Aw = work, *V = work + (i64)n * n;
-        auto aw = [=](i64 i, i64 j) -> T & { return Aw[i + j * n]; };
-        auto vv = [=](i64 i, i64 j) -> T & { return V[i + j * n]; };
-        for (i64 e = lid; e < (i64)n * n; e += ls) {
-          const i64 j = e / n, i = e - j * n;
-          const bool mine = lower ? i >= j : i <= j;
-          aw(i, j) = mine ? A[i + j * lda] : A[j + i * lda];
-          vv(i, j) = i == j ? T(1) : T(0);
-        }
-        bar(it);
-        T part = T(0);
-        for (i64 e = lid; e < (i64)n * n; e += ls) part += Aw[e] * Aw[e];
-        const T nrm = sycl::reduce_over_group(g, part, sycl::plus<T>());
-        auto pair = [=](int pi, int r, int &p, int &qq) {
-          auto idx = [=](int x) { return x == 0 ? 0 : ((x - 1 + r) % (Np - 1)) + 1; };
-          p = idx(pi);
-          qq = idx(Np - 1 - pi);
-        };
-        for (int sweep = 0; sweep < max_sweeps; ++sweep) {
-          T op = T(0);
-          for (i64 e = lid; e < (i64)n * n; e += ls) {
-            const i64 j = e / n, i = e - j * n;
-            if (i != j) op += Aw[e] * Aw[e];
-          }
-          const T off = sycl::reduce_over_group(g, op, sycl::plus<T>());
-          if (!(off > eps * eps * nrm)) break;
-          for (int r = 0; r < Np - 1; ++r) {
-            for (int pi = lid; pi < npairs; pi += ls) {
-              int p, qq;
-              pair(pi, r, p, qq);
-              T c = T(1), s = T(0);
-              if (p < n && qq < n) {
-                const T apq = aw(p, qq);
-                if (apq != T(0)) {
-                  const T app = aw(p, p), aqq = aw(qq, qq);
-                  const T th = (aqq - app) / (T(2) * apq);
-                  const T t = sycl::copysign(T(1), th) / (sycl::fabs(th) + sycl::hypot(th, T(1)));
-                  c = T(1) / sycl::sqrt(t * t + T(1));
-                  s = t * c;
-                }
-              }
-              cs[2 * pi] = c;
-              cs[2 * pi + 1] = s;
-            }
-            bar(it);
-            for (i64 e = lid; e < (i64)npairs * n; e += ls) {  // A J and V J (columns p, q)
-              const int pi = (int)(e / n), row = (int)(e - (i64)pi * n);
-              const T s = cs[2 * pi + 1];
-              if (s == T(0)) continue;
-              const T c = cs[2 * pi];
-              int p, qq;
-              pair(pi, r, p, qq);
-              T x = aw(row, p), y = aw(row, qq);
-              aw(row, p) = c * x - s * y;
-              aw(row, qq) = s * x + c * y;
-              x = vv(row, p);
-              y = vv(row, qq);
-              vv(row, p) = c * x - s * y;
-              vv(row, qq) = s * x + c * y;
-            }
-            bar(it);
-            for (i64 e = lid; e < (i64)npairs * n; e += ls) {  // J^T (A J) (rows p, q)
-              const int pi = (int)(e / n), col = (int)(e - (i64)pi * n);
-              const T s = cs[2 * pi + 1];
-              if (s == T(0)) continue;
-              const T c = cs[2 * pi];
-              int p, qq;
-              pair(pi, r, p, qq);
-              const T x = aw(p, col), y = aw(qq, col);
-              aw(p, col) = c * x - s * y;
-              aw(qq, col) = s * x + c * y;
-            }
-            bar(it);
-          }
-        }
-        // ascending order by rank (ties broken by index)
-        for (int i = lid; i < n; i += ls) {
-          const T wi = aw(i, i);
-          int rank = 0;
-          for (int j = 0; j < n; ++j) {
-            const T wj = aw(j, j);
-            rank += (wj < wi) || (wj == wi && j < i);
-          }
-          W[rank] = wi;
-          if (vec)
-            for (int r = 0; r < n; ++r) A[r + (i64)rank * lda] = vv(r, i);
-        }
-        if (lid == 0 && info) *info = 0;
+        eig_group(it, cs, A, lda, n, lower, vec, W, Aw, V, tol, max_sweeps, sort, info, sw, rs);
       });
     });
+    if (stats) {
+      int s = 0;
+      T r = 0;
+      q.memcpy(&s, sw, sizeof s);
+      q.memcpy(&r, rs, sizeof r);
+      q.wait();
+      stats->sweeps = s;
+      stats->residual = (double)r;
+    }
+  });
+}
+
+template <class T>
+inline cusolverStatus_t syevd(cusolverDnHandle_t h, cusolverEigMode_t jobz, cublasFillMode_t uplo, int n, T *A,
+                              int lda, T *W, T *work, int lwork, int *info) {
+  return eig<T>(h, jobz, uplo, n, A, lda, W, work, (std::size_t)std::max(lwork, 0) * sizeof(T), info, jacobi_opts{},
+                nullptr);
+}
+
+/// syevjBatched: one work-group per matrix (cuSOLVER limits n to 32)
+template <class T>
+inline cusolverStatus_t syevj_batched(cusolverDnHandle_t h, cusolverEigMode_t jobz, cublasFillMode_t uplo, int n,
+                                      T *A, int lda, T *W, void *work, std::size_t wbytes, int *info,
+                                      const jacobi_opts &o, int batch) {
+  if (!h) return CUSOLVER_STATUS_NOT_INITIALIZED;
+  if (!eig_args_ok(jobz, uplo, n, lda) || batch < 0) return CUSOLVER_STATUS_INVALID_VALUE;
+  if (n == 0 || batch == 0) return CUSOLVER_STATUS_SUCCESS;
+  return guarded([&] {
+    sycl::queue &q = queue_of(h);
+    const std::size_t per = 2 * (std::size_t)n * n;
+    scratch sc(q, work, wbytes, carve(per * batch * sizeof(T)));
+    T *buf = sc.take<T>(per * batch);
+    const bool lower = uplo == CUBLAS_FILL_MODE_LOWER, vec = jobz == CUSOLVER_EIG_MODE_VECTOR, sort = o.sort;
+    const int wg = wg_size(q, 128), npairs = (n + (n & 1)) / 2;
+    const T tol = std::max(jacobi_tol<T>(o), std::numeric_limits<T>::epsilon() * T(n));
+    const int max_sweeps = o.max_sweeps > 0 ? o.max_sweeps : (sizeof(T) == 4 ? 20 : 30);
+    const i64 ldA = lda;
+    q.submit([&](sycl::handler &cgh) {
+      sycl::local_accessor<T, 1> cs(sycl::range<1>(2 * (std::size_t)npairs), cgh);
+      cgh.parallel_for(
+          sycl::nd_range<1>(sycl::range<1>((std::size_t)batch * wg), sycl::range<1>((std::size_t)wg)),
+          [=](sycl::nd_item<1> it) {
+            const i64 b = it.get_group(0);
+            T *Aw = buf + b * per;
+            eig_group(it, cs, A + b * ldA * n, ldA, n, lower, vec, W + b * n, Aw, Aw + (i64)n * n, tol, max_sweeps,
+                      sort, info ? info + b : nullptr, (int *)nullptr, (T *)nullptr);
+          });
+    });
+  });
+}
+
+/// gesvd / gesvdj / Xgesvd: S (min(m, n)), U / V as requested, through
+/// svd_run on A (m >= n) or A^T (m < n).
+template <class T>
+inline cusolverStatus_t svd(cusolverDnHandle_t h, int m, int n, const T *A, i64 lda, T *S, svd_dest<T> U, int ufull,
+                            svd_dest<T> V, int vfull, const jacobi_opts &o, void *work, std::size_t wbytes, int *info,
+                            jacobi_stats *stats) {
+  if (!h) return CUSOLVER_STATUS_NOT_INITIALIZED;
+  if (m < 0 || n < 0 || lda < std::max(1, m)) return CUSOLVER_STATUS_INVALID_VALUE;
+  return guarded([&] {
+    sycl::queue &q = queue_of(h);
+    jacobi_stats st;
+    if (m >= n)  // V is n x n: nothing to complete on the right
+      st = svd_run(q, A, lda, false, m, n, S, U, ufull, V, o, work, wbytes, info);
+    else
+      st = svd_run(q, A, lda, true, n, m, S, V, vfull, U, o, work, wbytes, info);
+    if (stats) *stats = st;
   });
 }
 
@@ -1050,7 +1181,7 @@ inline cusolverStatus_t cusolverGetVersion(int *version) {
                                                           const T *W, int *lwork) {                                \
     (void)jobz; (void)uplo; (void)A; (void)lda; (void)W;                                                           \
     if (!h) return CUSOLVER_STATUS_NOT_INITIALIZED;                                                                \
-    if (lwork) *lwork = cu2sycl::solver::syevd_lwork(n);                                                           \
+    if (lwork) *lwork = cu2sycl::solver::syevd_lwork<T>(n);                                                           \
     return CUSOLVER_STATUS_SUCCESS;                                                                                \
   }                                                                                                                \
   inline cusolverStatus_t cusolverDn##P##syevd(cusolverDnHandle_t h, cusolverEigMode_t jobz,                       \
@@ -1061,4 +1192,399 @@ inline cusolverStatus_t cusolverGetVersion(int *version) {
 
 CU2SYCL_SOLVER_SD(CU2SYCL_SOLVER_DECL)
 #undef CU2SYCL_SOLVER_DECL
+
+// ---------------------------------------------------------------------------
+// Jacobi parameter objects, the 64-bit API's params object
+// ---------------------------------------------------------------------------
+struct cu2sycl_jacobi_info {
+  double tol = 0;        // 0: machine epsilon
+  int max_sweeps = 100;  // cuSOLVER's default
+  int sort = 1;
+  int sweeps = 0;        // results of the last call
+  double residual = 0;
+  cu2sycl::solver::jacobi_opts opts() const {
+    cu2sycl::solver::jacobi_opts o;
+    o.tol = tol;
+    o.max_sweeps = max_sweeps;
+    o.sort = sort != 0;
+    return o;
+  }
+  void take(const cu2sycl::solver::jacobi_stats &s) {
+    sweeps = s.sweeps;
+    residual = s.residual;
+  }
+};
+struct syevjInfo : cu2sycl_jacobi_info {};
+struct gesvdjInfo : cu2sycl_jacobi_info {};
+typedef syevjInfo *syevjInfo_t;
+typedef gesvdjInfo *gesvdjInfo_t;
+
+struct cusolverDnParams {
+  int alg = 0;
+};
+typedef cusolverDnParams *cusolverDnParams_t;
+typedef enum { CUSOLVERDN_GETRF = 0, CUSOLVERDN_POTRF = 1 } cusolverDnFunction_t;
+typedef enum { CUSOLVER_ALG_0 = 0, CUSOLVER_ALG_1 = 1, CUSOLVER_ALG_2 = 2 } cusolverAlgMode_t;
+
+#define CU2SYCL_JACOBI_INFO_API(K, k, I)                                                                              \
+  inline cusolverStatus_t cusolverDnCreate##K##Info(I##_t *info) {                                                 \
+    if (!info) return CUSOLVER_STATUS_INVALID_VALUE;                                                               \
+    *info = new I();                                                                                               \
+    return CUSOLVER_STATUS_SUCCESS;                                                                                \
+  }                                                                                                                \
+  inline cusolverStatus_t cusolverDnDestroy##K##Info(I##_t info) {                                                 \
+    delete info;                                                                                                   \
+    return CUSOLVER_STATUS_SUCCESS;                                                                                \
+  }                                                                                                                \
+  inline cusolverStatus_t cusolverDnX##k##SetTolerance(I##_t info, double tolerance) {                             \
+    if (!info) return CUSOLVER_STATUS_INVALID_VALUE;                                                               \
+    info->tol = tolerance;                                                                                         \
+    return CUSOLVER_STATUS_SUCCESS;                                                                                \
+  }                                                                                                                \
+  inline cusolverStatus_t cusolverDnX##k##SetMaxSweeps(I##_t info, int max_sweeps) {                               \
+    if (!info) return CUSOLVER_STATUS_INVALID_VALUE;                                                               \
+    info->max_sweeps = max_sweeps;                                                                                 \
+    return CUSOLVER_STATUS_SUCCESS;                                                                                \
+  }                                                                                                                \
+  inline cusolverStatus_t cusolverDnX##k##SetSortEig(I##_t info, int sort_eig) {                                   \
+    if (!info) return CUSOLVER_STATUS_INVALID_VALUE;                                                               \
+    info->sort = sort_eig;                                                                                         \
+    return CUSOLVER_STATUS_SUCCESS;                                                                                \
+  }                                                                                                                \
+  inline cusolverStatus_t cusolverDnX##k##GetResidual(cusolverDnHandle_t h, I##_t info, double *residual) {        \
+    if (!h) return CUSOLVER_STATUS_NOT_INITIALIZED;                                                                \
+    if (!info || !residual) return CUSOLVER_STATUS_INVALID_VALUE;                                                  \
+    *residual = info->residual;                                                                                    \
+    return CUSOLVER_STATUS_SUCCESS;                                                                                \
+  }                                                                                                                \
+  inline cusolverStatus_t cusolverDnX##k##GetSweeps(cusolverDnHandle_t h, I##_t info, int *executed_sweeps) {      \
+    if (!h) return CUSOLVER_STATUS_NOT_INITIALIZED;                                                                \
+    if (!info || !executed_sweeps) return CUSOLVER_STATUS_INVALID_VALUE;                                           \
+    *executed_sweeps = info->sweeps;                                                                               \
+    return CUSOLVER_STATUS_SUCCESS;                                                                                \
+  }
+CU2SYCL_JACOBI_INFO_API(Syevj, syevj, syevjInfo)
+CU2SYCL_JACOBI_INFO_API(Gesvdj, gesvdj, gesvdjInfo)
+#undef CU2SYCL_JACOBI_INFO_API
+
+inline cusolverStatus_t cusolverDnCreateParams(cusolverDnParams_t *params) {
+  if (!params) return CUSOLVER_STATUS_INVALID_VALUE;
+  *params = new cusolverDnParams();
+  return CUSOLVER_STATUS_SUCCESS;
+}
+inline cusolverStatus_t cusolverDnDestroyParams(cusolverDnParams_t params) {
+  delete params;
+  return CUSOLVER_STATUS_SUCCESS;
+}
+inline cusolverStatus_t cusolverDnSetAdvOptions(cusolverDnParams_t params, cusolverDnFunction_t, cusolverAlgMode_t alg) {
+  if (!params) return CUSOLVER_STATUS_INVALID_VALUE;
+  params->alg = (int)alg;
+  return CUSOLVER_STATUS_SUCCESS;
+}
+
+namespace cu2sycl {
+namespace solver {
+inline bool svd_job_ok(signed char j) { return j == 'A' || j == 'S' || j == 'O' || j == 'N'; }
+
+/// gesvd (LAPACK semantics, m >= n): jobu / jobvt in A, S, O (overwrite A), N
+template <class T>
+inline cusolverStatus_t gesvd(cusolverDnHandle_t h, signed char jobu, signed char jobvt, int m, int n, T *A, i64 lda,
+                              T *S, T *U, i64 ldu, T *VT, i64 ldvt, void *work, std::size_t wbytes, int *info) {
+  if (!h) return CUSOLVER_STATUS_NOT_INITIALIZED;
+  if (!svd_job_ok(jobu) || !svd_job_ok(jobvt) || (jobu == 'O' && jobvt == 'O') || m < n || n < 0 ||
+      lda < std::max(1, m) || ((jobu == 'A' || jobu == 'S') && (!U || ldu < std::max(1, m))) ||
+      ((jobvt == 'A' || jobvt == 'S') && (!VT || ldvt < std::max(1, n))))
+    return CUSOLVER_STATUS_INVALID_VALUE;
+  svd_dest<T> Ud, Vd;
+  int ufull = n;
+  if (jobu == 'A' || jobu == 'S') Ud = {U, ldu, false};
+  if (jobu == 'A') ufull = m;
+  if (jobu == 'O') Ud = {A, lda, false};
+  if (jobvt == 'A' || jobvt == 'S') Vd = {VT, ldvt, true};
+  if (jobvt == 'O') Vd = {A, lda, true};
+  return svd<T>(h, m, n, A, lda, S, Ud, ufull, Vd, n, jacobi_opts{}, work, wbytes, info, nullptr);
+}
+
+/// gesvdj: U is m x min(m,n) (econ) or m x m, V is n x min(m,n) or n x n
+template <class T>
+inline cusolverStatus_t gesvdj(cusolverDnHandle_t h, cusolverEigMode_t jobz, int econ, int m, int n, T *A, i64 lda,
+                               T *S, T *U, i64 ldu, T *V, i64 ldv, void *work, std::size_t wbytes, int *info,
+                               cu2sycl_jacobi_info *p) {
+  if (!h) return CUSOLVER_STATUS_NOT_INITIALIZED;
+  const bool vec = jobz == CUSOLVER_EIG_MODE_VECTOR;
+  if ((jobz != CUSOLVER_EIG_MODE_VECTOR && jobz != CUSOLVER_EIG_MODE_NOVECTOR) || m < 0 || n < 0 ||
+      lda < std::max(1, m) || (vec && (!U || !V || ldu < std::max(1, m) || ldv < std::max(1, n))))
+    return CUSOLVER_STATUS_INVALID_VALUE;
+  const int mn = std::min(m, n);
+  svd_dest<T> Ud, Vd;
+  if (vec) {
+    Ud = {U, ldu, false};
+    Vd = {V, ldv, false};
+  }
+  jacobi_stats st;
+  jacobi_opts o = p ? p->opts() : jacobi_opts{};
+  const cusolverStatus_t r =
+      svd<T>(h, m, n, A, lda, S, Ud, econ ? mn : m, Vd, econ ? mn : n, o, work, wbytes, info, &st);
+  if (p) p->take(st);
+  return r;
+}
+
+template <class T>
+inline cusolverStatus_t gesvdj_batched(cusolverDnHandle_t h, cusolverEigMode_t jobz, int m, int n, T *A, i64 lda,
+                                       T *S, T *U, i64 ldu, T *V, i64 ldv, void *work, std::size_t wbytes, int *info,
+                                       cu2sycl_jacobi_info *p, int batch) {
+  if (!h) return CUSOLVER_STATUS_NOT_INITIALIZED;
+  const bool vec = jobz == CUSOLVER_EIG_MODE_VECTOR;
+  if ((jobz != CUSOLVER_EIG_MODE_VECTOR && jobz != CUSOLVER_EIG_MODE_NOVECTOR) || m < 0 || n < 0 || batch < 0 ||
+      lda < std::max(1, m) || (vec && (!U || !V || ldu < std::max(1, m) || ldv < std::max(1, n))))
+    return CUSOLVER_STATUS_INVALID_VALUE;
+  if (batch == 0 || m == 0 || n == 0) return CUSOLVER_STATUS_SUCCESS;
+  return guarded([&] {
+    sycl::queue &q = queue_of(h);
+    const int mm = std::max(m, n), nn = std::min(m, n);
+    const std::size_t per = svdb_elems(mm, nn);
+    scratch sc(q, work, wbytes, carve(per * batch * sizeof(T)));
+    T *buf = sc.take<T>(per * batch);
+    jacobi_opts o = p ? p->opts() : jacobi_opts{};
+    svd_batched(q, m, n, A, lda, S, U, ldu, V, ldv, vec, buf, info, jacobi_tol<T>(o), jacobi_sweeps<T>(o), o.sort,
+                batch);
+  });
+}
+
+template <class T>
+inline std::size_t gesvd_bytes(int m, int n) {
+  return svd_work_bytes<T>(std::max(m, n), std::min(m, n));
+}
+template <class T>
+inline int elems_of(std::size_t bytes) {
+  return (int)std::min<std::size_t>((bytes + sizeof(T) - 1) / sizeof(T), (std::size_t)std::numeric_limits<int>::max());
+}
+
+/// 64-bit API: call f with a null T* for the data type, else NOT_SUPPORTED
+template <class F>
+inline cusolverStatus_t by_type(cudaDataType_t t, F &&f) {
+  if (t == CUDA_R_32F) return f((float *)nullptr);
+  if (t == CUDA_R_64F) return f((double *)nullptr);
+  return CUSOLVER_STATUS_NOT_SUPPORTED;
+}
+inline bool fits_int(std::int64_t v) { return v >= 0 && v <= std::numeric_limits<int>::max(); }
+}  // namespace solver
+}  // namespace cu2sycl
+
+#define CU2SYCL_SOLVER_DECL2(P, T)                                                                                 \
+  inline cusolverStatus_t cusolverDn##P##gesvd_bufferSize(cusolverDnHandle_t h, int m, int n, int *lwork) {        \
+    if (!h) return CUSOLVER_STATUS_NOT_INITIALIZED;                                                                \
+    if (lwork) *lwork = cu2sycl::solver::elems_of<T>(cu2sycl::solver::gesvd_bytes<T>(m, n));                       \
+    return CUSOLVER_STATUS_SUCCESS;                                                                                \
+  }                                                                                                                \
+  inline cusolverStatus_t cusolverDn##P##gesvd(cusolverDnHandle_t h, signed char jobu, signed char jobvt, int m,   \
+                                               int n, T *A, int lda, T *S, T *U, int ldu, T *VT, int ldvt,         \
+                                               T *work, int lwork, T *rwork, int *devInfo) {                       \
+    (void)rwork;                                                                                                   \
+    return cu2sycl::solver::gesvd<T>(h, jobu, jobvt, m, n, A, lda, S, U, ldu, VT, ldvt, work,                      \
+                                     (std::size_t)std::max(lwork, 0) * sizeof(T), devInfo);                        \
+  }                                                                                                                \
+  inline cusolverStatus_t cusolverDn##P##gesvdj_bufferSize(                                                        \
+      cusolverDnHandle_t h, cusolverEigMode_t jobz, int econ, int m, int n, const T *A, int lda, const T *S,       \
+      const T *U, int ldu, const T *V, int ldv, int *lwork, gesvdjInfo_t params) {                                 \
+    (void)jobz; (void)econ; (void)A; (void)lda; (void)S; (void)U; (void)ldu; (void)V; (void)ldv; (void)params;     \
+    if (!h) return CUSOLVER_STATUS_NOT_INITIALIZED;                                                                \
+    if (lwork) *lwork = cu2sycl::solver::elems_of<T>(cu2sycl::solver::gesvd_bytes<T>(m, n));                       \
+    return CUSOLVER_STATUS_SUCCESS;                                                                                \
+  }                                                                                                                \
+  inline cusolverStatus_t cusolverDn##P##gesvdj(cusolverDnHandle_t h, cusolverEigMode_t jobz, int econ, int m,     \
+                                                int n, T *A, int lda, T *S, T *U, int ldu, T *V, int ldv, T *work, \
+                                                int lwork, int *info, gesvdjInfo_t params) {                       \
+    return cu2sycl::solver::gesvdj<T>(h, jobz, econ, m, n, A, lda, S, U, ldu, V, ldv, work,                        \
+                                      (std::size_t)std::max(lwork, 0) * sizeof(T), info, params);                  \
+  }                                                                                                                \
+  inline cusolverStatus_t cusolverDn##P##gesvdjBatched_bufferSize(                                                 \
+      cusolverDnHandle_t h, cusolverEigMode_t jobz, int m, int n, const T *A, int lda, const T *S, const T *U,     \
+      int ldu, const T *V, int ldv, int *lwork, gesvdjInfo_t params, int batchSize) {                              \
+    (void)jobz; (void)A; (void)lda; (void)S; (void)U; (void)ldu; (void)V; (void)ldv; (void)params;                 \
+    if (!h) return CUSOLVER_STATUS_NOT_INITIALIZED;                                                                \
+    if (lwork)                                                                                                     \
+      *lwork = cu2sycl::solver::elems_of<T>(                                                                       \
+          cu2sycl::solver::carve(cu2sycl::solver::svdb_elems(std::max(m, n), std::min(m, n)) * sizeof(T) *         \
+                                 (std::size_t)std::max(batchSize, 0)));                                            \
+    return CUSOLVER_STATUS_SUCCESS;                                                                                \
+  }                                                                                                                \
+  inline cusolverStatus_t cusolverDn##P##gesvdjBatched(cusolverDnHandle_t h, cusolverEigMode_t jobz, int m, int n, \
+                                                       T *A, int lda, T *S, T *U, int ldu, T *V, int ldv, T *work, \
+                                                       int lwork, int *info, gesvdjInfo_t params, int batchSize) { \
+    return cu2sycl::solver::gesvdj_batched<T>(h, jobz, m, n, A, lda, S, U, ldu, V, ldv, work,                      \
+                                              (std::size_t)std::max(lwork, 0) * sizeof(T), info, params,           \
+                                              batchSize);                                                          \
+  }                                                                                                                \
+  inline cusolverStatus_t cusolverDn##P##syevj_bufferSize(cusolverDnHandle_t h, cusolverEigMode_t jobz,            \
+                                                          cublasFillMode_t uplo, int n, const T *A, int lda,       \
+                                                          const T *W, int *lwork, syevjInfo_t params) {            \
+    (void)jobz; (void)uplo; (void)A; (void)lda; (void)W; (void)params;                                             \
+    if (!h) return CUSOLVER_STATUS_NOT_INITIALIZED;                                                                \
+    if (lwork) *lwork = cu2sycl::solver::syevd_lwork<T>(n);                                                        \
+    return CUSOLVER_STATUS_SUCCESS;                                                                                \
+  }                                                                                                                \
+  inline cusolverStatus_t cusolverDn##P##syevj(cusolverDnHandle_t h, cusolverEigMode_t jobz, cublasFillMode_t uplo, \
+                                               int n, T *A, int lda, T *W, T *work, int lwork, int *info,          \
+                                               syevjInfo_t params) {                                               \
+    cu2sycl::solver::jacobi_stats st;                                                                              \
+    const cusolverStatus_t r = cu2sycl::solver::eig<T>(                                                            \
+        h, jobz, uplo, n, A, lda, W, work, (std::size_t)std::max(lwork, 0) * sizeof(T), info,                      \
+        params ? params->opts() : cu2sycl::solver::jacobi_opts{}, params ? &st : nullptr);                         \
+    if (params) params->take(st);                                                                                  \
+    return r;                                                                                                      \
+  }                                                                                                                \
+  inline cusolverStatus_t cusolverDn##P##syevjBatched_bufferSize(                                                  \
+      cusolverDnHandle_t h, cusolverEigMode_t jobz, cublasFillMode_t uplo, int n, const T *A, int lda, const T *W, \
+      int *lwork, syevjInfo_t params, int batchSize) {                                                             \
+    (void)jobz; (void)uplo; (void)A; (void)lda; (void)W; (void)params;                                             \
+    if (!h) return CUSOLVER_STATUS_NOT_INITIALIZED;                                                                \
+    if (lwork)                                                                                                     \
+      *lwork = cu2sycl::solver::elems_of<T>(                                                                       \
+          cu2sycl::solver::carve(2 * (std::size_t)n * n * sizeof(T) * (std::size_t)std::max(batchSize, 0)));       \
+    return CUSOLVER_STATUS_SUCCESS;                                                                                \
+  }                                                                                                                \
+  inline cusolverStatus_t cusolverDn##P##syevjBatched(cusolverDnHandle_t h, cusolverEigMode_t jobz,                \
+                                                      cublasFillMode_t uplo, int n, T *A, int lda, T *W, T *work,  \
+                                                      int lwork, int *info, syevjInfo_t params, int batchSize) {   \
+    return cu2sycl::solver::syevj_batched<T>(h, jobz, uplo, n, A, lda, W, work,                                    \
+                                             (std::size_t)std::max(lwork, 0) * sizeof(T), info,                    \
+                                             params ? params->opts() : cu2sycl::solver::jacobi_opts{}, batchSize); \
+  }
+
+CU2SYCL_SOLVER_SD(CU2SYCL_SOLVER_DECL2)
+#undef CU2SYCL_SOLVER_DECL2
+
+// ---------------------------------------------------------------------------
+// 64-bit API (cusolverDnX*): real single / double; host workspace size is 0
+// ---------------------------------------------------------------------------
+#define CU2SYCL_X_TYPED(DT, ...)                                    \
+  cu2sycl::solver::by_type(DT, [&](auto *tp_) -> cusolverStatus_t { \
+    using T = std::remove_pointer_t<decltype(tp_)>;                 \
+    __VA_ARGS__                                                     \
+  })
+#define CU2SYCL_X_SIZES(BYTES)            \
+  if (wsDevice) *wsDevice = (BYTES);      \
+  if (wsHost) *wsHost = 0;                \
+  return CUSOLVER_STATUS_SUCCESS;
+
+inline cusolverStatus_t cusolverDnXsyevd_bufferSize(cusolverDnHandle_t h, cusolverDnParams_t params,
+                                                    cusolverEigMode_t jobz, cublasFillMode_t uplo, std::int64_t n,
+                                                    cudaDataType_t dataTypeA, const void *A, std::int64_t lda,
+                                                    cudaDataType_t dataTypeW, const void *W,
+                                                    cudaDataType_t computeType, std::size_t *wsDevice,
+                                                    std::size_t *wsHost) {
+  (void)params; (void)jobz; (void)uplo; (void)A; (void)lda; (void)dataTypeW; (void)W; (void)computeType;
+  if (!h) return CUSOLVER_STATUS_NOT_INITIALIZED;
+  if (!cu2sycl::solver::fits_int(n)) return CUSOLVER_STATUS_INVALID_VALUE;
+  return CU2SYCL_X_TYPED(dataTypeA, CU2SYCL_X_SIZES((std::size_t)cu2sycl::solver::syevd_lwork<T>((int)n) * sizeof(T)));
+}
+inline cusolverStatus_t cusolverDnXsyevd(cusolverDnHandle_t h, cusolverDnParams_t params, cusolverEigMode_t jobz,
+                                         cublasFillMode_t uplo, std::int64_t n, cudaDataType_t dataTypeA, void *A,
+                                         std::int64_t lda, cudaDataType_t dataTypeW, void *W,
+                                         cudaDataType_t computeType, void *bufferOnDevice,
+                                         std::size_t workspaceInBytesOnDevice, void *bufferOnHost,
+                                         std::size_t workspaceInBytesOnHost, int *info) {
+  (void)params; (void)computeType; (void)bufferOnHost; (void)workspaceInBytesOnHost;
+  if (!h) return CUSOLVER_STATUS_NOT_INITIALIZED;
+  if (!cu2sycl::solver::fits_int(n) || dataTypeW != dataTypeA) return CUSOLVER_STATUS_INVALID_VALUE;
+  return CU2SYCL_X_TYPED(dataTypeA, return cu2sycl::solver::eig<T>(h, jobz, uplo, (int)n, (T *)A, lda, (T *)W,
+                                                                   bufferOnDevice, workspaceInBytesOnDevice, info,
+                                                                   cu2sycl::solver::jacobi_opts{}, nullptr););
+}
+
+inline cusolverStatus_t cusolverDnXgesvd_bufferSize(cusolverDnHandle_t h, cusolverDnParams_t params, signed char jobu,
+                                                    signed char jobvt, std::int64_t m, std::int64_t n,
+                                                    cudaDataType_t dataTypeA, const void *A, std::int64_t lda,
+                                                    cudaDataType_t dataTypeS, const void *S, cudaDataType_t dataTypeU,
+                                                    const void *U, std::int64_t ldu, cudaDataType_t dataTypeVT,
+                                                    const void *VT, std::int64_t ldvt, cudaDataType_t computeType,
+                                                    std::size_t *wsDevice, std::size_t *wsHost) {
+  (void)params; (void)jobu; (void)jobvt; (void)A; (void)lda; (void)dataTypeS; (void)S; (void)dataTypeU; (void)U;
+  (void)ldu; (void)dataTypeVT; (void)VT; (void)ldvt; (void)computeType;
+  if (!h) return CUSOLVER_STATUS_NOT_INITIALIZED;
+  if (!cu2sycl::solver::fits_int(m) || !cu2sycl::solver::fits_int(n)) return CUSOLVER_STATUS_INVALID_VALUE;
+  return CU2SYCL_X_TYPED(dataTypeA, CU2SYCL_X_SIZES(cu2sycl::solver::gesvd_bytes<T>((int)m, (int)n)));
+}
+inline cusolverStatus_t cusolverDnXgesvd(cusolverDnHandle_t h, cusolverDnParams_t params, signed char jobu,
+                                         signed char jobvt, std::int64_t m, std::int64_t n, cudaDataType_t dataTypeA,
+                                         void *A, std::int64_t lda, cudaDataType_t dataTypeS, void *S,
+                                         cudaDataType_t dataTypeU, void *U, std::int64_t ldu,
+                                         cudaDataType_t dataTypeVT, void *VT, std::int64_t ldvt,
+                                         cudaDataType_t computeType, void *bufferOnDevice,
+                                         std::size_t workspaceInBytesOnDevice, void *bufferOnHost,
+                                         std::size_t workspaceInBytesOnHost, int *info) {
+  (void)params; (void)dataTypeU; (void)dataTypeVT; (void)computeType; (void)bufferOnHost;
+  (void)workspaceInBytesOnHost;
+  if (!h) return CUSOLVER_STATUS_NOT_INITIALIZED;
+  if (!cu2sycl::solver::fits_int(m) || !cu2sycl::solver::fits_int(n) || dataTypeS != dataTypeA)
+    return CUSOLVER_STATUS_INVALID_VALUE;
+  return CU2SYCL_X_TYPED(dataTypeA, return cu2sycl::solver::gesvd<T>(h, jobu, jobvt, (int)m, (int)n, (T *)A, lda,
+                                                                     (T *)S, (T *)U, ldu, (T *)VT, ldvt,
+                                                                     bufferOnDevice, workspaceInBytesOnDevice,
+                                                                     info););
+}
+
+#define CU2SYCL_X_SIMPLE_SIZE(NAME, ...)                                                                           \
+  inline cusolverStatus_t NAME(cusolverDnHandle_t h, cusolverDnParams_t, __VA_ARGS__, cudaDataType_t computeType, \
+                               std::size_t *wsDevice, std::size_t *wsHost) {                                       \
+    (void)computeType;                                                                                             \
+    if (!h) return CUSOLVER_STATUS_NOT_INITIALIZED;                                                                \
+    return CU2SYCL_X_TYPED(dataTypeA, CU2SYCL_X_SIZES((std::size_t)sizeof(T)));                                    \
+  }
+CU2SYCL_X_SIMPLE_SIZE(cusolverDnXpotrf_bufferSize, cublasFillMode_t, std::int64_t, cudaDataType_t dataTypeA,
+                      const void *, std::int64_t)
+CU2SYCL_X_SIMPLE_SIZE(cusolverDnXgetrf_bufferSize, std::int64_t, std::int64_t, cudaDataType_t dataTypeA, const void *,
+                      std::int64_t)
+CU2SYCL_X_SIMPLE_SIZE(cusolverDnXgeqrf_bufferSize, std::int64_t, std::int64_t, cudaDataType_t dataTypeA, const void *,
+                      std::int64_t, cudaDataType_t, const void *)
+#undef CU2SYCL_X_SIMPLE_SIZE
+
+inline cusolverStatus_t cusolverDnXpotrf(cusolverDnHandle_t h, cusolverDnParams_t, cublasFillMode_t uplo,
+                                         std::int64_t n, cudaDataType_t dataTypeA, void *A, std::int64_t lda,
+                                         cudaDataType_t, void *, std::size_t, void *, std::size_t, int *info) {
+  if (!cu2sycl::solver::fits_int(n) || !cu2sycl::solver::fits_int(lda)) return CUSOLVER_STATUS_INVALID_VALUE;
+  return CU2SYCL_X_TYPED(dataTypeA, return cu2sycl::solver::potrf<T>(h, uplo, (int)n, (T *)A, (int)lda, info););
+}
+inline cusolverStatus_t cusolverDnXpotrs(cusolverDnHandle_t h, cusolverDnParams_t, cublasFillMode_t uplo,
+                                         std::int64_t n, std::int64_t nrhs, cudaDataType_t dataTypeA, const void *A,
+                                         std::int64_t lda, cudaDataType_t dataTypeB, void *B, std::int64_t ldb,
+                                         int *info) {
+  if (!cu2sycl::solver::fits_int(n) || !cu2sycl::solver::fits_int(nrhs) || !cu2sycl::solver::fits_int(lda) ||
+      !cu2sycl::solver::fits_int(ldb) || dataTypeB != dataTypeA)
+    return CUSOLVER_STATUS_INVALID_VALUE;
+  return CU2SYCL_X_TYPED(dataTypeA, return cu2sycl::solver::potrs<T>(h, uplo, (int)n, (int)nrhs, (const T *)A,
+                                                                     (int)lda, (T *)B, (int)ldb, info););
+}
+inline cusolverStatus_t cusolverDnXgetrf(cusolverDnHandle_t h, cusolverDnParams_t, std::int64_t m, std::int64_t n,
+                                         cudaDataType_t dataTypeA, void *A, std::int64_t lda, std::int64_t *ipiv,
+                                         cudaDataType_t, void *, std::size_t, void *, std::size_t, int *info) {
+  if (!cu2sycl::solver::fits_int(m) || !cu2sycl::solver::fits_int(n) || !cu2sycl::solver::fits_int(lda))
+    return CUSOLVER_STATUS_INVALID_VALUE;
+  return CU2SYCL_X_TYPED(dataTypeA, return cu2sycl::solver::getrf<T, std::int64_t>(h, (int)m, (int)n, (T *)A,
+                                                                                   (int)lda, ipiv, info););
+}
+inline cusolverStatus_t cusolverDnXgetrs(cusolverDnHandle_t h, cusolverDnParams_t, cublasOperation_t trans,
+                                         std::int64_t n, std::int64_t nrhs, cudaDataType_t dataTypeA, const void *A,
+                                         std::int64_t lda, const std::int64_t *ipiv, cudaDataType_t dataTypeB,
+                                         void *B, std::int64_t ldb, int *info) {
+  if (!cu2sycl::solver::fits_int(n) || !cu2sycl::solver::fits_int(nrhs) || !cu2sycl::solver::fits_int(lda) ||
+      !cu2sycl::solver::fits_int(ldb) || dataTypeB != dataTypeA)
+    return CUSOLVER_STATUS_INVALID_VALUE;
+  return CU2SYCL_X_TYPED(dataTypeA, return cu2sycl::solver::getrs<T, std::int64_t>(
+                                        h, trans, (int)n, (int)nrhs, (const T *)A, (int)lda, ipiv, (T *)B, (int)ldb,
+                                        info););
+}
+inline cusolverStatus_t cusolverDnXgeqrf(cusolverDnHandle_t h, cusolverDnParams_t, std::int64_t m, std::int64_t n,
+                                         cudaDataType_t dataTypeA, void *A, std::int64_t lda,
+                                         cudaDataType_t dataTypeTau, void *tau, cudaDataType_t, void *, std::size_t,
+                                         void *, std::size_t, int *info) {
+  if (!cu2sycl::solver::fits_int(m) || !cu2sycl::solver::fits_int(n) || !cu2sycl::solver::fits_int(lda) ||
+      dataTypeTau != dataTypeA)
+    return CUSOLVER_STATUS_INVALID_VALUE;
+  return CU2SYCL_X_TYPED(dataTypeA,
+                         return cu2sycl::solver::geqrf<T>(h, (int)m, (int)n, (T *)A, (int)lda, (T *)tau, info););
+}
+#undef CU2SYCL_X_SIZES
+#undef CU2SYCL_X_TYPED
 #undef CU2SYCL_SOLVER_SD
