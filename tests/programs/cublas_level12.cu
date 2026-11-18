@@ -104,6 +104,64 @@ int main() {
       check("dgemm", cd[i + j * n], 2 * s, 1e-12);
       check("dgemm batched", cd[n * n + i + j * n], s, 1e-12);
     }
+
+  // cublasDotEx (float), Set/GetVector with strides
+  {
+    float hx[8], hy[8], r = 0, got[8];
+    for (int i = 0; i < 8; ++i) { hx[i] = 0.5f * i; hy[i] = 1.0f + i; }
+    float *dx, *dy;
+    cudaMalloc(&dx, sizeof hx);
+    cudaMalloc(&dy, sizeof hy);
+    cublasSetVector(8, sizeof(float), hx, 1, dx, 1);
+    cublasSetVector(4, sizeof(float), hy, 2, dy, 2);   // even elements only
+    cublasSetVector(4, sizeof(float), hy + 1, 2, dy + 1, 2);
+    cublasDotEx(h, 8, dx, CUDA_R_32F, 1, dy, CUDA_R_32F, 1, &r, CUDA_R_32F, CUDA_R_32F);
+    double want = 0;
+    for (int i = 0; i < 8; ++i) want += hx[i] * hy[i];
+    check("dotex", r, want);
+    cublasGetVector(8, sizeof(float), dy, 1, got, 1);
+    for (int i = 0; i < 8; ++i) check("set/get vector", got[i], hy[i]);
+    cudaFree(dx);
+    cudaFree(dy);
+  }
+
+  // cublasSgetrfBatched: 2 matrices, P A = L U
+  {
+    const int nn = 3, bs = 2;
+    float hA[bs][nn * nn] = {{2, 4, -2, 1, -1, 3, 3, 1, 2}, {0, 1, 2, 1, 0, 1, 4, 2, 1}};  // column-major
+    float *dA, **dAp, *Ap[bs];
+    int *dP, *dInfo;
+    cudaMalloc(&dA, sizeof hA);
+    cudaMalloc(&dAp, sizeof Ap);
+    cudaMalloc(&dP, bs * nn * sizeof(int));
+    cudaMalloc(&dInfo, bs * sizeof(int));
+    cudaMemcpy(dA, hA, sizeof hA, cudaMemcpyHostToDevice);
+    for (int b = 0; b < bs; ++b) Ap[b] = dA + b * nn * nn;
+    cudaMemcpy(dAp, Ap, sizeof Ap, cudaMemcpyHostToDevice);
+    cublasSgetrfBatched(h, nn, dAp, nn, dP, dInfo, bs);
+    float LU[bs][nn * nn];
+    int P[bs * nn], info[bs];
+    cudaMemcpy(LU, dA, sizeof LU, cudaMemcpyDeviceToHost);
+    cudaMemcpy(P, dP, sizeof P, cudaMemcpyDeviceToHost);
+    cudaMemcpy(info, dInfo, sizeof info, cudaMemcpyDeviceToHost);
+    for (int b = 0; b < bs; ++b) {
+      check("getrf info", info[b], 0);
+      float PA[nn * nn];                                // apply the row swaps to A
+      for (int i = 0; i < nn * nn; ++i) PA[i] = hA[b][i];
+      for (int i = 0; i < nn; ++i) {
+        const int p = P[b * nn + i] - 1;
+        for (int c = 0; c < nn; ++c) { float t = PA[i + c * nn]; PA[i + c * nn] = PA[p + c * nn]; PA[p + c * nn] = t; }
+      }
+      for (int i = 0; i < nn; ++i)
+        for (int j = 0; j < nn; ++j) {
+          double s = 0;                                 // (L U)(i, j), unit lower L
+          for (int l = 0; l <= (i < j ? i : j); ++l)
+            s += (l == i ? 1.0 : LU[b][i + l * nn]) * LU[b][l + j * nn];
+          check("getrf P*A = L*U", s, PA[i + j * nn]);
+        }
+    }
+    cudaFree(dA); cudaFree(dAp); cudaFree(dP); cudaFree(dInfo);
+  }
   cublasDestroy(h);
   printf(bad ? "FAIL\n" : "OK\n");
   return bad ? 1 : 0;

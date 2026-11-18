@@ -148,9 +148,19 @@ def _cuda_ident(t: str) -> bool:
     return t in _QUALS or t in INTRINSICS or (t.startswith("cuda") and len(t) > 4 and t[4].isupper())
 
 
+_ATTR = re.compile(r"\b__attribute__\s*\(\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)\)")
+_STORAGE = {"static", "inline", "extern", "constexpr", "__inline__"}
+
+
 def _alias_body(body: str) -> bool:
+    """CUDA identifiers only ('cudaMalloc', '__host__ __device__'), or CUDA
+    qualifiers with storage keywords and attributes ('inline __host__ __device__
+    __attribute__((always_inline))'): the declaration needs the CUDA spelling."""
     words = body.split()
-    return bool(words) and all(re.fullmatch(r"[A-Za-z_]\w*", w) and _cuda_ident(w) for w in words)
+    if words and all(re.fullmatch(r"[A-Za-z_]\w*", w) and _cuda_ident(w) for w in words):
+        return True
+    rest = _ATTR.sub(" ", body).split()
+    return any(w in _QUALS for w in rest) and all(w in _QUALS or w in _STORAGE for w in rest)
 
 
 # the CUDA version the runtime declares (cu2sycl/runtime.hpp CUDART_VERSION)
@@ -252,12 +262,15 @@ def aliases(sources: dict[str, str]) -> dict[str, Macro]:
 
 
 def _uses_intrinsics(body: str) -> bool:
-    """An expression macro around a device intrinsic ('#define LDG(a, n) __ldg(a + n)');
+    """An expression macro around a device intrinsic ('#define LDG(a, n) __ldg(a + n)')
+    or CUDA-only math ('rsqrtf(x)': the C library has no such function);
     macros with statements or definitions are translated in place instead."""
     from .tables import INTRINSICS
+    from .translate import HOST_CUDA_MATH
     if "{" in body or ";" in body:
         return False
-    return any(w in INTRINSICS for w in re.findall(r"\b__\w+", body))
+    return any(w in INTRINSICS for w in re.findall(r"\b__\w+", body)) \
+        or any(w in HOST_CUDA_MATH for w in re.findall(r"\b([A-Za-z_]\w*)\s*\(", body))
 
 
 _ALL_DEFS: dict[str, list[tuple[bool, str]]] = {}

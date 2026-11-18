@@ -429,7 +429,7 @@ def test_bc_cuda_only_math_and_casts_in_host_code():
     t = T("#include <cmath>\nfloat h(int n, double d) { return rsqrtf(n) + erfinvf(0.5f); }\n"
           "__global__ void k(int *o, double x) { o[0] = __double2hiint(x) ^ __double2loint(x) ^ __float_as_int(x); }\n")
     code = code_only(t.text)
-    assert "sycl::rsqrt(n)" in code and "cu2sycl::nv_erfinvf(" in code
+    assert "sycl::rsqrt(static_cast<float>(n))" in code and "cu2sycl::nv_erfinvf(" in code
     assert "sycl::bit_cast<int>(static_cast<float>(x))" in code and "__double2loint" not in code
 
 
@@ -451,3 +451,158 @@ def test_bc_api_calls_in_capture_less_lambdas_and_aliases_in_macro_bodies():
     assert "!= 0) printf" in code and "gpuSuccess" not in code.split("#define CHECK")[1]
     assert "cu2sycl::malloc_device(&p, n, cu2sycl::default_queue())" in code
     assert "cudaErrorAssert" not in T("int f(int e) { return e == cudaErrorAssert; }\n").text
+
+
+# ---- build-coverage batch 2 ----
+
+def test_bc2_conditionals_inside_launch_arguments():
+    t = T("__global__ void k(int n, int *o\n#ifdef DYN\n, int *w\n#endif\n) { o[0] = n; }\n"
+          "void h(int n, int *o, int *w, int sm) {\n  k<<<1, 32\n#ifdef DYN\n      , sm\n#endif\n"
+          "      >>>(n, o\n#ifdef DYN\n      , w\n#endif\n      );\n}\n")
+    code = code_only(t.text)
+    assert "LAUNCH-PP" not in t.text
+    dyn, plain = code.split("void h(")[1].split("#else")
+    assert "k(n, o, w);" in dyn and "k(n, o);" in plain
+
+
+def test_bc2_namespace_scope_shared_variables():
+    t = T("__shared__ unsigned counts[32];\nextern __shared__ float buf[];\n"
+          "__device__ void put(float v) { buf[threadIdx.x] = v; }\n"
+          "__global__ void k(unsigned *o) { counts[threadIdx.x] = 1; put(2.0f); __syncthreads(); o[0] = counts[0] + buf[1]; }\n"
+          "__global__ void k2(float *o, float *buf) { o[0] = buf[0]; }\n"
+          "void h(unsigned *o, float *p) { k<<<1, 32, 128>>>(o); k2<<<1, 1>>>(p, p); }\n")
+    code = code_only(t.text)
+    assert "__shared__" not in code
+    assert "group_local_memory_for_overwrite<unsigned[32]>" in code      # the one user's own block memory
+    assert "void k2(float *o, float *buf)" in code                        # a parameter shadows it: untouched
+
+
+def test_bc2_headers_included_by_relative_path_outside_the_root(tmp_path):
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
+    app, shared, out = tmp_path / "prog", tmp_path / "include", tmp_path / "out"
+    (app / "sub").mkdir(parents=True)
+    shared.mkdir()
+    (shared / "util.cuh").write_text('#pragma once\n#include "more.h"\n'
+                                     "__device__ __forceinline__ int lane_id() { return threadIdx.x & 31; }\n")
+    (shared / "more.h").write_text("#pragma once\n__host__ __device__ inline int twice(int x) { return 2 * x; }\n")
+    (app / "main.cu").write_text('#include "../include/util.cuh"\n#include "sub/k.cuh"\n'
+                                 "int main() { int *d; cudaMalloc(&d, 64); k<<<1, 16>>>(d); return 0; }\n")
+    (app / "sub" / "k.cuh").write_text('#include "../../include/util.cuh"\n'
+                                       "__global__ void k(int *o) { o[threadIdx.x] = twice(lane_id()); }\n")
+    root = Path(__file__).resolve().parents[1]
+    r = subprocess.run([sys.executable, "-m", "cu2sycl", str(app), "-o", str(out), "-q"],
+                       env=dict(os.environ, PYTHONPATH=str(root / "src")), capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    ext = out / "_cu2sycl_ext" / "include"
+    assert "lane_id(const sycl::nd_item<1>& item)" in (ext / "util.hpp").read_text()
+    assert "__host__" not in (ext / "more.h").read_text()
+    assert '#include "_cu2sycl_ext/include/util.hpp"' in (out / "main.cpp").read_text()
+    assert '#include "../_cu2sycl_ext/include/util.hpp"' in (out / "sub" / "k.hpp").read_text()
+
+
+def test_bc2_directives_inside_a_global_declaration():
+    t = T("#if defined (__CUDACC__)\n__constant__\n#endif\n\n#ifdef _OPENMP\n#pragma omp declare target\n#endif\n"
+          "static double tbl[] = {\n 1.0, 2.0 };\n__global__ void k(double *o) { o[0] = tbl[1]; }\n")
+    assert t.text.count("#endif") == 2 and t.text.count("#if") == 2   # '#ifdef' counted by '#if'
+    assert "cu2sycl::symbol<double[2]> tbl{{" in t.text
+    assert t.text.index("#pragma omp declare target") < t.text.index("cu2sycl::symbol<double[2]>")
+
+
+def test_bc2_qualifier_macros_with_storage_keywords_and_attributes():
+    t = T("#if defined(__CUDACC__)\n#define FN inline __host__ __device__ __attribute__((always_inline))\n"
+          "#else\n#define FN inline __attribute__((always_inline))\n#endif\n#define DI inline __device__\n"
+          "FN float m(float a, float b) {\n#ifdef __CUDA_ARCH__\n return __fmul_rn(a, b);\n#else\n return a * b;\n#endif\n}\n"
+          "DI float ld(const float *p) { return __ldg(p); }\n"
+          "__global__ void k(float *o) { o[0] = m(o[1], ld(o + 2)); }\n")
+    code = code_only(t.text)
+    assert "__fmul_rn" not in code and "cu2sycl::nv_fmul_rn(" in code
+    assert "__ldg" not in code
+
+
+def test_bc2_cuda_only_math_inside_expression_macros_and_integer_arguments():
+    t = T("#define VF(a, b) (expf(a) * rsqrtf(b))\n"
+          "__global__ void k(float *o, int n) { o[0] = VF(o[1], o[2]) + rsqrtf(n); }\n"
+          "float h(int n) { return VF(1.0f, 2.0f) * rsqrtf(n); }\n")
+    code = code_only(t.text)
+    assert "rsqrtf" not in code
+    assert "sycl::rsqrt(o[2])" in code and code.count("sycl::rsqrt(static_cast<float>(n))") == 2
+
+
+def test_bc2_host_global_pointer_in_call_arguments_is_not_a_local():
+    t = T("unsigned *d_o;\nvoid h(unsigned *, unsigned *);\n"
+          "__global__ void k(int a, unsigned *o) { o[threadIdx.x] = a; }\n"
+          "void run(int a) { k<<<1, 32>>>(a, d_o); h(d_o, &d_o[3]); }\n")
+    code = code_only(t.text)
+    assert "auto o_arg = d_o;" in code and "k(a, o_arg, item)" in code
+
+
+def test_bc2_files_including_a_sycl_header_get_the_preamble_first():
+    from cu2sycl import translate_sources
+    res, _ = translate_sources({
+        "p/support/common.h": "#pragma once\n#define T double\n",
+        "p/kernel.h": '#include "support/common.h"\nvoid run_host(T *x);\n',
+        "p/support/part.h": "#pragma once\n#include <atomic>\ninline void sync_dev() { cudaDeviceSynchronize(); }\n",
+        "p/host.cpp": '#include "kernel.h"\n#include "support/part.h"\nvoid run_host(T *x) { x[0] = 1; }\n',
+        "p/main.cu": '#include "kernel.h"\n#include "support/part.h"\n__global__ void k(T *o) { o[0] = 2; }\n'
+                     "int main() { T *o; cudaMalloc(&o, 8); k<<<1, 1>>>(o); sync_dev(); }\n"})
+    host = next(r.text for r in res if r.path.name == "host.cpp")
+    assert host.index("#include <sycl/sycl.hpp>") < host.index('#include "kernel.h"')
+    assert '#include "cu2sycl/runtime.hpp"' in host
+    kern = next(r.text for r in res if r.path.name == "kernel.h")
+    assert "sycl.hpp" not in kern                         # includes no SYCL header itself
+
+
+def _group(files):
+    from cu2sycl import translate_sources
+    res, _ = translate_sources(files)
+    return {r.path.name: r.text for r in res}
+
+
+def test_bc2_symbol_of_a_kernel_in_another_translation_unit_is_declared_extern():
+    out = _group({"p/k.cu": "__constant__ float c[4];\n__global__ void scale(float *o) { o[threadIdx.x] = c[threadIdx.x]; }\n"
+                            "void set_c(const float *h) { cudaMemcpyToSymbol(c, h, 16); }\n",
+                  "p/main.cu": "__global__ void scale(float *o);\nvoid set_c(const float *h);\n"
+                               "int main() { float *d; cudaMalloc(&d, 16); scale<<<1, 4>>>(d); }\n"})
+    main = out["main.cu"]
+    assert "extern cu2sycl::symbol<float[4]> c;" in main
+    assert main.index("extern cu2sycl::symbol") < main.index("int main()") < main.index("c.ptr()")
+    assert "extern cu2sycl::symbol" not in out["k.cu"] and "cu2sycl::symbol<float[4]> c;" in out["k.cu"]
+
+
+def test_bc2_same_named_symbols_in_several_files_are_translation_unit_local():
+    out = _group({"p/a.cu": "__constant__ float g[2] = {1, 2};\n__global__ void ka(float *o) { o[0] = g[1]; }\n"
+                            "void ra(float *o) { ka<<<1, 1>>>(o); }\n",
+                  "p/b.cu": "__constant__ float g[2] = {3, 4};\n__global__ void kb(float *o) { o[0] = g[0]; }\n"
+                            "void rb(float *o) { kb<<<1, 1>>>(o); }\n",
+                  "p/main.cu": "void ra(float *); void rb(float *);\nint main() { float *o; cudaMalloc(&o, 8); ra(o); rb(o); }\n"})
+    assert "static cu2sycl::symbol<float[2]> g{{1, 2}};" in out["a.cu"]
+    assert "static cu2sycl::symbol<float[2]> g{{3, 4}};" in out["b.cu"]
+
+
+def test_bc2_launch_arguments_reading_host_globals_are_evaluated_before_the_launch():
+    t = T("int Size;\nconst int Cap = 8;\nfloat *m_cuda;\n"
+          "__global__ void Fan2(float *m, int n, int t) { m[threadIdx.x] = n - t; }\n"
+          "void run(int t) { Fan2<<<1, 32>>>(m_cuda, Size-t, Cap*t); }\n")
+    code = code_only(t.text)
+    assert "auto n_arg = Size-t;" in code and "Fan2(m_arg, n_arg, Cap*t, item)" in code
+
+
+def test_bc2_legacy_cublas_header():
+    t = T('#include "cublas.h"\nint main() { float *d; cublasInit(); cublasAlloc(4, 4, (void **)&d);\n'
+          "  cublasSgemm('N', 'N', 2, 2, 2, 1.0f, d, 2, d, 2, 0.0f, d, 2); cublasShutdown(); }\n")
+    assert '#include "cu2sycl/cublas_legacy.hpp"' in t.text and "cublas.h" not in code_only(t.text)
+
+
+def test_bc2_symbol_in_alternative_kernel_files_read_by_another_file_stays_external():
+    k = ("__constant__ float4 atominfo[4];\n__global__ void cenergy(float *o) { o[0] = atominfo[0].x; }\n"
+         "void copyatoms(float *h) { cudaMemcpyToSymbol(atominfo, h, 64); }\n")
+    from cu2sycl import translate_sources
+    res, _ = translate_sources({"p/v1/k.cu": k, "p/v2/k.cu": k.replace("o[0]", "o[1]"),
+                                "p/main.cu": "__global__ void cenergy(float *);\n"
+                                             "int main() { float *o; cudaMalloc(&o, 8); cenergy<<<1, 1>>>(o); }\n"})
+    texts = {str(r.path).replace("\\", "/"): r.text for r in res}
+    assert "static" not in texts["p/v1/k.cu"].split("atominfo;")[0].splitlines()[-1]
+    assert "extern cu2sycl::symbol<float4[4]> atominfo;" in texts["p/main.cu"]

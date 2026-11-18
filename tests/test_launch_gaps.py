@@ -106,7 +106,9 @@ def test_qualifier_macro_makes_device_code():
            "HD int sq(int x) { return x * x; }\n"
            "__global__ void k(int* p) { S<1>::put(p); p[1] = sq(2); }\n")
     code = code_only(T(src).text)
-    assert "FI int tid(const sycl::nd_item<1>& item) { return unsigned(item.get_local_id(0)); }" in code
+    # FI may stay as written or be expanded at its use; either way tid is device code with the item
+    assert "int tid(const sycl::nd_item<1>& item) { return unsigned(item.get_local_id(0)); }" in code
+    assert "__device__" not in code
     assert "CU2SYCL_DEVICE_ASM(asm volatile" in code
     assert "S<1>::put(p, item);" in code
 
