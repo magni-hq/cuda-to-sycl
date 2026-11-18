@@ -2914,7 +2914,15 @@ struct cudaLaunchConfig_t {
 // translated code itself never calls these names.
 // ---------------------------------------------------------------------------
 #ifndef CU2SYCL_NO_C_ABI
+#if defined(_WIN32)
+// COFF has no weak definitions that several objects may carry: clang emits a
+// '.weak.<name>.default' alias per object and the linker reports them as
+// duplicates (LNK2005).  An inline function kept with 'used' is a COMDAT that
+// the linker folds to one copy, and untranslated code can still call it.
+#define CU2SYCL_CABI extern "C" inline __attribute__((used))
+#else
 #define CU2SYCL_CABI extern "C" __attribute__((weak))
+#endif
 CU2SYCL_CABI int cudaEventCreate(void **e) { *e = cu2sycl::event_create(); return 0; }
 CU2SYCL_CABI int cudaEventCreateWithFlags(void **e, unsigned int) { *e = cu2sycl::event_create(); return 0; }
 CU2SYCL_CABI int cudaEventDestroy(void *e) { cu2sycl::event_destroy(static_cast<cu2sycl::event_t>(e)); return 0; }
