@@ -2446,6 +2446,10 @@ class FileTranslator:
             if cp is None:
                 return p + 1
             lp, rp, args = cp
+            if args:
+                # keep template-ids whole: cudaOccupancyMaxActiveBlocksPerMultiprocessor(&n,
+                # k<A, B>, threads, smem) has four arguments, not five
+                args = f.split_args(lp + 1, rp)
             self._api_p = p
             res = self._api(ctx, p, s, args)
             if res is None:
