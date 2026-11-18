@@ -15,6 +15,8 @@
 //                SpSM, SpSV, SparseToDense, DenseToSparse, Gather, Scatter
 //   conversions  Csr2cscEx2, Xcsrsort, CreateIdentityPermutation, Snnz / Dnnz,
 //                Sgthr / Dgthr
+//   precond.     csrilu02 (S / D: bufferSize, analysis, factorization,
+//                Xcsrilu02_zeroPivot), level scheduled
 //
 // Values are float or double (CUDA_R_32F / CUDA_R_64F); routines that only move
 // values (Csr2cscEx2, SparseToDense, Gather, Scatter) accept any element size.
@@ -40,6 +42,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <limits>
 #include <new>
 #include <vector>
 
@@ -1949,3 +1952,185 @@ inline cusparseStatus_t cusparseDnnz(cusparseHandle_t h, cusparseDirection_t dir
                                      int *nnzTotalDevHostPtr) {
   return cu2sycl::sparse::detail::nnz_dense(h, dir, m, n, descr, A, lda, nnzPerRowCol, nnzTotalDevHostPtr);
 }
+
+// ---------------------------------------------------------------------------
+// csrilu02: incomplete LU with zero fill-in, A ~ L U in place (L unit lower,
+// U upper, the sparsity pattern of A; CSR with sorted column indices).
+// Analysis (blocking) finds the diagonal of each row and the row levels of
+// the dependency graph on the host; the factorization then runs level by
+// level, one work-item per row (IKJ order).  Zero pivots: a missing diagonal
+// (structural, found by the analysis) or U(i,i) == 0 (numerical); the
+// smallest such row is reported by cusparseXcsrilu02_zeroPivot.
+// ---------------------------------------------------------------------------
+struct csrilu02Info {
+  sycl::queue *q = nullptr;
+  int m = 0;
+  int *diag = nullptr;            // device: index of the diagonal entry of row i, -1 if none
+  int *order = nullptr;           // device: rows grouped by level
+  int *zero = nullptr;            // device: smallest zero-pivot row, INT_MAX if none
+  std::vector<int> level_start;   // host: offsets of the levels in `order`
+  void release() {
+    if (q) {
+      try {
+        q->wait();
+      } catch (...) {
+      }
+      for (int *p : {diag, order, zero})
+        if (p) sycl::free(p, *q);
+    }
+    diag = order = zero = nullptr;
+    level_start.clear();
+  }
+  ~csrilu02Info() { release(); }
+};
+typedef csrilu02Info *csrilu02Info_t;
+
+inline cusparseStatus_t cusparseCreateCsrilu02Info(csrilu02Info_t *info) {
+  if (!info) return CUSPARSE_STATUS_INVALID_VALUE;
+  *info = new csrilu02Info();
+  return CUSPARSE_STATUS_SUCCESS;
+}
+inline cusparseStatus_t cusparseDestroyCsrilu02Info(csrilu02Info_t info) {
+  delete info;
+  return CUSPARSE_STATUS_SUCCESS;
+}
+
+namespace cu2sycl {
+namespace sparse {
+namespace detail {
+inline cusparseStatus_t ilu0_analysis(cusparseHandle_t h, int m, int nnz, const cusparseMatDescr_t descr,
+                                      const int *rowPtr, const int *colInd, csrilu02Info_t info) {
+  if (!h) return CUSPARSE_STATUS_NOT_INITIALIZED;
+  if (!info || !descr || m < 0 || nnz < 0) return CUSPARSE_STATUS_INVALID_VALUE;
+  return guarded([&] {
+    sycl::queue &q = queue_of(h);
+    const int base = (int)descr->base;
+    std::vector<int> rp(m + 1), ci(nnz > 0 ? nnz : 1);
+    q.memcpy(rp.data(), rowPtr, sizeof(int) * (m + 1));
+    if (nnz) q.memcpy(ci.data(), colInd, sizeof(int) * nnz);
+    q.wait();
+    std::vector<int> diag(m, -1), level(m, 0), cnt;
+    int zero = std::numeric_limits<int>::max(), nlev = 0;
+    for (int i = 0; i < m; ++i) {
+      int lv = 0;
+      for (int p = rp[i] - base; p < rp[i + 1] - base; ++p) {
+        const int c = ci[p] - base;
+        if (c < i) lv = std::max(lv, level[c] + 1);
+        else if (c == i) diag[i] = p;
+      }
+      level[i] = lv;
+      nlev = std::max(nlev, lv + 1);
+      if (diag[i] < 0) zero = std::min(zero, i);
+    }
+    cnt.assign(nlev + 1, 0);
+    for (int i = 0; i < m; ++i) cnt[level[i] + 1]++;
+    for (int l = 0; l < nlev; ++l) cnt[l + 1] += cnt[l];
+    std::vector<int> order(m > 0 ? m : 1), pos(cnt.begin(), cnt.end() - 1);
+    for (int i = 0; i < m; ++i) order[pos[level[i]]++] = i;
+    info->release();
+    info->q = &q;
+    info->m = m;
+    info->level_start = cnt;
+    info->diag = sycl::malloc_device<int>(m > 0 ? m : 1, q);
+    info->order = sycl::malloc_device<int>(m > 0 ? m : 1, q);
+    info->zero = sycl::malloc_device<int>(1, q);
+    if (m) {
+      q.memcpy(info->diag, diag.data(), sizeof(int) * m);
+      q.memcpy(info->order, order.data(), sizeof(int) * m);
+    }
+    q.memcpy(info->zero, &zero, sizeof(int)).wait();
+    return CUSPARSE_STATUS_SUCCESS;
+  });
+}
+
+template <class T>
+inline cusparseStatus_t ilu0(cusparseHandle_t h, int m, const cusparseMatDescr_t descr, T *val, const int *rowPtr,
+                             const int *colInd, csrilu02Info_t info) {
+  if (!h) return CUSPARSE_STATUS_NOT_INITIALIZED;
+  if (!info || !descr || m < 0 || info->m != m || !info->diag) return CUSPARSE_STATUS_INVALID_VALUE;
+  return guarded([&] {
+    sycl::queue &q = queue_of(h);
+    const int base = (int)descr->base;
+    const int *dg = info->diag, *ord = info->order;
+    int *zero = info->zero;
+    const auto &ls = info->level_start;
+    for (std::size_t l = 0; l + 1 < ls.size(); ++l) {
+      const int a = ls[l], n = ls[l + 1] - ls[l];
+      if (n <= 0) continue;
+      q.parallel_for(sycl::range<1>((std::size_t)n), [=](sycl::item<1> it) {
+        const int i = ord[a + (int)it[0]];
+        const int r0 = rowPtr[i] - base, r1 = rowPtr[i + 1] - base;
+        for (int p = r0; p < r1; ++p) {
+          const int k = colInd[p] - base;
+          if (k >= i) break;
+          const int dk = dg[k];
+          if (dk < 0) continue;  // structural zero pivot (reported by the analysis)
+          const T piv = val[dk];
+          if (piv == T(0)) {
+            sycl::atomic_ref<int, sycl::memory_order::relaxed, sycl::memory_scope::device>(*zero).fetch_min(k);
+            continue;
+          }
+          const T lik = val[p] / piv;
+          val[p] = lik;
+          // a_ij -= l_ik u_kj for the j > k present in both rows (both sorted)
+          int qk = dk + 1;
+          const int k1 = rowPtr[k + 1] - base;
+          for (int pj = p + 1; pj < r1 && qk < k1; ++pj) {
+            const int j = colInd[pj];
+            while (qk < k1 && colInd[qk] < j) ++qk;
+            if (qk < k1 && colInd[qk] == j) val[pj] -= lik * val[qk];
+          }
+        }
+        const int di = dg[i];
+        if (di >= 0 && val[di] == T(0))
+          sycl::atomic_ref<int, sycl::memory_order::relaxed, sycl::memory_scope::device>(*zero).fetch_min(i);
+      });
+    }
+    return CUSPARSE_STATUS_SUCCESS;
+  });
+}
+}  // namespace detail
+}  // namespace sparse
+}  // namespace cu2sycl
+
+inline cusparseStatus_t cusparseXcsrilu02_zeroPivot(cusparseHandle_t h, csrilu02Info_t info, int *position) {
+  if (!h) return CUSPARSE_STATUS_NOT_INITIALIZED;
+  if (!info || !info->zero || !position) return CUSPARSE_STATUS_INVALID_VALUE;
+  int z = std::numeric_limits<int>::max();
+  cu2sycl::sparse::detail::queue_of(h).memcpy(&z, info->zero, sizeof z).wait();
+  if (z == std::numeric_limits<int>::max()) {
+    *position = -1;
+    return CUSPARSE_STATUS_SUCCESS;
+  }
+  *position = z;
+  return CUSPARSE_STATUS_ZERO_PIVOT;
+}
+
+#define CU2SYCL_ILU0(P, T)                                                                                        \
+  inline cusparseStatus_t cusparse##P##csrilu02_bufferSize(cusparseHandle_t h, int m, int nnz,                    \
+                                                            const cusparseMatDescr_t descrA, T *csrVal,           \
+                                                            const int *csrRowPtr, const int *csrColInd,           \
+                                                            csrilu02Info_t info, int *bufferSize) {               \
+    (void)m; (void)nnz; (void)descrA; (void)csrVal; (void)csrRowPtr; (void)csrColInd; (void)info;                 \
+    if (!h) return CUSPARSE_STATUS_NOT_INITIALIZED;                                                               \
+    if (bufferSize) *bufferSize = 256;                                                                            \
+    return CUSPARSE_STATUS_SUCCESS;                                                                               \
+  }                                                                                                               \
+  inline cusparseStatus_t cusparse##P##csrilu02_analysis(cusparseHandle_t h, int m, int nnz,                      \
+                                                          const cusparseMatDescr_t descrA, const T *csrVal,       \
+                                                          const int *csrRowPtr, const int *csrColInd,             \
+                                                          csrilu02Info_t info, cusparseSolvePolicy_t policy,      \
+                                                          void *pBuffer) {                                        \
+    (void)csrVal; (void)policy; (void)pBuffer;                                                                    \
+    return cu2sycl::sparse::detail::ilu0_analysis(h, m, nnz, descrA, csrRowPtr, csrColInd, info);                 \
+  }                                                                                                               \
+  inline cusparseStatus_t cusparse##P##csrilu02(cusparseHandle_t h, int m, int nnz,                               \
+                                                const cusparseMatDescr_t descrA, T *csrVal, const int *csrRowPtr, \
+                                                const int *csrColInd, csrilu02Info_t info,                        \
+                                                cusparseSolvePolicy_t policy, void *pBuffer) {                    \
+    (void)nnz; (void)policy; (void)pBuffer;                                                                       \
+    return cu2sycl::sparse::detail::ilu0<T>(h, m, descrA, csrVal, csrRowPtr, csrColInd, info);                    \
+  }
+CU2SYCL_ILU0(S, float)
+CU2SYCL_ILU0(D, double)
+#undef CU2SYCL_ILU0

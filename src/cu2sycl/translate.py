@@ -2088,6 +2088,14 @@ class FileTranslator:
         if s in FENCES:
             rw.replace(p, rp + 1, FENCES[s])
             return rp + 1
+        if self.opts.fast_math and s + "f" in FAST_MATH and ctx.device and ctx.env is not None and args \
+                and f.t(p - 1) not in (".", "->") and (f.t(p - 1) != "::" or f.t(p - 2) == "std") \
+                and s not in proj.device_names and s not in proj.user_macros \
+                and all((lambda t: t is not None and not t.ptr and t.scalar_kind == "float")(ctx.env.infer(a, b))
+                        for a, b in args):
+            # nvcc -use_fast_math also turns the float overloads 'sin(x)', 'exp(x)'
+            # (CUDA's math_functions.hpp forwards them to sinf, expf) into intrinsics
+            s = s + "f"
         if self.opts.fast_math and s in FAST_MATH and f.t(p - 1) not in (".", "->") and \
                 (f.t(p - 1) != "::" or f.t(p - 2) == "std"):
             # nvcc -use_fast_math: these become their intrinsic versions
@@ -2962,6 +2970,8 @@ class FileTranslator:
             return (lambda r: f"cu2sycl::set_device({A(r, 0)})"), False
         if name == "cudaGetDeviceProperties" and n >= 2:
             return (lambda r: f"{_deref(A(r, 0))} = cu2sycl::device_properties({A(r, 1)})"), True
+        if name == "cudaDeviceGetLimit" and n >= 2:
+            return (lambda r: f"cu2sycl::device_get_limit({A(r, 0)}, {A(r, 1)})"), False
         if name == "cudaMemGetInfo" and n >= 2:
             return (lambda r: f"cu2sycl::mem_get_info({A(r, 0)}, {A(r, 1)})"), False
         if name == "cudaDeviceGetStreamPriorityRange" and n >= 2:
@@ -3389,6 +3399,13 @@ class FileTranslator:
                 nb = self._const_block_threads(ctx, ln)
                 if nb is not None and nb > 512:
                     lbs = (str(nb), "1")
+                elif nb is None and ctx.fn is not None:
+                    # 'k<BT><<<g, BT>>>' in a function template: the block is a
+                    # compile-time value of each instantiation (cub's tests launch
+                    # 1024 threads that way); bound the kernel by it
+                    bt = f.compact(*ln.cfg[1]).replace(" ", "")
+                    if any(tp.kind == "value" and tp.name == bt for tp in ctx.fn.tparams):
+                        lbs = (bt, "1")
             wrap_open = wrap_close = ""
             if lbs is not None:
                 # __launch_bounds__ -> .maxntid / .minnctapersm (cu2sycl::bounded)
@@ -3438,7 +3455,8 @@ class FileTranslator:
             if hoist:
                 hs = "".join(f"\n{ind2}{h}" for h in hoist)
                 body2 = body.replace("\n", "\n    ")
-                return "{" + hs + f"\n{ind2}" + body2 + (";" if has_semi else "") + f"\n{indent}}}"
+                # a statement inside the block even when the launch had no ';' (a macro argument)
+                return "{" + hs + f"\n{ind2}" + body2 + ";" + f"\n{indent}}}"
             return body + (";" if has_semi else "")
 
         return gen
@@ -3536,6 +3554,14 @@ class FileTranslator:
                         self.diags.error(self.f, -1, "UNSUPPORTED-LIB",
                                          f"<{hdr}>: {lib} has no SYCL mapping in cu2sycl; calls into it are "
                                          "left untranslated and need a SYCL library (oneMKL, oneDPL, ...) or a port")
+                    if hdr == "omp.h" and not local:
+                        # DPC++'s open-source clang ships no OpenMP runtime: without
+                        # <omp.h>, the serial OpenMP API (the pragmas are ignored)
+                        ind_ = full[:len(full) - len(full.lstrip())]
+                        out.append(f"{ind_}#if __has_include(<omp.h>)\n{full.rstrip()}\n{ind_}#else\n"
+                                   f'{ind_}#include "cu2sycl/omp_serial.hpp"\n{ind_}#endif')
+                        i = j + 1
+                        continue
                     shim_hdr = shim_header(hdr)
                     if shim_hdr and not local:
                         if not inserted:
@@ -3552,14 +3578,15 @@ class FileTranslator:
                             inserted = True
                         i = j + 1
                         continue
-                    if (hdr.endswith(".cuh") or hdr.endswith(".cu")) and \
+                    if (hdr.endswith(".cuh") or hdr.endswith(".cu") or (hdr.endswith(".c") and local)) and \
                             (m.group(1) == '"' or self._project_header(hdr)):
+                        # a '.c' file the project translates is written as .cpp
                         # '<ops.cuh>' found through an include directory is a project
                         # header too (it is translated to ops.hpp)
                         tgt = Path(hdr)
                         if _out_key(self.f.path.parent / hdr) in _KEEP_SUFFIX:
                             tgt = Path(hdr + (".hpp" if hdr.endswith(".cuh") else ".cpp"))
-                        new = str(out_name(tgt) if tgt.suffix in (".cu", ".cuh") else tgt).replace("\\", "/")
+                        new = str(out_name(tgt) if tgt.suffix in (".cu", ".cuh", ".c") else tgt).replace("\\", "/")
                         full = full.replace(hdr, new, 1)
                 elif re.match(r"#\s*(if|ifdef|ifndef|elif)\b", st) and _SYCL_GUARD.search(st) and not own_sycl_port:
                     # the CUDA source's own SYCL branches are dead under nvcc; keep them dead
@@ -4267,7 +4294,7 @@ def _macro_syms(proj: Project, sources: dict[str, str]) -> dict[str, set[str]]:
     variable ('#define ID(i, j) ((i) * c[0] + (j))'): a function using the macro
     uses the variable, so it gets the variable's implicit parameter (named like
     the variable, which the macro text then finds)."""
-    from .macros import DEFINE
+    from .macros import DEFINE, macro_params
     syms = {n for n, g in proj.globals.items()
             if g.space in ("constant", "device") and not g.tparams and not g.is_const_value}
     if not syms:
@@ -4275,7 +4302,7 @@ def _macro_syms(proj: Project, sources: dict[str, str]) -> dict[str, set[str]]:
     bodies: dict[str, tuple[set[str], set[str]]] = {}
     for t in sources.values():
         for m in DEFINE.finditer(t):
-            ps = {x.strip() for x in (m.group(2) or "()")[1:-1].split(",")}
+            ps = set(macro_params(m.group(2) or "()"))
             body = re.sub(r'"(?:[^"\\]|\\.)*"', " ", m.group(3))
             words = set(re.findall(r"(?<![.\w])(?<!->)(?<!::)[A-Za-z_]\w*", body)) - ps
             old = bodies.get(m.group(1), (set(), set()))

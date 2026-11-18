@@ -966,7 +966,7 @@ class BlockAdjacentDifference {
     const int tid = (int)g_.tid();
     ts_->items[tid] = input[N - 1];
     g_.barrier();
-    const T prev = tid > 0 ? ts_->items[tid - 1] : (pred ? *pred : input[0]);
+    T prev = tid > 0 ? ts_->items[tid - 1] : (pred ? *pred : input[0]);
     // back to front: input and output may be the same array
 #pragma unroll
     for (int i = N - 1; i > 0; --i) {
@@ -984,7 +984,7 @@ class BlockAdjacentDifference {
     ts_->items[tid] = input[0];
     g_.barrier();
     const bool last = tid == BLOCK_THREADS - 1;
-    const T next = !last ? ts_->items[tid + 1] : (succ ? *succ : input[N - 1]);
+    T next = !last ? ts_->items[tid + 1] : (succ ? *succ : input[N - 1]);
 #pragma unroll
     for (int i = 0; i < N - 1; ++i) {
       const int idx = tid * N + i;

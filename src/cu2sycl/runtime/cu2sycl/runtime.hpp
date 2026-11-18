@@ -558,6 +558,28 @@ inline int device_pci_bus_id(char *buf, int len, int dev) {
   return 0;
 }
 
+}  // namespace cu2sycl
+enum cudaLimit {
+  cudaLimitStackSize = 0, cudaLimitPrintfFifoSize = 1, cudaLimitMallocHeapSize = 2,
+  cudaLimitDevRuntimeSyncDepth = 3, cudaLimitDevRuntimePendingLaunchCount = 4,
+  cudaLimitMaxL2FetchGranularity = 5, cudaLimitPersistingL2CacheSize = 6
+};
+namespace cu2sycl {
+// cudaDeviceGetLimit: CUDA's defaults (cudaDeviceSetLimit is a no-op, so they
+// are also the values in effect)
+inline int device_get_limit(std::size_t *v, cudaLimit l) {
+  if (!v) return 1;
+  switch (l) {
+    case cudaLimitStackSize: *v = 1024; return 0;
+    case cudaLimitPrintfFifoSize: *v = 1u << 20; return 0;
+    case cudaLimitMallocHeapSize: *v = 8u << 20; return 0;
+    case cudaLimitDevRuntimeSyncDepth: *v = 2; return 0;
+    case cudaLimitDevRuntimePendingLaunchCount: *v = 2048; return 0;
+    case cudaLimitMaxL2FetchGranularity: *v = 64; return 0;
+    case cudaLimitPersistingL2CacheSize: *v = 0; return 0;
+  }
+  return 1;
+}
 inline int stream_priority_range(int *least, int *greatest) {
   if (least) *least = 0;
   if (greatest) *greatest = 0;
@@ -1489,18 +1511,58 @@ inline void vassign(L &dst, const V *p) {
 /// On floating-point values they are fminf/fmaxf (math_functions.hpp): a NaN
 /// operand yields the other one, and the GPU does it in one instruction
 /// (FMNMX), where a compare-and-select needs two and keeps the NaN.
+///
+/// The translator writes `cu2sycl::min(a, b)` for CUDA's unqualified
+/// `min(a, b)`. On class-type arguments CUDA resolves that call through
+/// argument-dependent lookup to the program's own overload (an element-wise
+/// vector min, say), so cu2sycl forwards those calls to it. min and max are
+/// function objects, which ADL never finds: a class in namespace cu2sycl
+/// cannot route the forwarded call back here.
+namespace minmax_adl {
+void min() = delete;  // hide cu2sycl::min / ::min: only ADL candidates remain
+void max() = delete;
+template <class A, class B, class = void>
+struct has_min : std::false_type {};
 template <class A, class B>
-inline auto min(A a, B b) -> std::common_type_t<A, B> {
-  using C = std::common_type_t<A, B>;
-  if constexpr (std::is_same_v<C, float> || std::is_same_v<C, double>) return sycl::fmin(C(a), C(b));
-  else return C(a) < C(b) ? C(a) : C(b);
-}
+struct has_min<A, B, std::void_t<decltype(min(std::declval<A &>(), std::declval<B &>()))>> : std::true_type {};
+template <class A, class B, class = void>
+struct has_max : std::false_type {};
 template <class A, class B>
-inline auto max(A a, B b) -> std::common_type_t<A, B> {
-  using C = std::common_type_t<A, B>;
-  if constexpr (std::is_same_v<C, float> || std::is_same_v<C, double>) return sycl::fmax(C(a), C(b));
-  else return C(a) < C(b) ? C(b) : C(a);
-}
+struct has_max<A, B, std::void_t<decltype(max(std::declval<A &>(), std::declval<B &>()))>> : std::true_type {};
+template <class A, class B>
+inline decltype(auto) call_min(A &a, B &b) { return min(a, b); }
+template <class A, class B>
+inline decltype(auto) call_max(A &a, B &b) { return max(a, b); }
+template <class A, class B>
+inline constexpr bool user_overload = std::is_class_v<A> || std::is_class_v<B>;
+}  // namespace minmax_adl
+
+struct min_fn {
+  template <class A, class B>
+  auto operator()(A a, B b) const {  // by value, like CUDA's min / max
+    if constexpr (minmax_adl::user_overload<A, B> && minmax_adl::has_min<A, B>::value) {
+      return minmax_adl::call_min(a, b);
+    } else {
+      using C = std::common_type_t<A, B>;
+      if constexpr (std::is_same_v<C, float> || std::is_same_v<C, double>) return C(sycl::fmin(C(a), C(b)));
+      else return C(C(a) < C(b) ? C(a) : C(b));
+    }
+  }
+};
+struct max_fn {
+  template <class A, class B>
+  auto operator()(A a, B b) const {  // by value, like CUDA's min / max
+    if constexpr (minmax_adl::user_overload<A, B> && minmax_adl::has_max<A, B>::value) {
+      return minmax_adl::call_max(a, b);
+    } else {
+      using C = std::common_type_t<A, B>;
+      if constexpr (std::is_same_v<C, float> || std::is_same_v<C, double>) return C(sycl::fmax(C(a), C(b)));
+      else return C(C(a) < C(b) ? C(b) : C(a));
+    }
+  }
+};
+inline constexpr min_fn min{};
+inline constexpr max_fn max{};
 
 // ---------------------------------------------------------------------------
 // Pitched and 3-D memory (cudaMallocPitch, cudaMemset2D, cudaMalloc3D,
