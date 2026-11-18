@@ -12,7 +12,7 @@ from .diagnostics import Diag, Diagnostics
 from .lexer import K, LexError, tokenize
 from .macros import DEFINE, defined_names, expand_project
 from .parse import Function, GlobalVar, Launch, SharedDecl, TYPE_KEYWORDS, Unit, parse
-from .source import Rewriter, SourceFile
+from .source import CUDACC_UNDEF, CUDACC_VALUES, Rewriter, SourceFile
 from .launch_ex import lower_launch_ex
 from .launch_pp import expand_launch_conditionals
 from .shared_globals import lift_shared_globals
@@ -203,13 +203,33 @@ def _dead_sycl_guard(line: str) -> str:
     return _SYCL_GUARD.sub("0", line)
 
 
-# nvcc's compiler-identity macros, as the translated (CUDA) code saw them:
-# '#ifdef __CUDACC__' branches are the ones that were translated, so they stay
-# live; nvcc's version is the one the runtime declares (CUDART_VERSION 12000)
-_CUDACC_VALUES = {"__CUDACC__": "1", "__NVCC__": "1", "__CUDACC_VER_MAJOR__": "12", "__CUDACC_VER_MINOR__": "0",
-                  "__CUDACC_VER_BUILD__": "0"}
-_CUDACC_UNDEF = {"__CUDACC_RTC__", "__CUDACC_DEBUG__"}
+_CUDACC_VALUES, _CUDACC_UNDEF = CUDACC_VALUES, CUDACC_UNDEF
 _CUDACC_GUARD = re.compile(r"\b(" + "|".join(sorted(_CUDACC_VALUES) + sorted(_CUDACC_UNDEF)) + r")\b")
+
+
+_SCALAR_WORDS = {"int", "unsigned", "signed", "long", "short", "char", "float", "double", "bool", "const",
+                 "size_t", "int32_t", "uint32_t", "int64_t", "uint64_t", "register"}
+
+
+def _scalar_params(fn) -> bool:
+    """Every parameter of fn has a built-in arithmetic type."""
+    f = fn.file
+    words = [f.t(x) for x in range(fn.lparen + 1, fn.rparen)]
+    if not words:
+        return False
+    params, cur = [], []
+    for w in words + [","]:
+        if w == ",":
+            params.append(cur)
+            cur = []
+        else:
+            cur.append(w)
+    for q in params:
+        if len(q) > 1 and q[-1] not in _SCALAR_WORDS:
+            q = q[:-1]                      # the parameter's name
+        if not q or any(w not in _SCALAR_WORDS for w in q):
+            return False
+    return True
 
 
 def _cudacc_guard(line: str) -> str:
@@ -2807,7 +2827,9 @@ class FileTranslator:
         p = self.proj
         # the program's own non-template min/max would clash with the runtime's
         # global overloads; a template one coexists with them (as with CUDA's)
-        own = {n for n in ("min", "max") if any(not fn.tparams for fn in p.funcs.get(n, []))}
+        # (overloads for the program's own types, 'int2 min(int2, int2)', do not)
+        own = {n for n in ("min", "max") if any(not fn.tparams and not fn.in_class and _scalar_params(fn)
+                                                for fn in p.funcs.get(n, []))}
         if own or {"min", "max"} & p.user_macros or \
                 any(n in ("min", "max") for u in p.units for n, _ in u.plain_protos):
             lines.append("#define CU2SYCL_NO_GLOBAL_MINMAX")

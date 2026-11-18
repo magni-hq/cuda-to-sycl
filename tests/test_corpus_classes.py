@@ -710,3 +710,18 @@ def test_bc3_large_constant_blocks_get_launch_bounds():
           "void h(float *o) { dim3 t(32, 32, 1); dim3 b(1, 1, 1); k<<<b, t>>>(o); s<<<1, 256>>>(o); }\n")
     code = code_only(t.text)
     assert "CU2SYCL_DEVICE_VALUE((1024), 1024)" in code and code.count("cu2sycl::bounded<") == 1
+
+
+def test_bc3_host_only_min_under_not_cudacc_keeps_the_global_overloads():
+    # helper_math.h: scalar min/max for host compilers only, vector ones always
+    t = T("#ifndef __CUDACC__\ninline int min(int a, int b) { return a < b ? a : b; }\n#endif\n"
+          "struct u2 { unsigned x, y; };\n"
+          "inline __host__ __device__ u2 min(u2 a, u2 b) { return u2{min(a.x, b.x), min(a.y, b.y)}; }\n"
+          "__global__ void k(u2 *o) { o[0] = min(o[1], o[2]); }\n")
+    assert "CU2SYCL_NO_GLOBAL_MINMAX" not in t.text
+
+
+def test_bc3_program_scalar_min_still_hides_the_global_overloads():
+    t = T("inline int min(int a, int b) { return a < b ? a : b; }\n"
+          "__global__ void k(int *o) { o[0] = min(o[1], o[2]); }\n")
+    assert "#define CU2SYCL_NO_GLOBAL_MINMAX" in t.text
