@@ -51,20 +51,65 @@ def rename_internal(sources: dict[str, str]) -> dict[str, str]:
                 rename.setdefault(p, set()).add(name)
     if not rename:
         return sources
+    # a static function defined in a header is the includers' own copy: their
+    # calls follow the rename (unless they define a function of that name too)
+    stems = {p: re.sub(r"\W", "_", Path(p).stem) for p in rename}
+    defined = {}
+    for name, places in defs.items():
+        for p, _ in places:
+            defined.setdefault(p, set()).add(name)
+    inc = _includes(sources)
+    extra: dict[str, dict[str, str]] = {}                  # includer -> {name: renamed}
+    for hdr, names in rename.items():
+        if Path(hdr).suffix.lower() not in (".h", ".hpp", ".hh", ".cuh", ".inl"):
+            continue
+        for p in sources:
+            if p != hdr and hdr in _closure(inc, p):
+                for name in names:
+                    if name not in defined.get(p, set()):
+                        extra.setdefault(p, {})[name] = f"{name}__{stems[hdr]}"
     out = dict(sources)
-    for path, names in rename.items():
-        stem = re.sub(r"\W", "_", Path(path).stem)
+    for path in set(rename) | set(extra):
+        names = rename.get(path, set())
+        stem = stems.get(path, "")
+        mapping = {n: f"{n}__{stem}" for n in names}
+        for n, new in extra.get(path, {}).items():
+            mapping.setdefault(n, new)
         toks = [t for t in tokenize(sources[path]) if t.kind is not K.EOF]
         parts, prev = [], ""
         for t in toks:
             txt = t.text
-            if t.kind is K.IDENT and txt in names and prev not in (".", "->", "::"):
-                txt = f"{txt}__{stem}"
+            if t.kind is K.IDENT and txt in mapping and prev not in (".", "->", "::"):
+                txt = mapping[txt]
             parts.append(txt)
             if t.kind not in (K.WS, K.NEWLINE, K.COMMENT):
                 prev = t.text
         out[path] = "".join(parts)
     return out
+
+
+def _includes(sources: dict[str, str]) -> dict[str, set[str]]:
+    """Quoted includes resolved to the given sources (relative to the includer)."""
+    keys = {str(Path(p).resolve()).lower(): p for p in sources}
+    out = {}
+    for p, text in sources.items():
+        got = set()
+        for m in re.finditer(r'^[ \t]*#[ \t]*include[ \t]*"([^"]+)"', text, re.M):
+            k = str((Path(p).parent / m.group(1)).resolve()).lower()
+            if k in keys:
+                got.add(keys[k])
+        out[p] = got
+    return out
+
+
+def _closure(inc: dict[str, set[str]], p: str) -> set[str]:
+    seen, todo = set(), list(inc.get(p, ()))
+    while todo:
+        q = todo.pop()
+        if q not in seen:
+            seen.add(q)
+            todo.extend(inc.get(q, ()))
+    return seen
 
 
 # identifiers the translation itself introduces: a program's own variable of

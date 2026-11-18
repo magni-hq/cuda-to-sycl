@@ -683,3 +683,16 @@ def test_bc3_namespace_shared_used_by_several_functions_is_passed_down_from_the_
     assert "moved into its users" in t.text and "cu2sycl::symbol" not in code
     assert "void seed(unsigned (&state)[N], unsigned s" in code and "seed(state, " in code
     assert "group_local_memory_for_overwrite<unsigned[N]>" in code
+
+
+def test_bc3_renamed_static_function_of_a_header_is_renamed_in_its_includers():
+    from cu2sycl import translate_sources
+    res, _ = translate_sources({
+        "p/down.cuh": "__global__ void dk(float *o) { o[0] = 1; }\n"
+                      "static void Downscale(float *o) { dk<<<1, 1>>>(o); }\n",
+        "p/flow.cu": '#include "down.cuh"\nvoid flow(float *o) { Downscale(o); }\n',
+        "p/gold.cu": "static void Downscale(float *o) { o[0] = 2; }\nvoid gold(float *o) { Downscale(o); }\n",
+        "p/main.cu": "void flow(float *); void gold(float *);\nint main() { float *o = nullptr; flow(o); gold(o); }\n"})
+    t = {r.path.name: r.text for r in res}
+    assert "static void Downscale__down(" in t["down.cuh"] and "Downscale__down(o);" in t["flow.cu"]
+    assert "Downscale__gold(o);" in t["gold.cu"]
