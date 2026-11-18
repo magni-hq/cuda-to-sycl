@@ -49,6 +49,22 @@
 
 #include "cu2sycl/runtime.hpp"
 #include "cu2sycl/algo.hpp"
+#include <cstdio>
+#include <cstdlib>
+// CUB's error-check helpers
+#ifndef CubDebug
+#define CubDebug(e) (e)
+#endif
+#ifndef CubDebugExit
+#define CubDebugExit(e)                                              \
+  do {                                                               \
+    if (int cub_err_ = (int)(e)) {                                   \
+      std::fprintf(stderr, "CUB error %d at %s:%d\n", cub_err_, __FILE__, __LINE__); \
+      std::exit(1);                                                  \
+    }                                                                \
+  } while (0)
+#endif
+
 
 #ifndef CCCL_MAJOR_VERSION
 #define CCCL_MAJOR_VERSION 2
@@ -587,6 +603,79 @@ struct DoubleBuffer {
   T *Alternate() const { return d_buffers[selector ^ 1]; }
 };
 
+
+// ---------------------------------------------------------------------------
+// BlockAdjacentDifference: SubtractLeft(in, out, op): out[i] = op(in[i], in[i-1])
+// across the block's items in order (the block's first item keeps its value,
+// or uses the given predecessor); SubtractRight: out[i] = op(in[i], in[i+1]).
+// ---------------------------------------------------------------------------
+template <class T, int BLOCK_DIM_X, int BLOCK_DIM_Y = 1, int BLOCK_DIM_Z = 1, int LEGACY_PTX_ARCH = 0>
+class BlockAdjacentDifference {
+ public:
+  static constexpr int BLOCK_THREADS = BLOCK_DIM_X * BLOCK_DIM_Y * BLOCK_DIM_Z;
+  struct TempStorage { T edge[BLOCK_THREADS]; };
+
+  template <class Item>
+  BlockAdjacentDifference(TempStorage &ts, const Item &it) : ts_(&ts), g_(it) {}
+  template <class Item>
+  explicit BlockAdjacentDifference(const Item &it)
+      : ts_((TempStorage *)sycl::ext::oneapi::group_local_memory_for_overwrite<TempStorage>(it.get_group()).get()), g_(it) {}
+
+  template <int N, class O, class Op>
+  void SubtractLeft(T (&in)[N], O (&out)[N], Op op) { left(in, out, op, nullptr, BLOCK_THREADS * N); }
+  template <int N, class O, class Op>
+  void SubtractLeft(T (&in)[N], O (&out)[N], Op op, T pred) { left(in, out, op, &pred, BLOCK_THREADS * N); }
+  template <int N, class O, class Op>
+  void SubtractLeftPartialTile(T (&in)[N], O (&out)[N], Op op, int valid) { left(in, out, op, nullptr, valid); }
+  template <int N, class O, class Op>
+  void SubtractLeftPartialTile(T (&in)[N], O (&out)[N], Op op, int valid, T pred) { left(in, out, op, &pred, valid); }
+  template <int N, class O, class Op>
+  void SubtractRight(T (&in)[N], O (&out)[N], Op op) { right(in, out, op, nullptr, BLOCK_THREADS * N); }
+  template <int N, class O, class Op>
+  void SubtractRight(T (&in)[N], O (&out)[N], Op op, T succ) { right(in, out, op, &succ, BLOCK_THREADS * N); }
+  template <int N, class O, class Op>
+  void SubtractRightPartialTile(T (&in)[N], O (&out)[N], Op op, int valid) { right(in, out, op, nullptr, valid); }
+
+ private:
+  TempStorage *ts_;
+  detail::group_ref g_;
+
+  template <int N, class O, class Op>
+  void left(T (&in)[N], O (&out)[N], Op &op, const T *pred, int valid) {
+    const int tid = (int)g_.tid();
+    T v[N];
+    for (int i = 0; i < N; ++i) v[i] = in[i];
+    ts_->edge[tid] = v[N - 1];
+    g_.barrier();
+    const T prev = tid > 0 ? ts_->edge[tid - 1] : (pred ? *pred : v[0]);
+    for (int i = 0; i < N; ++i) {
+      const int e = tid * N + i;
+      if (e >= valid) out[i] = static_cast<O>(v[i]);
+      else if (i > 0) out[i] = static_cast<O>(op(v[i], v[i - 1]));
+      else if (tid > 0 || pred) out[i] = static_cast<O>(op(v[0], prev));
+      else out[i] = static_cast<O>(v[0]);
+    }
+    g_.barrier();
+  }
+  template <int N, class O, class Op>
+  void right(T (&in)[N], O (&out)[N], Op &op, const T *succ, int valid) {
+    const int tid = (int)g_.tid();
+    T v[N];
+    for (int i = 0; i < N; ++i) v[i] = in[i];
+    ts_->edge[tid] = v[0];
+    g_.barrier();
+    for (int i = 0; i < N; ++i) {
+      const int e = tid * N + i;
+      if (e >= valid) { out[i] = static_cast<O>(v[i]); continue; }
+      const bool last = e == valid - 1;
+      if (last) out[i] = (succ && valid == BLOCK_THREADS * N) ? static_cast<O>(op(v[i], *succ)) : static_cast<O>(v[i]);
+      else if (i + 1 < N) out[i] = static_cast<O>(op(v[i], v[i + 1]));
+      else out[i] = static_cast<O>(op(v[i], ts_->edge[tid + 1]));
+    }
+    g_.barrier();
+  }
+};
+
 // ---------------------------------------------------------------------------
 // device-wide algorithms
 // ---------------------------------------------------------------------------
@@ -1110,6 +1199,89 @@ struct DeviceSegmentedReduce {
     using V = detail::value_t<InIt>;
     return Reduce(t, b, in, out, ns, begin, end, cub::Max(), std::numeric_limits<V>::lowest(), stream);
   }
+};
+
+// DeviceRunLengthEncode: Encode (one entry per run of equal items: the item and
+// the run length) and NonTrivialRuns (offset and length of each run longer
+// than one), through the compaction of the run heads.
+struct DeviceRunLengthEncode {
+  template <class InIt, class UniqueOutIt, class LengthsOutIt, class NumRunsOutIt, class NumItemsT>
+  static int Encode(void *t, std::size_t &b, InIt in, UniqueOutIt unique_out, LengthsOutIt lengths_out,
+                    NumRunsOutIt num_runs_out, NumItemsT num_items, sycl::queue *stream = nullptr) {
+    if (!t) { b = 1; return 0; }
+    const long long n = (long long)num_items;
+    return detail::guarded([&] {
+      sycl::queue &q = detail::q_of(stream);
+      using L = detail::value_t<LengthsOutIt>;
+      if (n <= 0) {
+        q.single_task([=]() { NumRunsOutIt r = num_runs_out; r[0] = 0; }).wait();
+        return;
+      }
+      long long *heads = cu2sycl::algo::tmp<long long>(q, n);
+      const long long c = cu2sycl::algo::compact_n(
+          q, n, [=](long long i) mutable { return i == 0 || !(in[i] == in[i - 1]); },
+          [=](long long i, long long k) { heads[k] = i; });
+      cu2sycl::algo::for_n(q, c, [=](long long k) {
+        UniqueOutIt u = unique_out;
+        LengthsOutIt l = lengths_out;
+        u[k] = in[heads[k]];
+        l[k] = (L)((k + 1 < c ? heads[k + 1] : n) - heads[k]);
+      });
+      q.single_task([=]() { NumRunsOutIt r = num_runs_out; r[0] = c; }).wait();
+      cu2sycl::algo::tmp_free(q, heads);
+    });
+  }
+  template <class InIt, class OffsetsOutIt, class LengthsOutIt, class NumRunsOutIt, class NumItemsT>
+  static int NonTrivialRuns(void *t, std::size_t &b, InIt in, OffsetsOutIt offsets_out, LengthsOutIt lengths_out,
+                            NumRunsOutIt num_runs_out, NumItemsT num_items, sycl::queue *stream = nullptr) {
+    if (!t) { b = 1; return 0; }
+    const long long n = (long long)num_items;
+    return detail::guarded([&] {
+      sycl::queue &q = detail::q_of(stream);
+      using O = detail::value_t<OffsetsOutIt>;
+      using L = detail::value_t<LengthsOutIt>;
+      if (n <= 0) {
+        q.single_task([=]() { NumRunsOutIt r = num_runs_out; r[0] = 0; }).wait();
+        return;
+      }
+      long long *heads = cu2sycl::algo::tmp<long long>(q, n);
+      const long long c = cu2sycl::algo::compact_n(
+          q, n, [=](long long i) mutable { return i == 0 || !(in[i] == in[i - 1]); },
+          [=](long long i, long long k) { heads[k] = i; });
+      // runs longer than one, in order
+      const long long m = cu2sycl::algo::compact_n(
+          q, c, [=](long long k) mutable { return (k + 1 < c ? heads[k + 1] : n) - heads[k] > 1; },
+          [=](long long k, long long j) {
+            OffsetsOutIt o = offsets_out;
+            LengthsOutIt l = lengths_out;
+            o[j] = (O)heads[k];
+            l[j] = (L)((k + 1 < c ? heads[k + 1] : n) - heads[k]);
+          });
+      q.single_task([=]() { NumRunsOutIt r = num_runs_out; r[0] = m; }).wait();
+      cu2sycl::algo::tmp_free(q, heads);
+    });
+  }
+};
+
+// CachingDeviceAllocator: device allocations on the default queue (the CUB
+// allocator's caching is an optimization; blocks are freed directly)
+struct CachingDeviceAllocator {
+  explicit CachingDeviceAllocator(bool = false) {}
+  CachingDeviceAllocator(unsigned, unsigned = 1, unsigned = 0, std::size_t = 0, bool = false, bool = false) {}
+  int DeviceAllocate(void **p, std::size_t bytes, sycl::queue *stream = nullptr) {
+    *p = sycl::malloc_device(bytes ? bytes : 1, detail::q_of(stream));
+    return *p ? 0 : 2;
+  }
+  int DeviceAllocate(int /*device*/, void **p, std::size_t bytes, sycl::queue *stream = nullptr) {
+    return DeviceAllocate(p, bytes, stream);
+  }
+  int DeviceFree(void *p) {
+    if (p) { cu2sycl::default_queue().wait(); sycl::free(p, cu2sycl::default_queue()); }
+    return 0;
+  }
+  int DeviceFree(int /*device*/, void *p) { return DeviceFree(p); }
+  int FreeAllCached() { return 0; }
+  int SetMaxCachedBytes(std::size_t) { return 0; }
 };
 
 struct DeviceScan {
