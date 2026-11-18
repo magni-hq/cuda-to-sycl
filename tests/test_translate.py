@@ -1942,7 +1942,7 @@ def test_void_cast_of_status_api_and_isnanf_and_unsupported_apis():
           "  return a + b + id; }\n")
     assert "(void)(id = cu2sycl::get_device());" in t.text
     assert "cu2sycl::bits_isnan(" in t.text and "__isnanf" not in t.text
-    assert "cu2sycl::unsupported_api(900)" in t.text and "cu2sycl::unsupported_api(801)" in t.text
+    assert "cu2sycl::stream_begin_capture(s)" in t.text and "cu2sycl::unsupported_api(801)" in t.text
     assert "cg::grid_group" in t.text
     assert [d.level for d in t.diags.items if d.code == "COOP-GRID"] == ["warning", "warning"]
 

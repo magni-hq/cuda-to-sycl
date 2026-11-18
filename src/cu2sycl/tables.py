@@ -14,6 +14,11 @@ COMPONENT = {"x": 0, "y": 1, "z": 2}
 TYPE_MAP = {
     "cudaStream_t": "cu2sycl::stream_t",  # a typedef keeps `const cudaStream_t` a const pointer
     "cudaEvent_t": "cu2sycl::event_t",
+    "cudaGraph_t": "cu2sycl::graph_t",
+    "cudaGraphExec_t": "cu2sycl::graph_exec_t",
+    "cudaStreamCaptureModeGlobal": "0", "cudaStreamCaptureModeThreadLocal": "1", "cudaStreamCaptureModeRelaxed": "2",
+    "cudaStreamCaptureStatusNone": "0", "cudaStreamCaptureStatusActive": "1", "cudaStreamCaptureStatusInvalidated": "2",
+    "cudaStreamCaptureStatus": "int", "cudaStreamCaptureMode": "int",
     "cudaError_t": "int",
     "cudaError": "int",
     "cudaSuccess": "0",

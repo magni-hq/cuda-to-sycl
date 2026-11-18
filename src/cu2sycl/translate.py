@@ -48,6 +48,14 @@ UNSUPPORTED_STATUS = {
     "cudaGraphKernelNodeGetAttribute": 801,
 }
 
+# stream-capture graphs are supported (sycl_ext_oneapi_graph) when a program uses
+# nothing beyond them; one that also edits or inspects graph nodes (ggml) keeps
+# the whole family unsupported, so its fallback path stays consistent
+CAPTURE_GRAPH_APIS = {"cudaStreamBeginCapture", "cudaStreamEndCapture", "cudaGraphInstantiate",
+                      "cudaGraphLaunch", "cudaGraphExecDestroy", "cudaGraphDestroy"}
+_GRAPH_NODE_API = re.compile(r"\bcuda(Graph(ExecUpdate|GetNodes|NodeGetType|KernelNode\w*|Add\w*|Clone|"
+                             r"Exec\w*NodeSetParams|Node\w*|Upload|DebugDotPrint)|StreamGetCaptureInfo\w*)\b")
+
 FULL_MASKS = {"0xffffffff", "0xFFFFFFFF", "0xffffffffu", "0xFFFFFFFFu", "0xffffffffU",
               "0xFFFFFFFFU", "~0", "~0u", "-1", "0xffffffffUL", "FULL_MASK", "__activemask()",
               "FULLMASK", "MASK", "WARP_MASK", "FULL_WARP_MASK", "full_mask", "mask"}
@@ -684,7 +692,10 @@ class FileTranslator:
                 for imp in self.proj.implicit_of(ln.callee):
                     if imp.kind == "sym" and imp.sym.name in defs and not defs[imp.sym.name] & seen:
                         cross.add(imp.sym.name)
-            cache = {n for n, fs in defs.items() if len(fs) > 1 and n not in ext and n not in cross}
+            # also when a plain host variable elsewhere has the name (Chai CEDD: the
+            # CPU path's 'float gaus[3][3]' next to the kernel file's '__constant__ gaus')
+            hostg = _host_globals(self.proj)
+            cache = {n for n, fs in defs.items() if (len(fs) > 1 or n in hostg) and n not in ext and n not in cross}
             self.proj._tu_local_syms_cache = cache
         return cache
 
@@ -1246,6 +1257,17 @@ class FileTranslator:
         if s == "<<" and f.t(p + 1) == "<" and f.adjacent(p, p + 1):
             self.diags.error(f, p, "DYN-PARALLELISM", "kernel launch from device code (dynamic parallelism) is not supported in SYCL")
             return p + 1
+        if s in ("asm", "__asm__", "__asm") and f.t(p - 1) in (";", "{", "}", ")", ":", "else", "do"):
+            q = p + 1
+            while f.t(q) in ("volatile", "__volatile__", "__volatile", "goto", "inline"):
+                q += 1
+            if f.t(q) == "(":
+                close = f.close_of(q)
+                if f.t(close + 1) == ";":
+                    # inline PTX: SYCL compiles device code for the host too, where its
+                    # constraints ('f', 'h') do not exist; keep it to the device pass
+                    rw.insert_before(p, "{\n#ifdef CU2SYCL_DEVICE_PASS\n")
+                    rw.insert_after(close + 1, "\n#endif\n}")
         if not f.is_ident(p):
             return p + 1
         if s in ctx.ldg_params and f.t(p + 1) == "[" and f.t(p - 1) not in (".", "->", "::", "&") \
@@ -1585,6 +1607,13 @@ class FileTranslator:
             q += 1
         return t
 
+    def _capture_graphs(self) -> bool:
+        v = self.__dict__.get("_capture_graphs_ok")
+        if v is None:
+            v = not any(_GRAPH_NODE_API.search(u.file.text) for u in self.proj.units)
+            self._capture_graphs_ok = v
+        return v
+
     def _integer_hadd(self, ctx: Ctx, args) -> bool:
         """'__hadd' is both CUDA's integer halving add and cuda_fp16.h's half
         addition: integer arguments (or unknown ones in a program without the
@@ -1835,12 +1864,18 @@ class FileTranslator:
         return p + 1
 
     def _managed_ref(self, ctx: Ctx, p: int) -> bool:
-        """Host access of a __managed__ variable: through its shared-USM storage."""
+        """Host access of a __managed__ variable: through its shared-USM storage.
+        A __device__ / __constant__ array used as a pointer in host code (decayed,
+        not indexed: 'return d_centers;', 'cudaMemset(d_err, 0, n)') names its
+        device storage likewise."""
         f = self.f
         s = f.t(p)
         g = self.proj.globals.get(s) if f.is_ident(p) else None
-        if g is None or g.space != "managed" or g.tparams or f.t(p - 1) in (".", "->", "::")                 or self._symbol_api_arg(p) or self._shadowed_host(ctx, s):
+        if g is None or g.tparams or f.t(p - 1) in (".", "->", "::")                 or self._symbol_api_arg(p) or self._shadowed_host(ctx, s):
             return False
+        if g.space != "managed":
+            if g.space not in ("device", "constant") or not g.dims or g.is_const_value                     or f.t(p + 1) in ("[", ".", "->", "=") or f.t(p - 1) == "sizeof":
+                return False
         if f.is_ident(p - 1) and f.t(p - 1) not in ("return", "case", "else", "throw", "sizeof", "delete")                 and f.t(p + 1) in ("=", ";", ",", ")", "[", "{", "("):
             return False                             # a declaration of that name ('int f(int m)')
         self.rw.replace(p, p + 1, f"(*{s}.ptr())")
@@ -1963,7 +1998,8 @@ class FileTranslator:
             return (lambda r: "0"), False
         if name in STATUS_APIS:
             return (lambda r: STATUS_APIS[name]), False
-        if name in UNSUPPORTED_STATUS:                      # compiles, fails at run time like CUDA
+        if name in UNSUPPORTED_STATUS and not (name in CAPTURE_GRAPH_APIS and self._capture_graphs()):
+            # compiles, fails at run time like CUDA
             code = UNSUPPORTED_STATUS[name]
             self.diags.warn(f, p, "UNSUPPORTED-API", f"'{name}' is not supported; it returns error {code}")
             return (lambda r: f"cu2sycl::unsupported_api({code})"), False
@@ -2120,6 +2156,20 @@ class FileTranslator:
             return (lambda r: f"cu2sycl::stream_destroy({A(r, 0)})"), True
         if name == "cudaStreamWaitEvent" and n >= 2:
             return (lambda r: f"cu2sycl::stream_wait_event({A(r, 0)}, {A(r, 1)})"), True
+        if name == "cudaStreamBeginCapture" and n >= 1:
+            return (lambda r: f"cu2sycl::stream_begin_capture({A(r, 0)})"), True
+        if name == "cudaStreamEndCapture" and n >= 2:
+            return (lambda r: f"cu2sycl::stream_end_capture({A(r, 0)}, {A(r, 1)})"), True
+        if name == "cudaStreamIsCapturing" and n >= 2:
+            return (lambda r: f"cu2sycl::stream_is_capturing({A(r, 0)}, reinterpret_cast<int *>({A(r, 1)}))"), True
+        if name in ("cudaGraphInstantiate", "cudaGraphInstantiateWithFlags") and n >= 2:
+            return (lambda r: f"cu2sycl::graph_instantiate({A(r, 0)}, {A(r, 1)})"), True
+        if name == "cudaGraphLaunch" and n >= 1:
+            return (lambda r: f"cu2sycl::graph_launch({A(r, 0)}, {A(r, 1) if n > 1 else 'nullptr'})"), True
+        if name == "cudaGraphDestroy" and n >= 1:
+            return (lambda r: f"cu2sycl::graph_destroy({A(r, 0)})"), True
+        if name == "cudaGraphExecDestroy" and n >= 1:
+            return (lambda r: f"cu2sycl::graph_exec_destroy({A(r, 0)})"), True
         if name == "cudaStreamQuery" and n >= 1:
             return (lambda r: "0"), False
         if name in ("cudaEventCreate", "cudaEventCreateWithFlags") and n >= 1:

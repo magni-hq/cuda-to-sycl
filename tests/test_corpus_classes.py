@@ -643,3 +643,43 @@ def test_bc3_hadd_on_half_and_bfloat16_is_not_the_integer_halving_add():
     assert "i[0] = sycl::hadd(i[1], i[2])" in code
     t2 = T("__global__ void k(int *i) { i[0] = __hadd(i[1], 3); }\n")
     assert "sycl::hadd(i[1], 3)" in code_only(t2.text)
+
+
+def test_bc3_stream_capture_graphs_unless_the_program_edits_graph_nodes():
+    src = ("__global__ void k(float *x) { x[threadIdx.x] += 1; }\n"
+           "void run(float *x, cudaStream_t s) { cudaGraph_t g; cudaGraphExec_t e;\n"
+           "  cudaStreamBeginCapture(s, cudaStreamCaptureModeGlobal); k<<<1, 32, 0, s>>>(x);\n"
+           "  cudaStreamEndCapture(s, &g); cudaGraphInstantiate(&e, g, 0); cudaGraphLaunch(e, s);\n"
+           "  cudaGraphExecDestroy(e); cudaGraphDestroy(g); }\n")
+    code = code_only(T(src).text)
+    assert "cu2sycl::stream_begin_capture(s)" in code and "cu2sycl::graph_launch(e, s)" in code
+    assert "cu2sycl::graph_t g;" in code
+    t2 = T(src + "void upd(cudaGraphExec_t e, cudaGraph_t g) { cudaGraphExecUpdate(e, g, nullptr); }\n")
+    assert "cu2sycl::unsupported_api(900)" in t2.text and "stream_begin_capture" not in code_only(t2.text)
+
+
+def test_bc3_device_array_symbols_used_as_pointers_in_host_code():
+    t = T("__constant__ float cc[16];\n__device__ unsigned derr[1];\n__device__ int sc;\n"
+          "float *centers() { return cc; }\n"
+          "__global__ void k(float *o) { o[0] = cc[1] + derr[0] + sc; }\n"
+          "void h(float *src) { cudaMemcpyToSymbol(cc, src, 64); cudaMemset(derr, 0, 4); }\n")
+    code = code_only(t.text)
+    assert "return (*cc.ptr());" in code and "(*derr.ptr())" in code
+    assert "cu2sycl::memcpy_to_symbol(cc, src, 64)" in code and "(*sc.ptr())" not in code
+
+
+def test_bc3_inline_ptx_is_kept_to_the_device_pass():
+    t = T('__device__ float f(float a) { float r; asm("mov.f32 %0, %1;" : "=f"(r) : "f"(a)); return r; }\n'
+          "__global__ void k(float *o) { if (o) asm volatile(\"membar.gl;\"); o[0] = f(o[1]); }\n")
+    assert t.text.count("#ifdef CU2SYCL_DEVICE_PASS") == 2
+
+
+def test_bc3_kernel_file_symbol_next_to_a_host_variable_of_the_same_name_is_local():
+    from cu2sycl import translate_sources
+    res, _ = translate_sources({
+        "p/kernel.cu": "__constant__ float gaus[3][3] = {{1,2,1},{2,4,2},{1,2,1}};\n"
+                       "__global__ void g(float *o) { o[0] = gaus[1][1]; }\nvoid call_g(float *o) { g<<<1,1>>>(o); }\n",
+        "p/kernel.cpp": "float gaus[3][3] = {{1,2,1},{2,4,2},{1,2,1}};\nfloat cpu() { return gaus[1][1]; }\n",
+        "p/main.cpp": "void call_g(float *); float cpu();\nint main() { return (int)cpu(); }\n"})
+    kern = next(r.text for r in res if r.path.name == "kernel.cu")
+    assert "static cu2sycl::symbol<float[3][3]> gaus" in kern
