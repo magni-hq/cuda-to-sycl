@@ -805,3 +805,15 @@ def test_bc4_fast_math_float_overloads_of_sin_and_cos():
     code = code_only(t.text)
     assert "sycl::native::sin(x)" in code and "sycl::native::cos(o[1])" in code
     assert "sycl::native::sin(d[1])" not in code
+
+
+def test_bc4_kernel_after_a_declaration_macro_without_semicolon():
+    # ssim (gdt vec.h): '_define_binary_functor(min)' expands to whole function
+    # definitions and has no ';', so the kernel after it is its own declaration
+    t = T("#define DEF_OP(op, f) inline int op(int a, int b) { return f(a, b); }\n"
+          "__device__ int lo(int a, int b) { return a < b ? a : b; }\n"
+          "DEF_OP(mn, lo)\n"
+          "__global__ void k(int *o) { o[threadIdx.x] = 1; }\n"
+          "void h(int *o) { k<<<1, 32>>>(o); }\n")
+    assert "UNKNOWN-KERNEL" not in t.codes
+    assert "void k(int *o, const sycl::nd_item<" in code_only(t.text)

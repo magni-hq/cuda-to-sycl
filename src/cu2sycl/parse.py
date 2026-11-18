@@ -272,6 +272,11 @@ def _scan_scope(f: SourceFile, u: Unit, a: int, b: int, in_class: bool, qual: st
             p += 2
             decl_start = p
             continue
+        if s == "(" and p == decl_start + 1 and f.t(decl_start) in DECL_MACROS:
+            # 'DEFINE_OP(min, fminf)' with no ';': the next declaration starts after it
+            p = f.close_of(p) + 1
+            decl_start = p
+            continue
         if s in ("(", "["):
             p = f.close_of(p) + 1
             continue
@@ -471,6 +476,11 @@ def _function_declarator(f: SourceFile, a: int, b: int):
 # __forceinline__ __device__'): name -> the CUDA qualifiers they expand to.
 # Set per translation by set_qualifier_macros().
 QUALIFIER_MACROS: dict[str, frozenset[str]] = {}
+# Function-like macros whose expansion is complete declarations (the body ends
+# with '}' or ';': '#define DEFINE_OP(op, f) inline T op(T a, T b) { ... }').
+# An invocation needs no ';' of its own, so it ends the declaration before it.
+DECL_MACROS: set[str] = set()
+DECL_MACRO_RE = re.compile(r"^[ \t]*#[ \t]*define[ \t]+([A-Za-z_]\w*)\(((?:[^\n\\]|\\\r?\n)*)$", re.M)
 _QUAL_FILLER = {"inline", "static", "constexpr", "__inline", "extern", "__attribute__", "(", ")", "always_inline",
                 "noinline", "__noinline__", "__forceinline", "__attribute", "used", ","}
 
@@ -483,6 +493,15 @@ def set_qualifier_macros(sources: dict[str, str]) -> None:
     import re
     from .lexer import LexError, tokenize
     QUALIFIER_MACROS.clear()
+    DECL_MACROS.clear()
+    for text in sources.values():
+        if "define" not in text:
+            continue
+        for m in DECL_MACRO_RE.finditer(text):
+            body = re.sub(r"\\\r?\n", " ", m.group(2))
+            body = re.sub(r"/\*.*?\*/|//.*$", "", body).rstrip()
+            if body.endswith(("}", ";")) and ")" in body:
+                DECL_MACROS.add(m.group(1))
     rx = re.compile(r"^[ \t]*#[ \t]*define[ \t]+([A-Za-z_]\w*)[ \t]+((?:[^\n\\]|\\\r?\n)*)$", re.M)
     for text in sources.values():
         if "define" not in text:
