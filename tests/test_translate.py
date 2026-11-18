@@ -454,6 +454,32 @@ def test_alias_defined_only_for_old_cuda_is_not_expanded():
     assert "const cublasComputeType_t ct = CUBLAS_COMPUTE_32F;" in k
 
 
+def test_launch_bounds_become_maxntid_and_minnctapersm():
+    # ggml mmq.cuh: '__launch_bounds__(get_nthreads(type, J), get_occupancy(type, J))'
+    t = T("template <int nt, int occ> __global__ void __launch_bounds__(nt, occ) k(float *y) { y[threadIdx.x] = 1; }\n"
+          "__global__ void __launch_bounds__(256) k2(float *y) { y[threadIdx.x] = 2; }\n"
+          "__global__ void k3(float *y) { y[threadIdx.x] = 3; }\n"
+          "void h(float *y) { k<128, 2><<<4, 128>>>(y); k2<<<4, 256>>>(y); k3<<<1, 32>>>(y); }\n")
+    assert ("struct c2s_lb0_ { static constexpr int c2s_threads() { return CU2SYCL_DEVICE_VALUE((128), 1024); } "
+            "static constexpr int c2s_blocks() { return CU2SYCL_DEVICE_VALUE((2), 1); } };") in t.text
+    assert "cu2sycl::bounded<c2s_lb0_, 1>([=](sycl::nd_item<1> item) __attribute__((always_inline)) {" in t.text
+    assert "CU2SYCL_DEVICE_VALUE((256), 1024)" in t.text and "CU2SYCL_DEVICE_VALUE((1), 1)" in t.text
+    assert t.text.count("cu2sycl::bounded<") == 2          # k3 has no bounds
+    assert "__launch_bounds__" not in t.text
+
+
+def test_pragma_above_if_annotates_the_else_loop():
+    # ggml gated-delta-net-mma: '#pragma unroll' above '#ifdef HIP / for / #else / for'
+    # applies to the loop that survives preprocessing: no second pragma for it
+    t = T("__global__ void k(float *m, int ne) {\n#pragma unroll\n#ifdef GGML_USE_HIP\n"
+          "  for (int i = 0; i < ne; ++i) {\n    m[i] = 0;\n  }\n#else\n"
+          "  for (int i = 0; i < ne; ++i) {\n    m[i] = 1;\n  }\n"
+          "#endif\n}\n")
+    assert "#pragma unroll 4" not in t.text
+    t = T("__global__ void k(float *m, int ne) {\n  for (int i = 0; i < ne; ++i) {\n    m[i] = 1;\n  }\n}\n")
+    assert "#pragma unroll 4" in t.text            # the same loop without one is annotated
+
+
 def test_use_fast_math_maps_float_math_to_intrinsics():
     src = ("__global__ void k(float *y, double *d) {\n"
            "  y[0] = expf(y[1]) + powf(y[2], 0.5f) + std::sqrt(y[3]) + sqrtf(y[4]) + logf(y[5]);\n"

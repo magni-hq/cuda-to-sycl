@@ -960,6 +960,63 @@ inline int get_last_error() {
   return e;
 }
 inline int peek_at_last_error() { return detail::last_error(); }
+// __launch_bounds__(maxThreads, minBlocks): ptxas fits registers to it, so a
+// kernel whose bounds are dropped can use far more registers than nvcc's
+// build (ggml's MMA flash attention: 255 vs 144-180) and run fewer blocks per
+// SM.  The kernel lambda is wrapped in bounded<Tag, D, SG>: Tag::c2s_threads()
+// becomes .maxntid (max_linear_work_group_size) and Tag::c2s_blocks()
+// .minnctapersm ([[intel::min_work_groups_per_cu]], NVPTX only).  Tag is a
+// local struct at the launch whose values are the bounds in the device pass
+// and placeholders on the host, so the kernel's type is the same in both.
+#if defined(SYCL_EXT_ONEAPI_KERNEL_PROPERTIES)
+#define CU2SYCL_LAUNCH_BOUNDS 1
+#endif
+#ifdef __SYCL_DEVICE_ONLY__
+#define CU2SYCL_DEVICE_VALUE(dev, host) (dev)
+#else
+#define CU2SYCL_DEVICE_VALUE(dev, host) (host)
+#endif
+// ggml on an L4 with both (vs neither): MMQ 9.6 -> 8.9 ms per prefill run,
+// mul_mat_vec_q 179.4 -> 171.8 and flash-attention vec 15.5 -> 12.5 ms per
+// decode run; .maxntid alone changes nothing measurable.  -DCU2SYCL_LAUNCH_NO_MIN_BLOCKS
+// drops .minnctapersm (for code whose register cap would make LLVM's output spill).
+#if defined(__SYCL_DEVICE_ONLY__) && defined(__NVPTX__) && !defined(CU2SYCL_LAUNCH_NO_MIN_BLOCKS)
+#define CU2SYCL_MIN_BLOCKS(n) [[intel::min_work_groups_per_cu(n)]]
+#else
+#define CU2SYCL_MIN_BLOCKS(n)
+#endif
+#ifdef CU2SYCL_LAUNCH_BOUNDS
+#define CU2SYCL_BOUNDS_PROPS                                                                 \
+  auto get(sycl::ext::oneapi::experimental::properties_tag) const {                          \
+    return sycl::ext::oneapi::experimental::properties{                                      \
+        sycl::ext::oneapi::experimental::max_linear_work_group_size<Tag::c2s_threads()>};        \
+  }
+#else
+#define CU2SYCL_BOUNDS_PROPS
+#endif
+// operator() is always_inline: DPC++'s kernel entry calls it, and out of line
+// the kernel body's captures and arrays go to the stack (ggml MMQ: 368 B)
+template <class Tag, int D, int SG, class F>
+struct bounded_kernel {            // SG > 0: the launch required that sub-group size
+  F f;
+  CU2SYCL_MIN_BLOCKS(Tag::c2s_blocks()) [[sycl::reqd_sub_group_size(SG)]] __attribute__((always_inline)) void operator()(
+      sycl::nd_item<D> it) const {
+    f(it);
+  }
+  CU2SYCL_BOUNDS_PROPS
+};
+template <class Tag, int D, class F>
+struct bounded_kernel<Tag, D, 0, F> {
+  F f;
+  CU2SYCL_MIN_BLOCKS(Tag::c2s_blocks()) __attribute__((always_inline)) void operator()(sycl::nd_item<D> it) const {
+    f(it);
+  }
+  CU2SYCL_BOUNDS_PROPS
+};
+#undef CU2SYCL_BOUNDS_PROPS
+template <class Tag, int D, int SG = 0, class F>
+inline bounded_kernel<Tag, D, SG, F> bounded(F f) { return {f}; }
+
 #if defined(SYCL_EXT_ONEAPI_ENQUEUE_FUNCTIONS)
 namespace syclex_ = sycl::ext::oneapi::experimental;
 template <int D, class K>
