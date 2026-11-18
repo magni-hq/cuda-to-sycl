@@ -1135,7 +1135,9 @@ inline bool answer_occupancy_query(const sycl::nd_range<D> &r) {
     namespace qx = sycl::ext::oneapi::experimental::info::kernel_queue_specific;
     const std::size_t groups = k.ext_oneapi_get_info<qx::max_num_work_groups>(q, r.get_local_range(), oq.smem);
     const std::size_t cus = q.get_device().get_info<sycl::info::device::max_compute_units>();
-    *oq.out = cus ? (int)(groups / cus) : -1;
+    // 0: the device cannot answer (OpenCL CPU) or the block does not fit;
+    // the estimate decides (it is 0 too when the block cannot launch)
+    *oq.out = cus && groups >= cus ? (int)(groups / cus) : -1;
   } catch (const std::exception &e) {
     if (std::getenv("CU2SYCL_DEBUG_OCCUPANCY")) std::fprintf(stderr, "cu2sycl: occupancy query: %s\n", e.what());
     *oq.out = -1;
