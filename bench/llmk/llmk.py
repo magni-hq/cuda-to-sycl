@@ -262,17 +262,20 @@ def build_commands(k: dict) -> dict[str, str]:
     sy = " ".join(k.get("sycl_flags", []) + os.environ.get("LLMK_SYCL_EXTRA", "").split())  # env: experiments only
     nvcc = f"nvcc -O3 -std=c++17 -w -arch=sm_$CU2SYCL_SM -lineinfo {nv} {nvinc} {inc} {defs}"
     sycl = f"$CU2SYCL_SYCLCXX $SYCL_CUDA_FLAGS -O3 -std=c++17 -w -Iinclude {sy} {inc} {defs}"
+    # DPC++ compiles device code at link time, one module after another unless told
+    # to use the cores (nvcc compiles it per translation unit, in the parallel jobs)
+    plink = "-fsycl-max-parallel-link-jobs=$(nproc)"
     units = k.get("units", [])
     if not units:
         return {"cuda": f"cd {n}-cuda && {nvcc} main.cu -o main {ldf}",
-                "cu2sycl": f"cd {n}-cu2sycl && {sycl} main.cpp -o main {ldf}"}
+                "cu2sycl": f"cd {n}-cu2sycl && {sycl} {plink} main.cpp -o main {ldf}"}
     # separately compiled translation units (as upstream builds them), in parallel, then linked
 
     def par(compiler, srcs, ext):
         objs = [f"u{i}.o" for i in range(len(srcs))]
         jobs = " ".join(f"( {compiler} -c {s} -o {o} || echo FAIL > {o}.fail ) &" for s, o in zip(srcs, objs))
         return f"{{ {jobs} wait; }} && ! ls *.o.fail >/dev/null 2>&1 && {compiler.split()[0]} " + \
-               ("" if ext == "cu" else "$SYCL_CUDA_FLAGS ") + f"{' '.join(objs)} -o main {ldf}"
+               ("" if ext == "cu" else f"$SYCL_CUDA_FLAGS {plink} ") + f"{' '.join(objs)} -o main {ldf}"
     cu = ["main.cu", *units]
     cpp = [re.sub(r"\.cu$", ".cpp", s) for s in cu]
     return {"cuda": f"cd {n}-cuda && rm -f *.o *.o.fail && " + par(nvcc, cu, "cu"),
