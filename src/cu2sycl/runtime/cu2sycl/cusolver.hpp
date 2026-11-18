@@ -173,6 +173,272 @@ inline void potrs_body(sycl::nd_item<1> &it, lview<T> L, int n, int nrhs, T *B, 
   }
 }
 
+// ---------------------------------------------------------------------------
+// Large matrices.  Cholesky and LU are blocked right-looking: one work-group
+// factors a 32-column panel, then device-wide kernels apply it (row swaps,
+// the triangular solve against the panel, and a rank-32 update of the
+// trailing matrix in 32 x 32 tiles).  Householder QR and the Q routines take
+// one column (reflector) at a time: one small launch forms the reflector and
+// one device-wide launch applies it.  The host only enqueues; nothing waits.
+// ---------------------------------------------------------------------------
+constexpr int panel_nb = 32;
+/// whether an m x n factorization takes the device-wide path
+inline bool large_path(int m, int n) { return (i64)m * n >= 160 * 160 && std::min(m, n) >= 32; }
+
+template <class T, class IP>
+inline void getrf_body(sycl::nd_item<1> &it, T *A, i64 lda, int m, int n, IP *ipiv, int *info);
+
+/// c(i, j) -= sum_{l < kb} a(i, l) b(l, j) for i < rows, j < cols (only
+/// i >= j when `lower`); kb <= panel_nb.  32 x 32 tile per 256 items.
+template <class T, class FA, class FB, class FC>
+inline void tile_update(sycl::queue &q, int rows, int cols, int kb, FA a, FB b, FC c, bool lower) {
+  if (rows <= 0 || cols <= 0 || kb <= 0) return;
+  constexpr int TS = 32, TL = 16;
+  const std::size_t gr = (std::size_t)(rows + TS - 1) / TS, gc = (std::size_t)(cols + TS - 1) / TS;
+  q.submit([&](sycl::handler &h) {
+    sycl::local_accessor<T, 2> As(sycl::range<2>(TS, TS + 1), h), Bs(sycl::range<2>(TS, TS + 1), h);
+    h.parallel_for(sycl::nd_range<2>(sycl::range<2>(gr * TL, gc * TL), sycl::range<2>(TL, TL)),
+                   [=](sycl::nd_item<2> it) {
+      const int ti = (int)it.get_group(0), tj = (int)it.get_group(1);
+      if (lower && ti < tj) return;  // the whole tile lies above the diagonal
+      const int li = (int)it.get_local_id(0), lj = (int)it.get_local_id(1);
+      const int i0 = ti * TS, j0 = tj * TS;
+      for (int e = li * TL + lj; e < TS * TS; e += TL * TL) {
+        const int r = e % TS, l = e / TS;  // consecutive items walk down a column
+        As[r][l] = (i0 + r < rows && l < kb) ? a(i0 + r, l) : T(0);
+        Bs[r][l] = (r < kb && j0 + l < cols) ? b(r, j0 + l) : T(0);  // Bs[l][j]
+      }
+      sycl::group_barrier(it.get_group());
+      T c00 = 0, c01 = 0, c10 = 0, c11 = 0;
+      for (int l = 0; l < kb; ++l) {
+        const T a0 = As[li][l], a1 = As[li + TL][l], b0 = Bs[l][lj], b1 = Bs[l][lj + TL];
+        c00 += a0 * b0;
+        c01 += a0 * b1;
+        c10 += a1 * b0;
+        c11 += a1 * b1;
+      }
+      const T acc[2][2] = {{c00, c01}, {c10, c11}};
+      for (int di = 0; di < 2; ++di)
+        for (int dj = 0; dj < 2; ++dj) {
+          const int i = i0 + li + di * TL, j = j0 + lj + dj * TL;
+          if (i < rows && j < cols && (!lower || i >= j)) c(i, j) -= acc[di][dj];
+        }
+    });
+  });
+}
+
+/// two device ints (global info, panel info), zeroed; uses `info` itself when given
+struct info_slot {
+  sycl::queue *q;
+  int *own = nullptr, *g = nullptr, *loc = nullptr;
+  info_slot(sycl::queue &qq, int *info) : q(&qq) {
+    own = sycl::malloc_device<int>(info ? 1 : 2, qq);
+    if (!own) throw sycl::exception(sycl::make_error_code(sycl::errc::memory_allocation));
+    g = info ? info : own;
+    loc = info ? own : own + 1;
+    qq.fill(g, 0, 1);
+  }
+  info_slot(const info_slot &) = delete;
+  info_slot &operator=(const info_slot &) = delete;
+  ~info_slot() {
+    try {
+      q->wait();
+    } catch (...) {
+    }
+    sycl::free(own, *q);
+  }
+};
+
+template <class T>
+inline void potrf_large(sycl::queue &q, lview<T> L, int n, int *info) {
+  info_slot is(q, info);
+  int *g = is.g, *loc = is.loc;
+  const int wg = wg_size(q, 256);
+  for (int k = 0; k < n; k += panel_nb) {
+    const int kb = std::min(panel_nb, n - k), rest = n - k - kb;
+    lview<T> D{&L(k, k), L.lda, L.upper};
+    launch(q, 1, wg, [=](sycl::nd_item<1> it, i64) {
+      if (*g) return;  // an earlier minor was not positive definite (uniform)
+      potrf_body(it, D, kb, loc);
+      bar(it);
+      if (it.get_local_id(0) == 0 && *loc) *g = k + *loc;
+    });
+    if (rest <= 0) break;
+    q.parallel_for(sycl::range<1>((std::size_t)rest), [=](sycl::item<1> ix) {  // L21 = A21 L11^-T
+      if (*g) return;
+      const int i = k + kb + (int)ix[0];
+      for (int c = 0; c < kb; ++c) {
+        T x = L(i, k + c);
+        for (int r = 0; r < c; ++r) x -= L(i, k + r) * L(k + c, k + r);
+        L(i, k + c) = x / L(k + c, k + c);
+      }
+    });
+    tile_update<T>(
+        q, rest, rest, kb, [=](int i, int l) { return L(k + kb + i, k + l); },
+        [=](int l, int j) { return L(k + kb + j, k + l); }, [=](int i, int j) -> T & { return L(k + kb + i, k + kb + j); },
+        true);
+  }
+}
+
+template <class T, class IP>
+inline void getrf_large(sycl::queue &q, T *A, i64 lda, int m, int n, IP *ipiv, int *info) {
+  info_slot is(q, info);
+  int *g = is.g, *loc = is.loc;
+  const int wg = wg_size(q, 512), mn = std::min(m, n);
+  for (int k = 0; k < mn; k += panel_nb) {
+    const int kb = std::min(panel_nb, mn - k), rest = n - k - kb;
+    IP *pk = ipiv ? ipiv + k : nullptr;
+    T *P = A + k + k * lda;
+    launch(q, 1, wg, [=](sycl::nd_item<1> it, i64) {
+      getrf_body(it, P, lda, m - k, kb, pk, loc);
+      bar(it);
+      if (it.get_local_id(0) == 0) {
+        if (pk)
+          for (int i = 0; i < kb; ++i) pk[i] += (IP)k;
+        if (*loc && !*g) *g = k + *loc;
+      }
+    });
+    if (ipiv && n > kb)
+      q.parallel_for(sycl::range<1>((std::size_t)(n - kb)), [=](sycl::item<1> ix) {  // row swaps outside the panel
+        const i64 j = (i64)ix[0] < k ? (i64)ix[0] : (i64)ix[0] + kb;
+        for (int i = 0; i < kb; ++i) {
+          const i64 p = (i64)pk[i] - 1;
+          if (p != k + i) {
+            const T t = A[k + i + j * lda];
+            A[k + i + j * lda] = A[p + j * lda];
+            A[p + j * lda] = t;
+          }
+        }
+      });
+    if (rest <= 0) continue;
+    q.parallel_for(sycl::range<1>((std::size_t)rest), [=](sycl::item<1> ix) {  // A12 = L11^-1 A12 (unit lower)
+      T *col = A + (k + kb + (i64)ix[0]) * lda;
+      for (int r = 0; r < kb; ++r) {
+        const T x = col[k + r];
+        for (int i = r + 1; i < kb; ++i) col[k + i] -= A[k + i + (k + r) * lda] * x;
+      }
+    });
+    tile_update<T>(
+        q, m - k - kb, rest, kb, [=](int i, int l) { return A[(k + kb + i) + (k + l) * lda]; },
+        [=](int l, int j) { return A[(k + l) + (k + kb + j) * lda]; },
+        [=](int i, int j) -> T & { return A[(k + kb + i) + (k + kb + j) * lda]; }, false);
+  }
+}
+
+/// sub-groups per 256-item work-group, conservatively (for pair/column mapping)
+inline int sg_per_wg(sycl::queue &q) {
+  int m = 1;
+  for (auto s : q.get_device().get_info<sycl::info::device::sub_group_sizes>()) m = std::max(m, (int)s);
+  return std::max(1, 256 / m);
+}
+
+/// f(sub_group, lane, lanes, j) for j in [0, count), one sub-group per j
+template <class F>
+inline void per_column(sycl::queue &q, int count, F f) {
+  if (count <= 0) return;
+  const int per = sg_per_wg(q);
+  const std::size_t groups = (std::size_t)(count + per - 1) / per;
+  q.parallel_for(sycl::nd_range<1>(sycl::range<1>(groups * 256), sycl::range<1>(256)), [=](sycl::nd_item<1> it) {
+    auto sg = it.get_sub_group();
+    const i64 j = (i64)it.get_group(0) * sg.get_group_linear_range() + sg.get_group_linear_id();
+    if (j >= count) return;
+    f(sg, (int)sg.get_local_linear_id(), (int)sg.get_local_linear_range(), (int)j);
+  });
+}
+
+template <class T>
+inline void geqrf_large(sycl::queue &q, T *A, i64 lda, int m, int n, T *tau) {
+  const int wg = wg_size(q, 256), mn = std::min(m, n);
+  auto a = [=](i64 i, i64 j) -> T & { return A[i + j * lda]; };
+  for (int k = 0; k < mn; ++k) {
+    launch(q, 1, wg, [=](sycl::nd_item<1> it, i64) {  // reflector for column k
+      auto g = it.get_group();
+      const int lid = (int)it.get_local_id(0), ls = (int)it.get_local_range(0);
+      const T alpha = a(k, k);
+      T part = T(0);
+      for (int i = k + 1 + lid; i < m; i += ls) part += a(i, k) * a(i, k);
+      const T xn2 = sycl::reduce_over_group(g, part, sycl::plus<T>());
+      T t = T(0), beta = alpha, scal = T(0);
+      if (xn2 > T(0)) {
+        beta = -sycl::copysign(sycl::hypot(alpha, sycl::sqrt(xn2)), alpha);
+        t = (beta - alpha) / beta;
+        scal = T(1) / (alpha - beta);
+      }
+      if (t != T(0))
+        for (int i = k + 1 + lid; i < m; i += ls) a(i, k) *= scal;
+      if (lid == 0) {
+        tau[k] = t;
+        a(k, k) = beta;
+      }
+    });
+    per_column(q, n - k - 1, [=](auto sg, int l, int L, int jj) {  // apply H(k) to column k+1+jj
+      const T t = tau[k];
+      if (t == T(0)) return;
+      const int j = k + 1 + jj;
+      T w = l == 0 ? a(k, j) : T(0);
+      for (int i = k + 1 + l; i < m; i += L) w += a(i, k) * a(i, j);
+      w = sycl::reduce_over_group(sg, w, sycl::plus<T>()) * t;
+      if (l == 0) a(k, j) -= w;
+      for (int i = k + 1 + l; i < m; i += L) a(i, j) -= w * a(i, k);
+    });
+  }
+}
+
+template <class T>
+inline void orgqr_large(sycl::queue &q, T *A, i64 lda, int m, int n, int k, const T *tau) {
+  auto a = [=](i64 i, i64 j) -> T & { return A[i + j * lda]; };
+  if (n > k)
+    q.parallel_for(sycl::range<2>((std::size_t)(n - k), (std::size_t)m), [=](sycl::item<2> ix) {
+      const i64 j = k + (i64)ix[0], i = (i64)ix[1];
+      a(i, j) = i == j ? T(1) : T(0);
+    });
+  for (int i = k - 1; i >= 0; --i) {
+    per_column(q, n - i - 1, [=](auto sg, int l, int L, int jj) {  // H(i) on columns i+1.. (v_i = 1 implied)
+      const T t = tau[i];
+      const int j = i + 1 + jj;
+      T w = l == 0 ? a(i, j) : T(0);
+      for (int r = i + 1 + l; r < m; r += L) w += a(r, i) * a(r, j);
+      w = sycl::reduce_over_group(sg, w, sycl::plus<T>()) * t;
+      if (l == 0) a(i, j) -= w;
+      for (int r = i + 1 + l; r < m; r += L) a(r, j) -= w * a(r, i);
+    });
+    q.parallel_for(sycl::range<1>((std::size_t)m), [=](sycl::item<1> ix) {  // column i of Q
+      const int r = (int)ix[0];
+      const T t = tau[i];
+      a(r, i) = r < i ? T(0) : (r == i ? T(1) - t : -t * a(r, i));
+    });
+  }
+}
+
+template <class T>
+inline void ormqr_large(sycl::queue &q, bool left, bool trans, int m, int n, int k, const T *A, i64 lda,
+                        const T *tau, T *C, i64 ldc) {
+  const bool fwd = left == trans;  // Q^T C and C Q apply H(0) first
+  for (int s = 0; s < k; ++s) {
+    const int i = fwd ? s : k - 1 - s;
+    if (left) {
+      per_column(q, n, [=](auto sg, int l, int L, int j) {  // rows i.. of column j
+        const T t = tau[i];
+        T w = l == 0 ? C[i + (i64)j * ldc] : T(0);
+        for (int r = i + 1 + l; r < m; r += L) w += A[r + (i64)i * lda] * C[r + (i64)j * ldc];
+        w = sycl::reduce_over_group(sg, w, sycl::plus<T>()) * t;
+        if (l == 0) C[i + (i64)j * ldc] -= w;
+        for (int r = i + 1 + l; r < m; r += L) C[r + (i64)j * ldc] -= w * A[r + (i64)i * lda];
+      });
+    } else {
+      q.parallel_for(sycl::range<1>((std::size_t)m), [=](sycl::item<1> ix) {  // columns i.. of row r
+        const i64 r = (i64)ix[0];
+        const T t = tau[i];
+        T w = C[r + (i64)i * ldc];
+        for (int c = i + 1; c < n; ++c) w += C[r + (i64)c * ldc] * A[c + (i64)i * lda];
+        w *= t;
+        C[r + (i64)i * ldc] -= w;
+        for (int c = i + 1; c < n; ++c) C[r + (i64)c * ldc] -= w * A[c + (i64)i * lda];
+      });
+    }
+  }
+}
+
 template <class T>
 inline cusolverStatus_t potrf(cusolverDnHandle_t h, cublasFillMode_t uplo, int n, T *A, int lda, int *info) {
   if (!h) return CUSOLVER_STATUS_NOT_INITIALIZED;
@@ -182,6 +448,7 @@ inline cusolverStatus_t potrf(cusolverDnHandle_t h, cublasFillMode_t uplo, int n
     sycl::queue &q = queue_of(h);
     const int wg = wg_size(q, 512);
     lview<T> L{A, lda, uplo == CUBLAS_FILL_MODE_UPPER};
+    if (large_path(n, n)) return potrf_large(q, L, n, info);
     launch(q, 1, wg, [=](sycl::nd_item<1> it, i64) { potrf_body(it, L, n, info); });
   });
 }
@@ -482,6 +749,11 @@ inline cusolverStatus_t geqrf(cusolverDnHandle_t h, int m, int n, T *A, int lda,
   if (m < 0 || n < 0 || lda < std::max(1, m)) return CUSOLVER_STATUS_INVALID_VALUE;
   return guarded([&] {
     sycl::queue &q = queue_of(h);
+    if (large_path(m, n)) {
+      geqrf_large(q, A, (i64)lda, m, n, tau);
+      if (info) q.fill(info, 0, 1);
+      return;
+    }
     const int wg = wg_size(q, 256);
     launch(q, 1, wg, [=](sycl::nd_item<1> it, i64) {
       geqrf_body(it, A, lda, m, n, tau);
@@ -496,6 +768,11 @@ inline cusolverStatus_t orgqr(cusolverDnHandle_t h, int m, int n, int k, T *A, i
   if (m < 0 || n < 0 || n > m || k < 0 || k > n || lda < std::max(1, m)) return CUSOLVER_STATUS_INVALID_VALUE;
   return guarded([&] {
     sycl::queue &q = queue_of(h);
+    if (large_path(m, n)) {
+      orgqr_large(q, A, (i64)lda, m, n, k, tau);
+      if (info) q.fill(info, 0, 1);
+      return;
+    }
     const int wg = wg_size(q, 256);
     launch(q, 1, wg, [=](sycl::nd_item<1> it, i64) {
       orgqr_body(it, A, lda, m, n, k, tau);
@@ -517,6 +794,11 @@ inline cusolverStatus_t ormqr(cusolverDnHandle_t h, cublasSideMode_t side, cubla
     sycl::queue &q = queue_of(h);
     const int wg = wg_size(q, 256);
     const bool tr = trans != CUBLAS_OP_N;
+    if (large_path(m, n)) {
+      ormqr_large(q, left, tr, m, n, k, A, (i64)lda, tau, C, (i64)ldc);
+      if (info) q.fill(info, 0, 1);
+      return;
+    }
     launch(q, 1, wg, [=](sycl::nd_item<1> it, i64) {
       ormqr_body(it, left, tr, m, n, k, A, lda, tau, C, ldc);
       if (it.get_local_id(0) == 0 && info) *info = 0;
