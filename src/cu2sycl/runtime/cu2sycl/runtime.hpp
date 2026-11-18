@@ -2284,7 +2284,13 @@ template <int B, bool S> inline unsigned int simd_sad(unsigned int a, unsigned i
     return detail::simd2<B, true>(a, 0u, [](int x, int) { return detail::simd_sat<B, true>(x < 0 ? -x : x); }); \
   }                                                                                 \
   inline unsigned int vneg##n(unsigned int a) { return vsub##n(0u, a); }            \
-  inline unsigned int vnegss##n(unsigned int a) { return vsubss##n(0u, a); }        \
+  /* the lane minimum saturates to the maximum (spelled out: the NVPTX build */   \
+  /* folded the clamped 0 - x into a wrapping negate) */                          \
+  inline unsigned int vnegss##n(unsigned int a) {                                   \
+    return detail::simd2<B, true>(a, 0u, [](int x, int) {                           \
+      return x == -(1 << (B - 1)) ? (1 << (B - 1)) - 1 : -x;                        \
+    });                                                                             \
+  }                                                                                 \
   inline unsigned int vsads##n(unsigned int a, unsigned int b) { return detail::simd_sad<B, true>(a, b); } \
   inline unsigned int vsadu##n(unsigned int a, unsigned int b) { return detail::simd_sad<B, false>(a, b); }
 CU2SYCL_SIMD_ALL(2, 16, 0xffff)
