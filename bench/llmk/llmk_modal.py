@@ -73,24 +73,28 @@ def build(src_tgz: bytes, jobs: list[dict]) -> dict:
     _untar(src_tgz, work)
 
     def one(j):
+        import time
         d = f"{j['name']}-{j['variant']}"
+        t0 = time.time()
         try:
             r = subprocess.run(["bash", "-c", j["cmd"]], cwd=work, capture_output=True, timeout=6600)
             rc, log = r.returncode, (r.stdout + r.stderr).decode(errors="replace")
         except subprocess.TimeoutExpired:
             rc, log = -9, "build timeout"
+        secs = round(time.time() - t0)
         dst = pathlib.Path("/bins") / d
         if dst.exists():
             shutil.rmtree(dst)
         if rc == 0 and (work / d / "main").exists():
             dst.mkdir(parents=True)
             shutil.copy2(work / d / "main", dst / "main")
-        return d, rc, log[-8000:]
+        return d, rc, log[-8000:], secs
 
     with ThreadPoolExecutor(4) as ex:
         res = list(ex.map(one, jobs))
     VOL.commit()
-    return {d: {"rc": rc, "log": log} for d, rc, log in res}
+    # build seconds: wall time of the job, sharing the container with up to 3 other jobs
+    return {d: {"rc": rc, "log": log, "build_secs": secs} for d, rc, log, secs in res}
 
 
 @app.function(gpu=GPU, cpu=4.0, memory=16384, timeout=3600, volumes={"/bins": VOL})
