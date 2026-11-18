@@ -20,6 +20,12 @@ _LINE = r"(?:[^\n\\]|\\(?!\r?\n))*"
 DEFINE = re.compile(rf"^[ \t]*#[ \t]*define[ \t]+([A-Za-z_]\w*)(\([^)]*\))?({_LINE}(?:\\\r?\n{_LINE})*)", re.M)
 
 
+def macro_params(ps: str) -> list[str]:
+    """Parameter names of a function-like macro from its '(...)' text; a
+    backslash-newline may sit anywhere in the list."""
+    return [x.strip() for x in re.sub(r"\\\r?\n", " ", ps[1:-1]).split(",") if x.strip()]
+
+
 @dataclass
 class Macro:
     name: str
@@ -37,7 +43,7 @@ def collect(sources: dict[str, str]) -> dict[str, Macro]:
             params = None
             variadic = False
             if ps is not None:
-                params = [x.strip() for x in ps[1:-1].split(",") if x.strip()]
+                params = macro_params(ps)
                 if params and params[-1].endswith("..."):
                     variadic = True
                     params[-1] = params[-1][:-3].strip() or "__VA_ARGS__"
@@ -480,7 +486,7 @@ def qualifier_macros(sources: dict[str, str]) -> dict[str, Macro]:
         ps = ds[0][0]
         params = None
         if ps is not None:
-            params = [x.strip() for x in ps[1:-1].split(",") if x.strip()]
+            params = macro_params(ps)
             if any(x.endswith("...") for x in params):
                 continue
         out[name] = Macro(name, params, cuda[0])
