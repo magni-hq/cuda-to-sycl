@@ -11,7 +11,8 @@
 //             cublas{S,D}syrk, cublas{S,D}trsm (blocked: diagonal-block solves
 //             plus GEMM updates), cublas{S,D}trmm (v2 out-of-place form, C may
 //             alias B), cublas{S,D}geam, cublas{S,D}dgmm,
-//             cublasGemmGroupedBatchedEx, cublas{S,D}getrfBatched
+//             cublasGemmGroupedBatchedEx, cublas{S,D}getrfBatched,
+//             cublas{S,D,C,Z}gelsBatched (Householder QR least squares)
 //   level 2   cublas{S,D}gemv (per-output reductions, split for wide / tall
 //             shapes)
 //   level 1   axpy, scal, copy, swap, dot, nrm2, asum, I*amax, I*amin, rot,
@@ -1195,6 +1196,168 @@ CU2SYCL_BLAS_V2(cublasIzamin, CU2SYCL_A_IAM(cuDoubleComplex), cu2sycl::blas::l12
 CU2SYCL_BLAS_SD(S, D, rot, CU2SYCL_A_ROT, cu2sycl::blas::l12::rot(h, n, x, incx, y, incy, c, s))
 #define CU2SYCL_A_ROTG(T) (cublasHandle_t h, T *a, T *b, T *c, T *s)
 CU2SYCL_BLAS_SD(S, D, rotg, CU2SYCL_A_ROTG, cu2sycl::blas::l12::rotg(h, a, b, c, s))
+
+// ---------------------------------------------------------------------------
+// cublas{S,D,C,Z}gelsBatched (trans N, m >= n): least squares min ||A x - C||
+// for every batch entry through Householder QR (LAPACK geqrf / larfg
+// conventions: A is overwritten by R and the Householder vectors, C by
+// Q^H C, then its first n rows by the solution of R x = (Q^H C)[0:n]).  One
+// 256-item work-group per matrix: norms through work-group reductions, the
+// reflector applied one column per sub-group, back substitution one barrier
+// per row.  devInfoArray[b] = j > 0 when R(j, j) is zero (no solution is
+// computed for that entry).
+// ---------------------------------------------------------------------------
+namespace cu2sycl {
+namespace blas {
+namespace l12 {
+// scalar helpers for real (float, double) and complex (float2, double2) types
+inline float g_re(float v) { return v; }
+inline double g_re(double v) { return v; }
+inline float g_re(float2 v) { return v.x; }
+inline double g_re(double2 v) { return v.x; }
+inline float g_im(float) { return 0.f; }
+inline double g_im(double) { return 0.0; }
+inline float g_im(float2 v) { return v.y; }
+inline double g_im(double2 v) { return v.y; }
+template <class T> struct g_cplx : std::false_type {};
+template <> struct g_cplx<float2> : std::true_type {};
+template <> struct g_cplx<double2> : std::true_type {};
+template <class T, class R>
+inline T g_make(R re, R im) {
+  if constexpr (g_cplx<T>::value) return T{re, im};
+  else { (void)im; return re; }
+}
+template <class T> inline T g_conj(T v) { return g_make<T>(g_re(v), -g_im(v)); }
+template <class T> inline T g_mul(T a, T b) {
+  if constexpr (g_cplx<T>::value) return T{a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x};
+  else return a * b;
+}
+template <class T> inline T g_sub(T a, T b) { return g_make<T>(g_re(a) - g_re(b), g_im(a) - g_im(b)); }
+template <class T> inline T g_div(T a, T b) {
+  if constexpr (g_cplx<T>::value) {
+    const auto d = b.x * b.x + b.y * b.y;
+    return T{(a.x * b.x + a.y * b.y) / d, (a.y * b.x - a.x * b.y) / d};
+  } else {
+    return a / b;
+  }
+}
+
+template <class T>
+inline cublasStatus_t gels_batched(cublasContext *h, cublasOperation_t trans, int m, int n, int nrhs,
+                                   T *const Aarray[], int lda, T *const Carray[], int ldc, int *info, int *dev_info,
+                                   int batch) {
+  if (info) *info = 0;
+  if (!h) return CUBLAS_STATUS_NOT_INITIALIZED;
+  int bad = 0;
+  if (m < 0) bad = -3;
+  else if (n < 0) bad = -4;
+  else if (nrhs < 0) bad = -5;
+  else if (lda < (m > 1 ? m : 1)) bad = -7;
+  else if (ldc < (m > 1 ? m : 1)) bad = -9;
+  else if (batch < 0) bad = -12;
+  if (bad) {
+    if (info) *info = bad;
+    return CUBLAS_STATUS_INVALID_VALUE;
+  }
+  if (trans != CUBLAS_OP_N) { if (info) *info = -2; return CUBLAS_STATUS_NOT_SUPPORTED; }
+  if (m < n) { if (info) *info = -3; return CUBLAS_STATUS_NOT_SUPPORTED; }
+  if (batch == 0 || n == 0) {
+    if (batch > 0 && dev_info) queue_of(h).fill(dev_info, 0, (std::size_t)batch);
+    return CUBLAS_STATUS_SUCCESS;
+  }
+  using R = decltype(g_re(T{}));
+  constexpr int WG = 256;
+  try {
+    queue_of(h).parallel_for(sycl::nd_range<1>((std::size_t)batch * WG, WG), [=](sycl::nd_item<1> it) {
+      const int b = (int)it.get_group(0), lid = (int)it.get_local_id(0);
+      const auto grp = it.get_group();
+      const sycl::sub_group sg = it.get_sub_group();
+      const int sgid = (int)sg.get_group_linear_id(), nsg = (int)sg.get_group_linear_range();
+      const int lane = (int)sg.get_local_linear_id(), sgs = (int)sg.get_local_linear_range();
+      T *A = Aarray[b];
+      T *C = Carray[b];
+      auto a = [&](int i, int j) -> T & { return A[i + (long long)j * lda]; };
+      auto c = [&](int i, int j) -> T & { return C[i + (long long)j * ldc]; };
+      for (int j = 0; j < n; ++j) {
+        // reflector H = I - tau v v^H with v[j] = 1 zeroing A[j+1:m, j]
+        const T alpha = a(j, j);
+        R part = R(0);
+        for (int i = j + 1 + lid; i < m; i += WG) {
+          const T x = a(i, j);
+          part += g_re(x) * g_re(x) + g_im(x) * g_im(x);
+        }
+        const R xnorm2 = sycl::reduce_over_group(grp, part, sycl::plus<R>());
+        if (xnorm2 == R(0) && g_im(alpha) == R(0)) {  // H = I
+          sycl::group_barrier(grp);
+          continue;
+        }
+        const R ar = g_re(alpha), ai = g_im(alpha);
+        R beta = sycl::sqrt(ar * ar + ai * ai + xnorm2);
+        if (ar >= R(0)) beta = -beta;
+        const T tau = g_make<T>((beta - ar) / beta, -ai / beta);
+        const T scal = g_div(g_make<T>(R(1), R(0)), g_sub(alpha, g_make<T>(beta, R(0))));
+        for (int i = j + 1 + lid; i < m; i += WG) a(i, j) = g_mul(a(i, j), scal);
+        if (lid == 0) a(j, j) = g_make<T>(beta, R(0));
+        sycl::group_barrier(grp);
+        // apply H^H = I - conj(tau) v v^H to A[:, j+1:n] and to C: one column per sub-group
+        const T ctau = g_conj(tau);
+        for (int col = sgid; col < (n - j - 1) + nrhs; col += nsg) {
+          T *x = col < n - j - 1 ? &a(0, j + 1 + col) : &c(0, col - (n - j - 1));
+          R wr = R(0), wi = R(0);
+          for (int i = j + lane; i < m; i += sgs) {
+            const T v = i == j ? g_make<T>(R(1), R(0)) : a(i, j);
+            const T p = g_mul(g_conj(v), x[i]);
+            wr += g_re(p);
+            wi += g_im(p);
+          }
+          wr = sycl::reduce_over_group(sg, wr, sycl::plus<R>());
+          if constexpr (g_cplx<T>::value) wi = sycl::reduce_over_group(sg, wi, sycl::plus<R>());
+          const T f = g_mul(ctau, g_make<T>(wr, wi));
+          for (int i = j + lane; i < m; i += sgs) {
+            const T v = i == j ? g_make<T>(R(1), R(0)) : a(i, j);
+            x[i] = g_sub(x[i], g_mul(f, v));
+          }
+        }
+        sycl::group_barrier(grp);
+      }
+      int zero = 0;
+      for (int j = 0; j < n && !zero; ++j)
+        if (g_re(a(j, j)) == R(0) && g_im(a(j, j)) == R(0)) zero = j + 1;
+      if (lid == 0 && dev_info) dev_info[b] = zero;
+      if (zero) return;  // uniform across the work-group
+      // R x = (Q^H C)[0:n], upper triangular back substitution
+      for (int r = n - 1; r >= 0; --r) {
+        for (int col = lid; col < nrhs; col += WG) c(r, col) = g_div(c(r, col), a(r, r));
+        sycl::group_barrier(grp);
+        for (int e = lid; e < r * nrhs; e += WG) {
+          const int i = e % r, col = e / r;
+          c(i, col) = g_sub(c(i, col), g_mul(a(i, r), c(r, col)));
+        }
+        sycl::group_barrier(grp);
+      }
+    });
+  } catch (const sycl::exception &) {
+    return CUBLAS_STATUS_EXECUTION_FAILED;
+  }
+  return CUBLAS_STATUS_SUCCESS;
+}
+}  // namespace l12
+}  // namespace blas
+}  // namespace cu2sycl
+
+#define CU2SYCL_A_GELS(T) (cublasHandle_t h, cublasOperation_t trans, int m, int n, int nrhs, T *const Aarray[], \
+                           int lda, T *const Carray[], int ldc, int *info, int *devInfoArray, int batchSize)
+#define CU2SYCL_GELS(NAME, T)                                                                                \
+  inline cublasStatus_t NAME CU2SYCL_A_GELS(T) {                                                            \
+    return cu2sycl::blas::l12::gels_batched(h, trans, m, n, nrhs, Aarray, lda, Carray, ldc, info, devInfoArray, \
+                                            batchSize);                                                      \
+  }
+CU2SYCL_GELS(cublasSgelsBatched, float)
+CU2SYCL_GELS(cublasDgelsBatched, double)
+CU2SYCL_GELS(cublasCgelsBatched, cuComplex)
+CU2SYCL_GELS(cublasZgelsBatched, cuDoubleComplex)
+#undef CU2SYCL_GELS
+#undef CU2SYCL_A_GELS
 
 #undef CU2SYCL_A_GEMM
 #undef CU2SYCL_A_GEMV
