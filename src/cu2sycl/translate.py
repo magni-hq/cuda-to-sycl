@@ -195,6 +195,28 @@ def _dead_sycl_guard(line: str) -> str:
     return _SYCL_GUARD.sub("0", line)
 
 
+# nvcc's compiler-identity macros, as the translated (CUDA) code saw them:
+# '#ifdef __CUDACC__' branches are the ones that were translated, so they stay
+# live; nvcc's version is the one the runtime declares (CUDART_VERSION 12000)
+_CUDACC_VALUES = {"__CUDACC__": "1", "__NVCC__": "1", "__CUDACC_VER_MAJOR__": "12", "__CUDACC_VER_MINOR__": "0",
+                  "__CUDACC_VER_BUILD__": "0"}
+_CUDACC_UNDEF = {"__CUDACC_RTC__", "__CUDACC_DEBUG__"}
+_CUDACC_GUARD = re.compile(r"\b(" + "|".join(sorted(_CUDACC_VALUES) + sorted(_CUDACC_UNDEF)) + r")\b")
+
+
+def _cudacc_guard(line: str) -> str:
+    m = re.match(r"(\s*#\s*)(ifdef|ifndef)(\s+)(\w+)(.*)", line, re.S)
+    if m and _CUDACC_GUARD.fullmatch(m.group(4)):
+        defined = m.group(4) in _CUDACC_VALUES
+        val = "1" if defined == (m.group(2) == "ifdef") else "0"
+        state = "defined" if defined else "undefined"
+        return f"{m.group(1)}if{m.group(3)}{val} /* cu2sycl: {m.group(2)} {m.group(4)} ({state} under nvcc) */{m.group(5)}"
+    names = "|".join(sorted(_CUDACC_VALUES) + sorted(_CUDACC_UNDEF))
+    line = re.sub(rf"defined\s*\(\s*({names})\s*\)", lambda x: "1" if x.group(1) in _CUDACC_VALUES else "0", line)
+    line = re.sub(rf"defined\s+({names})\b", lambda x: "1" if x.group(1) in _CUDACC_VALUES else "0", line)
+    return _CUDACC_GUARD.sub(lambda x: _CUDACC_VALUES.get(x.group(1), "0"), line)
+
+
 _SPACED_LAUNCH = re.compile(r"<<\s+<(?!<)([^;<>]*?)>>\s+>(\s*\()")
 
 
@@ -1399,6 +1421,8 @@ class FileTranslator:
         elif s in NVMATH and f.t(p - 1) != "::" and len(args) == NVMATH[s].count("{") - NVMATH[s].count("{{"):
             rw.replace(p, rp + 1, lambda r, tmpl=NVMATH[s]: tmpl.format(*[r(a, b) for a, b in args]))
             return lp
+        if s == "__hadd" and len(args) == 2 and not self._integer_hadd(ctx, args):
+            return lp                          # cuda_fp16.h's __hadd(__half, __half): fp16.hpp provides it
         if s in INTRINSICS:
             tmpl = INTRINSICS[s]
             nargs = len(set(re.findall(r"\{(\d)\}", tmpl)))
@@ -1560,6 +1584,23 @@ class FileTranslator:
                 return "cu2sycl::stream_t"
             q += 1
         return t
+
+    def _integer_hadd(self, ctx: Ctx, args) -> bool:
+        """'__hadd' is both CUDA's integer halving add and cuda_fp16.h's half
+        addition: integer arguments (or unknown ones in a program without the
+        fp16 headers) mean the integer one."""
+        kinds = [ctx.env.infer(a, b) if ctx.env is not None else None for a, b in args]
+        if any(t is not None and t.scalar_kind not in (None, "int") for t in kinds):
+            return False
+        if any(t is not None and t.scalar_kind is None and not t.ptr for t in kinds):
+            return False                       # a class type (__half, __nv_bfloat16, ...)
+        if all(t is not None and t.scalar_kind == "int" for t in kinds):
+            return True
+        fp16 = self.__dict__.get("_has_fp16_headers")
+        if fp16 is None:
+            fp16 = any(re.search(r"cuda_fp16|cuda_bf16|\b__half\b|\b__nv_bfloat16\b", u.file.text) for u in self.proj.units)
+            self._has_fp16_headers = fp16
+        return not fp16
 
     def _in_call_parens(self, p: int, lb: int) -> bool:
         """Is token p inside an unclosed '(' of its statement (a call argument)?"""
@@ -2605,6 +2646,9 @@ class FileTranslator:
                 j += 1
                 full += "\n" + lines[j]
             st = full.lstrip()
+            if re.match(r"#\s*(if|ifdef|ifndef|elif)\b", st) and _CUDACC_GUARD.search(st):
+                full = _cudacc_guard(full)
+                st = full.lstrip()
             if st.startswith("#"):
                 m = re.match(r"#\s*include\s*([<\"])([^>\"]+)[>\"]", st)
                 if m:

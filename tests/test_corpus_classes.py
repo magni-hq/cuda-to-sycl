@@ -622,3 +622,24 @@ def test_lib_wmma_kernels_require_warp_sized_sub_groups():
           "  wmma::store_matrix_sync(c, acc, 16, wmma::mem_row_major); }\n"
           "void h(const half *a, float *c) { k<<<1, 32>>>(a, c); }\n")
     assert '#include "cu2sycl/wmma.hpp"' in t.text and "[[sycl::reqd_sub_group_size(32)]]" in t.text
+
+
+def test_bc3_nvcc_identity_macros_resolve_as_under_nvcc():
+    t = T("#if !defined(__CUDACC_VER_MAJOR__) || !defined(__CUDACC_VER_MINOR__)\n#error need nvcc\n#endif\n"
+          "#ifdef __CUDACC__\n#define HD __host__ __device__\n#else\n#define HD\n#endif\n"
+          "#ifndef __CUDACC_RTC__\n#include <cstdio>\n#endif\n"
+          "HD float sq(float x) { return x * x; }\n__global__ void k(float *o) { o[0] = sq(o[1]); }\n")
+    assert "#if !1 || !1" in t.text
+    assert "#if 1 /* cu2sycl: ifdef __CUDACC__ (defined under nvcc) */" in t.text
+    assert "#if 1 /* cu2sycl: ifndef __CUDACC_RTC__ (undefined under nvcc) */" in t.text
+
+
+def test_bc3_hadd_on_half_and_bfloat16_is_not_the_integer_halving_add():
+    t = T("#include <cuda_fp16.h>\n#include <cuda_bf16.h>\n"
+          "__global__ void k(half *h, int *i, __nv_bfloat16 *b) {\n"
+          "  h[0] = __hadd(h[1], h[2]); i[0] = __hadd(i[1], i[2]); b[0] = __hadd(b[1], b[2]); }\n")
+    code = code_only(t.text)
+    assert "h[0] = __hadd(h[1], h[2])" in code and "b[0] = __hadd(b[1], b[2])" in code
+    assert "i[0] = sycl::hadd(i[1], i[2])" in code
+    t2 = T("__global__ void k(int *i) { i[0] = __hadd(i[1], 3); }\n")
+    assert "sycl::hadd(i[1], 3)" in code_only(t2.text)
