@@ -291,6 +291,10 @@ _SIMD_UNARY = ("vabs", "vabsss", "vneg", "vnegss")
 for _n in ("2", "4"):
     INTRINSICS.update({f"__{op}{_n}": f"cu2sycl::{op}{_n}({{0}}, {{1}})" for op in _SIMD_BINARY})
     INTRINSICS.update({f"__{op}{_n}": f"cu2sycl::{op}{_n}({{0}})" for op in _SIMD_UNARY})
+# CUDA 12 DPX intrinsics: cu2sycl::<name without __>
+INTRINSICS.update({f"__{n}": f"cu2sycl::{n}({{0}}, {{1}}, {{2}})" for n in ('vimax3_s32', 'vimax3_u32', 'vimin3_s32', 'vimin3_u32', 'vimax3_s32_relu', 'vimin3_s32_relu', 'viaddmax_s32', 'viaddmax_u32', 'viaddmin_s32', 'viaddmin_u32', 'viaddmax_s32_relu', 'viaddmin_s32_relu', 'vimax3_s16x2', 'vimax3_u16x2', 'vimin3_s16x2', 'vimin3_u16x2', 'vimax3_s16x2_relu', 'vimin3_s16x2_relu', 'viaddmax_s16x2', 'viaddmax_u16x2', 'viaddmin_s16x2', 'viaddmin_u16x2', 'viaddmax_s16x2_relu', 'viaddmin_s16x2_relu', 'vibmax_s32', 'vibmax_u32', 'vibmin_s32', 'vibmin_u32')})
+INTRINSICS.update({f"__{n}": f"cu2sycl::{n}({{0}}, {{1}})" for n in ('vimax_s32_relu', 'vimin_s32_relu', 'vimax_s16x2_relu', 'vimin_s16x2_relu')})
+INTRINSICS.update({f"__{n}": f"cu2sycl::{n}({{0}}, {{1}}, {{2}}, {{3}})" for n in ('vibmax_s16x2', 'vibmax_u16x2', 'vibmin_s16x2', 'vibmin_u16x2')})
 INTRINSICS.update({
     "__dp4a": "cu2sycl::dp4a({0}, {1}, {2})",
     "__dp2a_lo": "cu2sycl::dp2a_lo({0}, {1}, {2})",
