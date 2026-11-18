@@ -452,8 +452,9 @@ class FileTranslator:
         if d.file is self.f or d.file.path == self.f.path:
             if end >= ln.stmt[0]:
                 return None                   # declared after this launch
-        elif d.file.path.suffix.lower() in (".cu", ".cpp", ".cc", ".cxx", ".c"):
-            return None                       # another translation unit
+        elif d.file.path.suffix.lower() in (".cu", ".cpp", ".cc", ".cxx", ".c") and \
+                d.file not in self.proj.includes_of(self.f):
+            return None                       # another translation unit (not #included here)
         base = callee.split("<", 1)[0].strip() if ln.targs is not None else callee
         targs = "<" + ", ".join(t.strip() for t in ln.targs) + ">" if ln.targs is not None else ""
         return f"{base}_lb_{targs}()"

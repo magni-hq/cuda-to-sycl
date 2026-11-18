@@ -508,6 +508,15 @@ def test_launch_bounds_named_in_the_kernels_namespace():
     assert "CU2SYCL_DEVICE_VALUE((kB)" not in t.text
 
 
+def test_launch_bounds_helper_from_an_included_cu_file():
+    # a driver that #includes the .cu file defining the kernel uses its helper
+    res, _ = translate_sources({
+        "k.cu": "namespace nn {\nconstexpr int kB = 256;\n__global__ __launch_bounds__(kB) void k(float *a) { a[0] = 0; }\n}\n",
+        "main.cu": '#include "k.cu"\nvoid h(float *a) { nn::k<<<2, 256>>>(a); }\n'}, Options())
+    text = "\n".join(r.text for r in res)
+    assert "CU2SYCL_DEVICE_VALUE((nn::k_lb_().nt), 1024)" in text and "CU2SYCL_DEVICE_VALUE((kB)" not in text
+
+
 def test_launch_bounds_text_at_the_launch_when_the_helper_is_not_usable():
     # deduced template arguments: no helper call; the bounds text is substituted
     t = T("template <typename T> __global__ void __launch_bounds__(256) d(T *a) { a[0] = 0; }\n"
