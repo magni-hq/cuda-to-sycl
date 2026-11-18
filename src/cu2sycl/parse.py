@@ -481,14 +481,17 @@ def set_qualifier_macros(sources: dict[str, str]) -> None:
     definition is the one nvcc sees, so the CUDA qualifiers of all definitions
     are united."""
     import re
-    from .lexer import tokenize
+    from .lexer import LexError, tokenize
     QUALIFIER_MACROS.clear()
     rx = re.compile(r"^[ \t]*#[ \t]*define[ \t]+([A-Za-z_]\w*)[ \t]+((?:[^\n\\]|\\\r?\n)*)$", re.M)
     for text in sources.values():
         if "define" not in text:
             continue
         for m in rx.finditer(text):
-            body = [tk.text for tk in tokenize(re.sub(r"\\\r?\n", " ", m.group(2))) if tk.text.strip()]
+            try:
+                body = [tk.text for tk in tokenize(re.sub(r"\\\r?\n", " ", m.group(2))) if tk.text.strip()]
+            except LexError:             # a comment that runs past the definition's line
+                continue
             if not body or not all(x in CUDA_QUALS or x in _QUAL_FILLER for x in body):
                 continue
             quals = frozenset(x for x in body if x in CUDA_QUALS)

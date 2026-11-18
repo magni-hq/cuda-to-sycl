@@ -2313,7 +2313,7 @@ def test_void_cast_of_status_api_and_isnanf_and_unsupported_apis():
           "  return a + b + id; }\n")
     assert "(void)(id = cu2sycl::get_device());" in t.text
     assert "cu2sycl::bits_isnan(" in t.text and "__isnanf" not in t.text
-    assert "cu2sycl::unsupported_api(900)" in t.text and "cu2sycl::unsupported_api(801)" in t.text
+    assert "cu2sycl::stream_begin_capture(s)" in t.text and "cu2sycl::unsupported_api(801)" in t.text
     assert "cg::grid_group" in t.text
     assert [d.level for d in t.diags.items if d.code == "COOP-GRID"] == ["warning", "warning"]
 
@@ -2742,10 +2742,11 @@ def test_nvcc_identity_guards_hold():
     t = T("#if defined(__NVCC__) || defined(__CUDACC_RTC__)\n#define HAS_LDSM 1\n#endif\n"
           "#ifdef __NVCC__\n#define A 1\n#endif\n#ifndef __NVCC__\n#define B 1\n#endif\n"
           "#if defined __NVCC__ && X  // c\n#endif\n__global__ void k() {}\nvoid h() { k<<<1, 1>>>(); }\n")
-    assert "#if 1 /* __NVCC__ */ || defined(__CUDACC_RTC__)" in t.text
-    assert "#if 1 /* __NVCC__ */\n#define A 1" in t.text
-    assert "#if 0 /* !__NVCC__ */\n#define B 1" in t.text
-    assert "#if 1 /* __NVCC__ */ && X  // c" in t.text
+    # (__CUDACC_RTC__ is nvrtc's, undefined under nvcc)
+    assert "#if 1 || 0\n#define HAS_LDSM 1" in t.text
+    assert "#if 1 /* cu2sycl: ifdef __NVCC__ (defined under nvcc) */\n#define A 1" in t.text
+    assert "#if 0 /* cu2sycl: ifndef __NVCC__ (defined under nvcc) */\n#define B 1" in t.text
+    assert "#if 1 && X  // c" in t.text
 
 
 def test_multi_backend_header_keeps_its_sycl_port():

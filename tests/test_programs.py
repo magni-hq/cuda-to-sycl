@@ -30,6 +30,11 @@ pytestmark = pytest.mark.wsl
 # tracked with a strict xfail so a fix shows up as XPASS -> remove the entry.
 XFAIL: dict[str, str] = {
 }
+# programs whose CUDA code is NVIDIA-only (inline PTX): checked on the CUDA
+# backend by tools/modal_gpu_programs.py, not on the SYCL CPU device
+GPU_ONLY: dict[str, str] = {
+    "inline_ptx": "inline PTX assembly runs only on the CUDA backend",
+}
 
 
 def _to_wsl(p: Path) -> str:
@@ -153,6 +158,8 @@ def _params():
     out = []
     for n in PROGRAMS:
         marks = [pytest.mark.xfail(strict=True, reason=XFAIL[n])] if n in XFAIL else []
+        if n in GPU_ONLY:
+            marks = [pytest.mark.skip(reason=GPU_ONLY[n])]
         out.append(pytest.param(n, id=n, marks=marks))
     return out
 
