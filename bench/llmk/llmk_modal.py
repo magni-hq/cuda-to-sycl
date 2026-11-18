@@ -279,15 +279,19 @@ def main(only: str = "", rounds: int = 3, build_only: bool = False, skip_build: 
 
 
 @app.local_entrypoint()
-def stage(only: str = ""):
+def stage(only: str = "", args: str = "", tag: str = ""):
     """llmk.py stage, with the translation on Modal (one container per kernel):
-    sources are copied locally, cu2sycl runs remotely, results land in _stage."""
+    sources are copied locally, cu2sycl runs remotely, results land in _stage.
+    Experiments: --args '--no-inline' adds translator options, --tag X writes
+    the translation to <name>-cu2sycl-X instead (the benchmark ignores it)."""
     llmk = _llmk()
     import shutil
+    import tempfile
     srcs = json.loads((llmk.HERE / "sources.json").read_text())
+    extra_args = args.split()
     ks = [k for k in llmk.kernels() if not only or k["name"] in set(only.split(","))]
     llmk.STAGE.mkdir(exist_ok=True)
-    tgzs, args = [], []
+    tgzs, jobs = [], []
     for k in ks:
         cdir = llmk.stage_one(k, srcs)
         buf = io.BytesIO()
@@ -296,18 +300,25 @@ def stage(only: str = ""):
             t.add(llmk.ROOT / "src", arcname="src")
             t.add(llmk.HERE / "llmk.py", arcname="llmk/llmk.py")
         tgzs.append(buf.getvalue())
-        args.append({x: k[x] for x in ("name", "cuda_arch", "cu2sycl_args") if x in k})
+        a = {x: k[x] for x in ("name", "cuda_arch", "cu2sycl_args") if x in k}
+        a["cu2sycl_args"] = list(a.get("cu2sycl_args", [])) + extra_args
+        jobs.append(a)
     logp = llmk.STAGE / "translate.json"
     log = json.loads(logp.read_text()) if logp.exists() else {}
-    for k, r in zip(ks, translate.map(tgzs, args)):
+    for k, r in zip(ks, translate.map(tgzs, jobs)):
         n = k["name"]
-        out = llmk.STAGE / f"{n}-cu2sycl"
+        out = llmk.STAGE / (f"{n}-cu2sycl-{tag}" if tag else f"{n}-cu2sycl")
         if out.exists():
             shutil.rmtree(out)
-        _untar(r.pop("tgz"), llmk.STAGE)
+        tmp = pathlib.Path(tempfile.mkdtemp(dir=llmk.STAGE))
+        _untar(r.pop("tgz"), tmp)
+        shutil.move(str(tmp / f"{n}-cu2sycl"), str(out))
+        if (tmp / f"{n}.report.json").exists():
+            shutil.move(str(tmp / f"{n}.report.json"), str(llmk.STAGE / f"{n}{'-' + tag if tag else ''}.report.json"))
+        shutil.rmtree(tmp, ignore_errors=True)
         cdir = llmk.STAGE / f"{n}-cuda"
         llmk.finish_translation(cdir, out)
         llmk.stage_toolchain(k, cdir, srcs)
-        log[n] = r
+        log[n + ("-" + tag if tag else "")] = r
         print(f"{n}: translate rc={r['rc']} ({r['secs']} s)" + ("" if r["rc"] == 0 else "\n" + r["log"]))
     logp.write_text(json.dumps(log, indent=1))
