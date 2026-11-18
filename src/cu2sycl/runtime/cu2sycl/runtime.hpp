@@ -1073,6 +1073,12 @@ struct launch_bounds_t {
   int nt;
   int mb;
 };
+// The helper of a template kernel, through its address: a launch's Tag reads
+// lb_fn<&k_lb_<A, B>>::get() (the template arguments may name locals of an
+// enclosing lambda, which the local Tag struct cannot refer to directly).
+template <auto F> struct lb_fn {
+  static constexpr launch_bounds_t get() { return F(); }
+};
 
 // cudaOccupancyMaxActiveBlocksPerMultiprocessor on a kernel pointer runs the
 // kernel's host launch stub with this slot set: the launch then asks the SYCL

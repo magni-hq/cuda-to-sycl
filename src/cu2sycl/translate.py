@@ -3278,6 +3278,12 @@ class FileTranslator:
                 k = self.__dict__.setdefault("_lb_count", [0])
                 tag = f"c2s_lb{k[0]}_"
                 k[0] += 1
+                if lb_ref is not None and "<" in lb_ref:
+                    # the helper's template arguments may name locals of an enclosing
+                    # (generic) lambda, which a local struct cannot refer to: its
+                    # address goes through a local alias (same type in both passes)
+                    hoist.append(f"using {tag}f = cu2sycl::lb_fn<&{lb_ref[:-2]}>;")
+                    lbs = (f"{tag}f::get().nt", f"{tag}f::get().mb")
                 # the bounds are evaluated in the device pass only (host: placeholders)
                 hoist.append(f"struct {tag} {{ "
                              f"static constexpr int c2s_threads() {{ return CU2SYCL_DEVICE_VALUE(({lbs[0]}), 1024); }} "
