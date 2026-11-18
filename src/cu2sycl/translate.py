@@ -3546,6 +3546,14 @@ class FileTranslator:
                         self.diags.error(self.f, -1, "UNSUPPORTED-LIB",
                                          f"<{hdr}>: {lib} has no SYCL mapping in cu2sycl; calls into it are "
                                          "left untranslated and need a SYCL library (oneMKL, oneDPL, ...) or a port")
+                    if hdr == "omp.h" and not local:
+                        # DPC++'s open-source clang ships no OpenMP runtime: without
+                        # <omp.h>, the serial OpenMP API (the pragmas are ignored)
+                        ind_ = full[:len(full) - len(full.lstrip())]
+                        out.append(f"{ind_}#if __has_include(<omp.h>)\n{full.rstrip()}\n{ind_}#else\n"
+                                   f'{ind_}#include "cu2sycl/omp_serial.hpp"\n{ind_}#endif')
+                        i = j + 1
+                        continue
                     shim_hdr = shim_header(hdr)
                     if shim_hdr and not local:
                         if not inserted:
