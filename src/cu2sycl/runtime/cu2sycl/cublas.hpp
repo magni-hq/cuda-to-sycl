@@ -13,12 +13,19 @@
 //   TRSM         cublasStrsmBatched
 //   level 1/2/3  cublas_level12.hpp (included at the end): real level-1,
 //                gemv, D/S gemm, syrk, trsm, trmm, geam, dgmm, ...
-//   cuBLASLt     handle / descriptor / preference objects.  cublasLtMatmul is
-//                NOT implemented: cublasLtMatmulAlgoGetHeuristic reports no
-//                algorithm (returnedAlgoCount = 0, CUBLAS_STATUS_NOT_SUPPORTED)
-//                and cublasLtMatmul returns CUBLAS_STATUS_NOT_SUPPORTED.  ggml
-//                only uses Lt for its fp8 matmul and falls back to its own
-//                kernels when no heuristic is returned.
+//   cuBLASLt     handle / descriptor / layout / preference objects (with
+//                Set/GetAttribute), cublasLtMatmulAlgoGetHeuristic (one
+//                algorithm) and cublasLtMatmul: D = epilogue(alpha op(A) op(B)
+//                + beta C) with D == C or separate, column-major layouts,
+//                strided batches (BATCH_COUNT / STRIDED_BATCH_OFFSET), f32 /
+//                f16 / bf16 A and B, f32 / f16 / bf16 C and D, f32 compute and
+//                scale, host or device pointer mode, epilogues DEFAULT, RELU,
+//                BIAS, RELU_BIAS, GELU, GELU_BIAS (tanh GELU, bias of m entries
+//                per batch, BIAS_BATCH_STRIDE apart) applied in the GEMM's
+//                store.  Other problems (fp8 and scaled matmuls, aux / gradient
+//                epilogues, row-major or tiled orders) get no heuristic
+//                (returnedAlgoCount = 0, CUBLAS_STATUS_NOT_SUPPORTED), so ggml's
+//                fp8 path keeps falling back to its own kernels.
 //
 // Semantics follow cuBLAS: column-major storage, op(A) is m x k, op(B) is k x n,
 // C is m x n; alpha/beta are read through the handle's pointer mode (host by
@@ -261,6 +268,13 @@ struct gemm_args {
   elem tab, tc;  // element type of A and B; of C
   long long lda, ldb, ldc;
   int batch;
+  // cuBLASLt: D (same type and shape as C) when it is not C, and the epilogue
+  operand d{};
+  long long ldd = 0;
+  int epi = 0;                // cublasLtEpilogue_t bits: 2 RELU, 4 BIAS, 32 GELU
+  const void *bias = nullptr;  // m entries per batch, bias_stride apart
+  elem bias_t = elem::f32;
+  long long bias_stride = 0;
 };
 
 template <class T>
@@ -281,6 +295,24 @@ inline void store_c(void *p, elem t, float v) {
   if (t == elem::f16) *static_cast<sycl::half *>(p) = sycl::half(v);
   else if (t == elem::bf16) *static_cast<sycl::ext::oneapi::bfloat16 *>(p) = sycl::ext::oneapi::bfloat16(v);
   else *static_cast<float *>(p) = v;
+}
+
+/// cuBLASLt epilogue on one output: + bias[i], then RELU or GELU (tanh form)
+inline float apply_epi(const gemm_args &a, float v, int i, int bi) {
+  if (a.epi & 4) {
+    const long long e = i + (long long)bi * a.bias_stride;
+    v += load_c(static_cast<const char *>(a.bias) + e * (long long)elem_size(a.bias_t), a.bias_t);
+  }
+  if (a.epi & 2) v = v > 0.f ? v : 0.f;
+  if (a.epi & 32) v = 0.5f * v * (1.f + sycl::tanh(0.7978845608028654f * (v + 0.044715f * v * v * v)));
+  return v;
+}
+/// output pointer of batch entry bi: D when given, else C
+inline char *out_ptr(const gemm_args &a, char *C, int bi, long long csz, long long &ldd) {
+  if (!a.d.base && !a.d.ptrs) { ldd = a.ldc; return C; }
+  ldd = a.ldd;
+  return a.d.ptrs ? static_cast<char *>(const_cast<void *>(a.d.ptrs[bi]))
+                  : static_cast<char *>(const_cast<void *>(a.d.base)) + (long long)bi * a.d.stride * csz;
 }
 
 template <class TAB>
@@ -310,6 +342,8 @@ inline void launch_gemm(sycl::queue &q, const gemm_args &g) {
           const long long csz = tc == elem::f32 ? 4 : 2;
           char *C = a.c.ptrs ? static_cast<char *>(const_cast<void *>(a.c.ptrs[bi]))
                              : static_cast<char *>(const_cast<void *>(a.c.base)) + (long long)bi * a.c.stride * csz;
+          long long ldd;
+          char *D = out_ptr(a, C, bi, csz, ldd);
           const int m0 = tm * TM, n0 = tn * TN;
           const bool ta = a.ta != CUBLAS_OP_N, tb = a.tb != CUBLAS_OP_N;
           float acc[RM][RN];
@@ -373,7 +407,8 @@ inline void launch_gemm(sycl::queue &q, const gemm_args &g) {
               char *p = C + (i + (long long)j * a.ldc) * csz;
               float v = alpha * acc[r][c];
               if (beta != 0.f) v = sycl::fma(beta, load_c(p, tc), v);  // C is not read when beta == 0
-              store_c(p, tc, v);
+              if (a.epi) v = apply_epi(a, v, i, bi);
+              store_c(D + (i + (long long)j * ldd) * csz, tc, v);
             }
           }
         });
@@ -489,6 +524,8 @@ inline void launch_gemm_tc(sycl::queue &q, const gemm_args &g) {
             const long long csz = tc == elem::f32 ? 4 : 2;
             char *C = a.c.ptrs ? static_cast<char *>(const_cast<void *>(a.c.ptrs[bi]))
                                : static_cast<char *>(const_cast<void *>(a.c.base)) + (long long)bi * a.c.stride * csz;
+            long long ldd;
+            char *D = out_ptr(a, C, bi, csz, ldd);
             const int m0 = tm * TC_BM, n0 = tn * TC_BN;
             // op(A)[i, l] is k-contiguous when A is transposed; op(B)[l, j] when B is not
             const bool ka = a.ta != CUBLAS_OP_N, kb = a.tb == CUBLAS_OP_N;
@@ -582,7 +619,8 @@ inline void launch_gemm_tc(sycl::queue &q, const gemm_args &g) {
                     char *p = C + (gi + (long long)gj * a.ldc) * csz;
                     float v = alpha * Cs[r * 16 + c];
                     if (beta != 0.f) v = sycl::fma(beta, load_c(p, tc), v);
-                    store_c(p, tc, v);
+                    if (a.epi) v = apply_epi(a, v, gi, bi);
+                    store_c(D + (gi + (long long)gj * ldd) * csz, tc, v);
                   }
                 }
                 sycl::group_barrier(sg);
@@ -613,7 +651,7 @@ inline cublasStatus_t gemm(cublasContext *h, const gemm_args &g) {
   const long long rows_a = g.ta == CUBLAS_OP_N ? g.m : g.k;
   const long long rows_b = g.tb == CUBLAS_OP_N ? g.k : g.n;
   if (g.lda < (rows_a > 1 ? rows_a : 1) || g.ldb < (rows_b > 1 ? rows_b : 1) ||
-      g.ldc < (g.m > 1 ? g.m : 1))
+      g.ldc < (g.m > 1 ? g.m : 1) || ((g.d.base || g.d.ptrs) && g.ldd < (g.m > 1 ? g.m : 1)))
     return CUBLAS_STATUS_INVALID_VALUE;
   if (g.alpha.type == elem::bad) return CUBLAS_STATUS_NOT_SUPPORTED;
   if (g.tc != elem::f32 && g.tc != elem::f16 && g.tc != elem::bf16) return CUBLAS_STATUS_NOT_SUPPORTED;
@@ -986,7 +1024,8 @@ inline cublasStatus_t cublasStrsmBatched(cublasHandle_t h, cublasSideMode_t side
 }
 
 // ---------------------------------------------------------------------------
-// cuBLASLt: object management only (see the header comment)
+// cuBLASLt: cublasLtMatmul on the portable / tensor-core GEMM (see the header
+// comment for what is supported)
 // ---------------------------------------------------------------------------
 struct cublasLtContext { int unused = 0; };
 typedef cublasLtContext *cublasLtHandle_t;
@@ -995,22 +1034,60 @@ typedef enum {
   CUBLASLT_MATMUL_DESC_COMPUTE_TYPE = 0, CUBLASLT_MATMUL_DESC_SCALE_TYPE = 1,
   CUBLASLT_MATMUL_DESC_POINTER_MODE = 2, CUBLASLT_MATMUL_DESC_TRANSA = 3, CUBLASLT_MATMUL_DESC_TRANSB = 4,
   CUBLASLT_MATMUL_DESC_TRANSC = 5, CUBLASLT_MATMUL_DESC_FILL_MODE = 6, CUBLASLT_MATMUL_DESC_EPILOGUE = 7,
-  CUBLASLT_MATMUL_DESC_BIAS_POINTER = 8, CUBLASLT_MATMUL_DESC_A_SCALE_POINTER = 17,
+  CUBLASLT_MATMUL_DESC_BIAS_POINTER = 8, CUBLASLT_MATMUL_DESC_BIAS_BATCH_STRIDE = 10,
+  CUBLASLT_MATMUL_DESC_EPILOGUE_AUX_POINTER = 11, CUBLASLT_MATMUL_DESC_EPILOGUE_AUX_LD = 12,
+  CUBLASLT_MATMUL_DESC_EPILOGUE_AUX_BATCH_STRIDE = 13, CUBLASLT_MATMUL_DESC_ALPHA_VECTOR_BATCH_STRIDE = 14,
+  CUBLASLT_MATMUL_DESC_SM_COUNT_TARGET = 15, CUBLASLT_MATMUL_DESC_A_SCALE_POINTER = 17,
   CUBLASLT_MATMUL_DESC_B_SCALE_POINTER = 18, CUBLASLT_MATMUL_DESC_C_SCALE_POINTER = 19,
   CUBLASLT_MATMUL_DESC_D_SCALE_POINTER = 20, CUBLASLT_MATMUL_DESC_AMAX_D_POINTER = 21,
-  CUBLASLT_MATMUL_DESC_FAST_ACCUM = 25
+  CUBLASLT_MATMUL_DESC_EPILOGUE_AUX_DATA_TYPE = 22, CUBLASLT_MATMUL_DESC_FAST_ACCUM = 25,
+  CUBLASLT_MATMUL_DESC_BIAS_DATA_TYPE = 26
 } cublasLtMatmulDescAttributes_t;
 typedef enum {
   CUBLASLT_MATRIX_LAYOUT_TYPE = 0, CUBLASLT_MATRIX_LAYOUT_ORDER = 1, CUBLASLT_MATRIX_LAYOUT_ROWS = 2,
   CUBLASLT_MATRIX_LAYOUT_COLS = 3, CUBLASLT_MATRIX_LAYOUT_LD = 4, CUBLASLT_MATRIX_LAYOUT_BATCH_COUNT = 5,
-  CUBLASLT_MATRIX_LAYOUT_STRIDED_BATCH_OFFSET = 6
+  CUBLASLT_MATRIX_LAYOUT_STRIDED_BATCH_OFFSET = 6, CUBLASLT_MATRIX_LAYOUT_PLANE_OFFSET = 7
 } cublasLtMatrixLayoutAttribute_t;
 typedef enum {
   CUBLASLT_MATMUL_PREF_SEARCH_MODE = 0, CUBLASLT_MATMUL_PREF_MAX_WORKSPACE_BYTES = 1
 } cublasLtMatmulPreferenceAttributes_t;
+typedef enum {
+  CUBLASLT_ORDER_COL = 0, CUBLASLT_ORDER_ROW = 1, CUBLASLT_ORDER_COL32 = 2, CUBLASLT_ORDER_COL4_4R2_8C = 3,
+  CUBLASLT_ORDER_COL32_2R_4R4 = 4
+} cublasLtOrder_t;
+typedef enum {
+  CUBLASLT_POINTER_MODE_HOST = 0, CUBLASLT_POINTER_MODE_DEVICE = 1, CUBLASLT_POINTER_MODE_DEVICE_VECTOR = 2,
+  CUBLASLT_POINTER_MODE_ALPHA_DEVICE_VECTOR_BETA_ZERO = 3, CUBLASLT_POINTER_MODE_ALPHA_DEVICE_VECTOR_BETA_HOST = 4
+} cublasLtPointerMode_t;
+typedef enum {
+  CUBLASLT_EPILOGUE_DEFAULT = 1, CUBLASLT_EPILOGUE_RELU = 2, CUBLASLT_EPILOGUE_RELU_AUX = 130,
+  CUBLASLT_EPILOGUE_BIAS = 4, CUBLASLT_EPILOGUE_RELU_BIAS = 6, CUBLASLT_EPILOGUE_RELU_AUX_BIAS = 134,
+  CUBLASLT_EPILOGUE_DRELU = 136, CUBLASLT_EPILOGUE_DRELU_BGRAD = 152, CUBLASLT_EPILOGUE_GELU = 32,
+  CUBLASLT_EPILOGUE_GELU_AUX = 160, CUBLASLT_EPILOGUE_GELU_BIAS = 36, CUBLASLT_EPILOGUE_GELU_AUX_BIAS = 164,
+  CUBLASLT_EPILOGUE_DGELU = 192, CUBLASLT_EPILOGUE_DGELU_BGRAD = 208, CUBLASLT_EPILOGUE_BGRADA = 256,
+  CUBLASLT_EPILOGUE_BGRADB = 512
+} cublasLtEpilogue_t;
+typedef enum { CUBLASLT_SEARCH_BEST_FIT = 0, CUBLASLT_SEARCH_LIMITED_BY_ALGO_ID = 1 } cublasLtMatmulSearch_t;
 
-struct cublasLtMatmulDescOpaque_t { int compute; cudaDataType_t scale; };
-struct cublasLtMatrixLayoutOpaque_t { cudaDataType_t type; std::uint64_t rows, cols; std::int64_t ld; };
+struct cublasLtMatmulDescOpaque_t {
+  int compute;
+  cudaDataType_t scale;
+  int pointer_mode = CUBLASLT_POINTER_MODE_HOST;
+  int transa = CUBLAS_OP_N, transb = CUBLAS_OP_N;
+  int epilogue = CUBLASLT_EPILOGUE_DEFAULT;
+  const void *bias = nullptr;
+  std::int64_t bias_stride = 0;
+  int bias_type = -1;     // -1: D's type
+  bool fp8_scaled = false;  // A/B/C/D scale or amax pointers (fp8 matmul): not supported
+};
+struct cublasLtMatrixLayoutOpaque_t {
+  cudaDataType_t type;
+  std::uint64_t rows, cols;
+  std::int64_t ld;
+  int order = CUBLASLT_ORDER_COL;
+  int batch = 1;
+  std::int64_t stride = 0;  // elements between batch entries
+};
 struct cublasLtMatmulPreferenceOpaque_t { int unused; };
 typedef cublasLtMatmulDescOpaque_t *cublasLtMatmulDesc_t;
 typedef cublasLtMatrixLayoutOpaque_t *cublasLtMatrixLayout_t;
@@ -1041,9 +1118,66 @@ inline cublasStatus_t cublasLtMatmulDescCreate(cublasLtMatmulDesc_t *d, cu2sycl:
   return *d ? CUBLAS_STATUS_SUCCESS : CUBLAS_STATUS_ALLOC_FAILED;
 }
 inline cublasStatus_t cublasLtMatmulDescDestroy(cublasLtMatmulDesc_t d) { delete d; return CUBLAS_STATUS_SUCCESS; }
-inline cublasStatus_t cublasLtMatmulDescSetAttribute(cublasLtMatmulDesc_t d, cublasLtMatmulDescAttributes_t,
-                                                     const void *buf, std::size_t) {
-  return d && buf ? CUBLAS_STATUS_SUCCESS : CUBLAS_STATUS_INVALID_VALUE;
+
+namespace cu2sycl::blas::detail {
+/// Copy an attribute value of type V in / out of a caller buffer.
+template <class V>
+inline cublasStatus_t attr_in(V &dst, const void *buf, std::size_t n) {
+  if (!buf || n != sizeof(V)) return CUBLAS_STATUS_INVALID_VALUE;
+  std::memcpy(&dst, buf, sizeof(V));
+  return CUBLAS_STATUS_SUCCESS;
+}
+template <class V>
+inline cublasStatus_t attr_out(const V &src, void *buf, std::size_t n, std::size_t *written) {
+  if (written) *written = sizeof(V);
+  if (!buf) return n == 0 && written ? CUBLAS_STATUS_SUCCESS : CUBLAS_STATUS_INVALID_VALUE;
+  if (n < sizeof(V)) return CUBLAS_STATUS_INVALID_VALUE;
+  std::memcpy(buf, &src, sizeof(V));
+  return CUBLAS_STATUS_SUCCESS;
+}
+}  // namespace cu2sycl::blas::detail
+
+inline cublasStatus_t cublasLtMatmulDescSetAttribute(cublasLtMatmulDesc_t d, cublasLtMatmulDescAttributes_t a,
+                                                     const void *buf, std::size_t n) {
+  using cu2sycl::blas::detail::attr_in;
+  if (!d || !buf) return CUBLAS_STATUS_INVALID_VALUE;
+  switch (a) {
+    case CUBLASLT_MATMUL_DESC_COMPUTE_TYPE: return attr_in(d->compute, buf, n);
+    case CUBLASLT_MATMUL_DESC_SCALE_TYPE: return attr_in(d->scale, buf, n);
+    case CUBLASLT_MATMUL_DESC_POINTER_MODE: return attr_in(d->pointer_mode, buf, n);
+    case CUBLASLT_MATMUL_DESC_TRANSA: return attr_in(d->transa, buf, n);
+    case CUBLASLT_MATMUL_DESC_TRANSB: return attr_in(d->transb, buf, n);
+    case CUBLASLT_MATMUL_DESC_EPILOGUE: return attr_in(d->epilogue, buf, n);
+    case CUBLASLT_MATMUL_DESC_BIAS_POINTER: return attr_in(d->bias, buf, n);
+    case CUBLASLT_MATMUL_DESC_BIAS_BATCH_STRIDE: return attr_in(d->bias_stride, buf, n);
+    case CUBLASLT_MATMUL_DESC_BIAS_DATA_TYPE: return attr_in(d->bias_type, buf, n);
+    case CUBLASLT_MATMUL_DESC_A_SCALE_POINTER: case CUBLASLT_MATMUL_DESC_B_SCALE_POINTER:
+    case CUBLASLT_MATMUL_DESC_C_SCALE_POINTER: case CUBLASLT_MATMUL_DESC_D_SCALE_POINTER:
+    case CUBLASLT_MATMUL_DESC_AMAX_D_POINTER: {
+      const void *p = nullptr;
+      const cublasStatus_t s = attr_in(p, buf, n);
+      if (p) d->fp8_scaled = true;
+      return s;
+    }
+    default: return CUBLAS_STATUS_SUCCESS;  // recorded nowhere: no effect on the supported cases
+  }
+}
+inline cublasStatus_t cublasLtMatmulDescGetAttribute(cublasLtMatmulDesc_t d, cublasLtMatmulDescAttributes_t a,
+                                                     void *buf, std::size_t n, std::size_t *written) {
+  using cu2sycl::blas::detail::attr_out;
+  if (!d) return CUBLAS_STATUS_INVALID_VALUE;
+  switch (a) {
+    case CUBLASLT_MATMUL_DESC_COMPUTE_TYPE: return attr_out(d->compute, buf, n, written);
+    case CUBLASLT_MATMUL_DESC_SCALE_TYPE: return attr_out(d->scale, buf, n, written);
+    case CUBLASLT_MATMUL_DESC_POINTER_MODE: return attr_out(d->pointer_mode, buf, n, written);
+    case CUBLASLT_MATMUL_DESC_TRANSA: return attr_out(d->transa, buf, n, written);
+    case CUBLASLT_MATMUL_DESC_TRANSB: return attr_out(d->transb, buf, n, written);
+    case CUBLASLT_MATMUL_DESC_EPILOGUE: return attr_out(d->epilogue, buf, n, written);
+    case CUBLASLT_MATMUL_DESC_BIAS_POINTER: return attr_out(d->bias, buf, n, written);
+    case CUBLASLT_MATMUL_DESC_BIAS_BATCH_STRIDE: return attr_out(d->bias_stride, buf, n, written);
+    case CUBLASLT_MATMUL_DESC_BIAS_DATA_TYPE: return attr_out(d->bias_type, buf, n, written);
+    default: return CUBLAS_STATUS_INVALID_VALUE;
+  }
 }
 inline cublasStatus_t cublasLtMatrixLayoutCreate(cublasLtMatrixLayout_t *l, cudaDataType_t type, std::uint64_t rows,
                                                  std::uint64_t cols, std::int64_t ld) {
@@ -1052,9 +1186,35 @@ inline cublasStatus_t cublasLtMatrixLayoutCreate(cublasLtMatrixLayout_t *l, cuda
   return *l ? CUBLAS_STATUS_SUCCESS : CUBLAS_STATUS_ALLOC_FAILED;
 }
 inline cublasStatus_t cublasLtMatrixLayoutDestroy(cublasLtMatrixLayout_t l) { delete l; return CUBLAS_STATUS_SUCCESS; }
-inline cublasStatus_t cublasLtMatrixLayoutSetAttribute(cublasLtMatrixLayout_t l, cublasLtMatrixLayoutAttribute_t,
-                                                       const void *buf, std::size_t) {
-  return l && buf ? CUBLAS_STATUS_SUCCESS : CUBLAS_STATUS_INVALID_VALUE;
+inline cublasStatus_t cublasLtMatrixLayoutSetAttribute(cublasLtMatrixLayout_t l, cublasLtMatrixLayoutAttribute_t a,
+                                                       const void *buf, std::size_t n) {
+  using cu2sycl::blas::detail::attr_in;
+  if (!l || !buf) return CUBLAS_STATUS_INVALID_VALUE;
+  switch (a) {
+    case CUBLASLT_MATRIX_LAYOUT_TYPE: return attr_in(l->type, buf, n);
+    case CUBLASLT_MATRIX_LAYOUT_ORDER: return attr_in(l->order, buf, n);
+    case CUBLASLT_MATRIX_LAYOUT_ROWS: return attr_in(l->rows, buf, n);
+    case CUBLASLT_MATRIX_LAYOUT_COLS: return attr_in(l->cols, buf, n);
+    case CUBLASLT_MATRIX_LAYOUT_LD: return attr_in(l->ld, buf, n);
+    case CUBLASLT_MATRIX_LAYOUT_BATCH_COUNT: return attr_in(l->batch, buf, n);
+    case CUBLASLT_MATRIX_LAYOUT_STRIDED_BATCH_OFFSET: return attr_in(l->stride, buf, n);
+    default: return CUBLAS_STATUS_INVALID_VALUE;
+  }
+}
+inline cublasStatus_t cublasLtMatrixLayoutGetAttribute(cublasLtMatrixLayout_t l, cublasLtMatrixLayoutAttribute_t a,
+                                                       void *buf, std::size_t n, std::size_t *written) {
+  using cu2sycl::blas::detail::attr_out;
+  if (!l) return CUBLAS_STATUS_INVALID_VALUE;
+  switch (a) {
+    case CUBLASLT_MATRIX_LAYOUT_TYPE: return attr_out(l->type, buf, n, written);
+    case CUBLASLT_MATRIX_LAYOUT_ORDER: return attr_out(l->order, buf, n, written);
+    case CUBLASLT_MATRIX_LAYOUT_ROWS: return attr_out(l->rows, buf, n, written);
+    case CUBLASLT_MATRIX_LAYOUT_COLS: return attr_out(l->cols, buf, n, written);
+    case CUBLASLT_MATRIX_LAYOUT_LD: return attr_out(l->ld, buf, n, written);
+    case CUBLASLT_MATRIX_LAYOUT_BATCH_COUNT: return attr_out(l->batch, buf, n, written);
+    case CUBLASLT_MATRIX_LAYOUT_STRIDED_BATCH_OFFSET: return attr_out(l->stride, buf, n, written);
+    default: return CUBLAS_STATUS_INVALID_VALUE;
+  }
 }
 inline cublasStatus_t cublasLtMatmulPreferenceCreate(cublasLtMatmulPreference_t *p) {
   if (!p) return CUBLAS_STATUS_INVALID_VALUE;
@@ -1062,25 +1222,116 @@ inline cublasStatus_t cublasLtMatmulPreferenceCreate(cublasLtMatmulPreference_t 
   return *p ? CUBLAS_STATUS_SUCCESS : CUBLAS_STATUS_ALLOC_FAILED;
 }
 inline cublasStatus_t cublasLtMatmulPreferenceDestroy(cublasLtMatmulPreference_t p) { delete p; return CUBLAS_STATUS_SUCCESS; }
+/// Preferences (search mode, workspace limit) are accepted: the GEMM needs no workspace.
 inline cublasStatus_t cublasLtMatmulPreferenceSetAttribute(cublasLtMatmulPreference_t p,
                                                            cublasLtMatmulPreferenceAttributes_t, const void *buf,
                                                            std::size_t) {
   return p && buf ? CUBLAS_STATUS_SUCCESS : CUBLAS_STATUS_INVALID_VALUE;
 }
-/// No cuBLASLt algorithms are available: callers must take their fallback path.
-inline cublasStatus_t cublasLtMatmulAlgoGetHeuristic(cublasLtHandle_t, cublasLtMatmulDesc_t, cublasLtMatrixLayout_t,
-                                                     cublasLtMatrixLayout_t, cublasLtMatrixLayout_t,
-                                                     cublasLtMatrixLayout_t, cublasLtMatmulPreference_t,
-                                                     int, cublasLtMatmulHeuristicResult_t *,
+
+namespace cu2sycl::blas::detail {
+/// Build the GEMM for a cublasLtMatmul problem; NOT_SUPPORTED outside the
+/// implemented subset (fp8 and other types, row-major / tiled orders, aux
+/// and gradient epilogues, non-f32 scale types).
+inline cublasStatus_t lt_problem(cublasLtMatmulDesc_t d, cublasLtMatrixLayout_t La, cublasLtMatrixLayout_t Lb,
+                                 cublasLtMatrixLayout_t Lc, cublasLtMatrixLayout_t Ld, gemm_args &g) {
+  if (!d || !La || !Lb || !Lc || !Ld) return CUBLAS_STATUS_INVALID_VALUE;
+  if (d->fp8_scaled) return CUBLAS_STATUS_NOT_SUPPORTED;
+  if (scalar_type_of(d->compute) != elem::f32 || d->scale != CUDA_R_32F) return CUBLAS_STATUS_NOT_SUPPORTED;
+  if (d->pointer_mode != CUBLASLT_POINTER_MODE_HOST && d->pointer_mode != CUBLASLT_POINTER_MODE_DEVICE)
+    return CUBLAS_STATUS_NOT_SUPPORTED;
+  switch (d->epilogue) {
+    case CUBLASLT_EPILOGUE_DEFAULT: case CUBLASLT_EPILOGUE_RELU: case CUBLASLT_EPILOGUE_BIAS:
+    case CUBLASLT_EPILOGUE_RELU_BIAS: case CUBLASLT_EPILOGUE_GELU: case CUBLASLT_EPILOGUE_GELU_BIAS: break;
+    default: return CUBLAS_STATUS_NOT_SUPPORTED;
+  }
+  for (auto *l : {La, Lb, Lc, Ld})
+    if (l->order != CUBLASLT_ORDER_COL) return CUBLAS_STATUS_NOT_SUPPORTED;
+  const elem tab = elem_of(La->type), tc = elem_of(Lc->type);
+  if (tab == elem::bad || tab == elem::f64 || elem_of(Lb->type) != tab || tc == elem::bad || tc == elem::f64 ||
+      Ld->type != Lc->type)
+    return CUBLAS_STATUS_NOT_SUPPORTED;
+  if (d->transa > CUBLAS_OP_C || d->transb > CUBLAS_OP_C) return CUBLAS_STATUS_INVALID_VALUE;
+  const bool ta = d->transa != CUBLAS_OP_N, tb = d->transb != CUBLAS_OP_N;
+  const std::uint64_t m = Ld->rows, n = Ld->cols, k = ta ? La->rows : La->cols;
+  if ((ta ? La->cols : La->rows) != m || (tb ? Lb->cols : Lb->rows) != k || (tb ? Lb->rows : Lb->cols) != n ||
+      Lc->rows != m || Lc->cols != n)
+    return CUBLAS_STATUS_INVALID_VALUE;
+  if (m > INT32_MAX || n > INT32_MAX || k > INT32_MAX) return CUBLAS_STATUS_NOT_SUPPORTED;
+  const int batch = Ld->batch;
+  for (auto *l : {La, Lb, Lc})
+    if (l->batch != batch && l->batch != 1) return CUBLAS_STATUS_INVALID_VALUE;
+  if (batch < 1) return CUBLAS_STATUS_INVALID_VALUE;
+  int epi = d->epilogue & (2 | 4 | 32);
+  elem bt = d->bias_type < 0 ? tc : elem_of((cudaDataType_t)d->bias_type);
+  if ((epi & 4) && (!d->bias || bt == elem::bad || bt == elem::f64)) return CUBLAS_STATUS_INVALID_VALUE;
+  g = gemm_args{};
+  g.ta = (cublasOperation_t)d->transa;
+  g.tb = (cublasOperation_t)d->transb;
+  g.m = (int)m; g.n = (int)n; g.k = (int)k;
+  g.tab = tab; g.tc = tc;
+  g.lda = La->ld; g.ldb = Lb->ld; g.ldc = Lc->ld; g.ldd = Ld->ld;
+  g.a.stride = La->batch == 1 ? 0 : La->stride;
+  g.b.stride = Lb->batch == 1 ? 0 : Lb->stride;
+  g.c.stride = Lc->batch == 1 ? 0 : Lc->stride;
+  g.d.stride = Ld->stride;
+  g.batch = batch;
+  g.epi = epi;
+  g.bias = d->bias;
+  g.bias_t = bt;
+  g.bias_stride = d->bias_stride;
+  return CUBLAS_STATUS_SUCCESS;
+}
+}  // namespace cu2sycl::blas::detail
+
+/// One algorithm (the built-in GEMM) for every supported problem; none (and
+/// CUBLAS_STATUS_NOT_SUPPORTED) otherwise, e.g. for ggml's fp8 matmul, whose
+/// callers then take their fallback path.
+inline cublasStatus_t cublasLtMatmulAlgoGetHeuristic(cublasLtHandle_t lt, cublasLtMatmulDesc_t d,
+                                                     cublasLtMatrixLayout_t La, cublasLtMatrixLayout_t Lb,
+                                                     cublasLtMatrixLayout_t Lc, cublasLtMatrixLayout_t Ld,
+                                                     cublasLtMatmulPreference_t, int requested,
+                                                     cublasLtMatmulHeuristicResult_t *results,
                                                      int *returnAlgoCount) {
   if (returnAlgoCount) *returnAlgoCount = 0;
-  return CUBLAS_STATUS_NOT_SUPPORTED;
+  if (!lt) return CUBLAS_STATUS_NOT_INITIALIZED;
+  if (requested < 1 || !results || !returnAlgoCount) return CUBLAS_STATUS_INVALID_VALUE;
+  cu2sycl::blas::detail::gemm_args g;
+  const cublasStatus_t s = cu2sycl::blas::detail::lt_problem(d, La, Lb, Lc, Ld, g);
+  if (s != CUBLAS_STATUS_SUCCESS) return s == CUBLAS_STATUS_INVALID_VALUE ? s : CUBLAS_STATUS_NOT_SUPPORTED;
+  std::memset(&results[0], 0, sizeof(results[0]));
+  results[0].algo.data[0] = 1;
+  results[0].workspaceSize = 0;
+  results[0].state = CUBLAS_STATUS_SUCCESS;
+  results[0].wavesCount = 1.f;
+  *returnAlgoCount = 1;
+  return CUBLAS_STATUS_SUCCESS;
 }
-inline cublasStatus_t cublasLtMatmul(cublasLtHandle_t, cublasLtMatmulDesc_t, const void *, const void *,
-                                     cublasLtMatrixLayout_t, const void *, cublasLtMatrixLayout_t, const void *,
-                                     const void *, cublasLtMatrixLayout_t, void *, cublasLtMatrixLayout_t,
-                                     const cublasLtMatmulAlgo_t *, void *, std::size_t, sycl::queue *) {
-  return CUBLAS_STATUS_NOT_SUPPORTED;
+
+/// D = epilogue(alpha op(A) op(B) + beta C), D may be C or a separate matrix.
+inline cublasStatus_t cublasLtMatmul(cublasLtHandle_t lt, cublasLtMatmulDesc_t d, const void *alpha, const void *A,
+                                     cublasLtMatrixLayout_t La, const void *B, cublasLtMatrixLayout_t Lb,
+                                     const void *beta, const void *C, cublasLtMatrixLayout_t Lc, void *D,
+                                     cublasLtMatrixLayout_t Ld, const cublasLtMatmulAlgo_t *, void *, std::size_t,
+                                     sycl::queue *stream) {
+  using namespace cu2sycl::blas::detail;
+  if (!lt) return CUBLAS_STATUS_NOT_INITIALIZED;
+  if (!alpha || !beta || !D) return CUBLAS_STATUS_INVALID_VALUE;
+  gemm_args g;
+  const cublasStatus_t s = lt_problem(d, La, Lb, Lc, Ld, g);
+  if (s != CUBLAS_STATUS_SUCCESS) return s;
+  cublasContext ctx;
+  ctx.stream = stream;
+  ctx.pointer_mode = d->pointer_mode == CUBLASLT_POINTER_MODE_DEVICE ? CUBLAS_POINTER_MODE_DEVICE
+                                                                       : CUBLAS_POINTER_MODE_HOST;
+  g.alpha = make_scalar(&ctx, alpha, elem::f32);
+  g.beta = make_scalar(&ctx, beta, elem::f32);
+  g.a.base = A;
+  g.b.base = B;
+  g.c.base = C ? C : D;
+  if (!C) g.ldc = g.ldd;
+  g.d.base = D;
+  return gemm(&ctx, g);
 }
 
 #include "cu2sycl/cublas_level12.hpp"
