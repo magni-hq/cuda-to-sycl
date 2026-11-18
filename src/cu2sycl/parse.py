@@ -546,6 +546,18 @@ def _decl(f: SourceFile, u: Unit, a: int, end: int, body, in_class: bool, qual: 
                                     qs, qnames, tparams, in_class))
         return
     names = _names(f, spec_start, end)
+    if "{" in names:
+        # 'constexpr struct T { __device__ ... } __device__ x;': qualifiers inside a
+        # class body do not apply to the declarator
+        outer, depth = set(), 0
+        for p in range(spec_start, end):
+            t = f.t(p)
+            depth += (t == "{") - (t == "}")
+            if depth == 0 and t != "}":
+                outer.add(t)
+        if "constexpr" in outer and "__device__" in outer and "extern" not in outer:
+            return    # a constexpr object is constant-initialised: device code reads it directly
+        names = outer
     space = None
     if "__constant__" in names:
         space = "constant"
