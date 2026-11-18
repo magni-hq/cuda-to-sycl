@@ -2657,9 +2657,10 @@ class FileTranslator:
             return (lambda r: f"{_deref(A(r, 1))} = 0"), True
         if name in ("cudaOccupancyMaxActiveBlocksPerMultiprocessor",
                     "cudaOccupancyMaxActiveBlocksPerMultiprocessorWithFlags") and n >= 4:
-            # estimate from the block size and dynamic shared memory; the kernel
-            # itself (its registers / static shared memory) is not inspected
-            return (lambda r: f"cu2sycl::occupancy_max_active_blocks({A(r, 0)}, {A(r, 2)}, {A(r, 3)})"), True
+            # the kernel argument is its host launch stub (kernel_ptrs.py): the
+            # runtime queries the compiled kernel through it (registers, static
+            # shared memory), else estimates from block size and shared memory
+            return (lambda r: f"cu2sycl::occupancy_max_active_blocks({A(r, 0)}, {A(r, 1)}, {A(r, 2)}, {A(r, 3)})"), True
         if name == "cudaOccupancyMaxPotentialClusterSize" and n >= 3:
             # thread-block clusters are not translated: every launch has clusters
             # of one block (the size the CUDA API reports for a non-cluster launch)
@@ -3217,7 +3218,7 @@ class FileTranslator:
                         cnt = "1"
                     else:
                         cnt = f"({paren(smem_bytes)} + 15) / 16"
-                    cg.append(f"sycl::local_accessor<cu2sycl::smem_chunk, 1> dyn_smem_acc(sycl::range<1>({cnt}), cgh);")
+                    cg.append(f"cu2sycl::dynamic_smem dyn_smem_acc(sycl::range<1>({cnt}), cgh);")
                     kargs.append("&dyn_smem_acc[0]")
                 elif imp.kind == "sym":
                     pn = imp.param_name(kname)
@@ -3296,7 +3297,9 @@ class FileTranslator:
                 else:
                     lines = [f"{q}.submit([&](sycl::handler& cgh) {{"]
                     lines += [f"{ind2}{c}" for c in cg]
-                    lines.append(f"{ind2}cgh.parallel_for(")
+                    # cu2sycl::launch passes the dynamic shared memory size
+                    # (cu2sycl::dynamic_smem) as a launch property
+                    lines.append(f"{ind2}cu2sycl::launch(cgh,")
                 lines.append(f"{inner}{nd},")
                 if linear:
                     lines.append(f"{inner}{wrap_open}[=](sycl::nd_item<{D}> it_){attr} {{")
