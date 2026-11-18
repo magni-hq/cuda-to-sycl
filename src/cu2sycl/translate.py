@@ -3772,8 +3772,9 @@ def translate_sources(sources: dict[str, str], opts: Options | None = None,
     if lexer._cache_budget:
         return _translate_sources(sources, opts, diags)
     # the passes tokenize each file text several times: keep token lists for
-    # about two versions of the tree while this runs
-    lexer.set_token_cache(2 * sum(map(len, sources.values())) + (1 << 20))
+    # about one version of the tree while this runs (the passes go over the
+    # files in order, so the previous version is dropped as the next comes)
+    lexer.set_token_cache(sum(map(len, sources.values())) + (1 << 20))
     try:
         return _translate_sources(sources, opts, diags)
     finally:
