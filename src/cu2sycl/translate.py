@@ -3391,6 +3391,13 @@ class FileTranslator:
                 nb = self._const_block_threads(ctx, ln)
                 if nb is not None and nb > 512:
                     lbs = (str(nb), "1")
+                elif nb is None and ctx.fn is not None:
+                    # 'k<BT><<<g, BT>>>' in a function template: the block is a
+                    # compile-time value of each instantiation (cub's tests launch
+                    # 1024 threads that way); bound the kernel by it
+                    bt = f.compact(*ln.cfg[1]).replace(" ", "")
+                    if any(tp.kind == "value" and tp.name == bt for tp in ctx.fn.tparams):
+                        lbs = (bt, "1")
             wrap_open = wrap_close = ""
             if lbs is not None:
                 # __launch_bounds__ -> .maxntid / .minnctapersm (cu2sycl::bounded)
