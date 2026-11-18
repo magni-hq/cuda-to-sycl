@@ -696,3 +696,9 @@ def test_bc3_renamed_static_function_of_a_header_is_renamed_in_its_includers():
     t = {r.path.name: r.text for r in res}
     assert "static void Downscale__down(" in t["down.cuh"] and "Downscale__down(o);" in t["flow.cu"]
     assert "Downscale__gold(o);" in t["gold.cu"]
+
+
+def test_bc3_statement_macros_with_device_math_are_translated_in_place():
+    t = T("#define TW() { float s, c; sincosf(a * k, &s, &c); o[k] = s + c + __expf(a); }\n"
+          "__global__ void kern(float *o, float a) { int k = threadIdx.x; TW(); }\n")
+    assert "cu2sycl::sincos(a * k, &s, &c)" in t.text and "sycl::native::exp(a)" in t.text

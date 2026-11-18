@@ -2784,7 +2784,9 @@ class FileTranslator:
             return full
         head, body = m.group(1), m.group(2)
         if not re.search(r"\b(cuda\w+|CUDA_SUCCESS|CUresult|CUdevice|cuGetError\w+|threadIdx|blockIdx|blockDim|gridDim|__syncthreads|__shfl\w*|atomic\w+|warpSize|__global__|__device__|__host__|__forceinline__|__align__|__launch_bounds__)\b", body):
-            return full
+            # device intrinsics and CUDA math with a device mapping ('sincosf(..)', '__expf(..)')
+            if not any(w in INTRINSICS for w in re.findall(r"\b([A-Za-z_]\w*)\s*\(", body)):
+                return full
         return head + translate_fragment(body, self.proj)
 
 
@@ -2959,7 +2961,8 @@ def translate_fragment(text: str, proj: Project) -> str:
     ctx_h = Ctx(None, device=False)
     p = 0
     has_device = any(f.t(x) in INDEX_BUILTINS or f.t(x) in GROUP_FUNCS or f.t(x) in WARP_FUNCS
-                     or f.t(x) in ATOMICS for x in range(len(f.sig)))
+                     or f.t(x) in ATOMICS or (f.t(x) in INTRINSICS and f.t(x + 1) == "(")
+                     for x in range(len(f.sig)))
     while p < len(f.sig):
         s = f.t(p)
         if s in ("__device__", "__host__", "__global__", "__forceinline__", "__noinline__"):
