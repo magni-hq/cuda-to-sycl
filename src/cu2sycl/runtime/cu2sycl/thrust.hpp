@@ -1532,6 +1532,16 @@ bool is_sorted(It first, It last, Comp comp) { return is_sorted(detail::policy_f
 
 // -- scans ------------------------------------------------------------------------
 namespace detail {
+template <class Op, class A> struct scan_kind { static constexpr cub::detail::op_kind value = cub::detail::op_kind::other; };
+template <class A> struct scan_kind<plus<A>, A> { static constexpr cub::detail::op_kind value = cub::detail::op_kind::sum; };
+template <class A> struct scan_kind<plus<void>, A> { static constexpr cub::detail::op_kind value = cub::detail::op_kind::sum; };
+template <class A> struct scan_kind<std::plus<A>, A> { static constexpr cub::detail::op_kind value = cub::detail::op_kind::sum; };
+template <class A> struct scan_kind<std::plus<void>, A> { static constexpr cub::detail::op_kind value = cub::detail::op_kind::sum; };
+template <class A> struct scan_kind<maximum<A>, A> { static constexpr cub::detail::op_kind value = cub::detail::op_kind::max; };
+template <class A> struct scan_kind<maximum<void>, A> { static constexpr cub::detail::op_kind value = cub::detail::op_kind::max; };
+template <class A> struct scan_kind<minimum<A>, A> { static constexpr cub::detail::op_kind value = cub::detail::op_kind::min; };
+template <class A> struct scan_kind<minimum<void>, A> { static constexpr cub::detail::op_kind value = cub::detail::op_kind::min; };
+
 template <class P, class It, class Out, class A, class Op>
 Out scan_any(const P &p, It first, It last, Out out, Op op, bool incl, bool has_init, A init) {
   const long long n = last - first;
@@ -1540,7 +1550,25 @@ Out scan_any(const P &p, It first, It last, Out out, Op op, bool incl, bool has_
     auto a = lower(first);
     auto o = lower(out);
     sycl::queue &q = Q(p);
-    scan_n<A>(q, n, [=](long long i) mutable { return a[i]; }, [=](long long i, const A &v) mutable { o[i] = v; }, op, incl, has_init, init);
+    constexpr cub::detail::op_kind K = scan_kind<Op, A>::value;
+    if constexpr (K != cub::detail::op_kind::other && std::is_arithmetic_v<A> && !std::is_same_v<A, bool> &&
+                  std::is_same_v<std::remove_cv_t<it_value_t<It>>, A>) {
+      // plus / maximum / minimum on arithmetic values: cub.hpp's group-scan path
+      std::size_t bytes = 0;
+      sycl::queue *qp = &q;
+      auto run = [&](void *t) {
+        if (incl) cub::detail::scan<K, true>(t, bytes, a, o, n, init, has_init, qp);
+        else cub::detail::scan<K, false>(t, bytes, a, o, n, init, has_init, qp);
+      };
+      run(nullptr);
+      void *t = sycl::malloc_device(bytes ? bytes : 1, q);
+      run(t);
+      q.wait();
+      sycl::free(t, q);
+    } else {
+      scan_n<A>(q, n, [=](long long i) mutable { return a[i]; }, [=](long long i, const A &v) mutable { o[i] = v; }, op,
+                incl, has_init, init);
+    }
   } else {
     std::vector<A> tmpv;
     tmpv.reserve(static_cast<std::size_t>(n));
@@ -2026,7 +2054,7 @@ bool binary_search(It first, It last, const T &v) { return binary_search(seq, fi
 // complex<T>
 // ---------------------------------------------------------------------------
 template <class T>
-struct complex {
+struct alignas(sizeof(T) * 2) complex {   // aligned like Thrust's complex
   using value_type = T;
   T re{}, im{};
   constexpr complex(const T &r = T(), const T &i = T()) : re(r), im(i) {}

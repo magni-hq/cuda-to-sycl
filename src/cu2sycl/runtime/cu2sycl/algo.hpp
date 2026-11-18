@@ -17,17 +17,90 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <mutex>
 #include <new>
+#include <unordered_map>
 #include <utility>
+#include <vector>
 
 namespace cu2sycl {
 namespace algo {
+// Temporary device storage.  Small blocks are cached (by size class and
+// context) because USM allocation is slow on the CUDA backend and the
+// algorithms allocate a few small buffers per call; every tmp_free happens
+// after the queue has finished with the block.
+namespace detail {
+struct tmp_pool {
+  struct blk {
+    void *p;
+    std::size_t bytes;
+    sycl::context ctx;
+  };
+  std::mutex m;
+  std::vector<blk> free_list;
+  std::unordered_map<void *, std::size_t> live;   // cacheable blocks handed out
+  std::size_t cached = 0;
+  static tmp_pool &get() {
+    static tmp_pool *pool = new tmp_pool();   // never destroyed: blocks outlive static destructors
+    return *pool;
+  }
+};
+inline std::size_t size_class(std::size_t b) {
+  std::size_t c = 256;
+  while (c < b) c <<= 1;
+  return c;
+}
+constexpr std::size_t kCacheLimit = std::size_t(64) << 20;   // at most 64 MiB cached
+constexpr std::size_t kCacheBlock = std::size_t(4) << 20;    // blocks of at most 4 MiB
+}  // namespace detail
+
+inline void *tmp_bytes(sycl::queue &q, std::size_t bytes) {
+  if (!bytes) bytes = 1;
+  if (bytes > detail::kCacheBlock) return sycl::malloc_device(bytes, q);
+  const std::size_t c = detail::size_class(bytes);
+  auto &pool = detail::tmp_pool::get();
+  const sycl::context ctx = q.get_context();
+  {
+    std::lock_guard<std::mutex> g(pool.m);
+    for (std::size_t i = 0; i < pool.free_list.size(); ++i) {
+      if (pool.free_list[i].bytes == c && pool.free_list[i].ctx == ctx) {
+        void *p = pool.free_list[i].p;
+        pool.free_list[i] = pool.free_list.back();
+        pool.free_list.pop_back();
+        pool.cached -= c;
+        pool.live[p] = c;
+        return p;
+      }
+    }
+  }
+  void *p = sycl::malloc_device(c, q);
+  if (p) {
+    std::lock_guard<std::mutex> g(pool.m);
+    pool.live[p] = c;
+  }
+  return p;
+}
 template <class T>
 T *tmp(sycl::queue &q, long long n) {
-  return static_cast<T *>(sycl::malloc_device(sizeof(T) * static_cast<std::size_t>(n > 0 ? n : 1), q));
+  return static_cast<T *>(tmp_bytes(q, sizeof(T) * static_cast<std::size_t>(n > 0 ? n : 1)));
 }
 inline void tmp_free(sycl::queue &q, void *p) {
-  if (p) sycl::free(p, q);
+  if (!p) return;
+  auto &pool = detail::tmp_pool::get();
+  {
+    std::lock_guard<std::mutex> g(pool.m);
+    auto it = pool.live.find(p);
+    if (it != pool.live.end()) {
+      const std::size_t c = it->second;
+      pool.live.erase(it);
+      if (pool.cached + c <= detail::kCacheLimit) {
+        pool.free_list.push_back({p, c, q.get_context()});
+        pool.cached += c;
+        return;
+      }
+    }
+  }
+  sycl::free(p, q);
 }
 
 template <class F>
@@ -138,28 +211,39 @@ void scan_n(sycl::queue &q, long long n, Get get, Put put, Op op, bool inclusive
   if (n <= 0) return;
   using blk = typename slots<A>::blk;
   constexpr std::size_t W = slots<A>::words;
-  constexpr int IPT = 8;
-  constexpr long long TILE = WG * IPT;
+  // items per work-item: the staged tile stays within ~24 KB of local memory
+  constexpr int IPT = std::max<int>(1, std::min<int>(8, int(24576 / (WG * sizeof(A)))));
+  constexpr long long TILE = (long long)WG * IPT;
   const long long T = (n + TILE - 1) / TILE;
   A *agg = tmp<A>(q, T);
   int *hag = tmp<int>(q, T);
   A *pre = tmp<A>(q, T);
   int *hpre = tmp<int>(q, T);
-  // 1. tile aggregates
+  // 1. tile aggregates: coalesced loads into local memory, then each item
+  //    reduces IPT consecutive elements, then an ordered tree over the items
   q.submit([&](sycl::handler &h) {
+    sycl::local_accessor<blk, 1> lt(sycl::range<1>(TILE * W), h);
     sycl::local_accessor<blk, 1> lv(sycl::range<1>(WG * W), h);
     sycl::local_accessor<int, 1> lh(sycl::range<1>(WG), h);
     h.parallel_for(sycl::nd_range<1>(T * WG, WG), [=](sycl::nd_item<1> it) {
       Get g_ = get;
       Op o_ = op;
       const int l = static_cast<int>(it.get_local_id(0));
+      A *tile = reinterpret_cast<A *>(&lt[0]);
       A *sv = reinterpret_cast<A *>(&lv[0]);
       int *hv = &lh[0];
-      const long long b = it.get_group(0) * TILE + l * IPT, e = std::min(n, b + IPT);
+      const long long tb = it.get_group(0) * TILE;
+      const long long cnt = std::min<long long>(TILE, n - tb);
+      for (int j = 0; j < IPT; ++j) {
+        const long long k = (long long)j * WG + l;
+        if (k < cnt) new (&tile[k]) A(static_cast<A>(g_(tb + k)));
+      }
+      sycl::group_barrier(it.get_group());
+      const long long b = (long long)l * IPT, e = std::min<long long>(cnt, b + IPT);
       int has = 0;
       if (b < e) {
-        A v = static_cast<A>(g_(b));
-        for (long long i = b + 1; i < e; ++i) v = o_(v, g_(i));
+        A v = tile[b];
+        for (long long i = b + 1; i < e; ++i) v = o_(v, tile[i]);
         new (&sv[l]) A(v);
         has = 1;
       }
@@ -187,8 +271,10 @@ void scan_n(sycl::queue &q, long long n, Get get, Put put, Op op, bool inclusive
       }
     }
   });
-  // 3. scan inside the tiles
+  // 3. scan inside the tiles: stage the tile, scan the item totals, write each
+  //    item's prefixes back into the tile, then store it coalesced
   q.submit([&](sycl::handler &h) {
+    sycl::local_accessor<blk, 1> lt(sycl::range<1>(TILE * W), h);
     sycl::local_accessor<blk, 1> lv(sycl::range<1>(2 * WG * W), h);
     sycl::local_accessor<int, 1> lh(sycl::range<1>(2 * WG), h);
     h.parallel_for(sycl::nd_range<1>(T * WG, WG), [=](sycl::nd_item<1> it) {
@@ -196,14 +282,22 @@ void scan_n(sycl::queue &q, long long n, Get get, Put put, Op op, bool inclusive
       Op o_ = op;
       Put p_ = put;
       const int l = static_cast<int>(it.get_local_id(0));
+      A *tile = reinterpret_cast<A *>(&lt[0]);
       A *s0 = reinterpret_cast<A *>(&lv[0]);
       A *s1 = s0 + WG;
       int *h0 = &lh[0], *h1 = h0 + WG;
-      const long long t = it.get_group(0), b = t * TILE + l * IPT, e = std::min(n, b + IPT);
+      const long long t = it.get_group(0), tb = t * TILE;
+      const long long cnt = std::min<long long>(TILE, n - tb);
+      for (int j = 0; j < IPT; ++j) {
+        const long long k = (long long)j * WG + l;
+        if (k < cnt) new (&tile[k]) A(static_cast<A>(g_(tb + k)));
+      }
+      sycl::group_barrier(it.get_group());
+      const long long b = (long long)l * IPT, e = std::min<long long>(cnt, b + IPT);
       int has = 0;
       if (b < e) {
-        A v = static_cast<A>(g_(b));
-        for (long long i = b + 1; i < e; ++i) v = o_(v, g_(i));
+        A v = tile[b];
+        for (long long i = b + 1; i < e; ++i) v = o_(v, tile[i]);
         new (&s0[l]) A(v);
         has = 1;
       }
@@ -232,15 +326,20 @@ void scan_n(sycl::queue &q, long long n, Get get, Put put, Op op, bool inclusive
         else { new (carry) A(s0[l - 1]); hc = 1; }
       }
       for (long long i = b; i < e; ++i) {
+        const A x = tile[i];
         if (inclusive) {
-          if (hc) *carry = o_(*carry, g_(i));
-          else { new (carry) A(static_cast<A>(g_(i))); hc = 1; }
-          p_(i, *carry);
+          if (hc) *carry = o_(*carry, x);
+          else { new (carry) A(x); hc = 1; }
+          tile[i] = *carry;
         } else {
-          const A x = static_cast<A>(g_(i));
-          p_(i, *carry);
+          tile[i] = *carry;
           *carry = o_(*carry, x);
         }
+      }
+      sycl::group_barrier(it.get_group());
+      for (int j = 0; j < IPT; ++j) {
+        const long long k = (long long)j * WG + l;
+        if (k < cnt) p_(tb + k, tile[k]);
       }
     });
   });
