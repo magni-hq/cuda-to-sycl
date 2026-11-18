@@ -739,3 +739,10 @@ def test_bc3_multi_backend_header_leaves_cudacc_alone():
           "#ifdef SYCL_LANGUAGE_VERSION\n  int sycl_port() const;\n#endif\n};\n"
           "__global__ void k() {}\nvoid h() { k<<<1, 1>>>(); }\n")
     assert "#if defined(__CUDACC__) || defined(__HIPCC__)" in t.text
+
+
+def test_bc3_define_with_a_comment_running_past_its_line_translates():
+    # rodinia heartwall: '#define fp float /* the type,\n   documented */'
+    t = T("#define fp float /* the type used,\n   documented here */\n#define fp float\n"
+          "__global__ void k(fp *o) { o[0] = 1; }\nvoid h(fp *o) { k<<<1, 1>>>(o); }\n")
+    assert "void k(fp *o" in t.text

@@ -703,6 +703,9 @@ CU2SYCL_CUB_INLINE void vcopy(T &dst, const typename ident<T>::type &src) {  // 
     dst = src;
   }
 }
+// a volatile source (BlockLoad from a 'volatile int *') is read as such
+template <class T>
+CU2SYCL_CUB_INLINE void vcopy(T &dst, const volatile T &src) { dst = src; }
 /// out[e] = v, vectorized when the output is a plain T pointer
 template <class T, class OutIt>
 CU2SYCL_CUB_INLINE void put(OutIt out, int e, const T &v) {
