@@ -976,7 +976,12 @@ inline int peek_at_last_error() { return detail::last_error(); }
 #else
 #define CU2SYCL_DEVICE_VALUE(dev, host) (host)
 #endif
-#if defined(__SYCL_DEVICE_ONLY__) && defined(__NVPTX__)
+// minBlocks is opt-in (-DCU2SYCL_LAUNCH_MIN_BLOCKS): nvcc's code meets the
+// register cap it implies, LLVM's often does not and spills (ggml's MMQ with
+// occupancy 2: 10.2 -> 17.4 ms per prefill run), while .maxntid alone already
+// helps (ggml decode: mul_mat_vec_q 179.6 -> 172.2 ms, flash-attention vec
+// 15.5 -> 12.4 ms on an L4)
+#if defined(__SYCL_DEVICE_ONLY__) && defined(__NVPTX__) && defined(CU2SYCL_LAUNCH_MIN_BLOCKS)
 #define CU2SYCL_MIN_BLOCKS(n) [[intel::min_work_groups_per_cu(n)]]
 #else
 #define CU2SYCL_MIN_BLOCKS(n)

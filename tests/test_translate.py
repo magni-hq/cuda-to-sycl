@@ -468,34 +468,16 @@ def test_launch_bounds_become_maxntid_and_minnctapersm():
     assert "__launch_bounds__" not in t.text
 
 
-def test_strided_block_loop_is_unrolled_2x_in_source():
-    # ggml mmvq: 'for (kbx = tid / k; kbx < blocks; kbx += blocks_per_iter)' over a
-    # device call: nvcc unrolls it 2x; LLVM keeps it rolled even with a pragma
-    t = T("__device__ int dot(const int *x, int k) { return x[k]; }\n"
-          "template <int nw> __global__ void mv(const int *x, float *o, int nb, int s) {\n"
-          "  constexpr int per_iter = 2 * nw * 32;\n  float acc = 0;\n"
-          "  for (int kb = threadIdx.x / 2; kb < nb; kb += per_iter) {\n    acc += dot(x, kb);\n  }\n"
-          "  for (int i = blockIdx.x*blockDim.x + threadIdx.x; i < nb; i += blockDim.x*gridDim.x) { o[i] = acc; }\n"
-          "  for (int j = 0; j < nb; j += s) { s = dot(x, j); }\n"
-          "  for (int j = 0; j < nb; j += s) { if (dot(x, j)) break; }\n"
-          "  for (int j = 0; j < nb; j += s) { if (dot(x, j)) continue; o[j] = 1; }\n"
-          "  for (int j = threadIdx.x; j < nb; j += per_iter) { acc += dot(x, j); __syncthreads(); }\n"
-          "  o[threadIdx.x] = acc; }\n"
-          "void h(const int *x, float *o) { mv<4><<<1, 128>>>(x, o, 100, 7); }\n")
-    assert t.text.count("unrolled 2x like nvcc") == 1
-    assert "auto c2s_body0_ = [&](int kb) __attribute__((always_inline)) {" in t.text
-    assert "int kb = unsigned(item.get_local_id(0)) / 2;" in t.text
-    assert ("for (; kb + (per_iter) < (nb); kb += 2 * (per_iter)) "
-            "{ c2s_body0_(kb); c2s_body0_(kb + (per_iter)); }") in t.text
-    assert "if (kb < (nb)) c2s_body0_(kb);" in t.text
-    assert "for (int i = " in t.text          # plain grid-stride loop: untouched
+def test_pragma_above_if_annotates_the_else_loop():
     # ggml gated-delta-net-mma: '#pragma unroll' above '#ifdef HIP / for / #else / for'
-    t = T("__device__ void st(float *m, int i) { m[i] = 0; }\n"
-          "__global__ void k(float *m, int ne) {\n#pragma unroll\n#ifdef GGML_USE_HIP\n"
-          "  for (int i = 0; i < ne; ++i) {\n    st(m, i);\n  }\n#else\n"
-          "  for (int i = 0; i < ne; i += 2) {\n#pragma unroll\n    for (int j = 0; j < 2; ++j) st(m, i + j);\n  }\n"
+    # applies to the loop that survives preprocessing: no second pragma for it
+    t = T("__global__ void k(float *m, int ne) {\n#pragma unroll\n#ifdef GGML_USE_HIP\n"
+          "  for (int i = 0; i < ne; ++i) {\n    m[i] = 0;\n  }\n#else\n"
+          "  for (int i = 0; i < ne; ++i) {\n    m[i] = 1;\n  }\n"
           "#endif\n}\n")
-    assert "unrolled 2x" not in t.text and "#pragma unroll 4" not in t.text
+    assert "#pragma unroll 4" not in t.text
+    t = T("__global__ void k(float *m, int ne) {\n  for (int i = 0; i < ne; ++i) {\n    m[i] = 1;\n  }\n}\n")
+    assert "#pragma unroll 4" in t.text            # the same loop without one is annotated
 
 
 def test_use_fast_math_maps_float_math_to_intrinsics():
