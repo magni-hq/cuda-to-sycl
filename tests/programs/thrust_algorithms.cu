@@ -18,6 +18,7 @@
 #include <thrust/gather.h>
 #include <thrust/host_vector.h>
 #include <thrust/inner_product.h>
+#include <thrust/partition.h>
 #include <thrust/iterator/constant_iterator.h>
 #include <thrust/iterator/counting_iterator.h>
 #include <thrust/iterator/discard_iterator.h>
@@ -186,6 +187,18 @@ int main() {
     auto ub = thrust::unique_by_key(dk.begin(), dk.end(), dv.begin());
     check("unique_by_key", ub.first - dk.begin(), segs);
     check("unique_by_key value", (int)dv[1], vals[37]);
+  }
+
+  // partition (stable) and partition_copy
+  {
+    thrust::device_vector<int> pv = d;
+    auto mid = thrust::partition(pv.begin(), pv.end(), is_odd());
+    check("partition count", mid - pv.begin(), odd);
+    check("partition first", (int)pv[0], first_odd);
+    check("is_partitioned", thrust::is_partitioned(pv.begin(), pv.end(), is_odd()), 1);
+    thrust::device_vector<int> yes(n), no(n);
+    auto ends = thrust::partition_copy(d.begin(), d.end(), yes.begin(), no.begin(), is_odd());
+    check("partition_copy", (ends.first - yes.begin()) * 100000.0 + (ends.second - no.begin()), odd * 100000.0 + (n - odd));
   }
 
   // gather / scatter

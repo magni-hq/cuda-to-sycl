@@ -12,7 +12,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-from .lexer import K, tokenize
+from .lexer import K, LexError, tokenize
 
 TRIGGER = re.compile(r"<<<")
 KERNEL_DECL = re.compile(r"\b__global__\b")
@@ -440,7 +440,10 @@ _QUAL_WORDS = {"inline", "static", "constexpr", "extern", "__forceinline__", "__
 
 def _qualifier_only(body: str) -> bool:
     """Body made of declaration specifiers / attributes only."""
-    toks = [t for t in tokenize(body) if t.kind not in (K.WS, K.NEWLINE, K.COMMENT, K.EOF)]
+    try:
+        toks = [t for t in tokenize(body) if t.kind not in (K.WS, K.NEWLINE, K.COMMENT, K.EOF)]
+    except LexError:                     # '#define X /* ...' whose comment runs on
+        return False
     depth = 0
     for t in toks:
         if t.text == "(":
