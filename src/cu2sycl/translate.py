@@ -2962,6 +2962,8 @@ class FileTranslator:
             return (lambda r: f"cu2sycl::set_device({A(r, 0)})"), False
         if name == "cudaGetDeviceProperties" and n >= 2:
             return (lambda r: f"{_deref(A(r, 0))} = cu2sycl::device_properties({A(r, 1)})"), True
+        if name == "cudaDeviceGetLimit" and n >= 2:
+            return (lambda r: f"cu2sycl::device_get_limit({A(r, 0)}, {A(r, 1)})"), False
         if name == "cudaMemGetInfo" and n >= 2:
             return (lambda r: f"cu2sycl::mem_get_info({A(r, 0)}, {A(r, 1)})"), False
         if name == "cudaDeviceGetStreamPriorityRange" and n >= 2:

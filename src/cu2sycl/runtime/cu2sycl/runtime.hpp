@@ -558,6 +558,28 @@ inline int device_pci_bus_id(char *buf, int len, int dev) {
   return 0;
 }
 
+}  // namespace cu2sycl
+enum cudaLimit {
+  cudaLimitStackSize = 0, cudaLimitPrintfFifoSize = 1, cudaLimitMallocHeapSize = 2,
+  cudaLimitDevRuntimeSyncDepth = 3, cudaLimitDevRuntimePendingLaunchCount = 4,
+  cudaLimitMaxL2FetchGranularity = 5, cudaLimitPersistingL2CacheSize = 6
+};
+namespace cu2sycl {
+// cudaDeviceGetLimit: CUDA's defaults (cudaDeviceSetLimit is a no-op, so they
+// are also the values in effect)
+inline int device_get_limit(std::size_t *v, cudaLimit l) {
+  if (!v) return 1;
+  switch (l) {
+    case cudaLimitStackSize: *v = 1024; return 0;
+    case cudaLimitPrintfFifoSize: *v = 1u << 20; return 0;
+    case cudaLimitMallocHeapSize: *v = 8u << 20; return 0;
+    case cudaLimitDevRuntimeSyncDepth: *v = 2; return 0;
+    case cudaLimitDevRuntimePendingLaunchCount: *v = 2048; return 0;
+    case cudaLimitMaxL2FetchGranularity: *v = 64; return 0;
+    case cudaLimitPersistingL2CacheSize: *v = 0; return 0;
+  }
+  return 1;
+}
 inline int stream_priority_range(int *least, int *greatest) {
   if (least) *least = 0;
   if (greatest) *greatest = 0;
