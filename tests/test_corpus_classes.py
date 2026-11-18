@@ -45,11 +45,19 @@ def test_b2_compute_mode_enumerators_and_attribute():
 
 
 def test_l1_l2_unsupported_libraries_are_reported():
-    for hdr, lib in (("curand_kernel.h", "cuRAND"), ("cufft.h", "cuFFT"), ("cusolverDn.h", "cuSOLVER"),
-                     ("cusparse.h", "cuSPARSE"), ("thrust/sort.h", "Thrust"), ("mma.h", "WMMA"),
+    for hdr, lib in (("cufft.h", "cuFFT"), ("cusolverDn.h", "cuSOLVER"), ("mma.h", "WMMA"),
                      ("cub/device/device_scan.cuh", "CUB device-wide")):
         t = T(f"#include <{hdr}>\n__global__ void k() {{}}\n")
         assert "UNSUPPORTED-LIB" in t.codes and lib in str(t.diags.items), hdr
+
+
+def test_lib_thrust_cusparse_curand_headers_map_to_runtime_shims():
+    for hdr, shim in (("thrust/sort.h", "thrust.hpp"), ("thrust/device_vector.h", "thrust.hpp"),
+                      ("cusparse.h", "cusparse.hpp"), ("cusparse_v2.h", "cusparse.hpp"),
+                      ("curand.h", "curand.hpp"), ("curand_kernel.h", "curand.hpp")):
+        t = T(f"#include <{hdr}>\n__global__ void k() {{}}\n")
+        assert "UNSUPPORTED-LIB" not in t.codes, hdr
+        assert f'#include "cu2sycl/{shim}"' in t.text and f"<{hdr}>" not in t.text, hdr
 
 
 def test_nv_nvtx_is_a_no_op_shim():

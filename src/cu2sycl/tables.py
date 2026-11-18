@@ -92,6 +92,10 @@ SHIM_HEADERS = {
     "cuda_fp16.h": "fp16.hpp",
     "cuda_bf16.h": "fp16.hpp",
     "cublas.h": "cublas_legacy.hpp",
+    "cusparse.h": "cusparse.hpp",
+    "cusparse_v2.h": "cusparse.hpp",
+    "curand.h": "curand.hpp",
+    "curand_kernel.h": "curand.hpp",
     "cublas_v2.h": "cublas.hpp",
     "cublas_api.h": "cublas.hpp",
     "cublasLt.h": "cublas.hpp",
@@ -108,6 +112,8 @@ CUB_BLOCK_CLASSES = {"BlockScan", "BlockReduce", "BlockLoad", "BlockStore", "War
 # Include-path prefixes whose headers all map to one shim ('<cub/block/block_scan.cuh>').
 SHIM_PREFIXES = {
     "cub/": "cub.hpp",
+    "thrust/": "thrust.hpp",
+    "cuda/std/": "cuda_std.hpp",
 }
 
 
@@ -115,8 +121,7 @@ SHIM_PREFIXES = {
 # include stays, and the translation reports it instead of leaving calls into
 # the library silently untranslated
 UNSUPPORTED_LIBS = {
-    "curand": "cuRAND", "cufft": "cuFFT", "cusolver": "cuSOLVER", "cusparse": "cuSPARSE",
-    "thrust/": "Thrust", "mma.h": "WMMA (nvcuda::wmma)", "cuda/barrier": "libcu++ cuda::barrier",
+    "cufft": "cuFFT", "cusolver": "cuSOLVER", "mma.h": "WMMA (nvcuda::wmma)", "cuda/barrier": "libcu++ cuda::barrier",
     "cuda/pipeline": "libcu++ cuda::pipeline", "cuda/annotated_ptr": "libcu++ annotated_ptr",
     "cudnn": "cuDNN", "nccl": "NCCL", "cutensor": "cuTENSOR", "nvrtc": "NVRTC", "npp": "NPP",
     "nvjpeg": "nvJPEG", "cub/device/": "CUB device-wide algorithms", "cub/agent/": "CUB device-wide algorithms",
