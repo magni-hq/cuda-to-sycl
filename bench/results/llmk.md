@@ -9,7 +9,7 @@ Ratio = CUDA time / cu2sycl time (>1 means the SYCL translation is faster). Devi
 | bnb_4bit | 8/8 | 0.982 | 0.927 |
 | causal_conv1d | 8/8 | 0.989 | 0.917 |
 | exllamav2_qgemm | 4/4 | 0.962 | 0.921 |
-| flash_attn2 | 0/7 | nan | nan |
+| flash_attn2 | 7/7 | 0.965 | 0.905 |
 | flashinfer_decode | 7/7 | 0.992 | 0.977 |
 | flashinfer_misc | 13/13 | 0.976 | 0.884 |
 | flashinfer_prefill | 5/5 | 0.947 | 0.877 |
@@ -66,13 +66,13 @@ Ratio = CUDA time / cu2sycl time (>1 means the SYCL translation is faster). Devi
 | exllamav2_qgemm | gptq_q4_gemm_g128_m1_n14336_k4096 | ✓ | 27.74 | 28.21 | 0.983 | 24.22 | 24.63 | 0.983 |
 | exllamav2_qgemm | gptq_q4_gemm_g128_m16_n4096_k4096 | ✓ | 53.85 | 58.47 | 0.921 | 45.75 | 49.35 | 0.927 |
 | exllamav2_qgemm | gptq_q4_gemm_g128_m16_n14336_k4096 | ✓ | 184.16 | 191.82 | 0.960 | 150.21 | 156.59 | 0.959 |
-| flash_attn2 | prefill_causal_b1_q2048_k2048_splits1 | ✗ (build failed) | 620.20 | – | – |
-| flash_attn2 | prefill_causal_b4_q512_k512_splits1 | ✗ (build failed) | 184.63 | – | – |
-| flash_attn2 | prefill_causal_b1_q4096_k4096_splits1 | ✗ (build failed) | 2390.88 | – | – |
-| flash_attn2 | prefill_b1_q2048_k2048_splits1 | ✗ (build failed) | 1033.74 | – | – |
-| flash_attn2 | decode_b1_q1_k4096_splits11 | ✗ (build failed) | 27.21 | – | – |
-| flash_attn2 | decode_b8_q1_k2048_splits8 | ✗ (build failed) | 281.45 | – | – |
-| flash_attn2 | decode_b16_q1_k4096_splits1 | ✗ (build failed) | 1156.10 | – | – |
+| flash_attn2 | prefill_causal_b1_q2048_k2048_splits1 | ✓ | 619.52 | 654.34 | 0.947 | 509.60 | 529.75 | 0.962 |
+| flash_attn2 | prefill_causal_b4_q512_k512_splits1 | ✓ | 177.23 | 195.75 | 0.905 | 155.18 | 157.87 | 0.983 |
+| flash_attn2 | prefill_causal_b1_q4096_k4096_splits1 | ✓ | 2465.79 | 2593.87 | 0.951 | 2585.60 | 2656.25 | 0.973 |
+| flash_attn2 | prefill_b1_q2048_k2048_splits1 | ✓ | 1044.99 | 1063.42 | 0.983 | 883.71 | 887.76 | 0.995 |
+| flash_attn2 | decode_b1_q1_k4096_splits11 | ✓ | 27.38 | 27.82 | 0.984 | 26.88 | 27.33 | 0.983 |
+| flash_attn2 | decode_b8_q1_k2048_splits8 | ✓ | 281.45 | 281.88 | 0.998 | 280.72 | 281.46 | 0.997 |
+| flash_attn2 | decode_b16_q1_k4096_splits1 | ✓ | 1157.18 | 1165.04 | 0.993 | 1136.64 | 1130.86 | 1.005 |
 | flashinfer_decode | single_decode_f16_kv512 | ✓ | 14.98 | 15.33 | 0.977 | 15.01 | 15.39 | 0.976 |
 | flashinfer_decode | single_decode_f16_kv4096 | ✓ | 25.19 | 25.09 | 1.004 | 23.13 | 23.16 | 0.999 |
 | flashinfer_decode | batch_paged_decode_f16_b1_kv512 | ✓ | 11.07 | 11.24 | 0.985 | 11.10 | 11.28 | 0.984 |

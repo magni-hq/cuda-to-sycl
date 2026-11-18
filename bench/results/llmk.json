@@ -609,51 +609,51 @@
     "built": true,
     "cases": {
      "prefill_causal_b1_q2048_k2048_splits1": {
-      "us": 620.203,
+      "us": 619.52,
       "ok": true,
-      "stream_us": 507.563,
+      "stream_us": 509.6,
       "err": "3.14e-05",
       "rounds": 2
      },
      "prefill_causal_b4_q512_k512_splits1": {
-      "us": 184.635,
+      "us": 177.231,
       "ok": true,
-      "stream_us": 151.537,
+      "stream_us": 155.175,
       "err": "8.22e-05",
       "rounds": 2
      },
      "prefill_causal_b1_q4096_k4096_splits1": {
-      "us": 2390.88,
+      "us": 2465.792,
       "ok": true,
-      "stream_us": 2516.992,
+      "stream_us": 2585.6,
       "err": "1.94e-05",
       "rounds": 2
      },
      "prefill_b1_q2048_k2048_splits1": {
-      "us": 1033.744,
+      "us": 1044.992,
       "ok": true,
-      "stream_us": 973.312,
+      "stream_us": 883.712,
       "err": "1.83e-05",
       "rounds": 2
      },
      "decode_b1_q1_k4096_splits11": {
-      "us": 27.207,
+      "us": 27.379,
       "ok": true,
-      "stream_us": 26.84,
+      "stream_us": 26.879,
       "err": "1.12e-05",
       "rounds": 2
      },
      "decode_b8_q1_k2048_splits8": {
       "us": 281.454,
       "ok": true,
-      "stream_us": 280.576,
+      "stream_us": 280.722,
       "err": "1.98e-05",
       "rounds": 2
      },
      "decode_b16_q1_k4096_splits1": {
-      "us": 1156.096,
+      "us": 1157.184,
       "ok": true,
-      "stream_us": 1126.4,
+      "stream_us": 1136.64,
       "err": "1.45e-05",
       "rounds": 2
      }
@@ -663,12 +663,67 @@
      0
     ],
     "status": "ok",
-    "output": "LLMK case=prefill_causal_b1_q2048_k2048_splits1 us=625.664 err=3.14e-05 ok=1 stream_us=507.563\nLLMK case=prefill_causal_b4_q512_k512_splits1 us=184.635 err=8.22e-05 ok=1 stream_us=151.537\nLLMK case=prefill_causal_b1_q4096_k4096_splits1 us=2390.880 err=1.94e-05 ok=1 stream_us=2614.272\nLLMK case=prefill_b1_q2048_k2048_splits1 us=1033.744 err=1.83e-05 ok=1 stream_us=973.312\nLLMK case=decode_b1_q1_k4096_splits11 us=27.207 err=1.12e-05 ok=1 stream_us=26.908\nLLMK case=decode_b8_q1_k2048_splits8 us=281.454 err=1.98e-05 ok=1 stream_us=280.576\nLLMK case=decode_b16_q1_k4096_splits1 us=1157.120 err=1.45e-05 ok=1 stream_us=1127.360\nLLMK_DONE fails=0\n"
+    "output": "LLMK case=prefill_causal_b1_q2048_k2048_splits1 us=619.520 err=3.14e-05 ok=1 stream_us=510.635\nLLMK case=prefill_causal_b4_q512_k512_splits1 us=187.156 err=8.22e-05 ok=1 stream_us=155.175\nLLMK case=prefill_causal_b1_q4096_k4096_splits1 us=2483.200 err=1.94e-05 ok=1 stream_us=2683.904\nLLMK case=prefill_b1_q2048_k2048_splits1 us=1078.784 err=1.83e-05 ok=1 stream_us=883.712\nLLMK case=decode_b1_q1_k4096_splits11 us=27.379 err=1.12e-05 ok=1 stream_us=26.879\nLLMK case=decode_b8_q1_k2048_splits8 us=281.600 err=1.98e-05 ok=1 stream_us=280.722\nLLMK case=decode_b16_q1_k4096_splits1 us=1157.184 err=1.45e-05 ok=1 stream_us=1155.072\nLLMK_DONE fails=0\n"
    },
    "cu2sycl": {
-    "built": false,
-    "status": "build failed",
-    "build_log": "build timeout"
+    "built": true,
+    "cases": {
+     "prefill_causal_b1_q2048_k2048_splits1": {
+      "us": 654.338,
+      "ok": true,
+      "stream_us": 529.755,
+      "err": "3.14e-05",
+      "rounds": 2
+     },
+     "prefill_causal_b4_q512_k512_splits1": {
+      "us": 195.755,
+      "ok": true,
+      "stream_us": 157.867,
+      "err": "8.22e-05",
+      "rounds": 2
+     },
+     "prefill_causal_b1_q4096_k4096_splits1": {
+      "us": 2593.872,
+      "ok": true,
+      "stream_us": 2656.25,
+      "err": "1.94e-05",
+      "rounds": 2
+     },
+     "prefill_b1_q2048_k2048_splits1": {
+      "us": 1063.416,
+      "ok": true,
+      "stream_us": 887.757,
+      "err": "1.83e-05",
+      "rounds": 2
+     },
+     "decode_b1_q1_k4096_splits11": {
+      "us": 27.825,
+      "ok": true,
+      "stream_us": 27.332,
+      "err": "1.12e-05",
+      "rounds": 2
+     },
+     "decode_b8_q1_k2048_splits8": {
+      "us": 281.878,
+      "ok": true,
+      "stream_us": 281.459,
+      "err": "1.98e-05",
+      "rounds": 2
+     },
+     "decode_b16_q1_k4096_splits1": {
+      "us": 1165.04,
+      "ok": true,
+      "stream_us": 1130.859,
+      "err": "1.45e-05",
+      "rounds": 2
+     }
+    },
+    "rc": [
+     0,
+     0
+    ],
+    "status": "ok",
+    "output": "LLMK case=prefill_causal_b1_q2048_k2048_splits1 us=655.365 err=3.14e-05 ok=1 stream_us=593.587\nLLMK case=prefill_causal_b4_q512_k512_splits1 us=195.755 err=8.22e-05 ok=1 stream_us=176.982\nLLMK case=prefill_causal_b1_q4096_k4096_splits1 us=2593.872 err=1.94e-05 ok=1 stream_us=2709.472\nLLMK case=prefill_b1_q2048_k2048_splits1 us=1063.416 err=1.83e-05 ok=1 stream_us=887.757\nLLMK case=decode_b1_q1_k4096_splits11 us=27.932 err=1.12e-05 ok=1 stream_us=27.411\nLLMK case=decode_b8_q1_k2048_splits8 us=281.878 err=1.98e-05 ok=1 stream_us=281.459\nLLMK case=decode_b16_q1_k4096_splits1 us=1312.500 err=1.45e-05 ok=1 stream_us=1130.859\nLLMK_DONE fails=0\n"
    }
   },
   {

@@ -62,7 +62,7 @@ def _tar(root: pathlib.Path, paths: list[str]) -> bytes:
     return buf.getvalue()
 
 
-@app.function(cpu=16.0, memory=65536, timeout=3600, volumes={"/bins": VOL})
+@app.function(cpu=16.0, memory=65536, timeout=7200, volumes={"/bins": VOL})
 def build(src_tgz: bytes, jobs: list[dict]) -> dict:
     import shutil
     import subprocess
@@ -75,7 +75,7 @@ def build(src_tgz: bytes, jobs: list[dict]) -> dict:
     def one(j):
         d = f"{j['name']}-{j['variant']}"
         try:
-            r = subprocess.run(["bash", "-c", j["cmd"]], cwd=work, capture_output=True, timeout=2400)
+            r = subprocess.run(["bash", "-c", j["cmd"]], cwd=work, capture_output=True, timeout=6600)
             rc, log = r.returncode, (r.stdout + r.stderr).decode(errors="replace")
         except subprocess.TimeoutExpired:
             rc, log = -9, "build timeout"
