@@ -486,12 +486,33 @@ def test_launch_bounds_become_maxntid_and_minnctapersm():
           "__global__ void __launch_bounds__(256) k2(float *y) { y[threadIdx.x] = 2; }\n"
           "__global__ void k3(float *y) { y[threadIdx.x] = 3; }\n"
           "void h(float *y) { k<128, 2><<<4, 128>>>(y); k2<<<4, 256>>>(y); k3<<<1, 32>>>(y); }\n")
-    assert ("struct c2s_lb0_ { static constexpr int c2s_threads() { return CU2SYCL_DEVICE_VALUE((128), 1024); } "
-            "static constexpr int c2s_blocks() { return CU2SYCL_DEVICE_VALUE((2), 1); } };") in t.text
+    # the bounds are a helper next to the kernel (evaluated in its scope); the
+    # launch's tag reads it
+    assert ("template <int nt, int occ>\nconstexpr cu2sycl::launch_bounds_t k_lb_() { return "
+            "{CU2SYCL_DEVICE_VALUE((int)(nt), 1024), CU2SYCL_DEVICE_VALUE((int)(occ), 1)}; }") in t.text
+    assert ("struct c2s_lb0_ { static constexpr int c2s_threads() { return CU2SYCL_DEVICE_VALUE((k_lb_<128, 2>().nt), 1024); } "
+            "static constexpr int c2s_blocks() { return CU2SYCL_DEVICE_VALUE((k_lb_<128, 2>().mb), 1); } };") in t.text
     assert "cu2sycl::bounded<c2s_lb0_, 1>([=](sycl::nd_item<1> item) __attribute__((always_inline)) {" in t.text
-    assert "CU2SYCL_DEVICE_VALUE((256), 1024)" in t.text and "CU2SYCL_DEVICE_VALUE((1), 1)" in t.text
+    assert "{CU2SYCL_DEVICE_VALUE((int)(256), 1024), CU2SYCL_DEVICE_VALUE((int)(1), 1)}" in t.text
     assert t.text.count("cu2sycl::bounded<") == 2          # k3 has no bounds
     assert "__launch_bounds__" not in t.text
+
+
+def test_launch_bounds_named_in_the_kernels_namespace():
+    # vLLM fp8 quant: '__launch_bounds__(kFp8QuantBlockSize)' names a constant of
+    # the kernel's namespace; the launch outside it reads the helper
+    t = T("namespace nn {\nconstexpr int kB = 256;\n"
+          "template <typename P> __global__ __launch_bounds__(kB) void k(float *a) { a[0] = 0; }\n}\n"
+          "struct P8 {};\nvoid h(float *a) { nn::k<P8><<<2, 256>>>(a); }\n")
+    assert "CU2SYCL_DEVICE_VALUE((nn::k_lb_<P8>().nt), 1024)" in t.text
+    assert "CU2SYCL_DEVICE_VALUE((kB)" not in t.text
+
+
+def test_launch_bounds_text_at_the_launch_when_the_helper_is_not_usable():
+    # deduced template arguments: no helper call; the bounds text is substituted
+    t = T("template <typename T> __global__ void __launch_bounds__(256) d(T *a) { a[0] = 0; }\n"
+          "void h(int *a) { d<<<1, 32>>>(a); }\n")
+    assert "CU2SYCL_DEVICE_VALUE((256), 1024)" in t.text and "d_lb_<" not in t.text
 
 
 def test_pragma_above_if_annotates_the_else_loop():

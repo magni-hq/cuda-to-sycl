@@ -1066,6 +1066,13 @@ struct bounded_kernel<Tag, D, 0, F> {
 #undef CU2SYCL_BOUNDS_PROPS
 template <class Tag, int D, int SG = 0, class F>
 inline bounded_kernel<Tag, D, SG, F> bounded(F f) { return {f}; }
+// A kernel's __launch_bounds__(nt, mb), from the translator's <kernel>_lb_()
+// helper next to the kernel's declaration (evaluated in the kernel's scope);
+// the launch's Tag reads it.
+struct launch_bounds_t {
+  int nt;
+  int mb;
+};
 
 #if defined(SYCL_EXT_ONEAPI_ENQUEUE_FUNCTIONS)
 namespace syclex_ = sycl::ext::oneapi::experimental;
