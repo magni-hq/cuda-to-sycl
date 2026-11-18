@@ -102,6 +102,14 @@ class Function:
         return (q + 1, self.body[0]) if q < self.body[0] else None
 
     def param_names(self) -> list[str]:
+        key = (self.file, self.lparen, self.rparen)
+        c = self.__dict__.get("_param_names")
+        if c is None or c[0] != key:
+            c = (key, self._param_names())
+            self.__dict__["_param_names"] = c
+        return list(c[1])
+
+    def _param_names(self) -> list[str]:
         out = []
         f = self.file
         for a, b in self.param_ranges():
