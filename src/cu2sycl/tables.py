@@ -92,6 +92,7 @@ SHIM_HEADERS = {
     "cuda_fp16.h": "fp16.hpp",
     "cuda_bf16.h": "fp16.hpp",
     "cublas.h": "cublas_legacy.hpp",
+    "mma.h": "wmma.hpp",
     "cusparse.h": "cusparse.hpp",
     "cusparse_v2.h": "cusparse.hpp",
     "curand.h": "curand.hpp",
@@ -125,7 +126,7 @@ SHIM_PREFIXES = {
 # include stays, and the translation reports it instead of leaving calls into
 # the library silently untranslated
 UNSUPPORTED_LIBS = {
-    "cusolverSp": "cuSOLVER sparse", "cusolverRf": "cuSOLVER refactorization", "mma.h": "WMMA (nvcuda::wmma)", "cuda/barrier": "libcu++ cuda::barrier",
+    "cusolverSp": "cuSOLVER sparse", "cusolverRf": "cuSOLVER refactorization", "cuda/barrier": "libcu++ cuda::barrier",
     "cuda/pipeline": "libcu++ cuda::pipeline", "cuda/annotated_ptr": "libcu++ annotated_ptr",
     "cudnn": "cuDNN", "nccl": "NCCL", "cutensor": "cuTENSOR", "nvrtc": "NVRTC", "npp": "NPP",
     "nvjpeg": "nvJPEG", "cub/device/": "CUB device-wide algorithms", "cub/agent/": "CUB device-wide algorithms",

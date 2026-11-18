@@ -45,7 +45,7 @@ def test_b2_compute_mode_enumerators_and_attribute():
 
 
 def test_l1_l2_unsupported_libraries_are_reported():
-    for hdr, lib in (("cusolverSp.h", "cuSOLVER sparse"), ("cusolverRf.h", "cuSOLVER refactorization"), ("mma.h", "WMMA"),
+    for hdr, lib in (("cusolverSp.h", "cuSOLVER sparse"), ("cusolverRf.h", "cuSOLVER refactorization"),
                      ("cub/device/device_scan.cuh", "CUB device-wide")):
         t = T(f"#include <{hdr}>\n__global__ void k() {{}}\n")
         assert "UNSUPPORTED-LIB" in t.codes and lib in str(t.diags.items), hdr
@@ -54,7 +54,7 @@ def test_l1_l2_unsupported_libraries_are_reported():
 def test_lib_thrust_cusparse_curand_headers_map_to_runtime_shims():
     for hdr, shim in (("thrust/sort.h", "thrust.hpp"), ("thrust/device_vector.h", "thrust.hpp"),
                       ("cusparse.h", "cusparse.hpp"), ("cusparse_v2.h", "cusparse.hpp"),
-                      ("curand.h", "curand.hpp"), ("curand_kernel.h", "curand.hpp"),
+                      ("mma.h", "wmma.hpp"), ("curand.h", "curand.hpp"), ("curand_kernel.h", "curand.hpp"),
                       ("cufft.h", "cufft.hpp"), ("cufftXt.h", "cufft.hpp"),
                       ("cusolverDn.h", "cusolver.hpp"), ("cusolver_common.h", "cusolver.hpp")):
         t = T(f"#include <{hdr}>\n__global__ void k() {{}}\n")
