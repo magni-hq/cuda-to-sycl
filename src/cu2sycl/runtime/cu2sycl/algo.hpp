@@ -50,8 +50,8 @@ inline std::size_t size_class(std::size_t b) {
   while (c < b) c <<= 1;
   return c;
 }
-constexpr std::size_t kCacheLimit = std::size_t(64) << 20;   // at most 64 MiB cached
-constexpr std::size_t kCacheBlock = std::size_t(4) << 20;    // blocks of at most 4 MiB
+constexpr std::size_t kCacheLimit = std::size_t(512) << 20;  // at most 512 MiB cached
+constexpr std::size_t kCacheBlock = std::size_t(256) << 20;  // blocks of at most 256 MiB
 }  // namespace detail
 
 inline void *tmp_bytes(sycl::queue &q, std::size_t bytes) {
@@ -350,14 +350,60 @@ void scan_n(sycl::queue &q, long long n, Get get, Put put, Op op, bool inclusive
   tmp_free(q, hpre);
 }
 
+// Integer sums (compaction offsets, counts): native group scans, rounds of
+// WG consecutive elements, exact and order preserving.
+template <class A, class Get, class Put>
+void scan_plus_n(sycl::queue &q, long long n, Get get, Put put, bool inclusive, A init) {
+  constexpr int IPT = 8;
+  constexpr long long TILE = (long long)WG * IPT;
+  const long long T = (n + TILE - 1) / TILE;
+  A *agg = tmp<A>(q, T);
+  q.parallel_for(sycl::nd_range<1>(T * WG, WG), [=](sycl::nd_item<1> it) {
+    Get g_ = get;
+    const int l = static_cast<int>(it.get_local_id(0));
+    const long long tb = it.get_group(0) * TILE;
+    A s = 0;
+    for (int j = 0; j < IPT; ++j) {
+      const long long e = tb + (long long)j * WG + l;
+      if (e < n) s += static_cast<A>(g_(e));
+    }
+    s = sycl::reduce_over_group(it.get_group(), s, sycl::plus<A>());
+    if (l == 0) agg[it.get_group(0)] = s;
+  });
+  q.single_task([=]() {
+    A c = init;
+    for (long long t = 0; t < T; ++t) {
+      const A v = agg[t];
+      agg[t] = c;
+      c += v;
+    }
+  });
+  q.parallel_for(sycl::nd_range<1>(T * WG, WG), [=](sycl::nd_item<1> it) {
+    Get g_ = get;
+    Put p_ = put;
+    const int l = static_cast<int>(it.get_local_id(0));
+    const long long tb = it.get_group(0) * TILE;
+    A carry = agg[it.get_group(0)];
+    for (int j = 0; j < IPT; ++j) {
+      const long long e = tb + (long long)j * WG + l;
+      const A v = e < n ? static_cast<A>(g_(e)) : A(0);
+      const A incl = sycl::inclusive_scan_over_group(it.get_group(), v, sycl::plus<A>());
+      if (e < n) p_(e, carry + (inclusive ? incl : incl - v));
+      carry += sycl::group_broadcast(it.get_group(), incl, WG - 1);
+    }
+  });
+  q.wait();
+  tmp_free(q, agg);
+}
+
 // stream compaction: positions of the elements with flag(i), then write(i, pos)
 template <class Flag, class Write>
 long long compact_n(sycl::queue &q, long long n, Flag flag, Write write) {
   if (n <= 0) return 0;
   long long *pos = tmp<long long>(q, n);
-  scan_n<long long>(
+  scan_plus_n<long long>(
       q, n, [=](long long i) mutable { return flag(i) ? 1LL : 0LL; }, [=](long long i, long long v) { pos[i] = v; },
-      [](long long x, long long y) { return x + y; }, false, true, 0LL);
+      false, 0LL);
   long long *cnt = tmp<long long>(q, 1);
   q.single_task([=]() { Flag fl = flag; *cnt = pos[n - 1] + (fl(n - 1) ? 1 : 0); });
   for_n(q, n, [=](long long i) mutable {

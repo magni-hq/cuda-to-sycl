@@ -698,12 +698,11 @@ void sort_raw(sycl::queue &q, K *keys, V *vals, long long n, Comp comp) {
         else cub::DeviceRadixSort::SortKeysDescending(t, bytes, kin, keys, n, 0, int(sizeof(K) * 8), qp);
       }
     };
-    q.wait();
     run(nullptr);
-    void *t = sycl::malloc_device(bytes ? bytes : 1, q);
+    void *t = tmp_bytes(q, bytes ? bytes : 1);
     run(t);
     q.wait();
-    sycl::free(t, q);
+    tmp_free(q, t);
     tmp_free(q, kin);
     tmp_free(q, vin);
   } else {
@@ -1401,19 +1400,46 @@ bool all_of(It first, It last, Pred pred) { return all_of(detail::policy_for<It>
 template <class It, class Pred, CU2SYCL_NP(It)>
 bool none_of(It first, It last, Pred pred) { return none_of(detail::policy_for<It>(), first, last, pred); }
 
-// min / max / minmax: the first smallest and the first largest element
+// min / max / minmax: the first smallest and the first largest element.  The
+// device versions reduce (index, value) pairs, so no element is read twice.
+namespace detail {
+template <class V> struct ext_iv {
+  long long i;
+  int has;
+  V v;
+};
+// pick the better of two candidates; ties go to the smaller index (commutative)
+template <bool MAX, class V, class Comp>
+inline ext_iv<V> ext_pick(const ext_iv<V> &x, const ext_iv<V> &y, Comp &comp) {
+  if (!x.has) return y;
+  if (!y.has) return x;
+  const bool yb = MAX ? comp(x.v, y.v) : comp(y.v, x.v);
+  const bool xb = MAX ? comp(y.v, x.v) : comp(x.v, y.v);
+  if (yb) return y;
+  if (xb) return x;
+  return x.i < y.i ? x : y;
+}
+template <bool MAX, class P, class It, class Comp>
+long long ext_index(const P &p, It first, long long n, Comp comp) {
+  auto a = lower(first);
+  using V = std::remove_cv_t<it_value_t<It>>;
+  using IV = ext_iv<V>;
+  const IV r = reduce_n<IV>(
+      Q(p), n, [=](long long i) mutable { return IV{i, 1, static_cast<V>(a[i])}; }, IV{0, 0, V()},
+      [=](const IV &x, const IV &y) mutable { return ext_pick<MAX>(x, y, comp); });
+  return r.i;
+}
+template <class V> struct ext_mm {
+  ext_iv<V> lo, hi;
+};
+}  // namespace detail
+
 template <CU2SYCL_TP, class It, class Comp>
 It min_element(const P &p, It first, It last, Comp comp) {
   const long long n = last - first;
   if (n <= 0) return last;
   if constexpr (detail::is_dev<P>) {
-    auto a = detail::lower(first);
-    const long long k = detail::reduce_n<long long>(
-        detail::Q(p), n, [](long long i) { return i; }, 0LL,
-        [=](long long x, long long y) mutable {   // the first smallest, whatever the operand order
-          return comp(a[y], a[x]) ? y : comp(a[x], a[y]) ? x : (x < y ? x : y);
-        });
-    return first + k;
+    return first + detail::ext_index<false>(p, first, n, comp);
   } else {
     long long b = 0;
     for (long long i = 1; i < n; ++i) if (comp(first[i], first[b])) b = i;
@@ -1425,13 +1451,7 @@ It max_element(const P &p, It first, It last, Comp comp) {
   const long long n = last - first;
   if (n <= 0) return last;
   if constexpr (detail::is_dev<P>) {
-    auto a = detail::lower(first);
-    const long long k = detail::reduce_n<long long>(
-        detail::Q(p), n, [](long long i) { return i; }, 0LL,
-        [=](long long x, long long y) mutable {   // the first largest
-          return comp(a[x], a[y]) ? y : comp(a[y], a[x]) ? x : (x < y ? x : y);
-        });
-    return first + k;
+    return first + detail::ext_index<true>(p, first, n, comp);
   } else {
     long long b = 0;
     for (long long i = 1; i < n; ++i) if (comp(first[b], first[i])) b = i;
@@ -1444,17 +1464,20 @@ pair<It, It> minmax_element(const P &p, It first, It last, Comp comp) {
   if (n <= 0) return {last, last};
   if constexpr (detail::is_dev<P>) {
     auto a = detail::lower(first);
-    using I2 = pair<long long, long long>;
-    const I2 k = detail::reduce_n<I2>(
-        detail::Q(p), n, [](long long i) { return I2(i, i); }, I2(0, 0),
-        [=](const I2 &x, const I2 &y) mutable {
-          const long long lo = comp(a[y.first], a[x.first]) ? y.first
-                               : comp(a[x.first], a[y.first]) ? x.first : (x.first < y.first ? x.first : y.first);
-          const long long hi = comp(a[x.second], a[y.second]) ? y.second
-                               : comp(a[y.second], a[x.second]) ? x.second : (x.second < y.second ? x.second : y.second);
-          return I2(lo, hi);
+    using V = std::remove_cv_t<detail::it_value_t<It>>;
+    using IV = detail::ext_iv<V>;
+    using MM = detail::ext_mm<V>;
+    const MM r = detail::reduce_n<MM>(
+        detail::Q(p), n,
+        [=](long long i) mutable {
+          const IV x{i, 1, static_cast<V>(a[i])};
+          return MM{x, x};
+        },
+        MM{IV{0, 0, V()}, IV{0, 0, V()}},
+        [=](const MM &x, const MM &y) mutable {
+          return MM{detail::ext_pick<false>(x.lo, y.lo, comp), detail::ext_pick<true>(x.hi, y.hi, comp)};
         });
-    return {first + k.first, first + k.second};
+    return {first + r.lo.i, first + r.hi.i};
   } else {
     long long lo = 0, hi = 0;
     for (long long i = 1; i < n; ++i) {
@@ -1561,10 +1584,10 @@ Out scan_any(const P &p, It first, It last, Out out, Op op, bool incl, bool has_
         else cub::detail::scan<K, false>(t, bytes, a, o, n, init, has_init, qp);
       };
       run(nullptr);
-      void *t = sycl::malloc_device(bytes ? bytes : 1, q);
+      void *t = tmp_bytes(q, bytes ? bytes : 1);
       run(t);
       q.wait();
-      sycl::free(t, q);
+      tmp_free(q, t);
     } else {
       scan_n<A>(q, n, [=](long long i) mutable { return a[i]; }, [=](long long i, const A &v) mutable { o[i] = v; }, op,
                 incl, has_init, init);
