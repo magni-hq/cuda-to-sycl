@@ -45,11 +45,21 @@ def test_b2_compute_mode_enumerators_and_attribute():
 
 
 def test_l1_l2_unsupported_libraries_are_reported():
-    for hdr, lib in (("curand_kernel.h", "cuRAND"), ("cufft.h", "cuFFT"), ("cusolverDn.h", "cuSOLVER"),
-                     ("cusparse.h", "cuSPARSE"), ("thrust/sort.h", "Thrust"), ("mma.h", "WMMA"),
+    for hdr, lib in (("cusolverSp.h", "cuSOLVER sparse"), ("cusolverRf.h", "cuSOLVER refactorization"),
                      ("cub/device/device_scan.cuh", "CUB device-wide")):
         t = T(f"#include <{hdr}>\n__global__ void k() {{}}\n")
         assert "UNSUPPORTED-LIB" in t.codes and lib in str(t.diags.items), hdr
+
+
+def test_lib_thrust_cusparse_curand_headers_map_to_runtime_shims():
+    for hdr, shim in (("thrust/sort.h", "thrust.hpp"), ("thrust/device_vector.h", "thrust.hpp"),
+                      ("cusparse.h", "cusparse.hpp"), ("cusparse_v2.h", "cusparse.hpp"),
+                      ("mma.h", "wmma.hpp"), ("curand.h", "curand.hpp"), ("curand_kernel.h", "curand.hpp"),
+                      ("cufft.h", "cufft.hpp"), ("cufftXt.h", "cufft.hpp"),
+                      ("cusolverDn.h", "cusolver.hpp"), ("cusolver_common.h", "cusolver.hpp")):
+        t = T(f"#include <{hdr}>\n__global__ void k() {{}}\n")
+        assert "UNSUPPORTED-LIB" not in t.codes, hdr
+        assert f'#include "cu2sycl/{shim}"' in t.text and f"<{hdr}>" not in t.text, hdr
 
 
 def test_nv_nvtx_is_a_no_op_shim():
@@ -601,3 +611,14 @@ def test_bc2_symbol_in_alternative_kernel_files_read_by_another_file_stays_exter
     texts = {str(r.path).replace("\\", "/"): r.text for r in res}
     assert "static" not in texts["p/v1/k.cu"].split("atominfo;")[0].splitlines()[-1]
     assert "extern cu2sycl::symbol<float4[4]> atominfo;" in texts["p/main.cu"]
+
+
+def test_lib_wmma_kernels_require_warp_sized_sub_groups():
+    t = T("#include <mma.h>\nusing namespace nvcuda;\n"
+          "__global__ void k(const half *a, float *c) {\n"
+          "  wmma::fragment<wmma::matrix_a, 16, 16, 16, half, wmma::row_major> fa;\n"
+          "  wmma::fragment<wmma::accumulator, 16, 16, 16, float> acc;\n"
+          "  wmma::fill_fragment(acc, 0.0f); wmma::load_matrix_sync(fa, a, 16);\n"
+          "  wmma::store_matrix_sync(c, acc, 16, wmma::mem_row_major); }\n"
+          "void h(const half *a, float *c) { k<<<1, 32>>>(a, c); }\n")
+    assert '#include "cu2sycl/wmma.hpp"' in t.text and "[[sycl::reqd_sub_group_size(32)]]" in t.text
