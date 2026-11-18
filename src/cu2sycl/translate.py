@@ -654,7 +654,15 @@ class FileTranslator:
                         ext.add(x.name)
                     elif not header and not x.is_static and not x.tparams:
                         defs.setdefault(x.name, set()).add(un.file)
-            cache = {n for n, fs in defs.items() if len(fs) > 1 and n not in ext}
+            # read by a launch in a file that does not define it (alternative kernel
+            # files, one of which is linked: ISPASS CP): it must stay external
+            cross: set[str] = set()
+            for ln in self.proj.launches:
+                seen = self.proj.includes_of(ln.file) | {ln.file}
+                for imp in self.proj.implicit_of(ln.callee):
+                    if imp.kind == "sym" and imp.sym.name in defs and not defs[imp.sym.name] & seen:
+                        cross.add(imp.sym.name)
+            cache = {n for n, fs in defs.items() if len(fs) > 1 and n not in ext and n not in cross}
             self.proj._tu_local_syms_cache = cache
         return cache
 

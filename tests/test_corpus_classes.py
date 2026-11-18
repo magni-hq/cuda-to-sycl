@@ -589,3 +589,15 @@ def test_bc2_legacy_cublas_header():
     t = T('#include "cublas.h"\nint main() { float *d; cublasInit(); cublasAlloc(4, 4, (void **)&d);\n'
           "  cublasSgemm('N', 'N', 2, 2, 2, 1.0f, d, 2, d, 2, 0.0f, d, 2); cublasShutdown(); }\n")
     assert '#include "cu2sycl/cublas_legacy.hpp"' in t.text and "cublas.h" not in code_only(t.text)
+
+
+def test_bc2_symbol_in_alternative_kernel_files_read_by_another_file_stays_external():
+    k = ("__constant__ float4 atominfo[4];\n__global__ void cenergy(float *o) { o[0] = atominfo[0].x; }\n"
+         "void copyatoms(float *h) { cudaMemcpyToSymbol(atominfo, h, 64); }\n")
+    from cu2sycl import translate_sources
+    res, _ = translate_sources({"p/v1/k.cu": k, "p/v2/k.cu": k.replace("o[0]", "o[1]"),
+                                "p/main.cu": "__global__ void cenergy(float *);\n"
+                                             "int main() { float *o; cudaMalloc(&o, 8); cenergy<<<1, 1>>>(o); }\n"})
+    texts = {str(r.path).replace("\\", "/"): r.text for r in res}
+    assert "static" not in texts["p/v1/k.cu"].split("atominfo;")[0].splitlines()[-1]
+    assert "extern cu2sycl::symbol<float4[4]> atominfo;" in texts["p/main.cu"]

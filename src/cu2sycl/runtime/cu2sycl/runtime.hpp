@@ -1923,7 +1923,13 @@ struct thread_block {
   unsigned size() const { return (unsigned)it.get_local_range().size(); }
   unsigned num_threads() const { return size(); }
   auto group() const { return it.get_group(); }
-  dim3 group_index() const { return idx3(it.get_group_id()); }
+  // the item's own group id (the warp-sized item's remapped one); sycl::nd_item
+  // keeps get_group_id() protected: through its group
+  template <class I>
+  static auto group_id_of(const I &i, int) -> decltype(i.get_group_id()) { return i.get_group_id(); }
+  template <class I>
+  static auto group_id_of(const I &i, long) { return i.get_group().get_group_id(); }
+  dim3 group_index() const { return idx3(group_id_of(it, 0)); }
   dim3 thread_index() const { return idx3(it.get_local_id()); }
   dim3 group_dim() const { return idx3(it.get_local_range()); }
   template <class V>
