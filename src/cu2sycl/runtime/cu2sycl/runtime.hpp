@@ -995,10 +995,13 @@ inline int peek_at_last_error() { return detail::last_error(); }
 #else
 #define CU2SYCL_BOUNDS_PROPS
 #endif
+// operator() is always_inline: DPC++'s kernel entry calls it, and out of line
+// the kernel body's captures and arrays go to the stack (ggml MMQ: 368 B)
 template <class Tag, int D, int SG, class F>
 struct bounded_kernel {            // SG > 0: the launch required that sub-group size
   F f;
-  CU2SYCL_MIN_BLOCKS(Tag::c2s_blocks()) [[sycl::reqd_sub_group_size(SG)]] void operator()(sycl::nd_item<D> it) const {
+  CU2SYCL_MIN_BLOCKS(Tag::c2s_blocks()) [[sycl::reqd_sub_group_size(SG)]] __attribute__((always_inline)) void operator()(
+      sycl::nd_item<D> it) const {
     f(it);
   }
   CU2SYCL_BOUNDS_PROPS
@@ -1006,7 +1009,9 @@ struct bounded_kernel {            // SG > 0: the launch required that sub-group
 template <class Tag, int D, class F>
 struct bounded_kernel<Tag, D, 0, F> {
   F f;
-  CU2SYCL_MIN_BLOCKS(Tag::c2s_blocks()) void operator()(sycl::nd_item<D> it) const { f(it); }
+  CU2SYCL_MIN_BLOCKS(Tag::c2s_blocks()) __attribute__((always_inline)) void operator()(sycl::nd_item<D> it) const {
+    f(it);
+  }
   CU2SYCL_BOUNDS_PROPS
 };
 #undef CU2SYCL_BOUNDS_PROPS
