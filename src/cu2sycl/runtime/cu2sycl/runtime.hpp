@@ -58,6 +58,13 @@
 #include <type_traits>
 #include <vector>
 
+// Defined in the device compilation pass only: code the translator keeps to the
+// device (inline PTX) is guarded with it rather than with __SYCL_DEVICE_ONLY__,
+// which the translator reserves for the CUDA source's own SYCL branches.
+#ifdef __SYCL_DEVICE_ONLY__
+#define CU2SYCL_DEVICE_PASS 1
+#endif
+
 // CUDA runtime version that translated code sees in `#if CUDART_VERSION >= ...`
 // (undefined would silently select pre-CUDA-11 branches).  Override with -D.
 #ifndef CUDART_VERSION
@@ -937,6 +944,61 @@ inline float event_elapsed_ms(event_t a, event_t b) {
 }
 inline void stream_wait_event(sycl::queue *s, event_t e) {
   if (e && e->recorded) stream(s).ext_oneapi_submit_barrier({e->ev});
+}
+
+// ---------------------------------------------------------------------------
+// CUDA graphs through stream capture (cudaStreamBeginCapture ... EndCapture,
+// cudaGraphInstantiate, cudaGraphLaunch): sycl_ext_oneapi_graph records the
+// queue's commands into a command_graph that is finalized and replayed.
+// ---------------------------------------------------------------------------
+struct graph_impl {
+  sycl::ext::oneapi::experimental::command_graph<sycl::ext::oneapi::experimental::graph_state::modifiable> g;
+  explicit graph_impl(const sycl::queue &q) : g(q.get_context(), q.get_device()) {}
+};
+struct graph_exec_impl {
+  sycl::ext::oneapi::experimental::command_graph<sycl::ext::oneapi::experimental::graph_state::executable> e;
+};
+using graph_t = graph_impl *;
+using graph_exec_t = graph_exec_impl *;
+namespace detail {
+inline std::unordered_map<sycl::queue *, graph_impl *> &captures() {
+  static std::unordered_map<sycl::queue *, graph_impl *> m;
+  return m;
+}
+}  // namespace detail
+inline int stream_begin_capture(sycl::queue *s) {
+  sycl::queue &q = stream(s);
+  graph_impl *g = new graph_impl(q);
+  g->g.begin_recording(q);
+  detail::captures()[&q] = g;
+  return 0;
+}
+inline int stream_end_capture(sycl::queue *s, graph_t *out) {
+  sycl::queue &q = stream(s);
+  auto it = detail::captures().find(&q);
+  if (it == detail::captures().end()) { *out = nullptr; return 400; }   // cudaErrorInvalidResourceHandle
+  it->second->g.end_recording(q);
+  *out = it->second;
+  detail::captures().erase(it);
+  return 0;
+}
+inline int stream_is_capturing(sycl::queue *s, int *status) {
+  *status = detail::captures().count(&stream(s)) ? 1 : 0;   // cudaStreamCaptureStatusActive / None
+  return 0;
+}
+inline int graph_instantiate(graph_exec_t *e, graph_t g) {
+  *e = new graph_exec_impl{g->g.finalize()};
+  return 0;
+}
+inline int graph_launch(graph_exec_t e, sycl::queue *s) {
+  stream(s).ext_oneapi_graph(e->e);
+  return 0;
+}
+inline int graph_destroy(graph_t g) { delete g; return 0; }
+inline int graph_exec_destroy(graph_exec_t e) {
+  if (e) default_queue().wait();
+  delete e;
+  return 0;
 }
 
 // ---------------------------------------------------------------------------
@@ -2475,6 +2537,57 @@ struct cudaLaunchConfig_t {
   cudaLaunchAttribute *attrs;
   unsigned int numAttrs;
 };
+
+
+// ---------------------------------------------------------------------------
+// C-ABI CUDA runtime entry points for code that is not translated but linked
+// with the translation: C helper files compiled as C against the CUDA headers
+// (Parboil's parboil_cuda.c timers, a C main that calls cudaSetDevice).  They
+// are weak, so every translated translation unit may carry them and one copy
+// is linked; handles are pointers and errors ints, as in CUDA's C ABI.  The
+// translated code itself never calls these names.
+// ---------------------------------------------------------------------------
+#ifndef CU2SYCL_NO_C_ABI
+#define CU2SYCL_CABI extern "C" __attribute__((weak))
+CU2SYCL_CABI int cudaEventCreate(void **e) { *e = cu2sycl::event_create(); return 0; }
+CU2SYCL_CABI int cudaEventCreateWithFlags(void **e, unsigned int) { *e = cu2sycl::event_create(); return 0; }
+CU2SYCL_CABI int cudaEventDestroy(void *e) { cu2sycl::event_destroy(static_cast<cu2sycl::event_t>(e)); return 0; }
+CU2SYCL_CABI int cudaEventRecord(void *e, void *s) {
+  cu2sycl::event_record(static_cast<cu2sycl::event_t>(e), static_cast<sycl::queue *>(s));
+  return 0;
+}
+CU2SYCL_CABI int cudaEventSynchronize(void *e) { cu2sycl::event_synchronize(static_cast<cu2sycl::event_t>(e)); return 0; }
+CU2SYCL_CABI int cudaEventQuery(void *e) { return cu2sycl::event_query(static_cast<cu2sycl::event_t>(e)) ? 0 : 600; }
+CU2SYCL_CABI int cudaEventElapsedTime(float *ms, void *a, void *b) {
+  *ms = cu2sycl::event_elapsed_ms(static_cast<cu2sycl::event_t>(a), static_cast<cu2sycl::event_t>(b));
+  return 0;
+}
+CU2SYCL_CABI int cudaSetDevice(int d) { return cu2sycl::set_device(d); }
+CU2SYCL_CABI int cudaGetDevice(int *d) { *d = cu2sycl::get_device(); return 0; }
+CU2SYCL_CABI int cudaGetDeviceCount(int *n) { *n = cu2sycl::device_count(); return 0; }
+CU2SYCL_CABI int cudaDeviceSynchronize() { cu2sycl::device_synchronize(); return 0; }
+CU2SYCL_CABI int cudaThreadSynchronize() { cu2sycl::device_synchronize(); return 0; }
+CU2SYCL_CABI int cudaGetLastError() { return 0; }
+CU2SYCL_CABI int cudaPeekAtLastError() { return 0; }
+CU2SYCL_CABI const char *cudaGetErrorString(int e) { return cu2sycl::error_string(e); }
+CU2SYCL_CABI int cudaMalloc(void **p, std::size_t n) {
+  *p = sycl::malloc_device(n ? n : 1, cu2sycl::default_queue());
+  return *p ? 0 : 2;
+}
+CU2SYCL_CABI int cudaFree(void *p) {
+  if (p) { cu2sycl::default_queue().wait(); sycl::free(p, cu2sycl::default_queue()); }
+  return 0;
+}
+CU2SYCL_CABI int cudaMemcpy(void *d, const void *s, std::size_t n, int) {
+  if (n) cu2sycl::default_queue().memcpy(d, s, n).wait();
+  return 0;
+}
+CU2SYCL_CABI int cudaMemset(void *p, int v, std::size_t n) {
+  if (n) cu2sycl::default_queue().memset(p, v, n).wait();
+  return 0;
+}
+#undef CU2SYCL_CABI
+#endif
 
 // CUDA rounding intrinsics and CUDA-only math functions
 #include "nvmath.hpp"
