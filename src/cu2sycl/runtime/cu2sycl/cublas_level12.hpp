@@ -10,7 +10,8 @@
 //             local-memory staging;
 //             cublas{S,D}geam, cublas{S,D}dgmm, cublasGemmGroupedBatchedEx,
 //             cublas{S,D}getrfBatched
-//   level 2   cublas{S,D}gemv
+//   level 2   cublas{S,D}gemv (per-output reductions, split for wide / tall
+//             shapes)
 //   level 1   axpy, scal, copy, swap, dot, nrm2, asum, I*amax, I*amin, rot,
 //             rotg (S, D; C / Z where cuBLAS has them), cublasDotEx
 //
@@ -47,6 +48,31 @@ inline cublasStatus_t put_result(const cublasContext *h, sycl::queue &q, const T
   return CUBLAS_STATUS_SUCCESS;
 }
 
+/// The handle's scratch buffer, at least `bytes` long, for work enqueued on q.
+/// Earlier users on another stream are waited for first; nullptr if the
+/// allocation fails.
+inline void *scratch(cublasContext *h, sycl::queue &q, std::size_t bytes) {
+  if (h->scratch_q && !(*h->scratch_q == q)) h->scratch_q->wait();
+  if (bytes > h->scratch_bytes) {
+    if (h->scratch) {
+      h->scratch_q->wait();
+      sycl::free(h->scratch, h->scratch_q->get_context());
+      h->scratch = nullptr;
+      h->scratch_bytes = 0;
+    }
+    const std::size_t want = bytes < (std::size_t(1) << 20) ? (std::size_t(1) << 20) : bytes;
+    h->scratch = sycl::malloc_device(want, q);
+    if (!h->scratch) return nullptr;
+    h->scratch_bytes = want;
+  }
+  h->scratch_q = q;
+  return h->scratch;
+}
+inline int compute_units(cublasContext *h, sycl::queue &q) {
+  if (h->compute_units <= 0)
+    h->compute_units = (int)q.get_device().get_info<sycl::info::device::max_compute_units>();
+  return h->compute_units > 0 ? h->compute_units : 1;
+}
 inline int ceil_div(long long a, long long b) { return (int)((a + b - 1) / b); }
 inline bool valid_op(cublasOperation_t t) { return t == CUBLAS_OP_N || t == CUBLAS_OP_T || t == CUBLAS_OP_C; }
 
@@ -251,24 +277,138 @@ inline cublasStatus_t gemm(cublasContext *h, cublasOperation_t ta, cublasOperati
   return CUBLAS_STATUS_SUCCESS;
 }
 
+// ---------------------------------------------------------------------------
+// gemv: y = alpha op(A) x + beta y.  Every output element is a reduction:
+//   N  a work-group covers 32 rows x 8 column lanes (each warp-sized run of
+//      items reads 32 consecutive rows of one column), partial sums combined
+//      in local memory;
+//   T  one sub-group per column (lanes read consecutive rows of the column),
+//      reduced with reduce_over_group, 8 columns per work-group.
+// When that gives too few work-groups to fill the device (wide N, tall T),
+// the reduction dimension is split into segments whose partial sums go to the
+// handle's scratch buffer and are combined (with alpha / beta) by a second
+// kernel.  The result does not depend on timing (no atomics).
+// ---------------------------------------------------------------------------
+template <class T>
+inline void gemv_finish(sycl::queue &q, const T *part, int segs, int len, sarg<T> al, sarg<T> be, T *y,
+                        int incy) {
+  q.parallel_for(sycl::range<1>((std::size_t)len), [=](sycl::id<1> id) {
+    const int j = (int)id[0];
+    T s = T(0);
+    for (int g = 0; g < segs; ++g) s += part[(long long)g * len + j];
+    T &yj = y[vidx(j, len, incy)];
+    const T bv = be.get();
+    yj = bv == T(0) ? al.get() * s : al.get() * s + bv * yj;
+  });
+}
+
 template <class T>
 inline cublasStatus_t gemv(cublasContext *h, cublasOperation_t t, int m, int n, const T *alpha, const T *A, int lda,
                            const T *x, int incx, const T *beta, T *y, int incy) {
   if (!h) return CUBLAS_STATUS_NOT_INITIALIZED;
-  if (m < 0 || n < 0 || incx == 0 || incy == 0) return CUBLAS_STATUS_INVALID_VALUE;
+  if (m < 0 || n < 0 || incx == 0 || incy == 0 || lda < (m > 1 ? m : 1) || !valid_op(t) || !alpha || !beta)
+    return CUBLAS_STATUS_INVALID_VALUE;
+  if (m == 0 || n == 0) return CUBLAS_STATUS_SUCCESS;  // reference BLAS: quick return, y untouched
   const bool tr = t != CUBLAS_OP_N;
-  const int rows = tr ? n : m, cols = tr ? m : n;
-  if (rows == 0) return CUBLAS_STATUS_SUCCESS;
+  const int len = tr ? n : m;     // outputs
+  const int red = tr ? m : n;     // reduction length
   auto al = scalar_arg(h, alpha), be = scalar_arg(h, beta);
-  queue_of(h).parallel_for(sycl::range<1>((size_t)rows), [=](sycl::id<1> id) {
-    const long long r = id[0];
-    T s = T(0);
-    for (int c = 0; c < cols; ++c)
-      s += (tr ? A[c + r * (long long)lda] : A[r + c * (long long)lda]) * x[vidx(c, cols, incx)];
-    T &yr = y[vidx(r, rows, incy)];
-    const T bv = be.get();
-    yr = bv == T(0) ? al.get() * s : al.get() * s + bv * yr;
-  });
+  constexpr int RB = 32, CL = 8, WG = RB * CL;  // N: rows x column lanes; T: 8 columns per group
+  try {
+    sycl::queue &q = queue_of(h);
+    const int base = ceil_div(len, tr ? CL : RB);
+    const int target = 8 * compute_units(h, q);
+    int segs = 1;
+    if (base < target) {
+      segs = ceil_div(target, base);
+      const int most = ceil_div(red, tr ? 1024 : 256);  // keep every segment long enough
+      if (segs > most) segs = most;
+      if (segs < 1) segs = 1;
+    }
+    const int seglen = ceil_div(red, segs);
+    segs = ceil_div(red, seglen);
+    T *part = nullptr;
+    if (segs > 1) {
+      part = static_cast<T *>(scratch(h, q, (std::size_t)segs * len * sizeof(T)));
+      if (!part) return CUBLAS_STATUS_ALLOC_FAILED;
+    }
+    const std::size_t groups = (std::size_t)base * segs;
+    if (!tr) {
+      q.submit([&](sycl::handler &cgh) {
+        sycl::local_accessor<T, 1> ls(sycl::range<1>(WG), cgh);
+        cgh.parallel_for(sycl::nd_range<1>(groups * WG, WG), [=](sycl::nd_item<1> it) {
+          const int grp = (int)it.get_group(0), rb = grp % base, sg = grp / base;
+          const int lid = (int)it.get_local_id(0), r = lid % RB, c = lid / RB;
+          const int i = rb * RB + r;
+          const int j0 = sg * seglen, j1 = sycl::min(red, j0 + seglen);
+          T s0 = T(0), s1 = T(0), s2 = T(0), s3 = T(0);
+          if (i < m) {
+            const T *Ai = A + i;
+            int j = j0 + c;
+            for (; j + 3 * CL < j1; j += 4 * CL) {
+              s0 += Ai[(long long)j * lda] * x[vidx(j, n, incx)];
+              s1 += Ai[(long long)(j + CL) * lda] * x[vidx(j + CL, n, incx)];
+              s2 += Ai[(long long)(j + 2 * CL) * lda] * x[vidx(j + 2 * CL, n, incx)];
+              s3 += Ai[(long long)(j + 3 * CL) * lda] * x[vidx(j + 3 * CL, n, incx)];
+            }
+            for (; j < j1; j += CL) s0 += Ai[(long long)j * lda] * x[vidx(j, n, incx)];
+          }
+          ls[lid] = (s0 + s1) + (s2 + s3);
+          sycl::group_barrier(it.get_group());
+          if (c == 0 && i < m) {
+            T s = T(0);
+#pragma unroll
+            for (int cc = 0; cc < CL; ++cc) s += ls[r + cc * RB];
+            if (part) {
+              part[(long long)sg * m + i] = s;
+            } else {
+              T &yi = y[vidx(i, m, incy)];
+              const T bv = be.get();
+              yi = bv == T(0) ? al.get() * s : al.get() * s + bv * yi;
+            }
+          }
+        });
+      });
+    } else {
+      q.submit([&](sycl::handler &cgh) {
+        cgh.parallel_for(sycl::nd_range<1>(groups * WG, WG), [=](sycl::nd_item<1> it) {
+          const int grp = (int)it.get_group(0), cb = grp % base, sgm = grp / base;
+          const sycl::sub_group sg = it.get_sub_group();
+          const int sgid = (int)sg.get_group_linear_id(), nsg = (int)sg.get_group_linear_range();
+          const int lane = (int)sg.get_local_linear_id(), sgs = (int)sg.get_local_linear_range();
+          const int i0 = sgm * seglen, i1 = sycl::min(red, i0 + seglen);
+          for (int cl = sgid; cl < CL; cl += nsg) {  // uniform within the sub-group
+            const int j = cb * CL + cl;
+            T s0 = T(0), s1 = T(0), s2 = T(0), s3 = T(0);
+            if (j < n) {
+              const T *Aj = A + (long long)j * lda;
+              int i = i0 + lane;
+              for (; i + 3 * sgs < i1; i += 4 * sgs) {
+                s0 += Aj[i] * x[vidx(i, m, incx)];
+                s1 += Aj[i + sgs] * x[vidx(i + sgs, m, incx)];
+                s2 += Aj[i + 2 * sgs] * x[vidx(i + 2 * sgs, m, incx)];
+                s3 += Aj[i + 3 * sgs] * x[vidx(i + 3 * sgs, m, incx)];
+              }
+              for (; i < i1; i += sgs) s0 += Aj[i] * x[vidx(i, m, incx)];
+            }
+            const T s = sycl::reduce_over_group(sg, (s0 + s1) + (s2 + s3), sycl::plus<T>());
+            if (lane == 0 && j < n) {
+              if (part) {
+                part[(long long)sgm * n + j] = s;
+              } else {
+                T &yj = y[vidx(j, n, incy)];
+                const T bv = be.get();
+                yj = bv == T(0) ? al.get() * s : al.get() * s + bv * yj;
+              }
+            }
+          }
+        });
+      });
+    }
+    if (part) gemv_finish(q, (const T *)part, segs, len, al, be, y, incy);
+  } catch (const sycl::exception &) {
+    return CUBLAS_STATUS_EXECUTION_FAILED;
+  }
   return CUBLAS_STATUS_SUCCESS;
 }
 

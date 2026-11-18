@@ -57,6 +57,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <new>
+#include <optional>
 #include <type_traits>
 
 #include "cu2sycl/runtime.hpp"
@@ -151,6 +152,12 @@ struct cublasContext {
   cublasAtomicsMode_t atomics = CUBLAS_ATOMICS_NOT_ALLOWED;
   void *workspace = nullptr;
   std::size_t workspace_bytes = 0;
+  // internal scratch (gemv split-k partials, out-of-place trmm), ordered on
+  // the stream that last used it
+  void *scratch = nullptr;
+  std::size_t scratch_bytes = 0;
+  std::optional<sycl::queue> scratch_q;
+  int compute_units = 0;  // cached device query
 };
 typedef cublasContext *cublasHandle_t;
 
@@ -681,6 +688,9 @@ inline cublasStatus_t cublasDestroy(cublasHandle_t handle) {
   // Like cuBLAS, synchronize the device rather than the handle's stream: the
   // stream may already have been destroyed (ggml destroys its streams first).
   try { cu2sycl::device_synchronize(); } catch (...) {}
+  if (handle->scratch && handle->scratch_q) {
+    try { sycl::free(handle->scratch, handle->scratch_q->get_context()); } catch (...) {}
+  }
   delete handle;
   return CUBLAS_STATUS_SUCCESS;
 }
