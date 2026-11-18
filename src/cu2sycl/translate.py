@@ -3438,7 +3438,8 @@ class FileTranslator:
             if hoist:
                 hs = "".join(f"\n{ind2}{h}" for h in hoist)
                 body2 = body.replace("\n", "\n    ")
-                return "{" + hs + f"\n{ind2}" + body2 + (";" if has_semi else "") + f"\n{indent}}}"
+                # a statement inside the block even when the launch had no ';' (a macro argument)
+                return "{" + hs + f"\n{ind2}" + body2 + ";" + f"\n{indent}}}"
             return body + (";" if has_semi else "")
 
         return gen
