@@ -796,3 +796,12 @@ def test_bc4_block_size_from_a_template_parameter_bounds_the_kernel():
           "void h(int *o) { test<1024>(o); test<64>(o); }\n")
     code = code_only(t.text)
     assert "CU2SYCL_DEVICE_VALUE((BT), 1024)" in code and "cu2sycl::bounded<" in code
+
+
+def test_bc4_fast_math_float_overloads_of_sin_and_cos():
+    # parboil mri-q: 'cos(expArg)' on a float with nvcc -use_fast_math
+    t = T("__global__ void k(float *o, double *d, float x) { o[0] = sin(x) + cos(o[1]); d[0] = sin(d[1]); }\n"
+          "void h(float *o, double *d) { k<<<1, 1>>>(o, d, 1.f); }\n", fast_math=True)
+    code = code_only(t.text)
+    assert "sycl::native::sin(x)" in code and "sycl::native::cos(o[1])" in code
+    assert "sycl::native::sin(d[1])" not in code

@@ -2088,6 +2088,14 @@ class FileTranslator:
         if s in FENCES:
             rw.replace(p, rp + 1, FENCES[s])
             return rp + 1
+        if self.opts.fast_math and s + "f" in FAST_MATH and ctx.device and ctx.env is not None and args \
+                and f.t(p - 1) not in (".", "->") and (f.t(p - 1) != "::" or f.t(p - 2) == "std") \
+                and s not in proj.device_names and s not in proj.user_macros \
+                and all((lambda t: t is not None and not t.ptr and t.scalar_kind == "float")(ctx.env.infer(a, b))
+                        for a, b in args):
+            # nvcc -use_fast_math also turns the float overloads 'sin(x)', 'exp(x)'
+            # (CUDA's math_functions.hpp forwards them to sinf, expf) into intrinsics
+            s = s + "f"
         if self.opts.fast_math and s in FAST_MATH and f.t(p - 1) not in (".", "->") and \
                 (f.t(p - 1) != "::" or f.t(p - 2) == "std"):
             # nvcc -use_fast_math: these become their intrinsic versions
