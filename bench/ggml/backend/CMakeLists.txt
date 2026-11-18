@@ -104,6 +104,31 @@ list(APPEND SYCL_FLAGS -fno-sycl-rdc)
 list(APPEND SYCL_FLAGS -fsycl-id-queries-range=size_t)
 # the rest of nvcc -use_fast_math (ggml-cuda's flag): --fmad=true contracts
 # a*b+c across statements, --ftz=true flushes float denormals (device code only)
+# oneAPI's icx/icpx default to -fp-model=fast, which also assumes no NaNs or
+# infinities (ggml's -INFINITY masks then fold away: TOP_K_MASK fails) and
+# reassociates; nvcc -use_fast_math does neither, so start from IEEE semantics
+# and add back only nvcc's fast-math pieces below
+if (CMAKE_CXX_COMPILER_ID STREQUAL "IntelLLVM")
+    if (CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
+        list(APPEND SYCL_FLAGS /fp:precise)
+    else()
+        list(APPEND SYCL_FLAGS -fp-model=precise)
+    endif()
+endif()
+# CUDA code type-puns freely (ggml top-k-mask: a 'half fill[8]' read as one
+# int4).  Under type-based alias analysis the int load does not alias the half
+# stores, and Intel's device compiler folds it to undef: the -inf fill is never
+# written (TOP_K_MASK fails on an Arc B390).  Device code for non-NVPTX targets
+# is compiled without it; the NVPTX build keeps clang's default.
+if (SYCL_TARGET MATCHES "nvptx|nvidia")
+    set(CU2SYCL_NO_STRICT_ALIASING_DEFAULT OFF)
+else()
+    set(CU2SYCL_NO_STRICT_ALIASING_DEFAULT ON)
+endif()
+option(CU2SYCL_NO_STRICT_ALIASING "compile device code with -fno-strict-aliasing" ${CU2SYCL_NO_STRICT_ALIASING_DEFAULT})
+if (CU2SYCL_NO_STRICT_ALIASING)
+    list(APPEND SYCL_FLAGS "SHELL:-Xsycl-target-frontend -fno-strict-aliasing")
+endif()
 option(CU2SYCL_FAST_MATH "match nvcc -use_fast_math codegen" ON)
 if (CU2SYCL_FAST_MATH)
     list(APPEND SYCL_FLAGS "SHELL:-Xsycl-target-frontend -ffp-contract=fast"
