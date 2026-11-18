@@ -84,7 +84,7 @@ inline constexpr bool is_lowp = std::is_same_v<std::remove_cv_t<T>, sycl::half> 
                                 std::is_same_v<std::remove_cv_t<T>, sycl::ext::oneapi::bfloat16>;
 /// Accumulator for device-wide sums: float for half / bf16, else the type itself.
 template <class T>
-using acc_t = std::conditional_t<is_lowp<T>, float, T>;
+using acc_t = std::conditional_t<is_lowp<T>, float, std::conditional_t<std::is_same_v<T, bool>, int, T>>;   // bool sums count
 
 // op kinds with a known identity and a SYCL function object
 enum class op_kind { sum, max, min, other };
@@ -1014,6 +1014,68 @@ struct DeviceReduce {
       return detail::reduce<K>(d_temp_storage, temp_storage_bytes, d_in, d_out, (long long)num_items, init, true,
                                stream);
     }
+  }
+};
+
+// DeviceSegmentedReduce: one work-group per segment [begin[s], end[s]),
+// out[s] = init op (elements of the segment); an empty segment gives init
+struct DeviceSegmentedReduce {
+  template <class InIt, class OutIt, class NumSegT, class BeginIt, class EndIt, class Op, class T>
+  static int Reduce(void *d_temp_storage, std::size_t &temp_storage_bytes, InIt d_in, OutIt d_out,
+                    NumSegT num_segments, BeginIt d_begin, EndIt d_end, Op op, T init, sycl::queue *stream = nullptr) {
+    if (!d_temp_storage) { temp_storage_bytes = 1; return 0; }
+    const long long ns = (long long)num_segments;
+    if (ns <= 0) return 0;
+    using A = T;
+    namespace al = cu2sycl::algo;
+    using blk = typename al::slots<A>::blk;
+    constexpr std::size_t W = al::slots<A>::words;
+    constexpr int WGS = al::WG;
+    return detail::guarded([&] {
+      detail::q_of(stream).submit([&](sycl::handler &h) {
+        sycl::local_accessor<blk, 1> lv(sycl::range<1>(WGS * W), h);
+        sycl::local_accessor<int, 1> lh(sycl::range<1>(WGS), h);
+        h.parallel_for(sycl::nd_range<1>(ns * WGS, WGS), [=](sycl::nd_item<1> it) {
+          Op o_ = op;
+          const int l = static_cast<int>(it.get_local_id(0));
+          const long long s = it.get_group(0);
+          const long long b = (long long)d_begin[s], e = (long long)d_end[s];
+          A *sv = reinterpret_cast<A *>(&lv[0]);
+          int *hv = &lh[0];
+          int has = 0;
+          if (b + l < e) {
+            A v = static_cast<A>(d_in[b + l]);
+            for (long long i = b + l + WGS; i < e; i += WGS) v = o_(v, d_in[i]);
+            new (&sv[l]) A(v);
+            has = 1;
+          }
+          hv[l] = has;
+          al::wg_reduce<A>(it, sv, hv, o_);
+          if (l == 0) {
+            OutIt out = d_out;
+            out[s] = hv[0] ? static_cast<A>(o_(init, sv[0])) : init;
+          }
+        });
+      }).wait();
+    });
+  }
+  template <class InIt, class OutIt, class NumSegT, class BeginIt, class EndIt>
+  static int Sum(void *t, std::size_t &b, InIt in, OutIt out, NumSegT ns, BeginIt begin, EndIt end,
+                 sycl::queue *stream = nullptr) {
+    using V = detail::value_t<InIt>;
+    return Reduce(t, b, in, out, ns, begin, end, cub::Sum(), V(0), stream);
+  }
+  template <class InIt, class OutIt, class NumSegT, class BeginIt, class EndIt>
+  static int Min(void *t, std::size_t &b, InIt in, OutIt out, NumSegT ns, BeginIt begin, EndIt end,
+                 sycl::queue *stream = nullptr) {
+    using V = detail::value_t<InIt>;
+    return Reduce(t, b, in, out, ns, begin, end, cub::Min(), std::numeric_limits<V>::max(), stream);
+  }
+  template <class InIt, class OutIt, class NumSegT, class BeginIt, class EndIt>
+  static int Max(void *t, std::size_t &b, InIt in, OutIt out, NumSegT ns, BeginIt begin, EndIt end,
+                 sycl::queue *stream = nullptr) {
+    using V = detail::value_t<InIt>;
+    return Reduce(t, b, in, out, ns, begin, end, cub::Max(), std::numeric_limits<V>::lowest(), stream);
   }
 };
 

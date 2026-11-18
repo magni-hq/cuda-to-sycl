@@ -1410,7 +1410,9 @@ It min_element(const P &p, It first, It last, Comp comp) {
     auto a = detail::lower(first);
     const long long k = detail::reduce_n<long long>(
         detail::Q(p), n, [](long long i) { return i; }, 0LL,
-        [=](long long x, long long y) mutable { return comp(a[y], a[x]) ? y : x; });
+        [=](long long x, long long y) mutable {   // the first smallest, whatever the operand order
+          return comp(a[y], a[x]) ? y : comp(a[x], a[y]) ? x : (x < y ? x : y);
+        });
     return first + k;
   } else {
     long long b = 0;
@@ -1426,7 +1428,9 @@ It max_element(const P &p, It first, It last, Comp comp) {
     auto a = detail::lower(first);
     const long long k = detail::reduce_n<long long>(
         detail::Q(p), n, [](long long i) { return i; }, 0LL,
-        [=](long long x, long long y) mutable { return comp(a[x], a[y]) ? y : x; });
+        [=](long long x, long long y) mutable {   // the first largest
+          return comp(a[x], a[y]) ? y : comp(a[y], a[x]) ? x : (x < y ? x : y);
+        });
     return first + k;
   } else {
     long long b = 0;
@@ -1444,7 +1448,11 @@ pair<It, It> minmax_element(const P &p, It first, It last, Comp comp) {
     const I2 k = detail::reduce_n<I2>(
         detail::Q(p), n, [](long long i) { return I2(i, i); }, I2(0, 0),
         [=](const I2 &x, const I2 &y) mutable {
-          return I2(comp(a[y.first], a[x.first]) ? y.first : x.first, comp(a[x.second], a[y.second]) ? y.second : x.second);
+          const long long lo = comp(a[y.first], a[x.first]) ? y.first
+                               : comp(a[x.first], a[y.first]) ? x.first : (x.first < y.first ? x.first : y.first);
+          const long long hi = comp(a[x.second], a[y.second]) ? y.second
+                               : comp(a[y.second], a[x.second]) ? x.second : (x.second < y.second ? x.second : y.second);
+          return I2(lo, hi);
         });
     return {first + k.first, first + k.second};
   } else {
@@ -1820,27 +1828,27 @@ pair<KOut, VOut> reduce_by_key(const P &p, KIt kfirst, KIt klast, VIt vfirst, KO
     auto vo = detail::lower(vout);
     sycl::queue &q = detail::Q(p);
     auto head = [=](long long i) mutable { return i == 0 || !pred(k[i - 1], k[i]); };
-    long long *seg = detail::tmp<long long>(q, n);       // number of heads up to and including i
-    detail::scan_n<long long>(q, n, [=](long long i) mutable { return head(i) ? 1LL : 0LL; },
-                              [=](long long i, long long s) mutable { seg[i] = s; }, plus<long long>(), true, false, 0LL);
-    struct FV {
+    // one segmented scan of (heads so far, segment flag, running value): the
+    // last element of each segment writes its value, the head writes its key
+    struct CFV {
+      long long c;
       int f;
       V v;
     };
-    V *acc = detail::tmp<V>(q, n);
-    detail::scan_n<FV>(
-        q, n, [=](long long i) mutable { return FV{head(i) ? 1 : 0, static_cast<V>(v[i])}; },
-        [=](long long i, const FV &x) mutable { acc[i] = x.v; },
-        [=](const FV &a, const FV &b) mutable { return b.f ? b : FV{a.f | b.f, static_cast<V>(op(a.v, b.v))}; }, true, false,
-        FV{0, V()});
-    detail::for_n(q, n, [=](long long i) mutable {
-      const long long s = seg[i] - 1;
-      if (head(i)) ko[s] = k[i];
-      if (i == n - 1 || head(i + 1)) vo[s] = acc[i];
-    });
-    const long long ns = detail::read1(q, seg + (n - 1));
-    detail::tmp_free(q, seg);
-    detail::tmp_free(q, acc);
+    long long *cnt = detail::tmp<long long>(q, 1);
+    detail::scan_n<CFV>(
+        q, n, [=](long long i) mutable { const int h = head(i) ? 1 : 0; return CFV{h, h, static_cast<V>(v[i])}; },
+        [=](long long i, const CFV &x) mutable {
+          if (head(i)) ko[x.c - 1] = k[i];
+          if (i == n - 1) { vo[x.c - 1] = x.v; *cnt = x.c; }
+          else if (head(i + 1)) vo[x.c - 1] = x.v;
+        },
+        [=](const CFV &a, const CFV &b) mutable {
+          return b.f ? CFV{a.c + b.c, 1, b.v} : CFV{a.c + b.c, a.f, static_cast<V>(op(a.v, b.v))};
+        },
+        true, false, CFV{0, 0, V()});
+    const long long ns = detail::read1(q, cnt);
+    detail::tmp_free(q, cnt);
     return {kout + ns, vout + ns};
   } else {
     long long s = -1;

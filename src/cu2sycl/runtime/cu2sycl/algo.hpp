@@ -4,7 +4,7 @@
 // functor (functors are copied into each work-item, so a non-const operator()
 // is fine):
 //   for_n(q, n, f)                       f(i) for i in [0, n)
-//   reduce_n<A>(q, n, get, init, op)     init op get(0) op get(1) ... (left to right)
+//   reduce_n<A>(q, n, get, init, op)     init op get(0) op get(1) ... (op associative and commutative)
 //   scan_n<A>(q, n, get, put, op, inclusive, has_init, init)
 //                                        p_(i, prefix) in order; in place is fine
 //   compact_n(q, n, flag, write)         write(i, k) for the k-th element with flag(i)
@@ -72,7 +72,7 @@ A reduce_n(sycl::queue &q, long long n, Get get, A init, Op op) {
   constexpr std::size_t W = slots<A>::words;
   long long G = (n + WG * 16LL - 1) / (WG * 16LL);
   G = std::max<long long>(1, std::min<long long>(G, 1024));
-  const long long total = G * WG, chunk = (n + total - 1) / total;
+  const long long total = G * WG;
   A *part = tmp<A>(q, G);
   int *hpart = tmp<int>(q, G);
   A *res = tmp<A>(q, 1);
@@ -85,12 +85,13 @@ A reduce_n(sycl::queue &q, long long n, Get get, A init, Op op) {
       const int l = static_cast<int>(it.get_local_id(0));
       A *sv = reinterpret_cast<A *>(&lv[0]);
       int *hv = &lh[0];
-      const long long b = static_cast<long long>(it.get_global_id(0)) * chunk;
-      const long long e = std::min(n, b + chunk);
+      // grid-strided (coalesced): like CUB / Thrust, op is taken to be
+      // associative and commutative
+      const long long b = static_cast<long long>(it.get_global_id(0));
       int has = 0;
-      if (b < e) {
+      if (b < n) {
         A v = static_cast<A>(g_(b));
-        for (long long i = b + 1; i < e; ++i) v = o_(v, g_(i));
+        for (long long i = b + total; i < n; i += total) v = o_(v, g_(i));
         new (&sv[l]) A(v);
         has = 1;
       }

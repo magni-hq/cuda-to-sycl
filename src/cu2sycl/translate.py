@@ -2851,7 +2851,7 @@ class Result:
 
 # CUB device-wide algorithms cub.hpp does not implement
 CUB_DEVICE_MISSING = {"DevicePartition", "DeviceHistogram", "DeviceTopK", "DeviceRunLengthEncode",
-                      "DeviceSegmentedReduce", "DeviceSpmv", "DeviceAdjacentDifference", "DeviceMergeSort",
+                      "DeviceSpmv", "DeviceAdjacentDifference", "DeviceMergeSort",
                       "DeviceFor", "DeviceCopy", "DeviceMemcpy", "DeviceTransform", "DeviceFind"}
 _MAIN_RE = re.compile(r"^[ 	]*(?:int|auto)\s+main\s*\(", re.M)
 _QINCLUDE = re.compile(r'^[ 	]*#[ 	]*include[ 	]*"([^"]+)"', re.M)

@@ -49,6 +49,10 @@ static void check(const char *what, double got, double want, double tol = 1e-6) 
 struct square {
   __host__ __device__ float operator()(float x) const { return x * x; }
 };
+struct scale_by {   // operator() is not const (allowed by Thrust)
+  float k;
+  __host__ __device__ float operator()(float x) { return k * x; }
+};
 struct is_odd {
   __host__ __device__ bool operator()(int x) const { return x & 1; }
 };
@@ -258,6 +262,13 @@ int main() {
     thrust::transform(zf, zf + 100, zs.begin(),
                       [] __host__ __device__(thrust::tuple<int, int> t) { return thrust::get<0>(t) * 1000 + thrust::get<1>(t); });
     check("zip transform", (int)zs[1], 98 * 1000 + 1);
+  }
+
+  // a functor with a non-const operator()
+  {
+    thrust::device_vector<float> nc(8, 2.0f);
+    thrust::transform(nc.begin(), nc.end(), nc.begin(), scale_by{1.5f});
+    check("non-const functor", (float)nc[7], 3.0);
   }
 
   // complex and host algorithms on host_vector
