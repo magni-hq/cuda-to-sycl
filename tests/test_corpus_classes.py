@@ -683,3 +683,14 @@ def test_bc3_kernel_file_symbol_next_to_a_host_variable_of_the_same_name_is_loca
         "p/main.cpp": "void call_g(float *); float cpu();\nint main() { return (int)cpu(); }\n"})
     kern = next(r.text for r in res if r.path.name == "kernel.cu")
     assert "static cu2sycl::symbol<float[3][3]> gaus" in kern
+
+
+def test_bc3_namespace_shared_used_by_several_functions_is_passed_down_from_the_kernel():
+    t = T("#define N 64\n__device__ __shared__ unsigned state[N];\n"
+          "__device__ void seed(unsigned s) { state[threadIdx.x] = s; }\n"
+          "__device__ unsigned next(int i) { return state[(threadIdx.x + i) % N]; }\n"
+          "__global__ void k(unsigned *o) { seed(blockIdx.x); __syncthreads(); o[threadIdx.x] = next(1); }\n")
+    code = code_only(t.text)
+    assert "moved into its users" in t.text and "cu2sycl::symbol" not in code
+    assert "void seed(unsigned (&state)[N], unsigned s" in code and "seed(state, " in code
+    assert "group_local_memory_for_overwrite<unsigned[N]>" in code
