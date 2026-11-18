@@ -4,8 +4,10 @@
 // (negative ones walk the vector backwards), alpha/beta and results through
 // the handle's pointer mode, C not read when beta == 0.
 //
-//   level 3   cublasDgemm, cublasDgemmStridedBatched, cublasDgemmBatched:
-//             tiled GEMM, 64x64 tile, 4x4 register block, local-memory staging;
+//   level 3   cublasDgemm, cublasDgemmStridedBatched, cublasDgemmBatched (and
+//             GemmEx / GemmStridedBatchedEx / GemmBatchedEx with CUDA_R_64F,
+//             CUBLAS_COMPUTE_64F): tiled GEMM, 64x64 tile, 4x4 register block,
+//             local-memory staging;
 //             cublas{S,D}geam, cublas{S,D}dgmm, cublasGemmGroupedBatchedEx,
 //             cublas{S,D}getrfBatched
 //   level 2   cublas{S,D}gemv
@@ -432,6 +434,20 @@ inline cublasStatus_t cublasDgemmBatched(cublasHandle_t h, cublasOperation_t ta,
   return cu2sycl::blas::l12::gemm<double>(h, ta, tb, m, n, k, alpha, nullptr, lda, 0, nullptr, ldb, 0, beta, nullptr,
                                           ldc, 0, batch, Aarray, Barray, Carray);
 }
+namespace cu2sycl::blas::detail {
+inline cublasStatus_t gemm_f64(cublasContext *h, cublasOperation_t ta, cublasOperation_t tb, int m, int n, int k,
+                               const void *alpha, operand A, long long lda, operand B, long long ldb,
+                               const void *beta, operand C, long long ldc, int batch) {
+  if (lda > INT32_MAX || ldb > INT32_MAX || ldc > INT32_MAX) return CUBLAS_STATUS_NOT_SUPPORTED;
+  if (batch > 0 && (A.ptrs || B.ptrs || C.ptrs) && !(A.ptrs && B.ptrs && C.ptrs)) return CUBLAS_STATUS_INVALID_VALUE;
+  return cu2sycl::blas::l12::gemm<double>(
+      h, ta, tb, m, n, k, static_cast<const double *>(alpha), static_cast<const double *>(A.base), (int)lda,
+      A.stride, static_cast<const double *>(B.base), (int)ldb, B.stride, static_cast<const double *>(beta),
+      static_cast<double *>(const_cast<void *>(C.base)), (int)ldc, C.stride, batch,
+      reinterpret_cast<const double *const *>(A.ptrs), reinterpret_cast<const double *const *>(B.ptrs),
+      reinterpret_cast<double *const *>(const_cast<void *const *>(C.ptrs)));
+}
+}  // namespace cu2sycl::blas::detail
 #define CU2SYCL_A_GEMV(T) (cublasHandle_t h, cublasOperation_t t, int m, int n, const T *alpha, const T *A, int lda, \
                            const T *x, int incx, const T *beta, T *y, int incy)
 CU2SYCL_BLAS_SD(S, D, gemv, CU2SYCL_A_GEMV,

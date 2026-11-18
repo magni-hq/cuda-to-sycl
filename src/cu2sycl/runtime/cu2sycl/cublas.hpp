@@ -8,7 +8,8 @@
 //                LoggerConfigure, cublasGetStatusString / cublasGetStatusName
 //   GEMM         cublasSgemm, cublasSgemmStridedBatched, cublasSgemmBatched,
 //                cublasHgemm, cublasGemmEx, cublasGemmStridedBatchedEx,
-//                cublasGemmBatchedEx
+//                cublasGemmBatchedEx (CUDA_R_64F operands with
+//                CUBLAS_COMPUTE_64F run the double GEMM of cublas_level12.hpp)
 //   TRSM         cublasStrsmBatched
 //   cuBLASLt     handle / descriptor / preference objects.  cublasLtMatmul is
 //                NOT implemented: cublasLtMatmulAlgoGetHeuristic reports no
@@ -231,7 +232,8 @@ inline elem scalar_type_of(int compute) {
     case CUBLAS_COMPUTE_16F: case CUBLAS_COMPUTE_16F_PEDANTIC: return elem::f16;
     case CUBLAS_COMPUTE_32F: case CUBLAS_COMPUTE_32F_PEDANTIC: case CUBLAS_COMPUTE_32F_FAST_16F:
     case CUBLAS_COMPUTE_32F_FAST_16BF: case CUBLAS_COMPUTE_32F_FAST_TF32: return elem::f32;
-    default: return elem::bad;  // 64F / 32I compute: not implemented (no fp64 in kernels)
+    case CUBLAS_COMPUTE_64F: case CUBLAS_COMPUTE_64F_PEDANTIC: return elem::f64;
+    default: return elem::bad;  // 32I compute: not implemented
   }
 }
 
@@ -627,6 +629,12 @@ inline cublasStatus_t gemm(cublasContext *h, const gemm_args &g) {
   }
 }
 
+/// Double GEMM (A, B, C and the scalars all double): defined in
+/// cublas_level12.hpp, which cublas.hpp includes at its end.
+inline cublasStatus_t gemm_f64(cublasContext *h, cublasOperation_t ta, cublasOperation_t tb, int m, int n, int k,
+                               const void *alpha, operand A, long long lda, operand B, long long ldb,
+                               const void *beta, operand C, long long ldc, int batch);
+
 inline cublasStatus_t gemm_ex(cublasContext *h, cublasOperation_t ta, cublasOperation_t tb, int m, int n,
                               int k, const void *alpha, operand A, cudaDataType_t Atype, long long lda,
                               operand B, cudaDataType_t Btype, long long ldb, const void *beta, operand C,
@@ -635,8 +643,13 @@ inline cublasStatus_t gemm_ex(cublasContext *h, cublasOperation_t ta, cublasOper
   if (!alpha || !beta) return CUBLAS_STATUS_INVALID_VALUE;
   const elem ta_ = elem_of(Atype), tb_ = elem_of(Btype), tc_ = elem_of(Ctype);
   const elem st = scalar_type_of(compute.v);
-  if (ta_ != tb_ || ta_ == elem::bad || ta_ == elem::f64 || tc_ == elem::bad || tc_ == elem::f64 ||
-      st == elem::bad)
+  // cuBLAS: CUBLAS_COMPUTE_64F takes CUDA_R_64F A, B and C (and double alpha / beta)
+  if (st == elem::f64 || ta_ == elem::f64 || tb_ == elem::f64 || tc_ == elem::f64) {
+    if (st != elem::f64 || ta_ != elem::f64 || tb_ != elem::f64 || tc_ != elem::f64)
+      return CUBLAS_STATUS_NOT_SUPPORTED;
+    return gemm_f64(h, ta, tb, m, n, k, alpha, A, lda, B, ldb, beta, C, ldc, batch);
+  }
+  if (ta_ != tb_ || ta_ == elem::bad || tc_ == elem::bad || st == elem::bad)
     return CUBLAS_STATUS_NOT_SUPPORTED;
   // cuBLAS: CUBLAS_COMPUTE_16F requires fp16 inputs and output
   if (st == elem::f16 && (ta_ != elem::f16 || tc_ != elem::f16)) return CUBLAS_STATUS_NOT_SUPPORTED;
