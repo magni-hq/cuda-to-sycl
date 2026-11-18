@@ -3273,10 +3273,21 @@ class FileTranslator:
                 k = self.__dict__.setdefault("_lb_count", [0])
                 tag = f"c2s_lb{k[0]}_"
                 k[0] += 1
-                # the bounds are evaluated in the device pass only (host: placeholders)
-                hoist.append(f"struct {tag} {{ "
-                             f"static constexpr int c2s_threads() {{ return CU2SYCL_DEVICE_VALUE(({lbs[0]}), 1024); }} "
-                             f"static constexpr int c2s_blocks() {{ return CU2SYCL_DEVICE_VALUE(({lbs[1]}), 1); }} }};")
+                if lb_ref is not None:
+                    # the helper is called in the launch's scope (its template
+                    # arguments may name the enclosing lambda's parameters, e.g.
+                    # ggml's [&](auto dim) launchers, which a local class cannot
+                    # use); the tag reads the constexpr result.  The helper itself
+                    # gives the host pass placeholders.
+                    hoist.append(f"constexpr cu2sycl::launch_bounds_t {tag}v_ = {lb_ref};")
+                    hoist.append(f"struct {tag} {{ "
+                                 f"static constexpr int c2s_threads() {{ return {tag}v_.nt; }} "
+                                 f"static constexpr int c2s_blocks() {{ return {tag}v_.mb; }} }};")
+                else:
+                    # the bounds are evaluated in the device pass only (host: placeholders)
+                    hoist.append(f"struct {tag} {{ "
+                                 f"static constexpr int c2s_threads() {{ return CU2SYCL_DEVICE_VALUE(({lbs[0]}), 1024); }} "
+                                 f"static constexpr int c2s_blocks() {{ return CU2SYCL_DEVICE_VALUE(({lbs[1]}), 1); }} }};")
                 wrap_open = f"cu2sycl::bounded<{tag}, {D}{', ' + str(sg) if sg else ''}>("
                 wrap_close = ")"
                 attr = attr.replace(f" [[sycl::reqd_sub_group_size({sg})]]", "")

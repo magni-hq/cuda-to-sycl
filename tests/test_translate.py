@@ -490,8 +490,9 @@ def test_launch_bounds_become_maxntid_and_minnctapersm():
     # launch's tag reads it
     assert ("template <int nt, int occ>\nconstexpr cu2sycl::launch_bounds_t k_lb_() { return "
             "{CU2SYCL_DEVICE_VALUE((int)(nt), 1024), CU2SYCL_DEVICE_VALUE((int)(occ), 1)}; }") in t.text
-    assert ("struct c2s_lb0_ { static constexpr int c2s_threads() { return CU2SYCL_DEVICE_VALUE((k_lb_<128, 2>().nt), 1024); } "
-            "static constexpr int c2s_blocks() { return CU2SYCL_DEVICE_VALUE((k_lb_<128, 2>().mb), 1); } };") in t.text
+    assert "constexpr cu2sycl::launch_bounds_t c2s_lb0_v_ = k_lb_<128, 2>();" in t.text
+    assert ("struct c2s_lb0_ { static constexpr int c2s_threads() { return c2s_lb0_v_.nt; } "
+            "static constexpr int c2s_blocks() { return c2s_lb0_v_.mb; } };") in t.text
     assert "cu2sycl::bounded<c2s_lb0_, 1>([=](sycl::nd_item<1> item) __attribute__((always_inline)) {" in t.text
     assert "{CU2SYCL_DEVICE_VALUE((int)(256), 1024), CU2SYCL_DEVICE_VALUE((int)(1), 1)}" in t.text
     assert t.text.count("cu2sycl::bounded<") == 2          # k3 has no bounds
@@ -504,7 +505,7 @@ def test_launch_bounds_named_in_the_kernels_namespace():
     t = T("namespace nn {\nconstexpr int kB = 256;\n"
           "template <typename P> __global__ __launch_bounds__(kB) void k(float *a) { a[0] = 0; }\n}\n"
           "struct P8 {};\nvoid h(float *a) { nn::k<P8><<<2, 256>>>(a); }\n")
-    assert "CU2SYCL_DEVICE_VALUE((nn::k_lb_<P8>().nt), 1024)" in t.text
+    assert "c2s_lb0_v_ = nn::k_lb_<P8>();" in t.text
     assert "CU2SYCL_DEVICE_VALUE((kB)" not in t.text
 
 
@@ -514,7 +515,20 @@ def test_launch_bounds_helper_from_an_included_cu_file():
         "k.cu": "namespace nn {\nconstexpr int kB = 256;\n__global__ __launch_bounds__(kB) void k(float *a) { a[0] = 0; }\n}\n",
         "main.cu": '#include "k.cu"\nvoid h(float *a) { nn::k<<<2, 256>>>(a); }\n'}, Options())
     text = "\n".join(r.text for r in res)
-    assert "CU2SYCL_DEVICE_VALUE((nn::k_lb_().nt), 1024)" in text and "CU2SYCL_DEVICE_VALUE((kB)" not in text
+    assert "c2s_lb0_v_ = nn::k_lb_();" in text and "CU2SYCL_DEVICE_VALUE((kB)" not in text
+
+
+def test_launch_bounds_of_a_launch_in_a_generic_lambda():
+    # ggml concat.cu: 'auto launch_kernel = [&](auto dim) { k<T, dim><<<...>>>(...); }'.
+    # A local class cannot name the lambda's parameter 'dim', so the helper is
+    # called in the lambda's own scope and the tag reads the constexpr result.
+    t = T("template <typename T, int dim> __global__ void __launch_bounds__(128) k(T *a) { a[dim] = 0; }\n"
+          "template <typename T> void h(T *a) {\n"
+          "  auto launch_kernel = [&](auto dim) { k<T, dim><<<1, 128>>>(a); };\n"
+          "  launch_kernel(std::integral_constant<int, 0>{});\n}\n")
+    assert "constexpr cu2sycl::launch_bounds_t c2s_lb0_v_ = k_lb_<T, dim>();" in t.text
+    tag = t.text.split("struct c2s_lb0_ {", 1)[1].split("};", 1)[0]
+    assert "dim" not in tag and "c2s_lb0_v_.nt" in tag
 
 
 def test_launch_bounds_text_at_the_launch_when_the_helper_is_not_usable():
