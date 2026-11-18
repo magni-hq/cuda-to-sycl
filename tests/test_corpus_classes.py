@@ -611,3 +611,14 @@ def test_bc2_symbol_in_alternative_kernel_files_read_by_another_file_stays_exter
     texts = {str(r.path).replace("\\", "/"): r.text for r in res}
     assert "static" not in texts["p/v1/k.cu"].split("atominfo;")[0].splitlines()[-1]
     assert "extern cu2sycl::symbol<float4[4]> atominfo;" in texts["p/main.cu"]
+
+
+def test_lib_wmma_kernels_require_warp_sized_sub_groups():
+    t = T("#include <mma.h>\nusing namespace nvcuda;\n"
+          "__global__ void k(const half *a, float *c) {\n"
+          "  wmma::fragment<wmma::matrix_a, 16, 16, 16, half, wmma::row_major> fa;\n"
+          "  wmma::fragment<wmma::accumulator, 16, 16, 16, float> acc;\n"
+          "  wmma::fill_fragment(acc, 0.0f); wmma::load_matrix_sync(fa, a, 16);\n"
+          "  wmma::store_matrix_sync(c, acc, 16, wmma::mem_row_major); }\n"
+          "void h(const half *a, float *c) { k<<<1, 32>>>(a, c); }\n")
+    assert '#include "cu2sycl/wmma.hpp"' in t.text and "[[sycl::reqd_sub_group_size(32)]]" in t.text

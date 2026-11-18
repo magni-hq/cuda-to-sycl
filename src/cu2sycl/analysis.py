@@ -89,6 +89,9 @@ def global_scope(f: SourceFile, p: int) -> bool:
     return f.t(p - 1) == "::" and not f.is_ident(p - 2) and f.t(p - 2) not in (">", ">>")
 
 
+WMMA_FUNCS = {"load_matrix_sync", "store_matrix_sync", "mma_sync", "fill_fragment", "bmma_sync"}
+
+
 def qualifier(f: SourceFile, p: int) -> str | None:
     """Name of the scope qualifying the identifier at p ('ns' in 'ns::f',
     'Cls' in 'Cls<A, B<C>>::f'), or None when p is not qualified."""
@@ -261,6 +264,10 @@ class Project:
                     ff.uses_item = True
                 if s in ("tiled_partition", "thread_block_tile", "coalesced_threads"):
                     ff.uses_sg = True
+                continue
+            if s in WMMA_FUNCS and f.t(p + 1) == "(" and (prev != "::" or qualifier(f, p) == "wmma") \
+                    and s not in self.device_names:
+                ff.uses_sg = True                     # wmma fragments live on the warp-sized sub-group
                 continue
             if self.is_cub_block(f, p):
                 ff.uses_item = True                   # CUB collectives take the item
