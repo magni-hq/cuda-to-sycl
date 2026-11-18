@@ -76,33 +76,76 @@ class LexError(Exception):
     pass
 
 
+_include_re = re.compile(r"([ \t]*)(include|include_next|import)([ \t]*)(<[^>\n]*>)")
+
+# One dispatch pattern, its alternatives in the order the token classes are
+# tried: newline, whitespace, comments, '#', raw string, string, character,
+# number, identifier, punctuator (longest first).  The group that matched
+# (lastgroup) names the class.
+_master_re = re.compile(
+    r"(?P<nl>\r?\n)"
+    r"|(?P<ws>" + _ws_re.pattern + r")"
+    r"|(?P<lc>//)"
+    r"|(?P<bc>/\*)"
+    r"|(?P<hash>\#)"
+    r"|(?P<raw>(?:u8|u|U|L)?R\"(?P<delim>[^ ()\\\t\v\f\n]{0,16})\()"
+    r"|(?P<str>" + _string_prefix_re.pattern + r")"
+    r"|(?P<chr>" + _char_prefix_re.pattern + r")"
+    r"|(?P<num>(?=[0-9]|\.[0-9])(?:" + _number_re.pattern + r"))"
+    r"|(?P<id>" + _ident_re.pattern + r")"
+    r"|(?P<punct>" + "|".join(re.escape(p) for p in _PUNCTS) + r")",
+    re.X)
+
+
 def tokenize(src: str) -> list[Token]:
     toks: list[Token] = []
+    append = toks.append
+    match = _master_re.match
     i = 0
     n = len(src)
     at_line_start = True
     in_pp = False
-
-    def add(kind: K, j: int) -> None:
-        nonlocal i
-        toks.append(Token(kind, src[i:j], i, j, in_pp))
-        i = j
+    _IDENT, _WS, _PUNCT, _NUMBER, _NEWLINE = K.IDENT, K.WS, K.PUNCT, K.NUMBER, K.NEWLINE
 
     while i < n:
-        c = src[i]
-        # newline handling (ends directives)
-        if c == "\n" or (c == "\r" and i + 1 < n and src[i + 1] == "\n"):
+        m = match(src, i)
+        g = m.lastgroup if m else None
+        if g == "id":
+            j = m.end()
+            append(Token(_IDENT, src[i:j], i, j, in_pp))
+            at_line_start = False
+            i = j
+            continue
+        if g == "ws":
+            j = m.end()
+            append(Token(_WS, src[i:j], i, j, in_pp))
+            i = j
+            continue
+        if g == "punct":
+            if src[i] == "." and i + 1 < n and src[i + 1].isdigit():
+                raise AssertionError        # a non-ASCII digit after '.' (as the number scan always did)
+            j = m.end()
+            append(Token(_PUNCT, src[i:j], i, j, in_pp))
+            at_line_start = False
+            i = j
+            continue
+        if g == "nl":
+            # newline handling (ends directives)
             if in_pp:
-                toks.append(Token(K.PP_END, "", i, i, True))
+                append(Token(K.PP_END, "", i, i, True))
                 in_pp = False
-            add(K.NEWLINE, i + (2 if c == "\r" else 1))
+            j = m.end()
+            append(Token(_NEWLINE, src[i:j], i, j, in_pp))
             at_line_start = True
+            i = j
             continue
-        m = _ws_re.match(src, i)
-        if m:
-            add(K.WS, m.end())
+        if g == "num":
+            j = m.end()
+            append(Token(_NUMBER, src[i:j], i, j, in_pp))
+            at_line_start = False
+            i = j
             continue
-        if src.startswith("//", i):
+        if g == "lc":
             j = i
             # line comments may be continued with backslash-newline
             while True:
@@ -116,65 +159,58 @@ def tokenize(src: str) -> list[Token]:
                 if src[k - 1] == "\r":
                     k -= 1
                 break
-            add(K.COMMENT, k)
+            append(Token(K.COMMENT, src[i:k], i, k, in_pp))
+            i = k
             continue
-        if src.startswith("/*", i):
+        if g == "bc":
             k = src.find("*/", i + 2)
             if k == -1:
                 raise LexError(f"unterminated block comment at offset {i}")
-            add(K.COMMENT, k + 2)
+            append(Token(K.COMMENT, src[i:k + 2], i, k + 2, in_pp))
+            i = k + 2
             continue
-        if c == "#" and at_line_start and not in_pp:
+        if g == "hash" and at_line_start and not in_pp:
             in_pp = True
             at_line_start = False
-            toks.append(Token(K.PP_BEGIN, "#", i, i + 1, True))
+            append(Token(K.PP_BEGIN, "#", i, i + 1, True))
             i += 1
             # #include <...>: lex the header-name as a single STRING token
-            m = re.compile(r"([ \t]*)(include|include_next|import)([ \t]*)(<[^>\n]*>)").match(src, i)
+            m = _include_re.match(src, i)
             if m:
-                if m.group(1):
-                    add(K.WS, i + len(m.group(1)))
-                add(K.IDENT, i + len(m.group(2)))
-                if m.group(3):
-                    add(K.WS, i + len(m.group(3)))
-                add(K.STRING, i + len(m.group(4)))
+                for kind, part in ((_WS, m.group(1)), (_IDENT, m.group(2)), (_WS, m.group(3)),
+                                   (K.STRING, m.group(4))):
+                    if part:
+                        append(Token(kind, part, i, i + len(part), True))
+                        i += len(part)
             continue
         at_line_start = False
-        m = _raw_string_re.match(src, i)
-        if m:
-            delim = ")" + m.group(1) + '"'
+        if g == "raw":
+            delim = ")" + m.group("delim") + '"'
             k = src.find(delim, m.end())
             if k == -1:
                 raise LexError(f"unterminated raw string at offset {i}")
-            add(K.STRING, k + len(delim))
+            j = k + len(delim)
+            append(Token(K.STRING, src[i:j], i, j, in_pp))
+            i = j
             continue
-        m = _string_prefix_re.match(src, i)
-        if m:
-            add(K.STRING, _scan_quoted(src, m.end(), '"', i))
+        if g == "str" or g == "chr":
+            q = '"' if g == "str" else "'"
+            j = _scan_quoted(src, m.end(), q, i)
+            append(Token(K.STRING if g == "str" else K.CHAR, src[i:j], i, j, in_pp))
+            i = j
             continue
-        m = _char_prefix_re.match(src, i)
-        if m and not (c.isdigit()):
-            add(K.CHAR, _scan_quoted(src, m.end(), "'", i))
+        if g == "hash":
+            append(Token(_PUNCT, "#", i, i + 1, in_pp))
+            i += 1
             continue
-        if c.isdigit() or (c == "." and i + 1 < n and src[i + 1].isdigit()):
-            m = _number_re.match(src, i)
-            assert m
-            add(K.NUMBER, m.end())
-            continue
-        m = _ident_re.match(src, i)
-        if m:
-            add(K.IDENT, m.end())
-            continue
-        for p in _PUNCTS:
-            if src.startswith(p, i):
-                add(K.PUNCT, i + len(p))
-                break
-        else:
-            # Unknown byte (e.g. stray unicode or '@'); keep it as punctuation.
-            add(K.PUNCT, i + 1)
+        if src[i].isdigit():
+            raise AssertionError            # a non-ASCII digit (as the number scan always did)
+        # Unknown byte (e.g. stray unicode or '@'); keep it as punctuation.
+        append(Token(_PUNCT, src[i], i, i + 1, in_pp))
+        i += 1
     if in_pp:
-        toks.append(Token(K.PP_END, "", n, n, True))
-    toks.append(Token(K.EOF, "", n, n))
+        append(Token(K.PP_END, "", n, n, True))
+    append(Token(K.EOF, "", n, n))
     return toks
 
 
