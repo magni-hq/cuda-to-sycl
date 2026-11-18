@@ -131,6 +131,27 @@ int main() {
     for (int j = 0; j < K; ++j) s += A[(size_t)i * K + j] * x[j];
     check("spmv coo", r[i], s);
   }
+  // --- SpMV COO with entries not sorted by row (reversed order): y = A x + 0.5 y
+  {
+    std::vector<int> rr(coo_rows.rbegin(), coo_rows.rend()), rc(a.idx.rbegin(), a.idx.rend());
+    std::vector<float> rv(a.val.rbegin(), a.val.rend());
+    int *dRr = dev(rr), *dRc = dev(rc);
+    float *dRv = dev(rv);
+    cusparseSpMatDescr_t ucoo;
+    CK(cusparseCreateCoo(&ucoo, M, K, nnz, dRr, dRc, dRv, CUSPARSE_INDEX_32I, CUSPARSE_INDEX_BASE_ZERO, CUDA_R_32F));
+    cudaMemcpy(dy, y.data(), sizeof(float) * M, cudaMemcpyHostToDevice);
+    CK(cusparseSpMV(h, CUSPARSE_OPERATION_NON_TRANSPOSE, &one, ucoo, vx, &half, vy, CUDA_R_32F,
+                    CUSPARSE_SPMV_ALG_DEFAULT, buf));
+    cudaStreamSynchronize(st);
+    r = host(dy, M);
+    for (int i = 0; i < M; ++i) {
+      double s = 0;
+      for (int j = 0; j < K; ++j) s += A[(size_t)i * K + j] * x[j];
+      check("spmv coo unsorted", r[i], s + 0.5 * y[i]);
+    }
+    CK(cusparseDestroySpMat(ucoo));
+    cudaFree(dRr); cudaFree(dRc); cudaFree(dRv);
+  }
   // --- SpMV CSC N: y = A x + y
   cudaMemcpy(dy, y.data(), sizeof(float) * M, cudaMemcpyHostToDevice);
   CK(cusparseSpMV(h, CUSPARSE_OPERATION_NON_TRANSPOSE, &one, csc, vx, &one, vy, CUDA_R_32F,

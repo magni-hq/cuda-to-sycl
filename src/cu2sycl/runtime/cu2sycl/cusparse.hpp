@@ -527,55 +527,138 @@ inline void scale_dense(sycl::queue &q, dmat<T> C, i64 Cs, i64 M, i64 N, int bat
   });
 }
 
+inline void set_flag(int *f) {
+  sycl::atomic_ref<int, sycl::memory_order::relaxed, sycl::memory_scope::device,
+                   sycl::access::address_space::global_space>(*f).store(1);
+}
+
+/// Row-gather product C = alpha A op(B) + beta C over a CSR view (rows of V are
+/// rows of C).  With R.p set (COO row indices, V.ptr derived from them by binary
+/// search), every entry's row is checked and *flag set if the COO input turns
+/// out not to be sorted by row.
+template <class T>
+inline void gather(sycl::queue &q, cview V, i64 Aps, i64 Ais, const T *Av, bool tB, scal<T> alpha, dmat<T> B, i64 Bs,
+                   scal<T> beta, dmat<T> C, i64 Cs, i64 M, i64 N, int batch, i64 nnz, ixp R, int *flag) {
+  const i64 base = V.base;
+  auto row_ok = [=](i64 i, i64 s0, i64 s1) {
+    if (R.p && (s1 < s0 || (i == 0 && s0 != 0) || (i == M - 1 && s1 != nnz))) set_flag(flag);
+  };
+  if (N == 1 && nnz >= 8 * std::max<i64>(M, 1)) {  // long rows: a sub-group per row
+    sg_for(q, M * batch, [=](sycl::sub_group sg, i64 l) {
+      const i64 b = l / M, i = l % M;
+      const i64 s0 = V.ptr[b * Aps + i] - base, s1 = V.ptr[b * Aps + i + 1] - base;
+      const dmat<T> Bb = B.at_batch(b * Bs);
+      T acc = T(0);
+      bool bad = false;
+      for (i64 k = s0 + (i64)sg.get_local_id()[0]; k < s1; k += (i64)sg.get_local_range()[0]) {
+        acc += Av[b * Ais + k] * opget(Bb, tB, V.idx[b * Ais + k] - base, 0);
+        if (R.p) bad |= R[b * Ais + k] - base != i;
+      }
+      if (bad) set_flag(flag);
+      acc = sycl::reduce_over_group(sg, acc, sycl::plus<T>());
+      if (sg.get_local_id()[0] == 0) {
+        row_ok(i, s0, s1);
+        T &c = C.at_batch(b * Cs)(i, 0);
+        const T bt = beta.get();
+        c = alpha.get() * acc + (bt == T(0) ? T(0) : bt * c);
+      }
+    });
+    return;
+  }
+  const i64 MN = M * N;
+  pfor(q, MN * batch, [=](i64 g) {
+    const i64 b = g / MN, r = g % MN, i = r / N, j = r % N;
+    const i64 s0 = V.ptr[b * Aps + i] - base, s1 = V.ptr[b * Aps + i + 1] - base;
+    const dmat<T> Bb = B.at_batch(b * Bs);
+    T acc = T(0);
+    bool bad = false;
+    for (i64 k = s0; k < s1; ++k) {
+      acc += Av[b * Ais + k] * opget(Bb, tB, V.idx[b * Ais + k] - base, j);
+      if (R.p && j == 0) bad |= R[b * Ais + k] - base != i;
+    }
+    if (bad) set_flag(flag);
+    if (j == 0) row_ok(i, s0, s1);
+    T &c = C.at_batch(b * Cs)(i, j);
+    const T bt = beta.get();
+    c = alpha.get() * acc + (bt == T(0) ? T(0) : bt * c);
+  });
+}
+
 /// C = alpha op(A) op(B) + beta C (C is M x N, op(A) is M x K), strided batches.
 template <class T>
-inline void spmm(sycl::queue &q, bool tA, bool tB, scal<T> alpha, const cusparseSpMatDescr *A, dmat<T> B, i64 Bs,
-                 scal<T> beta, dmat<T> C, i64 Cs, i64 M, i64 N, int batch) {
+inline void spmm(cusparseHandle_t h, sycl::queue &q, bool tA, bool tB, scal<T> alpha, const cusparseSpMatDescr *A,
+                 dmat<T> B, i64 Bs, scal<T> beta, dmat<T> C, i64 Cs, i64 M, i64 N, int batch) {
   const T *Av = static_cast<const T *>(A->val);
   const i64 Aps = A->batch > 1 ? A->ptr_stride : 0, Ais = A->batch > 1 ? A->idx_stride : 0;
   const i64 base = (i64)A->base;
   if (A->format == CUSPARSE_FORMAT_COO) {
-    scale_dense(q, C, Cs, M, N, batch, beta);
     const ixp R = mk_ix(A->rowidx, A->idx_type), Ci = mk_ix(A->idx, A->idx_type);
     const i64 nnz = A->nnz;
-    pfor(q, nnz * N * batch, [=](i64 g) {
-      const i64 b = g / (nnz * N), r = g % (nnz * N), e = r / N, j = r % N;
-      i64 row = R[b * Ais + e] - base, col = Ci[b * Ais + e] - base;
-      if (tA) std::swap(row, col);
-      atomic_add(C.at_batch(b * Cs)(row, j), alpha.get() * Av[b * Ais + e] * opget(B.at_batch(b * Bs), tB, col, j));
+    if (tA) {  // rows of op(A) are COO columns: atomic scatter
+      scale_dense(q, C, Cs, M, N, batch, beta);
+      pfor(q, nnz * N * batch, [=](i64 g) {
+        const i64 b = g / (nnz * N), r = g % (nnz * N), e = r / N, j = r % N;
+        const i64 row = Ci[b * Ais + e] - base, col = R[b * Ais + e] - base;
+        atomic_add(C.at_batch(b * Cs)(row, j), alpha.get() * Av[b * Ais + e] * opget(B.at_batch(b * Bs), tB, col, j));
+      });
+      return;
+    }
+    // COO sorted by row (what cuSPARSE expects): derive row offsets by binary
+    // search and run the deterministic CSR gather into a temporary, checking
+    // the order on the way.  Unsorted input falls back to run-accumulated
+    // atomics; both outcomes are resolved on the device (no host sync).
+    const i64 rpn = (M + 1) * batch, MN = M * N;
+    const std::size_t o1 = align8((std::size_t)rpn * 8), o2 = align8((std::size_t)(MN * batch) * sizeof(T));
+    char *s = static_cast<char *>(scratch(h, q, o1 + o2 + 8));
+    i64 *rp = reinterpret_cast<i64 *>(s);
+    T *tmp = reinterpret_cast<T *>(s + o1);
+    int *flag = reinterpret_cast<int *>(s + o1 + o2);
+    q.memset(flag, 0, sizeof(int));
+    pfor(q, rpn, [=](i64 g) {
+      const i64 b = g / (M + 1), r = g % (M + 1);
+      i64 lo = 0, hi = nnz;
+      while (lo < hi) {
+        const i64 mid = (lo + hi) / 2;
+        if (R[b * Ais + mid] - base < r) lo = mid + 1;
+        else hi = mid;
+      }
+      rp[g] = lo + base;
+    });
+    const cview V{M, 0, ixp{rp, true}, Ci, false, base};
+    gather<T>(q, V, M + 1, Ais, Av, tB, scal<T>{T(1), nullptr}, B, Bs, scal<T>{T(0), nullptr},
+              dmat<T>{tmp, N, true}, MN, M, N, batch, nnz, R, flag);
+    pfor(q, MN * batch, [=](i64 g) {
+      const i64 b = g / MN, r = g % MN, i = r / N, j = r % N;
+      T &c = C.at_batch(b * Cs)(i, j);
+      const T bt = beta.get();
+      const T old = bt == T(0) ? T(0) : bt * c;
+      c = *flag ? old : alpha.get() * tmp[g] + old;
+    });
+    constexpr i64 E = 32;  // unsorted fallback: E consecutive entries per item, one atomic per run
+    const i64 chunks = (nnz + E - 1) / E;
+    pfor(q, chunks * N * batch, [=](i64 g) {
+      if (!*flag) return;
+      const i64 b = g / (chunks * N), r = g % (chunks * N), ch = r / N, j = r % N;
+      const dmat<T> Bb = B.at_batch(b * Bs), Cb = C.at_batch(b * Cs);
+      const i64 e1 = std::min(nnz, (ch + 1) * E);
+      i64 cur = -1;
+      T acc = T(0);
+      for (i64 e = ch * E; e < e1; ++e) {
+        const i64 row = R[b * Ais + e] - base;
+        if (row != cur) {
+          if (cur >= 0) atomic_add(Cb(cur, j), alpha.get() * acc);
+          cur = row;
+          acc = T(0);
+        }
+        acc += Av[b * Ais + e] * opget(Bb, tB, Ci[b * Ais + e] - base, j);
+      }
+      if (cur >= 0) atomic_add(Cb(cur, j), alpha.get() * acc);
     });
     return;
   }
   const cview V = csr_view(A);
   if (V.trans == tA) {  // gather: stored rows are rows of op(A)
-    if (N == 1 && A->nnz >= 8 * std::max<i64>(M, 1)) {
-      sg_for(q, M * batch, [=](sycl::sub_group sg, i64 l) {
-        const i64 b = l / M, i = l % M;
-        const i64 s0 = V.ptr[b * Aps + i] - base, s1 = V.ptr[b * Aps + i + 1] - base;
-        const dmat<T> Bb = B.at_batch(b * Bs);
-        T acc = T(0);
-        for (i64 k = s0 + (i64)sg.get_local_id()[0]; k < s1; k += (i64)sg.get_local_range()[0])
-          acc += Av[b * Ais + k] * opget(Bb, tB, V.idx[b * Ais + k] - base, 0);
-        acc = sycl::reduce_over_group(sg, acc, sycl::plus<T>());
-        if (sg.get_local_id()[0] == 0) {
-          T &c = C.at_batch(b * Cs)(i, 0);
-          const T bt = beta.get();
-          c = alpha.get() * acc + (bt == T(0) ? T(0) : bt * c);
-        }
-      });
-      return;
-    }
-    const i64 MN = M * N;
-    pfor(q, MN * batch, [=](i64 g) {
-      const i64 b = g / MN, r = g % MN, i = r / N, j = r % N;
-      const i64 s0 = V.ptr[b * Aps + i] - base, s1 = V.ptr[b * Aps + i + 1] - base;
-      const dmat<T> Bb = B.at_batch(b * Bs);
-      T acc = T(0);
-      for (i64 k = s0; k < s1; ++k) acc += Av[b * Ais + k] * opget(Bb, tB, V.idx[b * Ais + k] - base, j);
-      T &c = C.at_batch(b * Cs)(i, j);
-      const T bt = beta.get();
-      c = alpha.get() * acc + (bt == T(0) ? T(0) : bt * c);
-    });
+    gather<T>(q, V, Aps, Ais, Av, tB, alpha, B, Bs, beta, C, Cs, M, N, batch, A->nnz, ixp{nullptr, false}, nullptr);
     return;
   }
   // scatter: stored row s holds column s of op(A)
@@ -1175,7 +1258,7 @@ inline cusparseStatus_t cusparseSpMV(cusparseHandle_t h, cusparseOperation_t opA
       sycl::queue &q = queue_of(h);
       const bool tA = opA != CUSPARSE_OPERATION_NON_TRANSPOSE;
       const i64 M = tA ? A->cols : A->rows;
-      spmm<T>(q, tA, false, mk_scal<T>(h, alpha, computeType), A, dmat<T>{static_cast<T *>(x->val), x->size, false}, 0,
+      spmm<T>(h, q, tA, false, mk_scal<T>(h, alpha, computeType), A, dmat<T>{static_cast<T *>(x->val), x->size, false}, 0,
               mk_scal<T>(h, beta, computeType), dmat<T>{static_cast<T *>(y->val), y->size, false}, 0, M, 1, 1);
       return CUSPARSE_STATUS_SUCCESS;
     });
@@ -1208,7 +1291,7 @@ inline cusparseStatus_t cusparseSpMM(cusparseHandle_t h, cusparseOperation_t opA
       using T = decltype(tag);
       sycl::queue &q = queue_of(h);
       const int batch = std::max(C->batch, std::max(A->batch, B->batch));
-      spmm<T>(q, opA != CUSPARSE_OPERATION_NON_TRANSPOSE, opB != CUSPARSE_OPERATION_NON_TRANSPOSE,
+      spmm<T>(h, q, opA != CUSPARSE_OPERATION_NON_TRANSPOSE, opB != CUSPARSE_OPERATION_NON_TRANSPOSE,
               mk_scal<T>(h, alpha, computeType), A,
               dmat<T>{static_cast<T *>(B->val), B->ld, B->order == CUSPARSE_ORDER_ROW}, B->batch > 1 ? B->stride : 0,
               mk_scal<T>(h, beta, computeType),
