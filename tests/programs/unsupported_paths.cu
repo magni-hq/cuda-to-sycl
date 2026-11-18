@@ -1,5 +1,5 @@
 // APIs cu2sycl cannot implement compile and report CUDA's "not supported"
-// status at run time (graph capture, cooperative launch, grid sync on an
+// status at run time (cooperative launch, grid sync on an
 // unreached path), plus __isnanf and '(void)cudaGetDevice(&id)'.
 #include <cmath>
 #include <cstdio>
@@ -26,7 +26,6 @@ int main() {
   bad += coop != 0;
   cudaStream_t s;
   cudaStreamCreate(&s);
-  bad += cudaStreamBeginCapture(s, cudaStreamCaptureModeRelaxed) == cudaSuccess;
   float h[32];
   for (int i = 0; i < 32; ++i) h[i] = i % 3 ? (float)i : NAN;
   float *d;

@@ -18,8 +18,10 @@ __global__ void adj(const int *in, int *left, int *right, int *leftp) {
   for (int i = 0; i < IPT; ++i) v[i] = in[threadIdx.x * IPT + i];
   BAD(ts).SubtractLeft(v, o, Diff());
   for (int i = 0; i < IPT; ++i) left[threadIdx.x * IPT + i] = o[i];
+  __syncthreads();   // the temp storage is reused (as CUB requires)
   BAD(ts).SubtractRight(v, o, Diff());
   for (int i = 0; i < IPT; ++i) right[threadIdx.x * IPT + i] = o[i];
+  __syncthreads();
   BAD(ts).SubtractLeft(v, v, Diff(), 1000);   // in place, with a predecessor
   for (int i = 0; i < IPT; ++i) leftp[threadIdx.x * IPT + i] = v[i];
 }
