@@ -48,6 +48,7 @@
 #include <type_traits>
 
 #include "cu2sycl/runtime.hpp"
+#include "cu2sycl/algo.hpp"
 
 #ifndef CCCL_MAJOR_VERSION
 #define CCCL_MAJOR_VERSION 2
@@ -544,6 +545,38 @@ struct CountingInputIterator {
   CountingInputIterator &operator++() { ++v; return *this; }
 };
 
+template <class T, class OffsetT = std::ptrdiff_t>
+struct ConstantInputIterator {
+  using value_type = T;
+  using difference_type = OffsetT;
+  using reference = T;
+  using pointer = void;
+  using iterator_category = std::random_access_iterator_tag;
+  T v;
+  ConstantInputIterator(T x = T()) : v(x) {}
+  T operator*() const { return v; }
+  T operator[](OffsetT) const { return v; }
+  ConstantInputIterator operator+(OffsetT) const { return *this; }
+  ConstantInputIterator &operator++() { return *this; }
+};
+
+// TransformInputIterator<ValueType, ConversionOp, InputIt>: op(it[i])
+template <class ValueType, class ConversionOp, class InputIt, class OffsetT = std::ptrdiff_t>
+struct TransformInputIterator {
+  using value_type = ValueType;
+  using difference_type = OffsetT;
+  using reference = ValueType;
+  using pointer = void;
+  using iterator_category = std::random_access_iterator_tag;
+  InputIt it;
+  mutable ConversionOp op;
+  TransformInputIterator(InputIt i, ConversionOp o) : it(i), op(o) {}
+  ValueType operator*() const { return op(it[0]); }
+  ValueType operator[](OffsetT i) const { return op(it[i]); }
+  TransformInputIterator operator+(OffsetT i) const { return TransformInputIterator(it + i, op); }
+  TransformInputIterator &operator++() { ++it; return *this; }
+};
+
 template <class T>
 struct DoubleBuffer {
   T *d_buffers[2] = {nullptr, nullptr};
@@ -969,9 +1002,18 @@ struct DeviceReduce {
   static int Reduce(void *d_temp_storage, std::size_t &temp_storage_bytes, InIt d_in, OutIt d_out,
                     NumItemsT num_items, Op op, T init, sycl::queue *stream = nullptr) {
     constexpr auto K = detail::kind_of_t<Op, detail::value_t<InIt>>();
-    static_assert(K != detail::op_kind::other, "cu2sycl cub::DeviceReduce::Reduce supports sum / max / min ops");
-    return detail::reduce<K>(d_temp_storage, temp_storage_bytes, d_in, d_out, (long long)num_items, init, true,
-                             stream);
+    if constexpr (K == detail::op_kind::other) {
+      // any associative operator: the generic left-to-right reduction
+      if (!d_temp_storage) { temp_storage_bytes = 1; return 0; }
+      return detail::guarded([&] {
+        sycl::queue &q = detail::q_of(stream);
+        const T r = cu2sycl::algo::reduce_n<T>(q, (long long)num_items, [=](long long i) { return d_in[i]; }, init, op);
+        q.single_task([=]() { OutIt o = d_out; o[0] = r; }).wait();
+      });
+    } else {
+      return detail::reduce<K>(d_temp_storage, temp_storage_bytes, d_in, d_out, (long long)num_items, init, true,
+                               stream);
+    }
   }
 };
 
@@ -989,20 +1031,36 @@ struct DeviceScan {
                                                      (long long)num_items, 0, false, stream);
   }
   template <class InIt, class OutIt, class Op, class NumItemsT>
-  static int InclusiveScan(void *d_temp_storage, std::size_t &temp_storage_bytes, InIt d_in, OutIt d_out, Op,
+  static int InclusiveScan(void *d_temp_storage, std::size_t &temp_storage_bytes, InIt d_in, OutIt d_out, Op op,
                            NumItemsT num_items, sycl::queue *stream = nullptr) {
     constexpr auto K = detail::kind_of_t<Op, detail::value_t<InIt>>();
-    static_assert(K != detail::op_kind::other, "cu2sycl cub::DeviceScan supports sum / max / min scan ops");
-    return detail::scan<K, true>(d_temp_storage, temp_storage_bytes, d_in, d_out, (long long)num_items, 0, false,
-                                 stream);
+    if constexpr (K == detail::op_kind::other) {
+      using A = detail::value_t<InIt>;
+      if (!d_temp_storage) { temp_storage_bytes = 1; return 0; }
+      return detail::guarded([&] {
+        cu2sycl::algo::scan_n<A>(detail::q_of(stream), (long long)num_items, [=](long long i) { return d_in[i]; },
+                                 [=](long long i, const A &v) { OutIt o = d_out; o[i] = v; }, op, true, false, A());
+      });
+    } else {
+      return detail::scan<K, true>(d_temp_storage, temp_storage_bytes, d_in, d_out, (long long)num_items, 0, false,
+                                   stream);
+    }
   }
   template <class InIt, class OutIt, class Op, class Init, class NumItemsT>
-  static int ExclusiveScan(void *d_temp_storage, std::size_t &temp_storage_bytes, InIt d_in, OutIt d_out, Op,
+  static int ExclusiveScan(void *d_temp_storage, std::size_t &temp_storage_bytes, InIt d_in, OutIt d_out, Op op,
                            Init init, NumItemsT num_items, sycl::queue *stream = nullptr) {
     constexpr auto K = detail::kind_of_t<Op, detail::value_t<InIt>>();
-    static_assert(K != detail::op_kind::other, "cu2sycl cub::DeviceScan supports sum / max / min scan ops");
-    return detail::scan<K, false>(d_temp_storage, temp_storage_bytes, d_in, d_out, (long long)num_items, init, true,
-                                  stream);
+    if constexpr (K == detail::op_kind::other) {
+      using A = Init;
+      if (!d_temp_storage) { temp_storage_bytes = 1; return 0; }
+      return detail::guarded([&] {
+        cu2sycl::algo::scan_n<A>(detail::q_of(stream), (long long)num_items, [=](long long i) { return d_in[i]; },
+                                 [=](long long i, const A &v) { OutIt o = d_out; o[i] = v; }, op, false, true, init);
+      });
+    } else {
+      return detail::scan<K, false>(d_temp_storage, temp_storage_bytes, d_in, d_out, (long long)num_items, init, true,
+                                    stream);
+    }
   }
 };
 
