@@ -424,7 +424,7 @@ def test_bc_cuda_only_math_and_casts_in_host_code():
     t = T("#include <cmath>\nfloat h(int n, double d) { return rsqrtf(n) + erfinvf(0.5f); }\n"
           "__global__ void k(int *o, double x) { o[0] = __double2hiint(x) ^ __double2loint(x) ^ __float_as_int(x); }\n")
     code = code_only(t.text)
-    assert "sycl::rsqrt(n)" in code and "cu2sycl::nv_erfinvf(" in code
+    assert "sycl::rsqrt(static_cast<float>(n))" in code and "cu2sycl::nv_erfinvf(" in code
     assert "sycl::bit_cast<int>(static_cast<float>(x))" in code and "__double2loint" not in code
 
 
@@ -496,3 +496,55 @@ def test_bc2_headers_included_by_relative_path_outside_the_root(tmp_path):
     assert "__host__" not in (ext / "more.h").read_text()
     assert '#include "_cu2sycl_ext/include/util.hpp"' in (out / "main.cpp").read_text()
     assert '#include "../_cu2sycl_ext/include/util.hpp"' in (out / "sub" / "k.hpp").read_text()
+
+
+def test_bc2_directives_inside_a_global_declaration():
+    t = T("#if defined (__CUDACC__)\n__constant__\n#endif\n\n#ifdef _OPENMP\n#pragma omp declare target\n#endif\n"
+          "static double tbl[] = {\n 1.0, 2.0 };\n__global__ void k(double *o) { o[0] = tbl[1]; }\n")
+    assert t.text.count("#endif") == 2 and t.text.count("#if") == 2   # '#ifdef' counted by '#if'
+    assert "cu2sycl::symbol<double[2]> tbl{{" in t.text
+    assert t.text.index("#pragma omp declare target") < t.text.index("cu2sycl::symbol<double[2]>")
+
+
+def test_bc2_qualifier_macros_with_storage_keywords_and_attributes():
+    t = T("#if defined(__CUDACC__)\n#define FN inline __host__ __device__ __attribute__((always_inline))\n"
+          "#else\n#define FN inline __attribute__((always_inline))\n#endif\n#define DI inline __device__\n"
+          "FN float m(float a, float b) {\n#ifdef __CUDA_ARCH__\n return __fmul_rn(a, b);\n#else\n return a * b;\n#endif\n}\n"
+          "DI float ld(const float *p) { return __ldg(p); }\n"
+          "__global__ void k(float *o) { o[0] = m(o[1], ld(o + 2)); }\n")
+    code = code_only(t.text)
+    assert "__fmul_rn" not in code and "cu2sycl::nv_fmul_rn(" in code
+    assert "__ldg" not in code
+
+
+def test_bc2_cuda_only_math_inside_expression_macros_and_integer_arguments():
+    t = T("#define VF(a, b) (expf(a) * rsqrtf(b))\n"
+          "__global__ void k(float *o, int n) { o[0] = VF(o[1], o[2]) + rsqrtf(n); }\n"
+          "float h(int n) { return VF(1.0f, 2.0f) * rsqrtf(n); }\n")
+    code = code_only(t.text)
+    assert "rsqrtf" not in code
+    assert "sycl::rsqrt(o[2])" in code and code.count("sycl::rsqrt(static_cast<float>(n))") == 2
+
+
+def test_bc2_host_global_pointer_in_call_arguments_is_not_a_local():
+    t = T("unsigned *d_o;\nvoid h(unsigned *, unsigned *);\n"
+          "__global__ void k(int a, unsigned *o) { o[threadIdx.x] = a; }\n"
+          "void run(int a) { k<<<1, 32>>>(a, d_o); h(d_o, &d_o[3]); }\n")
+    code = code_only(t.text)
+    assert "auto o_arg = d_o;" in code and "k(a, o_arg, item)" in code
+
+
+def test_bc2_files_including_a_sycl_header_get_the_preamble_first():
+    from cu2sycl import translate_sources
+    res, _ = translate_sources({
+        "p/support/common.h": "#pragma once\n#define T double\n",
+        "p/kernel.h": '#include "support/common.h"\nvoid run_host(T *x);\n',
+        "p/support/part.h": "#pragma once\n#include <atomic>\ninline void sync_dev() { cudaDeviceSynchronize(); }\n",
+        "p/host.cpp": '#include "kernel.h"\n#include "support/part.h"\nvoid run_host(T *x) { x[0] = 1; }\n',
+        "p/main.cu": '#include "kernel.h"\n#include "support/part.h"\n__global__ void k(T *o) { o[0] = 2; }\n'
+                     "int main() { T *o; cudaMalloc(&o, 8); k<<<1, 1>>>(o); sync_dev(); }\n"})
+    host = next(r.text for r in res if r.path.name == "host.cpp")
+    assert host.index("#include <sycl/sycl.hpp>") < host.index('#include "kernel.h"')
+    assert '#include "cu2sycl/runtime.hpp"' in host
+    kern = next(r.text for r in res if r.path.name == "kernel.h")
+    assert "sycl.hpp" not in kern                         # includes no SYCL header itself

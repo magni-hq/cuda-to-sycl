@@ -1097,14 +1097,16 @@ inline auto stage(sycl::queue *q, const T &v) { return stage(stream(q), v); }
 // initializer (if any) is uploaded on first use.
 // ---------------------------------------------------------------------------
 // Like CUDA, each device has its own copy (allocated on the calling thread's
-// current device the first time it is used there).
-template <class T>
+// current device the first time it is used there).  Managed = true is a
+// __managed__ variable: one shared-USM allocation that host code reads and
+// writes directly (through *ptr()).
+template <class T, bool Managed = false>
 struct symbol {
   static constexpr int max_devices = 64;
   T init{};
   std::atomic<T *> dev[max_devices] = {};
   T *ptr() {
-    const int c = detail::current_device();
+    const int c = Managed ? 0 : detail::current_device();
     auto &slot = dev[c < max_devices ? c : 0];
     T *p = slot.load(std::memory_order_acquire);
     if (!p) {
@@ -1112,7 +1114,7 @@ struct symbol {
       std::lock_guard<std::mutex> g(detail::state::get().mu);
       p = slot.load(std::memory_order_relaxed);
       if (!p) {
-        void *raw = sycl::malloc_device(sizeof(T), q);
+        void *raw = Managed ? sycl::malloc_shared(sizeof(T), q) : sycl::malloc_device(sizeof(T), q);
         q.memcpy(raw, &init, sizeof(T)).wait();
         p = static_cast<T *>(raw);
         slot.store(p, std::memory_order_release);
@@ -1122,20 +1124,20 @@ struct symbol {
   }
 };
 
-template <class T>
-inline void memcpy_to_symbol(symbol<T> &s, const void *src, std::size_t n, std::size_t off = 0,
+template <class T, bool M>
+inline void memcpy_to_symbol(symbol<T, M> &s, const void *src, std::size_t n, std::size_t off = 0,
                              sycl::queue *q = nullptr, bool sync = true) {
   auto e = stream(q).memcpy(const_cast<char *>(reinterpret_cast<const char *>(s.ptr())) + off, src, n);
   if (sync) e.wait();
 }
-template <class T>
-inline void memcpy_from_symbol(void *dst, symbol<T> &s, std::size_t n, std::size_t off = 0,
+template <class T, bool M>
+inline void memcpy_from_symbol(void *dst, symbol<T, M> &s, std::size_t n, std::size_t off = 0,
                                sycl::queue *q = nullptr, bool sync = true) {
   auto e = stream(q).memcpy(dst, reinterpret_cast<const char *>(s.ptr()) + off, n);
   if (sync) e.wait();
 }
-template <class T>
-inline void get_symbol_address(void **p, symbol<T> &s) {
+template <class T, bool M>
+inline void get_symbol_address(void **p, symbol<T, M> &s) {
   *p = s.ptr();
 }
 
@@ -1284,8 +1286,8 @@ inline sycl::event memcpy_3d(sycl::queue &q, const cudaMemcpy3DParms *m) {
   }
   return e;
 }
-template <class T>
-inline int get_symbol_size(std::size_t *n, symbol<T> &) {
+template <class T, bool M>
+inline int get_symbol_size(std::size_t *n, symbol<T, M> &) {
   if (n) *n = sizeof(T);
   return 0;
 }
