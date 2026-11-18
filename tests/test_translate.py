@@ -462,7 +462,7 @@ def test_launch_bounds_become_maxntid_and_minnctapersm():
           "void h(float *y) { k<128, 2><<<4, 128>>>(y); k2<<<4, 256>>>(y); k3<<<1, 32>>>(y); }\n")
     assert ("struct c2s_lb0_ { static constexpr int c2s_threads() { return CU2SYCL_DEVICE_VALUE((128), 1024); } "
             "static constexpr int c2s_blocks() { return CU2SYCL_DEVICE_VALUE((2), 1); } };") in t.text
-    assert "cu2sycl::bounded<c2s_lb0_, 1>([=](sycl::nd_item<1> item) {" in t.text
+    assert "cu2sycl::bounded<c2s_lb0_, 1>([=](sycl::nd_item<1> item) __attribute__((always_inline)) {" in t.text
     assert "CU2SYCL_DEVICE_VALUE((256), 1024)" in t.text and "CU2SYCL_DEVICE_VALUE((1), 1)" in t.text
     assert t.text.count("cu2sycl::bounded<") == 2          # k3 has no bounds
     assert "__launch_bounds__" not in t.text

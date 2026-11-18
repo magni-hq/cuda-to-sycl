@@ -2347,6 +2347,9 @@ class FileTranslator:
                 wrap_open = f"cu2sycl::bounded<{tag}, {D}{', ' + str(sg) if sg else ''}>("
                 wrap_close = ")"
                 attr = attr.replace(f" [[sycl::reqd_sub_group_size({sg})]]", "")
+                # the kernel body is now a call from the wrapper: out of line, its
+                # captures and arrays land on the stack (ggml MMQ: 0 -> 376 B)
+                attr = " __attribute__((always_inline))" + attr
             if cg:
                 inner = ind2 + "    "
                 if self.opts.eventless:
