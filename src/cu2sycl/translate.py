@@ -3267,9 +3267,12 @@ class FileTranslator:
                 # evaluated in the kernel's own scope (names of its namespace,
                 # its class's members): the helper next to its declaration
                 lbs = (f"{lb_ref}.nt", f"{lb_ref}.mb")
-            wrap_open = wrap_close = ""
+            props = pre = ""
             if lbs is not None:
-                # __launch_bounds__ -> .maxntid / .minnctapersm (cu2sycl::bounded)
+                # __launch_bounds__ -> .maxntid (the bounds<Tag>() kernel property
+                # passed with the launch) / .minnctapersm (CU2SYCL_MIN_BLOCKS on
+                # the lambda); the kernel stays a plain lambda, whose captures
+                # DPC++ passes as separate parameters
                 k = self.__dict__.setdefault("_lb_count", [0])
                 tag = f"c2s_lb{k[0]}_"
                 k[0] += 1
@@ -3277,11 +3280,10 @@ class FileTranslator:
                 hoist.append(f"struct {tag} {{ "
                              f"static constexpr int c2s_threads() {{ return CU2SYCL_DEVICE_VALUE(({lbs[0]}), 1024); }} "
                              f"static constexpr int c2s_blocks() {{ return CU2SYCL_DEVICE_VALUE(({lbs[1]}), 1); }} }};")
-                wrap_open = f"cu2sycl::bounded<{tag}, {D}{', ' + str(sg) if sg else ''}>("
-                wrap_close = ")"
-                attr = attr.replace(f" [[sycl::reqd_sub_group_size({sg})]]", "")
-                # the kernel body is now a call from the wrapper: out of line, its
-                # captures and arrays land on the stack (ggml MMQ: 0 -> 376 B)
+                props = f"cu2sycl::bounds<{tag}>(), "
+                # before the parameter list: it appertains to the call operator
+                # (DPC++ rejects it after the parameters, on the lambda's type)
+                pre = f" CU2SYCL_MIN_BLOCKS({tag}::c2s_blocks()) "
                 attr = " __attribute__((always_inline))" + attr
             if cg:
                 inner = ind2 + "    "
@@ -3292,26 +3294,27 @@ class FileTranslator:
                 else:
                     lines = [f"{q}.submit([&](sycl::handler& cgh) {{"]
                     lines += [f"{ind2}{c}" for c in cg]
-                    lines.append(f"{ind2}cgh.parallel_for(")
+                    lines.append(f"{ind2}cu2sycl::parallel_for(cgh," if props else f"{ind2}cgh.parallel_for(")
                 lines.append(f"{inner}{nd},")
                 if linear:
-                    lines.append(f"{inner}{wrap_open}[=](sycl::nd_item<{D}> it_){attr} {{")
+                    lines.append(f"{inner}{props}[=]{pre}(sycl::nd_item<{D}> it_){attr} {{")
                     lines.append(f"{inner}    const cu2sycl::warp_item<{D}> {lam_item}(it_, wl_);")
                 else:
-                    lines.append(f"{inner}{wrap_open}[=](sycl::nd_item<{D}> {lam_item}){attr} {{")
+                    lines.append(f"{inner}{props}[=]{pre}(sycl::nd_item<{D}> {lam_item}){attr} {{")
                 lines.append(f"{inner}    {call}")
-                lines.append(f"{inner}}}{wrap_close});")
+                lines.append(f"{inner}}});")
                 lines.append(f"{indent}}})")
             else:
-                lines = [f"cu2sycl::launch({q}," if self.opts.eventless else f"{q}.parallel_for("]
+                lines = [f"cu2sycl::launch({q}," if self.opts.eventless else
+                         f"cu2sycl::parallel_for({q}," if props else f"{q}.parallel_for("]
                 lines.append(f"{ind2}{nd},")
                 if linear:
-                    lines.append(f"{ind2}{wrap_open}[=](sycl::nd_item<{D}> it_){attr} {{")
+                    lines.append(f"{ind2}{props}[=]{pre}(sycl::nd_item<{D}> it_){attr} {{")
                     lines.append(f"{ind2}    const cu2sycl::warp_item<{D}> {lam_item}(it_, wl_);")
                 else:
-                    lines.append(f"{ind2}{wrap_open}[=](sycl::nd_item<{D}> {lam_item}){attr} {{")
+                    lines.append(f"{ind2}{props}[=]{pre}(sycl::nd_item<{D}> {lam_item}){attr} {{")
                 lines.append(f"{ind2}    {call}")
-                lines.append(f"{ind2}}}{wrap_close})")
+                lines.append(f"{ind2}}})")
             body = ("\n" + indent).join([lines[0]]) + "\n" + "\n".join(lines[1:])
             if hoist:
                 hs = "".join(f"\n{ind2}{h}" for h in hoist)
