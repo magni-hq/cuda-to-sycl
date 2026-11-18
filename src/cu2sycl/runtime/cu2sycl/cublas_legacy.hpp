@@ -72,7 +72,7 @@ inline cublasStatus_t cublasFree(void *devicePtr) {
   return CUBLAS_STATUS_SUCCESS;
 }
 
-#define CU2SYCL_LEGACY_SD(T, S)                                                                         \
+#define CU2SYCL_LEGACY_SD(T, S, s)                                                                         \
   inline void cublas##S##gemm(char ta, char tb, int m, int n, int k, T alpha, const T *A, int lda,      \
                               const T *B, int ldb, T beta, T *C, int ldc) {                             \
     namespace L = cu2sycl::blas::legacy;                                                                \
@@ -118,19 +118,19 @@ inline cublasStatus_t cublasFree(void *devicePtr) {
     L::note(cublas##S##asum(L::handle(), n, x, incx, &r));                                              \
     return r;                                                                                           \
   }                                                                                                     \
-  inline int cublasI##S##amax(int n, const T *x, int incx) {                                            \
+  inline int cublasI##s##amax(int n, const T *x, int incx) {                                            \
     namespace L = cu2sycl::blas::legacy;                                                                \
     int r = 0;                                                                                          \
-    L::note(cublasI##S##amax(L::handle(), n, x, incx, &r));                                             \
+    L::note(cublasI##s##amax(L::handle(), n, x, incx, &r));                                             \
     return r;                                                                                           \
   }                                                                                                     \
-  inline int cublasI##S##amin(int n, const T *x, int incx) {                                            \
+  inline int cublasI##s##amin(int n, const T *x, int incx) {                                            \
     namespace L = cu2sycl::blas::legacy;                                                                \
     int r = 0;                                                                                          \
-    L::note(cublasI##S##amin(L::handle(), n, x, incx, &r));                                             \
+    L::note(cublasI##s##amin(L::handle(), n, x, incx, &r));                                             \
     return r;                                                                                           \
   }
 
-CU2SYCL_LEGACY_SD(float, S)
-CU2SYCL_LEGACY_SD(double, D)
+CU2SYCL_LEGACY_SD(float, S, s)
+CU2SYCL_LEGACY_SD(double, D, d)
 #undef CU2SYCL_LEGACY_SD
