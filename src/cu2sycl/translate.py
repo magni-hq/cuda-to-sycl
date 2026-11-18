@@ -308,7 +308,6 @@ class FileTranslator:
                                  "port this call by hand (oneDPL has equivalents)")
         for fn in self.unit.functions:
             self._signature(fn)
-            self._launch_bounds_helper(fn)
             if fn.body:
                 self.covered_bodies.append(fn.body)
                 self._dependent_template_kw(fn)
@@ -348,114 +347,6 @@ class FileTranslator:
         text = self.rw.render_file()
         text = self._pp_pass(text)
         return text
-
-    # ------------------------------------------------------------------
-    # __launch_bounds__
-    # ------------------------------------------------------------------
-    def _bounds_decl(self, kname: str):
-        """(declaration, [maxThreads, minBlocks?] texts, end token) of the one
-        declaration of kernel 'kname' that carries __launch_bounds__, or None
-        (no bounds, overloads, a member kernel, ...).  The helper
-        '<kname>_lb_()' is emitted after that declaration's end token."""
-        cache = self.proj.__dict__.setdefault("_bounds_cache", {})
-        if kname in cache:
-            return cache[kname]
-        res = None
-        seen, decls = set(), []
-        for d in self.proj.funcs.get(kname, []):
-            key = (str(d.file.path), d.name_p)
-            if d.is_kernel and key not in seen:
-                seen.add(key)
-                decls.append(d)
-        bounded = [d for d in decls if "__launch_bounds__" in d.qual_names]
-        defs = [d for d in decls if d.body]
-        if bounded and len(defs) <= 1 and not any(d.in_class for d in decls):
-            d = next((x for x in bounded if x.body), None) or (bounded[0] if len(bounded) == 1 else None)
-            if d is not None:
-                g = d.file
-                q = next((q for q in d.quals if g.t(q) == "__launch_bounds__" and g.t(q + 1) == "("), None)
-                if q is not None:
-                    parts = [g.text_of(a, b).strip() for a, b in g.split_commas(q + 2, g.close_of(q + 1))]
-                    if d.body:
-                        end = d.body[1]
-                    else:
-                        end = d.rparen
-                        while end < len(g.sig) and g.t(end) != ";":
-                            end += 1
-                    if parts and parts[0] and end < len(g.sig):
-                        res = (d, parts[:2], end)
-        cache[kname] = res
-        return res
-
-    def _launch_bounds_helper(self, fn: Function) -> None:
-        """After the declaration of a kernel with __launch_bounds__(T, B):
-        'constexpr cu2sycl::launch_bounds_t <kernel>_lb_() { return {T, B}; }'
-        (with the kernel's template header), evaluated in the kernel's own
-        scope; launches read it to give the SYCL kernel the same bounds."""
-        if not fn.is_kernel:
-            return
-        b = self._bounds_decl(fn.name)
-        if b is None or b[0] is not fn:
-            return
-        d, parts, end = b
-        f = self.f
-        hdr = f.text_of(fn.decl_start, fn.spec_start).strip()
-        static = "static " if "static" in {f.t(x) for x in range(fn.spec_start, fn.name_p)} else ""
-        mb = parts[1] if len(parts) > 1 else "0"
-        self.rw.insert_after(end, f"\n{hdr + chr(10) if hdr else ''}{static}constexpr cu2sycl::launch_bounds_t "
-                                  f"{fn.name}_lb_() {{ return {{(std::size_t)({parts[0]}), (int)({mb})}}; }}")
-
-    @staticmethod
-    def _targs_complete(d: Function, n: int) -> bool:
-        """Do n explicit template arguments determine every template parameter
-        of declaration d (the rest have defaults, or a pack takes them)?"""
-        g = d.file
-        lt = next((x for x in range(d.decl_start, d.spec_start) if g.t(x) == "<"), None)
-        if lt is None:
-            return False
-        gt, depth, x = None, 0, lt
-        while x < d.spec_start:
-            t = g.t(x)
-            if t in ("(", "[", "{"):
-                x = g.close_of(x)
-            elif t == "<":
-                depth += 1
-            elif t in (">", ">>"):
-                depth -= len(t)
-                if depth <= 0:
-                    gt = x
-                    break
-            x += 1
-        if gt is None:
-            return False
-        parts = g.split_commas(lt + 1, gt)
-        for i, (a, b) in enumerate(parts):
-            toks = [g.t(x) for x in range(a, b)]
-            if "..." in toks:
-                return True
-            if i >= n and "=" not in toks:
-                return False
-        return n <= len(parts)
-
-    def _launch_bounds_ref(self, ln: Launch, kname: str, callee: str):
-        """Text of the '<kernel>_lb_<targs>()' call for this launch, or None
-        when the kernel has no bounds or the helper is not visible here."""
-        b = self._bounds_decl(kname)
-        if b is None:
-            return None
-        d, _, end = b
-        if d.tparams and ln.targs is None:
-            return None                       # deduced template arguments
-        if d.tparams and not self._targs_complete(d, len(ln.targs)):
-            return None                       # trailing ones deduced: moeTopK<TPB>(..., IndType*)
-        if d.file is self.f or d.file.path == self.f.path:
-            if end >= ln.stmt[0]:
-                return None                   # declared after this launch
-        elif d.file.path.suffix.lower() in (".cu", ".cpp", ".cc", ".cxx", ".c"):
-            return None                       # another translation unit
-        base = callee.split("<", 1)[0].strip() if ln.targs is not None else callee
-        targs = "<" + ", ".join(t.strip() for t in ln.targs) + ">" if ln.targs is not None else ""
-        return f"{base}_lb_{targs}()"
 
     def _device_copyable_specializations(self) -> None:
         f = self.f
@@ -1552,8 +1443,36 @@ class FileTranslator:
                 self.rw.insert_before(p, "#pragma unroll\n" + indent)
                 self._unrolled.add(p)
 
-    _RUNTIME_UNROLL = 4
+    def _pragma_before(self, p: int) -> bool:
+        """A '#pragma' applies to the loop at sig index p: directly before it, or
+        before the '#if' whose #else/#elif branch it starts (ggml:
+        '#pragma unroll / #ifdef GGML_USE_HIP / for .. / #else / for ..')."""
+        f = self.f
+        start = f.tok(p).start
+        gap = f.text[f.tok(p - 1).end:start]
+        if re.search(r"^[ \t]*#[ \t]*pragma", gap, re.M):
+            return True
+        if not re.search(r"^[ \t]*#[ \t]*(else|elif)\b", gap, re.M):
+            return False
+        # the opening #if of this conditional: scan back keeping the nesting depth
+        lines = f.text[:start].splitlines()
+        depth = 0
+        for i in range(len(lines) - 1, -1, -1):
+            m = re.match(r"[ \t]*#[ \t]*(if|ifdef|ifndef|endif)\b", lines[i])
+            if not m:
+                continue
+            if m.group(1) == "endif":
+                depth += 1
+            elif depth:
+                depth -= 1
+            else:
+                j = i - 1
+                while j >= 0 and not lines[j].strip():
+                    j -= 1
+                return j >= 0 and re.match(r"[ \t]*#[ \t]*pragma", lines[j]) is not None
+        return False
 
+    _RUNTIME_UNROLL = 4
     def _unroll_runtime_loops(self, fn: Function) -> None:
         """nvcc runtime-unrolls small innermost counted loops with a run-time trip
         count by 4 (and a remainder loop); LLVM's NVPTX heuristics stop at 2 or 1.
@@ -1567,8 +1486,7 @@ class FileTranslator:
             if f.t(p) != "for" or f.t(p + 1) != "(" or p in getattr(self, "_unrolled", ()):
                 continue
             gap = f.text[f.tok(p - 1).end:f.tok(p).start]
-            if "\n" not in gap or re.search(r"^[ \t]*#[ \t]*pragma", gap, re.M) or \
-                    f.t(p - 1) in self._pragma_macros():
+            if "\n" not in gap or self._pragma_before(p) or f.t(p - 1) in self._pragma_macros():
                 continue                          # annotated (also through a pragma macro)
             lp, rp = p + 1, f.close_of(p + 1)
             semis = [x for x in range(lp + 1, rp) if f.t(x) == ";" and not f.in_brackets(x, lp + 1, rp)]
@@ -3216,7 +3134,6 @@ class FileTranslator:
             if kfd is not None and kfd < n_user:
                 kargs = kargs[:kfd] + kargs[n_user:] + kargs[kfd:n_user]
             callee = r(*ln.callee_range) if kname == ln.callee else kname
-            lb = self._launch_bounds_ref(ln, kname, callee)
             if ln.targs is not None:
                 callee += "<" + ", ".join(t.strip() for t in ln.targs) + ">"
             attr = f" [[sycl::reqd_sub_group_size({sg})]]" if sg else ""
@@ -3225,11 +3142,6 @@ class FileTranslator:
                 # lambda they lose __restrict__, and with it read-only
                 # (ld.global.nc) loads and free scheduling around stores
                 attr += " [[intel::kernel_args_restrict]]"
-            lam_open, lam_close = "[=]", "}"
-            if lb:
-                # __launch_bounds__: the kernel functor carries .maxntid / .minnctapersm
-                lam_open = f"cu2sycl::bounded<{D}, {lb}.nt, {lb}.mb, {sg or 0}>([=]"
-                lam_close = "})"
             # the kernel body is inlined into the SYCL kernel: as a separate
             # function its pointer parameters (dynamic shared memory included)
             # are generic, and LLVM can no longer prove which accesses are to
@@ -3238,6 +3150,23 @@ class FileTranslator:
             for j in reversed(range(len(packs))):
                 call = f"std::apply([&](auto... p{j}_) {{ {call} }}, pk{j}_);"
             ind2 = indent + "    "
+            lbs = _launch_bounds(kdef, tmap) if kdef is not None else None
+            wrap_open = wrap_close = ""
+            if lbs is not None:
+                # __launch_bounds__ -> .maxntid / .minnctapersm (cu2sycl::bounded)
+                k = self.__dict__.setdefault("_lb_count", [0])
+                tag = f"c2s_lb{k[0]}_"
+                k[0] += 1
+                # the bounds are evaluated in the device pass only (host: placeholders)
+                hoist.append(f"struct {tag} {{ "
+                             f"static constexpr int c2s_threads() {{ return CU2SYCL_DEVICE_VALUE(({lbs[0]}), 1024); }} "
+                             f"static constexpr int c2s_blocks() {{ return CU2SYCL_DEVICE_VALUE(({lbs[1]}), 1); }} }};")
+                wrap_open = f"cu2sycl::bounded<{tag}, {D}{', ' + str(sg) if sg else ''}>("
+                wrap_close = ")"
+                attr = attr.replace(f" [[sycl::reqd_sub_group_size({sg})]]", "")
+                # the kernel body is now a call from the wrapper: out of line, its
+                # captures and arrays land on the stack (ggml MMQ: 0 -> 376 B)
+                attr = " __attribute__((always_inline))" + attr
             if cg:
                 inner = ind2 + "    "
                 if self.opts.eventless:
@@ -3250,23 +3179,23 @@ class FileTranslator:
                     lines.append(f"{ind2}cgh.parallel_for(")
                 lines.append(f"{inner}{nd},")
                 if linear:
-                    lines.append(f"{inner}{lam_open}(sycl::nd_item<{D}> it_){attr} {{")
+                    lines.append(f"{inner}{wrap_open}[=](sycl::nd_item<{D}> it_){attr} {{")
                     lines.append(f"{inner}    const cu2sycl::warp_item<{D}> {lam_item}(it_, wl_);")
                 else:
-                    lines.append(f"{inner}{lam_open}(sycl::nd_item<{D}> {lam_item}){attr} {{")
+                    lines.append(f"{inner}{wrap_open}[=](sycl::nd_item<{D}> {lam_item}){attr} {{")
                 lines.append(f"{inner}    {call}")
-                lines.append(f"{inner}{lam_close});")
+                lines.append(f"{inner}}}{wrap_close});")
                 lines.append(f"{indent}}})")
             else:
                 lines = [f"cu2sycl::launch({q}," if self.opts.eventless else f"{q}.parallel_for("]
                 lines.append(f"{ind2}{nd},")
                 if linear:
-                    lines.append(f"{ind2}{lam_open}(sycl::nd_item<{D}> it_){attr} {{")
+                    lines.append(f"{ind2}{wrap_open}[=](sycl::nd_item<{D}> it_){attr} {{")
                     lines.append(f"{ind2}    const cu2sycl::warp_item<{D}> {lam_item}(it_, wl_);")
                 else:
-                    lines.append(f"{ind2}{lam_open}(sycl::nd_item<{D}> {lam_item}){attr} {{")
+                    lines.append(f"{ind2}{wrap_open}[=](sycl::nd_item<{D}> {lam_item}){attr} {{")
                 lines.append(f"{ind2}    {call}")
-                lines.append(f"{ind2}{lam_close})")
+                lines.append(f"{ind2}}}{wrap_close})")
             body = ("\n" + indent).join([lines[0]]) + "\n" + "\n".join(lines[1:])
             if hoist:
                 hs = "".join(f"\n{ind2}{h}" for h in hoist)
@@ -3375,9 +3304,6 @@ class FileTranslator:
                         i = j + 1
                         continue
                     if (base in CUDA_INCLUDES or hdr.startswith("cooperative_groups")) and not local:
-                        if base == "mma.h" and re.search(r"\bwmma\b", self.f.text):
-                            self.diags.error(self.f, -1, "UNSUPPORTED-WMMA",
-                                             "nvcuda::wmma (<mma.h>) is not supported")
                         if not inserted:
                             out.extend(self._include_lines())
                             inserted = True
@@ -3577,6 +3503,26 @@ ALWAYS_INLINE = "__attribute__((always_inline))"
 ALWAYS_INLINE_CALL = "[[clang::always_inline]] "   # statement attribute: inline this call
 
 
+def _launch_bounds(fn, tmap: dict[str, str]) -> tuple[str, str] | None:
+    """The kernel's '__launch_bounds__(maxThreads[, minBlocks])' with its
+    template parameters replaced by the launch's arguments; None when it has
+    none, or uses a template parameter the launch does not name."""
+    f = fn.file
+    q = next((x for x in fn.quals if f.t(x) == "__launch_bounds__" and f.t(x + 1) == "("), None)
+    if q is None:
+        return None
+    parts = f.split_commas(q + 2, f.close_of(q + 1))
+    if not parts or not 1 <= len(parts) <= 3:
+        return None
+    tnames = {tp.name for tp in fn.tparams}
+    texts = []
+    for a, b in parts[:2]:
+        if any(f.is_ident(x) and f.t(x) in tnames and f.t(x) not in tmap for x in range(a, b)):
+            return None
+        texts.append(subst_words(f.text_of(a, b).strip(), tmap))
+    return texts[0], (texts[1] if len(texts) > 1 else "1")
+
+
 def _all_pointer_params_restrict(fn) -> bool:
     """No two pointer parameters of kernel `fn` may alias (what
     [[intel::kernel_args_restrict]] asserts), and at least one is __restrict__.
@@ -3694,7 +3640,7 @@ class Result:
 
 # CUB device-wide algorithms cub.hpp does not implement
 CUB_DEVICE_MISSING = {"DevicePartition", "DeviceHistogram", "DeviceTopK", "DeviceRunLengthEncode",
-                      "DeviceSegmentedReduce", "DeviceSpmv", "DeviceAdjacentDifference", "DeviceMergeSort",
+                      "DeviceSpmv", "DeviceAdjacentDifference", "DeviceMergeSort",
                       "DeviceFor", "DeviceCopy", "DeviceMemcpy", "DeviceTransform", "DeviceFind"}
 _MAIN_RE = re.compile(r"^[ 	]*(?:int|auto)\s+main\s*\(", re.M)
 _QINCLUDE = re.compile(r'^[ 	]*#[ 	]*include[ 	]*"([^"]+)"', re.M)

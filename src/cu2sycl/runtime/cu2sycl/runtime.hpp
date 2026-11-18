@@ -1010,6 +1010,63 @@ inline int get_last_error() {
   return e;
 }
 inline int peek_at_last_error() { return detail::last_error(); }
+// __launch_bounds__(maxThreads, minBlocks): ptxas fits registers to it, so a
+// kernel whose bounds are dropped can use far more registers than nvcc's
+// build (ggml's MMA flash attention: 255 vs 144-180) and run fewer blocks per
+// SM.  The kernel lambda is wrapped in bounded<Tag, D, SG>: Tag::c2s_threads()
+// becomes .maxntid (max_linear_work_group_size) and Tag::c2s_blocks()
+// .minnctapersm ([[intel::min_work_groups_per_cu]], NVPTX only).  Tag is a
+// local struct at the launch whose values are the bounds in the device pass
+// and placeholders on the host, so the kernel's type is the same in both.
+#if defined(SYCL_EXT_ONEAPI_KERNEL_PROPERTIES)
+#define CU2SYCL_LAUNCH_BOUNDS 1
+#endif
+#ifdef __SYCL_DEVICE_ONLY__
+#define CU2SYCL_DEVICE_VALUE(dev, host) (dev)
+#else
+#define CU2SYCL_DEVICE_VALUE(dev, host) (host)
+#endif
+// ggml on an L4 with both (vs neither): MMQ 9.6 -> 8.9 ms per prefill run,
+// mul_mat_vec_q 179.4 -> 171.8 and flash-attention vec 15.5 -> 12.5 ms per
+// decode run; .maxntid alone changes nothing measurable.  -DCU2SYCL_LAUNCH_NO_MIN_BLOCKS
+// drops .minnctapersm (for code whose register cap would make LLVM's output spill).
+#if defined(__SYCL_DEVICE_ONLY__) && defined(__NVPTX__) && !defined(CU2SYCL_LAUNCH_NO_MIN_BLOCKS)
+#define CU2SYCL_MIN_BLOCKS(n) [[intel::min_work_groups_per_cu(n)]]
+#else
+#define CU2SYCL_MIN_BLOCKS(n)
+#endif
+#ifdef CU2SYCL_LAUNCH_BOUNDS
+#define CU2SYCL_BOUNDS_PROPS                                                                 \
+  auto get(sycl::ext::oneapi::experimental::properties_tag) const {                          \
+    return sycl::ext::oneapi::experimental::properties{                                      \
+        sycl::ext::oneapi::experimental::max_linear_work_group_size<Tag::c2s_threads()>};        \
+  }
+#else
+#define CU2SYCL_BOUNDS_PROPS
+#endif
+// operator() is always_inline: DPC++'s kernel entry calls it, and out of line
+// the kernel body's captures and arrays go to the stack (ggml MMQ: 368 B)
+template <class Tag, int D, int SG, class F>
+struct bounded_kernel {            // SG > 0: the launch required that sub-group size
+  F f;
+  CU2SYCL_MIN_BLOCKS(Tag::c2s_blocks()) [[sycl::reqd_sub_group_size(SG)]] __attribute__((always_inline)) void operator()(
+      sycl::nd_item<D> it) const {
+    f(it);
+  }
+  CU2SYCL_BOUNDS_PROPS
+};
+template <class Tag, int D, class F>
+struct bounded_kernel<Tag, D, 0, F> {
+  F f;
+  CU2SYCL_MIN_BLOCKS(Tag::c2s_blocks()) __attribute__((always_inline)) void operator()(sycl::nd_item<D> it) const {
+    f(it);
+  }
+  CU2SYCL_BOUNDS_PROPS
+};
+#undef CU2SYCL_BOUNDS_PROPS
+template <class Tag, int D, int SG = 0, class F>
+inline bounded_kernel<Tag, D, SG, F> bounded(F f) { return {f}; }
+
 #if defined(SYCL_EXT_ONEAPI_ENQUEUE_FUNCTIONS)
 namespace syclex_ = sycl::ext::oneapi::experimental;
 template <int D, class K>
@@ -1042,63 +1099,6 @@ inline void submit(sycl::queue &q, F &&cgf) { q.submit(std::forward<F>(cgf)); }
 inline void memcpy(sycl::queue &q, void *dst, const void *src, std::size_t n) { q.memcpy(dst, src, n); }
 inline void memset(sycl::queue &q, void *p, int v, std::size_t n) { q.memset(p, v, n); }
 #endif
-// __launch_bounds__(NT, MB): the SYCL kernel is a functor carrying the
-// max_linear_work_group_size<NT> property (PTX .maxntid NT) and, when MB > 0,
-// [[intel::min_work_groups_per_cu(MB)]] (PTX .minnctapersm MB), so ptxas
-// budgets registers for NT threads x MB blocks per SM as it does for nvcc.
-// SG > 0 carries a required sub-group size (the lambda's attribute would be
-// lost inside the functor).  Without the extensions (or with
-// CU2SYCL_NO_LAUNCH_BOUNDS defined) the lambda runs as is.
-struct launch_bounds_t {   // a kernel's __launch_bounds__(nt, mb), from <kernel>_lb_()
-  std::size_t nt;
-  int mb;
-};
-#if defined(SYCL_EXT_ONEAPI_KERNEL_PROPERTIES) && defined(__has_cpp_attribute) && !defined(CU2SYCL_NO_LAUNCH_BOUNDS)
-#if __has_cpp_attribute(intel::min_work_groups_per_cu)
-#define CU2SYCL_HAS_LAUNCH_BOUNDS 1
-#endif
-#endif
-#ifdef CU2SYCL_HAS_LAUNCH_BOUNDS
-namespace detail {
-template <std::size_t NT, int SG>
-inline auto bounds_props() {
-  namespace x = sycl::ext::oneapi::experimental;
-  if constexpr (SG > 0)
-    return x::properties{x::max_linear_work_group_size<NT>, x::sub_group_size<SG>};
-  else
-    return x::properties{x::max_linear_work_group_size<NT>};
-}
-}  // namespace detail
-template <int D, std::size_t NT, int MB, int SG, class F>
-struct bounded_kernel {
-  F f;
-  [[intel::min_work_groups_per_cu(MB)]] void operator()(sycl::nd_item<D> it) const {
-    [[clang::always_inline]] f(it);
-  }
-  auto get(sycl::ext::oneapi::experimental::properties_tag) const { return detail::bounds_props<NT, SG>(); }
-};
-template <int D, std::size_t NT, int SG, class F>
-struct bounded_kernel<D, NT, 0, SG, F> {
-  F f;
-  void operator()(sycl::nd_item<D> it) const { [[clang::always_inline]] f(it); }
-  auto get(sycl::ext::oneapi::experimental::properties_tag) const { return detail::bounds_props<NT, SG>(); }
-};
-// Only bounds that can change code generation get the functor: ptxas's own
-// cap is 255 registers, and 65536 / (NT * max(MB, 1)) is below that only from
-// 257 threads per SM.  The wrapper is not free (flashinfer's prefill kernel,
-// 128 threads: 13% slower as a functor member than as the SYCL kernel lambda).
-template <int D, std::size_t NT, int MB = 0, int SG = 0, class F>
-inline auto bounded(F f) {
-  if constexpr (NT * std::size_t(MB > 1 ? MB : 1) > 256)
-    return bounded_kernel<D, NT, (MB > 0 ? MB : 0), SG, F>{f};
-  else
-    return f;
-}
-#else
-template <int D, std::size_t NT, int MB = 0, int SG = 0, class F>
-inline F bounded(F f) { return f; }
-#endif
-
 // A queue captured by copy in a non-mutable lambda (`auto run = [=] { kernel<<<g, b, 0, s>>>(); }`)
 // is const there; sycl::queue is a shared handle, so submit through a copy.
 template <int D, class K>

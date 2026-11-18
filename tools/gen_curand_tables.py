@@ -1,168 +1,234 @@
-"""Generate src/cu2sycl/runtime/cu2sycl/curand_xorwow_tables.hpp.
+"""Generate src/cu2sycl/runtime/cu2sycl/curand_tables.hpp (skip-ahead tables).
 
-XORWOW's 160-bit shift-register state advances by a fixed linear map A over
-GF(2).  skipahead(n) applies A^n and skipahead_sequence(n) applies
-A^(n * 2^67) (cuRAND's subsequences are 2^67 draws apart).  The header stores,
-for k = 0..15, the matrices A^(16^k) and A^(2^67 * 16^k), so a 64-bit skip is
-at most 16 hexadecimal digits of up to 15 matrix-vector products each.
+    python tools/gen_curand_tables.py [--check]
 
-Matrix layout: row r = 32 * i + j (bit j of state word v[i]) holds the five
-words of A^p applied to that basis vector; the image of a state is the XOR of
-the rows of its set bits.
+Deterministic, pure Python, runs in about a second.  --check also verifies the
+tables against direct stepping of the generators.
 
-    python tools/gen_curand_tables.py          # rewrite the header
-    python tools/gen_curand_tables.py --check  # self-test the model only
+XORWOW
+  The 160-bit state v[0..4] evolves by a GF(2)-linear map A (the Weyl counter
+  d is handled separately: d += 362437 per step).  Instead of NVIDIA's 160x160
+  bit jump matrices (3200 bytes each) we store jump *polynomials*: with P the
+  characteristic polynomial of A (degree 160, found by Berlekamp-Massey on an
+  output bit stream; primitive, so it is also the minimal polynomial),
+  A^n = q_n(A) where q_n = x^n mod P has degree < 160, i.e. 5 words.  The
+  runtime applies q(A) v = sum_i q_i A^i v with 160 generator steps and XOR
+  accumulation.  Tables: q for n = 2^k (k = 0..63, curand_init offset and
+  skipahead) and n = 2^(67+k) (k = 0..63, subsequence / skipahead_sequence).
+  128 x 5 words = 2.5 KB, versus 128 x 3.2 KB = 400 KB for matrices; the price
+  is 160 cheap steps per set bit instead of one 160x160 bit mat-vec (similar
+  cost: a mat-vec is 160 conditional 5-word XORs too).
+
+MRG32k3a
+  Each component is a 3x3 linear recurrence mod m1 / m2.  Tables hold
+  A1^(2^k) mod m1 and A2^(2^k) mod m2 for k = 0..63 (skipahead), 76..139
+  (skipahead_subsequence: 2^76 per subsequence, used by curand_init) and
+  127..190 (skipahead_sequence: 2^127 per sequence).  192 x 18 words = 13.5 KB.
 """
 from __future__ import annotations
 
+import pathlib
 import sys
-from pathlib import Path
 
-OUT = Path(__file__).resolve().parents[1] / "src" / "cu2sycl" / "runtime" / "cu2sycl" / "curand_xorwow_tables.hpp"
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+OUT = ROOT / "src" / "cu2sycl" / "runtime" / "cu2sycl" / "curand_tables.hpp"
 M32 = 0xFFFFFFFF
 
-
-def step(v: list[int]) -> list[int]:
-    """One XORWOW shift-register step (without the Weyl counter d)."""
-    t = v[0] ^ (v[0] >> 2)
-    nv4 = (v[4] ^ ((v[4] << 4) & M32)) ^ (t ^ ((t << 1) & M32))
-    return [v[1], v[2], v[3], v[4], nv4]
+# --------------------------------------------------------------------------- XORWOW
 
 
-# A matrix is a list of 160 rows, each row a 160-bit int (word i at bits 32i..32i+31).
-def vec_to_int(v: list[int]) -> int:
-    return sum(w << (32 * i) for i, w in enumerate(v))
+def xorwow_step(v):
+    """One step of the linear part (the 5-word state, d excluded)."""
+    t = (v[0] ^ (v[0] >> 2)) & M32
+    n4 = (v[4] ^ (v[4] << 4) ^ t ^ (t << 1)) & M32
+    return [v[1], v[2], v[3], v[4], n4]
 
 
-def int_to_vec(x: int) -> list[int]:
-    return [(x >> (32 * i)) & M32 for i in range(5)]
+def berlekamp_massey(bits):
+    """Minimal polynomial (int, bit i = coeff of x^i, monic) of a GF(2) sequence."""
+    c, b = 1, 1
+    L, m = 0, 1
+    for n, s in enumerate(bits):
+        d = s
+        for i in range(1, L + 1):
+            d ^= ((c >> i) & 1) & bits[n - i]
+        if d == 0:
+            m += 1
+        elif 2 * L <= n:
+            t = c
+            c ^= b << m
+            L, b, m = n + 1 - L, t, 1
+        else:
+            c ^= b << m
+            m += 1
+    # c is the connection polynomial C(x) = 1 + c1 x + ... + cL x^L; the
+    # characteristic polynomial is its reciprocal x^L C(1/x)
+    p = 0
+    for i in range(L + 1):
+        if (c >> i) & 1:
+            p |= 1 << (L - i)
+    return p, L
 
 
-def apply(m: list[int], x: int) -> int:
+def gf2_mulmod(a, b, p, deg):
     r = 0
-    i = 0
-    while x:
-        if x & 1:
-            r ^= m[i]
-        x >>= 1
-        i += 1
+    while b:
+        if b & 1:
+            r ^= a
+        b >>= 1
+        a <<= 1
+        if (a >> deg) & 1:
+            a ^= p
     return r
 
 
-def matmul(a: list[int], b: list[int]) -> list[int]:
-    """The map 'apply a, then b'."""
-    return [apply(b, row) for row in a]
+def xorwow_charpoly():
+    v = [123456789, 362436069, 521288629, 88675123, 5783321]
+    bits = []
+    for _ in range(400):
+        v = xorwow_step(v)
+        bits.append(v[4] & 1)
+    p, L = berlekamp_massey(bits)
+    assert L == 160, L
+    return p
 
 
-def base_matrix() -> list[int]:
-    return [vec_to_int(step(int_to_vec(1 << r))) for r in range(160)]
-
-
-def power2(m: list[int], k: int) -> list[int]:
+def xpow2k(p, deg, k):
+    """x^(2^k) mod p."""
+    r = 2  # x
     for _ in range(k):
-        m = matmul(m, m)
-    return m
+        r = gf2_mulmod(r, r, p, deg)
+    return r
 
 
-def tables() -> tuple[list[list[int]], list[list[int]]]:
-    a = base_matrix()
-    offs, seqs = [], []
-    m = a
-    for k in range(16):
-        offs.append(m)
-        m = power2(m, 4)
-    m = power2(a, 67)
-    for k in range(16):
-        seqs.append(m)
-        m = power2(m, 4)
-    return offs, seqs
+def apply_poly(q, v):
+    acc = [0] * 5
+    w = list(v)
+    for i in range(160):
+        if (q >> i) & 1:
+            acc = [a ^ b for a, b in zip(acc, w)]
+        w = xorwow_step(w)
+    return acc
 
 
-def skip(v: list[int], n: int, mats: list[list[int]]) -> list[int]:
-    x = vec_to_int(v)
-    k = 0
-    while n:
-        for _ in range(n & 15):
-            x = apply(mats[k], x)
-        n >>= 4
-        k += 1
-    return int_to_vec(x)
+def poly_words(q):
+    return [(q >> (32 * i)) & M32 for i in range(5)]
 
 
-def xorwow_init(seed: int, seq: int, off: int, offs, seqs):
-    s0 = (seed & M32) ^ 0xAAD26B49
-    s1 = (seed >> 32) ^ 0xF7DCEFDD
-    t0 = (1099087573 * s0) & M32
-    t1 = (2591861531 * s1) & M32
-    d = (6615241 + t1 + t0) & M32
-    v = [(123456789 + t0) & M32, 362436069 ^ t0, (521288629 + t1) & M32, 88675123 ^ t1, (5783321 + t0) & M32]
-    v = skip(v, seq, seqs)
-    v = skip(v, off, offs)
-    d = (d + 362437 * off) & M32
-    return d, v
+# --------------------------------------------------------------------------- MRG32k3a
+M1, M2 = 4294967087, 4294944443
+A1 = [[0, 1, 0], [0, 0, 1], [M1 - 810728, 1403580, 0]]
+A2 = [[0, 1, 0], [0, 0, 1], [M2 - 1370589, 0, 527612]]
 
 
-def xorwow_next(d, v):
-    v = step(v)
-    d = (d + 362437) & M32
-    return d, v, (v[4] + d) & M32
+def matmul(a, b, m):
+    return [[sum(a[i][k] * b[k][j] for k in range(3)) % m for j in range(3)] for i in range(3)]
 
 
-def self_check(offs, seqs) -> None:
-    # skipahead(n) must equal n single steps
-    d, v = xorwow_init(1234, 0, 0, offs, seqs)
-    ref = []
-    for _ in range(300):
-        d, v, r = xorwow_next(d, v)
-        ref.append(r)
-    for off in (1, 2, 15, 16, 17, 255, 256, 299):
-        d, v = xorwow_init(1234, 0, off, offs, seqs)
-        assert xorwow_next(d, v)[2] == ref[off], off
-    # first draws observed from CUDA 12.9 cuRAND (curand_init then curand())
-    known = {(0, 0, 0): 0xBD7F03B6, (1234, 1, 0): 0xD1F7605A,
-             (0x123456789ABCDEF, 3, 1000003): 0x53A9D809,
-             (42, 0xFFFFFFFFFFFFFFFF, 0xFEDCBA9876543210): 0x17CA2E0A}
-    for (seed, seq, off), want in known.items():
-        d, v = xorwow_init(seed, seq, off, offs, seqs)
-        got = xorwow_next(d, v)[2]
-        assert got == want, (seed, seq, off, hex(got), hex(want))
+def matpow2k(a, k, m):
+    for _ in range(k):
+        a = matmul(a, a, m)
+    return a
 
 
-def emit(offs, seqs) -> str:
-    def mat(m: list[int]) -> str:
-        words = [w for row in m for w in int_to_vec(row)]
-        lines = []
-        for i in range(0, len(words), 10):
-            lines.append("  " + ", ".join(f"0x{w:08x}u" for w in words[i:i + 10]) + ",")
-        return "\n".join(lines)
-
-    parts = [
-        "// Generated by tools/gen_curand_tables.py -- do not edit.",
-        "// XORWOW skip-ahead matrices: offset[k] = A^(16^k), sequence[k] = A^(2^67 * 16^k),",
-        "// where A is one step of the 160-bit shift register.  Row 32*i+j (five words)",
-        "// is the image of bit j of state word v[i].",
-        "#pragma once",
-        "namespace cu2sycl::curand_detail {",
-        "inline constexpr unsigned int xorwow_offset_matrix[16][800] = {",
-    ]
-    for m in offs:
-        parts += ["{", mat(m), "},"]
-    parts.append("};")
-    parts.append("inline constexpr unsigned int xorwow_sequence_matrix[16][800] = {")
-    for m in seqs:
-        parts += ["{", mat(m), "},"]
-    parts += ["};", "}  // namespace cu2sycl::curand_detail", ""]
-    return "\n".join(parts)
+def mrg_step(s1, s2):
+    p1 = (1403580 * s1[1] - 810728 * s1[0]) % M1
+    p2 = (527612 * s2[2] - 1370589 * s2[0]) % M2
+    return [s1[1], s1[2], p1], [s2[1], s2[2], p2]
 
 
-def main() -> None:
-    offs, seqs = tables()
-    self_check(offs, seqs)
-    if "--check" in sys.argv:
-        print("ok")
-        return
-    OUT.write_text(emit(offs, seqs), encoding="utf-8", newline="\n")
-    print(f"wrote {OUT}")
+def matvec(a, v, m):
+    return [sum(a[i][k] * v[k] for k in range(3)) % m for i in range(3)]
+
+
+# --------------------------------------------------------------------------- output
+
+
+def fmt_rows(rows, per_line):
+    out = []
+    for r in rows:
+        words = [f"0x{w:08x}u" for w in r]
+        for i in range(0, len(words), per_line):
+            out.append("    " + ", ".join(words[i:i + per_line]) + ",")
+    return "\n".join(out)
+
+
+def main():
+    check = "--check" in sys.argv
+    p = xorwow_charpoly()
+    xo = [poly_words(xpow2k(p, 160, k)) for k in range(64)]
+    xs = [poly_words(xpow2k(p, 160, 67 + k)) for k in range(64)]
+
+    m1rows, m2rows = [], []
+    a1, a2 = A1, A2
+    pw1, pw2 = {}, {}
+    for k in range(191):
+        pw1[k], pw2[k] = a1, a2
+        a1, a2 = matmul(a1, a1, M1), matmul(a2, a2, M2)
+    for base in (0, 76, 127):
+        for k in range(64):
+            m1rows.append([x for row in pw1[base + k] for x in row])
+            m2rows.append([x for row in pw2[base + k] for x in row])
+
+    if check:
+        import random
+        rnd = random.Random(1)
+        v0 = [rnd.getrandbits(32) for _ in range(5)]
+        for n in (1, 2, 3, 77, 160, 161, 1000, 4097, 12345):
+            w = list(v0)
+            for _ in range(n):
+                w = xorwow_step(w)
+            q = 1
+            for k in range(64):
+                if (n >> k) & 1:
+                    q = gf2_mulmod(q, xpow2k(p, 160, k), p, 160)
+            assert apply_poly(q, v0) == w, n
+        # x^(2^67 * 3) via table == applying the 2^67 polynomial three times
+        q67 = xpow2k(p, 160, 67)
+        w = apply_poly(q67, apply_poly(q67, apply_poly(q67, v0)))
+        q = gf2_mulmod(q67, xpow2k(p, 160, 68), p, 160)
+        assert apply_poly(q, v0) == w
+        s1, s2 = [12345, 23456, 34567], [45678, 56789, 67890]
+        t1, t2 = list(s1), list(s2)
+        for _ in range(1000):
+            t1, t2 = mrg_step(t1, t2)
+        r1, r2 = list(s1), list(s2)
+        for k in range(10):
+            if (1000 >> k) & 1:
+                r1, r2 = matvec(pw1[k], r1, M1), matvec(pw2[k], r2, M2)
+        assert (r1, r2) == (t1, t2)
+        print("tables verified")
+
+    text = f"""// cu2sycl/curand_tables.hpp - skip-ahead tables for cu2sycl/curand.hpp.
+// GENERATED by tools/gen_curand_tables.py; do not edit.
+//
+// xorwow_jump[k] (k < 64): x^(2^k) mod P, k >= 64: x^(2^(67+(k-64))) mod P,
+//   P = characteristic polynomial of the XORWOW state transition over GF(2)
+//   (0x{p:041x}); 5 words, little-endian bit order.
+// mrg_jump1 / mrg_jump2 [64*j + k]: A^(2^(b_j + k)) mod m (row-major 3x3) with
+//   b = (0, 76, 127) for skipahead / skipahead_subsequence / skipahead_sequence.
+#pragma once
+
+namespace cu2sycl {{
+namespace rand {{
+
+inline constexpr unsigned int xorwow_jump[128][5] = {{
+{fmt_rows(xo + xs, 5)}
+}};
+
+inline constexpr unsigned int mrg_jump1[192][9] = {{
+{fmt_rows(m1rows, 9)}
+}};
+
+inline constexpr unsigned int mrg_jump2[192][9] = {{
+{fmt_rows(m2rows, 9)}
+}};
+
+}}  // namespace rand
+}}  // namespace cu2sycl
+"""
+    OUT.write_text(text, encoding="ascii", newline="\n")
+    print(f"wrote {OUT.relative_to(ROOT)}")
 
 
 if __name__ == "__main__":

@@ -19,6 +19,8 @@
 #include <type_traits>
 #include <utility>
 
+#include "cuda_std.hpp"
+
 namespace cuda {
 namespace std {
 using namespace ::std;

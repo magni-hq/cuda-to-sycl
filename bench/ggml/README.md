@@ -14,15 +14,16 @@ into an unmodified llama.cpp and runs Qwen2.5-0.5B-Instruct q4_0 on an NVIDIA L4
 | Check (same L4 container) | nvcc CUDA backend | cu2sycl-translated SYCL backend |
 |---|---:|---:|
 | Perplexity, WikiText-2 test, 40 × 512-token chunks | 15.919 ± 0.467 | 15.939 ± 0.468 |
-| `llama-bench` pp512 (tokens/s) | 32,677 | 27,296 (0.84x; 18,232 with the sm_72 translation) |
-| `llama-bench` tg128 (tokens/s) | 336 ± 15 | 343 (GPU time 0.90x of CUDA's) |
+| `llama-bench` pp512 (tokens/s) | 31,617 | 27,698 (0.88x; GPU time 0.85x) |
+| `llama-bench` tg128 (tokens/s) | 375 | 357 (0.95x; GPU time 0.94x) |
 | `test-backend-ops -b CUDA0`, all ops | 20,539 / 20,539 pass | 20,539 / 20,539 pass |
-| Ollama v0.40.16, qwen2.5:0.5b Q4_K_M, eval tokens/s (same build options) | 293 | 277 (0.94x; prompt eval 25,621 vs 31,099) |
+| Ollama v0.40.16, qwen2.5:0.5b Q4_K_M, eval tokens/s (same build options) | 307 | 289 (0.94x; prompt eval 27,919 vs 32,002) |
 
-The prefill gap is MMQ (9.9 vs 8.3 ms per run) and MMA flash attention (1.7 vs
-1.0 ms); decode spends 10% more GPU time, mostly in `mul_mat_vec_q` (1.29x
-nvcc's instructions) and the flash-attention vec kernel. CUDA's decode number
-is noisy in this container, so the GPU-time ratio is the one to compare.
+llama.cpp's own SYCL backend can't be built for NVIDIA at this commit (its CMake
+accepts only `GGML_SYCL_TARGET=INTEL`), so it is not in this table.
+
+The remaining prefill gap is MMQ (9.4 vs 8.5 ms per run) and MMA flash attention
+(1.8 vs 0.8 ms). Decode spends 6% more GPU time, mostly in `mul_mat_vec_q`.
 `bench/results/ggml_gap.md` has the per-kernel breakdown and what changed;
 `bench/results/ggml_prefill.md` the earlier sm_72 round.
 

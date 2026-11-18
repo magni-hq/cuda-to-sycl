@@ -1,5 +1,5 @@
 {
- "gpu": "NVIDIA L4, 610.57.04",
+ "gpu": "NVIDIA L4, 620.70.06",
  "ollama_tag": "v0.40.16",
  "ollama_commit": "d63b702609c4300a2ca07be2bdb0adb9834725e5",
  "llama_cpp_tag": "b12177",
@@ -8,11 +8,11 @@
  "arch_list": "890",
  "variants": {
   "cuda": {
-   "eval_tps_median": 327.5869129028295,
+   "eval_tps_median": 334.00743688433687,
    "eval_tps": [
-    329.88712963404436,
-    326.2218665497705,
-    327.5869129028295
+    339.17167916478974,
+    333.16761714876196,
+    334.00743688433687
    ],
    "eval_tokens_long": [
     256,
@@ -20,35 +20,35 @@
     256
    ],
    "short_answer_eval_tps": [
-    334.0524740761361,
-    348.20457018498365,
-    347.72529701535785
+    347.40316136876845,
+    347.4635163307853,
+    355.2818569398389
    ],
-   "prompt_eval_tps_median": 26980.98094854659,
+   "prompt_eval_tps_median": 25142.164362208816,
    "prompt_eval_tps": [
-    26980.98094854659,
-    25692.457449632755,
-    31318.543022545036
+    23962.144763267217,
+    25142.164362208816,
+    33301.471993882624
    ],
    "prompt_eval_tokens": 871,
    "eval_tokens": 24,
    "size": 483645193,
    "size_vram": 483645193,
-   "load_s": 4.2,
+   "load_s": 3.4,
    "answer": "The sky appears blue because it is composed of various colors of light that scatter and reflect off the Earth's surface.",
    "chat": "The capital of France is Paris.",
    "long_text_head": "The printing press, a revolutionary invention that revolutionized the world of books and information, has a rich and complex history that spans centuries. The invention of the printing press was a culmination of many factors, including the development of movable type printing, the invention of the printing press itself, and the rise of the printing industry. The printing press was not just a tool ",
    "answers_identical_across_reps": true,
    "inference_compute": [
-    "time=2026-11-17T17:20:42.144Z level=INFO source=types.go:32 msg=\"inference compute\" id=0 filter_id=0 library=CUDA compute=8.9 name=CUDA0 description=\"NVIDIA L4\" libdirs=ollama,cuda_v12 driver=13.3 pci_id=0000:00:07.0 type=discrete total=\"22.1 GiB\" available=\"21.9 GiB\""
+    "time=2026-11-18T04:59:09.317Z level=INFO source=types.go:32 msg=\"inference compute\" id=0 filter_id=0 library=CUDA compute=8.9 name=CUDA0 description=\"NVIDIA L4\" libdirs=ollama,cuda_v12 driver=13.5 pci_id=0000:3e:00.0 type=discrete total=\"22.1 GiB\" available=\"21.9 GiB\""
    ]
   },
   "cuda-matched": {
-   "eval_tps_median": 293.3549377021829,
+   "eval_tps_median": 306.63603500441985,
    "eval_tps": [
-    292.3121894182988,
-    293.82766777731996,
-    293.3549377021829
+    307.2329353706717,
+    306.63603500441985,
+    297.7831440781867
    ],
    "eval_tokens_long": [
     256,
@@ -56,35 +56,35 @@
     256
    ],
    "short_answer_eval_tps": [
-    297.8961087320797,
-    303.9937174631724,
-    306.6504823356545
+    333.50935215808346,
+    318.5812514933496,
+    330.5648526920375
    ],
-   "prompt_eval_tps_median": 31099.368015139073,
+   "prompt_eval_tps_median": 32002.05753756843,
    "prompt_eval_tps": [
-    25955.062876214317,
-    31099.368015139073,
-    31162.79069767442
+    26994.35938759065,
+    32002.05753756843,
+    32374.368123699078
    ],
    "prompt_eval_tokens": 871,
    "eval_tokens": 24,
    "size": 483645193,
    "size_vram": 483645193,
-   "load_s": 4.0,
+   "load_s": 3.3,
    "answer": "The sky appears blue because it is composed of various colors of light that scatter and reflect off the Earth's surface.",
    "chat": "The capital of France is Paris.",
    "long_text_head": "The printing press, a revolutionary invention that revolutionized the world of books and information, has a rich and complex history that spans centuries. The invention of the printing press was a culmination of many factors, including the development of movable type printing, the invention of the printing press itself, and the rise of the printing industry. The printing press was not just a tool ",
    "answers_identical_across_reps": true,
    "inference_compute": [
-    "time=2026-11-17T17:20:50.084Z level=INFO source=types.go:32 msg=\"inference compute\" id=0 filter_id=0 library=CUDA compute=8.9 name=CUDA0 description=\"NVIDIA L4\" libdirs=ollama,cuda_v12 driver=13.3 pci_id=0000:00:07.0 type=discrete total=\"22.1 GiB\" available=\"21.9 GiB\""
+    "time=2026-11-18T04:59:16.338Z level=INFO source=types.go:32 msg=\"inference compute\" id=0 filter_id=0 library=CUDA compute=8.9 name=CUDA0 description=\"NVIDIA L4\" libdirs=ollama,cuda_v12 driver=13.5 pci_id=0000:3e:00.0 type=discrete total=\"22.1 GiB\" available=\"21.9 GiB\""
    ]
   },
   "cu2sycl": {
-   "eval_tps_median": 276.79535848783235,
+   "eval_tps_median": 289.2233787391442,
    "eval_tps": [
-    277.8030983726815,
-    275.5336850693032,
-    276.79535848783235
+    289.2233787391442,
+    292.1657355785966,
+    288.2042287215778
    ],
    "eval_tokens_long": [
     256,
@@ -92,27 +92,27 @@
     256
    ],
    "short_answer_eval_tps": [
-    285.0713588199259,
-    285.6048656683478,
-    287.01891715590347
+    293.3960909652731,
+    287.7039265047243,
+    288.7916040404571
    ],
-   "prompt_eval_tps_median": 25620.661254265207,
+   "prompt_eval_tps_median": 27918.456311302005,
    "prompt_eval_tps": [
-    23382.55033557047,
-    25620.661254265207,
-    26018.640219859004
+    24878.606112539273,
+    27918.456311302005,
+    28181.318147992362
    ],
    "prompt_eval_tokens": 871,
    "eval_tokens": 47,
    "size": 483645193,
    "size_vram": 483645193,
-   "load_s": 4.2,
+   "load_s": 4.1,
    "answer": "The sky is blue because it is a reflection of the sunlight bouncing off the Earth's surface. The blue color is due to the scattering of sunlight by tiny particles in the atmosphere, such as water vapor, nitrogen, and oxygen.",
    "chat": "The capital of France is Paris.",
    "long_text_head": "The printing press, a device that revolutionized the world of information, has a rich and complex history that spans over 2000 years. The invention of the printing press is considered to be one of the most significant technological advancements in human history, and it has had a profound impact on the development of society, culture, and the exchange of ideas. The printing press was developed in t",
    "answers_identical_across_reps": false,
    "inference_compute": [
-    "time=2026-11-17T17:20:59.956Z level=INFO source=types.go:32 msg=\"inference compute\" id=0 filter_id=0 library=CUDA compute=8.9 name=CUDA0 description=\"NVIDIA L4\" libdirs=ollama,cuda_v12 driver=13.3 pci_id=0000:00:07.0 type=discrete total=\"22.1 GiB\" available=\"21.9 GiB\""
+    "time=2026-11-18T04:59:26.051Z level=INFO source=types.go:32 msg=\"inference compute\" id=0 filter_id=0 library=CUDA compute=8.9 name=CUDA0 description=\"NVIDIA L4\" libdirs=ollama,cuda_v12 driver=13.5 pci_id=0000:3e:00.0 type=discrete total=\"22.1 GiB\" available=\"21.9 GiB\""
    ]
   }
  }

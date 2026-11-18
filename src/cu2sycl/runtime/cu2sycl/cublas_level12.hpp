@@ -215,9 +215,12 @@ inline cublasStatus_t iamaxmin(cublasContext *h, int n, const T *x, int incx, in
 }  // namespace blas
 }  // namespace cu2sycl
 
+// NAME, NAME_v2 and the 64-bit size API NAME_64 (sizes and strides passed as
+// int64_t convert to the int parameters; sizes beyond 2^31 are not supported)
 #define CU2SYCL_BLAS_V2(NAME, ARGS, CALL)                                         \
   inline cublasStatus_t NAME ARGS { return CALL; }                                \
-  inline cublasStatus_t NAME##_v2 ARGS { return CALL; }
+  inline cublasStatus_t NAME##_v2 ARGS { return CALL; }                           \
+  inline cublasStatus_t NAME##_64 ARGS { return CALL; }
 #define CU2SYCL_BLAS_SD(PFX_S, PFX_D, REST, ARGS_T, CALL_T)                        \
   CU2SYCL_BLAS_V2(cublas##PFX_S##REST, ARGS_T(float), CALL_T)                     \
   CU2SYCL_BLAS_V2(cublas##PFX_D##REST, ARGS_T(double), CALL_T)
@@ -268,19 +271,6 @@ CU2SYCL_BLAS_V2(cublasIsamax, CU2SYCL_A_IAM(float), cu2sycl::blas::l12::iamaxmin
 CU2SYCL_BLAS_V2(cublasIdamax, CU2SYCL_A_IAM(double), cu2sycl::blas::l12::iamaxmin<true>(h, n, x, incx, result))
 CU2SYCL_BLAS_V2(cublasIsamin, CU2SYCL_A_IAM(float), cu2sycl::blas::l12::iamaxmin<false>(h, n, x, incx, result))
 CU2SYCL_BLAS_V2(cublasIdamin, CU2SYCL_A_IAM(double), cu2sycl::blas::l12::iamaxmin<false>(h, n, x, incx, result))
-#undef CU2SYCL_A_GEMM
-#undef CU2SYCL_A_GEMV
-#undef CU2SYCL_A_DGMM
-#undef CU2SYCL_A_GEAM
-#undef CU2SYCL_A_AXPY
-#undef CU2SYCL_A_SCAL
-#undef CU2SYCL_A_COPY
-#undef CU2SYCL_A_SWAP
-#undef CU2SYCL_A_DOT
-#undef CU2SYCL_A_NRM
-#undef CU2SYCL_A_IAM
-#undef CU2SYCL_BLAS_SD
-#undef CU2SYCL_BLAS_V2
 
 // ---------------------------------------------------------------------------
 // cublasDotEx: real 16F / 16BF / 32F / 64F vectors, accumulated in the
@@ -339,6 +329,18 @@ inline cublasStatus_t cublasDotcEx(cublasHandle_t h, int n, const void *x, cudaD
                                    const void *y, cudaDataType_t yType, int incy, void *result,
                                    cudaDataType_t resultType, cudaDataType_t executionType) {
   return cublasDotEx(h, n, x, xType, incx, y, yType, incy, result, resultType, executionType);  // real types
+}
+// 64-bit size API (CUDA 12): the same operations with int64_t sizes and strides
+inline cublasStatus_t cublasDotEx_64(cublasHandle_t h, int64_t n, const void *x, cudaDataType_t xType, int64_t incx,
+                                     const void *y, cudaDataType_t yType, int64_t incy, void *result,
+                                     cudaDataType_t resultType, cudaDataType_t executionType) {
+  if (n > INT32_MAX || incx > INT32_MAX || incy > INT32_MAX) return CUBLAS_STATUS_NOT_SUPPORTED;
+  return cublasDotEx(h, (int)n, x, xType, (int)incx, y, yType, (int)incy, result, resultType, executionType);
+}
+inline cublasStatus_t cublasDotcEx_64(cublasHandle_t h, int64_t n, const void *x, cudaDataType_t xType, int64_t incx,
+                                      const void *y, cudaDataType_t yType, int64_t incy, void *result,
+                                      cudaDataType_t resultType, cudaDataType_t executionType) {
+  return cublasDotEx_64(h, n, x, xType, incx, y, yType, incy, result, resultType, executionType);
 }
 
 // ---------------------------------------------------------------------------
@@ -430,3 +432,234 @@ inline cublasStatus_t cublasDgetrfBatched(cublasHandle_t h, int n, double *const
                                           int batchSize) {
   return cu2sycl::blas::l12::getrf_batched(h, n, A, lda, P, info, batchSize);
 }
+
+// ---------------------------------------------------------------------------
+// complex level 1 (C / Z), rot and rotg
+// ---------------------------------------------------------------------------
+#include "cu2sycl/cucomplex.hpp"
+
+namespace cu2sycl {
+namespace blas {
+namespace l12 {
+template <class C> struct real_of;
+template <> struct real_of<float2> { using type = float; };
+template <> struct real_of<double2> { using type = double; };
+template <class C> inline C cmul(const C &a, const C &b) { return C{a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x}; }
+/// scalar_arg for any value type (value-initialised instead of T(0))
+template <class T>
+inline sarg<T> any_scalar_arg(const cublasContext *h, const T *x) {
+  if (h->pointer_mode == CUBLAS_POINTER_MODE_DEVICE) return sarg<T>{T{}, x};
+  return sarg<T>{*x, nullptr};
+}
+
+template <class C>
+inline cublasStatus_t caxpy(cublasContext *h, int n, const C *alpha, const C *x, int incx, C *y, int incy) {
+  if (!h) return CUBLAS_STATUS_NOT_INITIALIZED;
+  if (n <= 0) return CUBLAS_STATUS_SUCCESS;
+  auto al = any_scalar_arg(h, alpha);
+  queue_of(h).parallel_for(sycl::range<1>((size_t)n), [=](sycl::id<1> i) {
+    C &d = y[vidx(i[0], n, incy)];
+    const C p = cmul(al.get(), x[vidx(i[0], n, incx)]);
+    d.x += p.x;
+    d.y += p.y;
+  });
+  return CUBLAS_STATUS_SUCCESS;
+}
+template <class C, class S>   // S = C (Cscal) or the real type (Csscal / Zdscal)
+inline cublasStatus_t cscal(cublasContext *h, int n, const S *alpha, C *x, int incx) {
+  if (!h) return CUBLAS_STATUS_NOT_INITIALIZED;
+  if (n <= 0 || incx <= 0) return CUBLAS_STATUS_SUCCESS;
+  auto al = any_scalar_arg(h, alpha);
+  queue_of(h).parallel_for(sycl::range<1>((size_t)n), [=](sycl::id<1> i) {
+    C &v = x[i[0] * incx];
+    if constexpr (std::is_same_v<S, C>) v = cmul(al.get(), v);
+    else { v.x *= al.get(); v.y *= al.get(); }
+  });
+  return CUBLAS_STATUS_SUCCESS;
+}
+/// dotu / dotc (CONJ: conj(x) . y), complex result through the pointer mode
+template <bool CONJ, class C>
+inline cublasStatus_t cdot(cublasContext *h, int n, const C *x, int incx, const C *y, int incy, C *result) {
+  if (!h) return CUBLAS_STATUS_NOT_INITIALIZED;
+  if (!result) return CUBLAS_STATUS_INVALID_VALUE;
+  using R = typename real_of<C>::type;
+  auto &q = queue_of(h);
+  R *tmp = sycl::malloc_device<R>(2, q);
+  q.memset(tmp, 0, 2 * sizeof(R));
+  if (n > 0) {
+    q.submit([&](sycl::handler &cgh) {
+      cgh.parallel_for(sycl::range<1>((size_t)n), sycl::reduction(tmp, sycl::plus<R>()),
+                       sycl::reduction(tmp + 1, sycl::plus<R>()), [=](sycl::id<1> i, auto &re, auto &im) {
+                         C a = x[vidx(i[0], n, incx)];
+                         if (CONJ) a.y = -a.y;
+                         const C p = cmul(a, y[vidx(i[0], n, incy)]);
+                         re += p.x;
+                         im += p.y;
+                       });
+    });
+  }
+  q.memcpy(result, tmp, 2 * sizeof(R)).wait();
+  sycl::free(tmp, q);
+  return CUBLAS_STATUS_SUCCESS;
+}
+/// Scnrm2 (KIND 1: sqrt(sum |x|^2)) / Scasum (KIND 2: sum |Re| + |Im|), real result
+template <int KIND, class C>
+inline cublasStatus_t creduce(cublasContext *h, int n, const C *x, int incx, typename real_of<C>::type *result) {
+  if (!h) return CUBLAS_STATUS_NOT_INITIALIZED;
+  if (!result) return CUBLAS_STATUS_INVALID_VALUE;
+  using R = typename real_of<C>::type;
+  auto &q = queue_of(h);
+  R *tmp = sycl::malloc_device<R>(1, q);
+  q.memset(tmp, 0, sizeof(R));
+  if (n > 0 && incx > 0) {
+    q.submit([&](sycl::handler &cgh) {
+      cgh.parallel_for(sycl::range<1>((size_t)n), sycl::reduction(tmp, sycl::plus<R>()), [=](sycl::id<1> i, auto &acc) {
+        const C a = x[i[0] * incx];
+        if constexpr (KIND == 1) acc += a.x * a.x + a.y * a.y;
+        else acc += sycl::fabs(a.x) + sycl::fabs(a.y);
+      });
+    });
+  }
+  if constexpr (KIND == 1) q.single_task([=] { *tmp = sycl::sqrt(*tmp); });
+  return put_result(h, q, tmp, result);
+}
+/// Icamax / Icamin: 1-based index of the first element of largest / smallest |Re| + |Im|
+template <bool MAX, class C>
+inline cublasStatus_t ciamaxmin(cublasContext *h, int n, const C *x, int incx, int *result) {
+  if (!h) return CUBLAS_STATUS_NOT_INITIALIZED;
+  if (!result) return CUBLAS_STATUS_INVALID_VALUE;
+  using R = typename real_of<C>::type;
+  auto &q = queue_of(h);
+  R *best = sycl::malloc_device<R>(1, q);
+  int *idx = sycl::malloc_device<int>(1, q);
+  const int zero = 0;
+  q.memcpy(idx, &zero, sizeof(int)).wait();
+  if (n > 0 && incx > 0) {
+    const R init = MAX ? R(0) : std::numeric_limits<R>::infinity();
+    q.memcpy(best, &init, sizeof(R)).wait();
+    q.submit([&](sycl::handler &cgh) {
+      if constexpr (MAX)
+        cgh.parallel_for(sycl::range<1>((size_t)n), sycl::reduction(best, sycl::maximum<R>()), [=](sycl::id<1> i, auto &acc) {
+          const C a = x[i[0] * incx];
+          acc.combine(sycl::fabs(a.x) + sycl::fabs(a.y));
+        });
+      else
+        cgh.parallel_for(sycl::range<1>((size_t)n), sycl::reduction(best, sycl::minimum<R>()), [=](sycl::id<1> i, auto &acc) {
+          const C a = x[i[0] * incx];
+          acc.combine(sycl::fabs(a.x) + sycl::fabs(a.y));
+        });
+    });
+    const int big = n + 1;
+    q.memcpy(idx, &big, sizeof(int)).wait();
+    q.submit([&](sycl::handler &cgh) {
+      cgh.parallel_for(sycl::range<1>((size_t)n), sycl::reduction(idx, sycl::minimum<int>()), [=](sycl::id<1> i, auto &acc) {
+        const C a = x[i[0] * incx];
+        if (sycl::fabs(a.x) + sycl::fabs(a.y) == *best) acc.combine((int)i[0] + 1);
+      });
+    });
+  }
+  q.memcpy(result, idx, sizeof(int)).wait();
+  sycl::free(best, q);
+  sycl::free(idx, q);
+  return CUBLAS_STATUS_SUCCESS;
+}
+/// rot: x' = c x + s y, y' = c y - s x (real vectors)
+template <class T>
+inline cublasStatus_t rot(cublasContext *h, int n, T *x, int incx, T *y, int incy, const T *c, const T *s) {
+  if (!h) return CUBLAS_STATUS_NOT_INITIALIZED;
+  if (n <= 0) return CUBLAS_STATUS_SUCCESS;
+  auto cc = scalar_arg(h, c);
+  auto ss = scalar_arg(h, s);
+  queue_of(h).parallel_for(sycl::range<1>((size_t)n), [=](sycl::id<1> i) {
+    T &a = x[vidx(i[0], n, incx)];
+    T &b = y[vidx(i[0], n, incy)];
+    const T xa = a, yb = b, cv = cc.get(), sv = ss.get();
+    a = cv * xa + sv * yb;
+    b = cv * yb - sv * xa;
+  });
+  return CUBLAS_STATUS_SUCCESS;
+}
+/// rotg: the Givens rotation zeroing b (reference BLAS srotg / drotg)
+template <class T>
+inline void rotg_ref(T *a, T *b, T *c, T *s) {
+  const T aa = *a, bb = *b;
+  const T roe = sycl::fabs(aa) > sycl::fabs(bb) ? aa : bb;
+  const T scale = sycl::fabs(aa) + sycl::fabs(bb);
+  T r, z;
+  if (scale == T(0)) {
+    *c = T(1);
+    *s = T(0);
+    r = T(0);
+    z = T(0);
+  } else {
+    r = scale * sycl::sqrt((aa / scale) * (aa / scale) + (bb / scale) * (bb / scale));
+    r = (roe < T(0) ? T(-1) : T(1)) * r;
+    *c = aa / r;
+    *s = bb / r;
+    z = T(1);
+    if (sycl::fabs(aa) > sycl::fabs(bb)) z = *s;
+    if (sycl::fabs(bb) >= sycl::fabs(aa) && *c != T(0)) z = T(1) / *c;
+  }
+  *a = r;
+  *b = z;
+}
+template <class T>
+inline cublasStatus_t rotg(cublasContext *h, T *a, T *b, T *c, T *s) {
+  if (!h) return CUBLAS_STATUS_NOT_INITIALIZED;
+  if (h->pointer_mode == CUBLAS_POINTER_MODE_DEVICE) {
+    queue_of(h).single_task([=] { rotg_ref(a, b, c, s); }).wait();
+  } else {
+    rotg_ref(a, b, c, s);
+  }
+  return CUBLAS_STATUS_SUCCESS;
+}
+}  // namespace l12
+}  // namespace blas
+}  // namespace cu2sycl
+
+#define CU2SYCL_BLAS_CZ(REST, ARGS_T, CALL_T)               \
+  CU2SYCL_BLAS_V2(cublasC##REST, ARGS_T(cuComplex), CALL_T) \
+  CU2SYCL_BLAS_V2(cublasZ##REST, ARGS_T(cuDoubleComplex), CALL_T)
+CU2SYCL_BLAS_CZ(axpy, CU2SYCL_A_AXPY, cu2sycl::blas::l12::caxpy(h, n, alpha, x, incx, y, incy))
+CU2SYCL_BLAS_CZ(scal, CU2SYCL_A_SCAL, cu2sycl::blas::l12::cscal(h, n, alpha, x, incx))
+CU2SYCL_BLAS_CZ(copy, CU2SYCL_A_COPY, cu2sycl::blas::l12::copy(h, n, x, incx, y, incy))
+CU2SYCL_BLAS_CZ(swap, CU2SYCL_A_SWAP, cu2sycl::blas::l12::swap(h, n, x, incx, y, incy))
+CU2SYCL_BLAS_CZ(dotu, CU2SYCL_A_DOT, cu2sycl::blas::l12::cdot<false>(h, n, x, incx, y, incy, result))
+CU2SYCL_BLAS_CZ(dotc, CU2SYCL_A_DOT, cu2sycl::blas::l12::cdot<true>(h, n, x, incx, y, incy, result))
+#undef CU2SYCL_BLAS_CZ
+CU2SYCL_BLAS_V2(cublasCsscal, (cublasHandle_t h, int n, const float *alpha, cuComplex *x, int incx),
+                cu2sycl::blas::l12::cscal(h, n, alpha, x, incx))
+CU2SYCL_BLAS_V2(cublasZdscal, (cublasHandle_t h, int n, const double *alpha, cuDoubleComplex *x, int incx),
+                cu2sycl::blas::l12::cscal(h, n, alpha, x, incx))
+CU2SYCL_BLAS_V2(cublasScnrm2, (cublasHandle_t h, int n, const cuComplex *x, int incx, float *result),
+                cu2sycl::blas::l12::creduce<1>(h, n, x, incx, result))
+CU2SYCL_BLAS_V2(cublasDznrm2, (cublasHandle_t h, int n, const cuDoubleComplex *x, int incx, double *result),
+                cu2sycl::blas::l12::creduce<1>(h, n, x, incx, result))
+CU2SYCL_BLAS_V2(cublasScasum, (cublasHandle_t h, int n, const cuComplex *x, int incx, float *result),
+                cu2sycl::blas::l12::creduce<2>(h, n, x, incx, result))
+CU2SYCL_BLAS_V2(cublasDzasum, (cublasHandle_t h, int n, const cuDoubleComplex *x, int incx, double *result),
+                cu2sycl::blas::l12::creduce<2>(h, n, x, incx, result))
+CU2SYCL_BLAS_V2(cublasIcamax, CU2SYCL_A_IAM(cuComplex), cu2sycl::blas::l12::ciamaxmin<true>(h, n, x, incx, result))
+CU2SYCL_BLAS_V2(cublasIzamax, CU2SYCL_A_IAM(cuDoubleComplex), cu2sycl::blas::l12::ciamaxmin<true>(h, n, x, incx, result))
+CU2SYCL_BLAS_V2(cublasIcamin, CU2SYCL_A_IAM(cuComplex), cu2sycl::blas::l12::ciamaxmin<false>(h, n, x, incx, result))
+CU2SYCL_BLAS_V2(cublasIzamin, CU2SYCL_A_IAM(cuDoubleComplex), cu2sycl::blas::l12::ciamaxmin<false>(h, n, x, incx, result))
+#define CU2SYCL_A_ROT(T) (cublasHandle_t h, int n, T *x, int incx, T *y, int incy, const T *c, const T *s)
+CU2SYCL_BLAS_SD(S, D, rot, CU2SYCL_A_ROT, cu2sycl::blas::l12::rot(h, n, x, incx, y, incy, c, s))
+#define CU2SYCL_A_ROTG(T) (cublasHandle_t h, T *a, T *b, T *c, T *s)
+CU2SYCL_BLAS_SD(S, D, rotg, CU2SYCL_A_ROTG, cu2sycl::blas::l12::rotg(h, a, b, c, s))
+
+#undef CU2SYCL_A_GEMM
+#undef CU2SYCL_A_GEMV
+#undef CU2SYCL_A_DGMM
+#undef CU2SYCL_A_GEAM
+#undef CU2SYCL_A_AXPY
+#undef CU2SYCL_A_SCAL
+#undef CU2SYCL_A_COPY
+#undef CU2SYCL_A_SWAP
+#undef CU2SYCL_A_DOT
+#undef CU2SYCL_A_NRM
+#undef CU2SYCL_A_IAM
+#undef CU2SYCL_BLAS_SD
+#undef CU2SYCL_BLAS_V2
+#undef CU2SYCL_A_ROT
+#undef CU2SYCL_A_ROTG

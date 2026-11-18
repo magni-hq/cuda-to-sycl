@@ -55,6 +55,7 @@
 #include <type_traits>
 
 #include "cu2sycl/runtime.hpp"
+#include "cu2sycl/algo.hpp"
 
 #ifndef CCCL_MAJOR_VERSION
 #define CCCL_MAJOR_VERSION 2
@@ -117,7 +118,7 @@ inline constexpr bool is_lowp = std::is_same_v<std::remove_cv_t<T>, sycl::half> 
                                 std::is_same_v<std::remove_cv_t<T>, sycl::ext::oneapi::bfloat16>;
 /// Accumulator for device-wide sums: float for half / bf16, else the type itself.
 template <class T>
-using acc_t = std::conditional_t<is_lowp<T>, float, T>;
+using acc_t = std::conditional_t<is_lowp<T>, float, std::conditional_t<std::is_same_v<T, bool>, int, T>>;   // bool sums count
 
 // op kinds with a known identity and a SYCL function object
 enum class op_kind { sum, max, min, other };
@@ -1176,6 +1177,38 @@ struct CountingInputIterator {
   CountingInputIterator &operator++() { ++v; return *this; }
 };
 
+template <class T, class OffsetT = std::ptrdiff_t>
+struct ConstantInputIterator {
+  using value_type = T;
+  using difference_type = OffsetT;
+  using reference = T;
+  using pointer = void;
+  using iterator_category = std::random_access_iterator_tag;
+  T v;
+  ConstantInputIterator(T x = T()) : v(x) {}
+  T operator*() const { return v; }
+  T operator[](OffsetT) const { return v; }
+  ConstantInputIterator operator+(OffsetT) const { return *this; }
+  ConstantInputIterator &operator++() { return *this; }
+};
+
+// TransformInputIterator<ValueType, ConversionOp, InputIt>: op(it[i])
+template <class ValueType, class ConversionOp, class InputIt, class OffsetT = std::ptrdiff_t>
+struct TransformInputIterator {
+  using value_type = ValueType;
+  using difference_type = OffsetT;
+  using reference = ValueType;
+  using pointer = void;
+  using iterator_category = std::random_access_iterator_tag;
+  InputIt it;
+  mutable ConversionOp op;
+  TransformInputIterator(InputIt i, ConversionOp o) : it(i), op(o) {}
+  ValueType operator*() const { return op(it[0]); }
+  ValueType operator[](OffsetT i) const { return op(it[i]); }
+  TransformInputIterator operator+(OffsetT i) const { return TransformInputIterator(it + i, op); }
+  TransformInputIterator &operator++() { ++it; return *this; }
+};
+
 template <class T>
 struct DoubleBuffer {
   T *d_buffers[2] = {nullptr, nullptr};
@@ -1368,22 +1401,37 @@ inline int num_passes(int begin_bit, int end_bit) {
 
 constexpr int SORT_SUBTILES = 16, SORT_TILE = WG * SORT_SUBTILES;
 
-/// Device-wide LSD radix sort: per pass, (1) digit histogram of every tile,
-/// (2) exclusive scan in digit-major order, (3) stable scatter of each tile.
+/// Device-wide LSD radix sort, 8-bit digits.  Per pass over tiles of
+/// WG * R8_IPT keys: (1) digit histogram of every tile (local atomics),
+/// (2) exclusive scan of each digit's tile counts and of the digit totals,
+/// (3) stable scatter: keys are ranked round by round (key j*WG + lid in round
+/// j) with a warp multi-split: 8 ballots give each key's same-digit peers in
+/// its sub-group, a per-round column scan over the sub-groups gives the base,
+/// so equal digits keep their input order.
+constexpr int R8_BITS = 8, R8 = 1 << R8_BITS, R8_IPT = 16, R8_TILE = WG * R8_IPT, R8_SG = 32, R8_NSG = WG / R8_SG;
+static_assert(WG == R8, "the radix sort kernels use one work-item per digit");
+
+inline int num_passes8(int begin_bit, int end_bit) {
+  return end_bit > begin_bit ? (end_bit - begin_bit + R8_BITS - 1) / R8_BITS : 0;
+}
+
 template <bool DESC, bool PAIRS, class K, class V>
 int radix_sort(void *temp, std::size_t &bytes, const K *kin, K *kout, const V *vin, V *vout, long long n,
                int begin_bit, int end_bit, sycl::queue *stream) {
-  const long long T = std::max<long long>((n + SORT_TILE - 1) / SORT_TILE, 1);
+  const long long T = std::max<long long>((n + R8_TILE - 1) / R8_TILE, 1);
   const std::size_t kb = align_up(sizeof(K) * std::max<long long>(n, 1));
   const std::size_t vb = PAIRS ? align_up(sizeof(V) * std::max<long long>(n, 1)) : 0;
-  const std::size_t hb = align_up(sizeof(unsigned) * RADIX * T);
-  if (!temp) { bytes = kb + vb + hb; return 0; }
-  if (bytes < kb + vb + hb) return 1;
+  const std::size_t hb = align_up(sizeof(unsigned) * R8 * T);
+  const std::size_t db = align_up(sizeof(unsigned) * R8 * 2);
+  if (!temp) { bytes = kb + vb + hb + db; return 0; }
+  if (bytes < kb + vb + hb + db) return 1;
   if (n <= 0) return 0;
   K *kalt = static_cast<K *>(temp);
   V *valt = PAIRS ? reinterpret_cast<V *>(static_cast<char *>(temp) + kb) : nullptr;
   unsigned *hist = reinterpret_cast<unsigned *>(static_cast<char *>(temp) + kb + vb);
-  const int P = num_passes(begin_bit, end_bit);
+  unsigned *tot = reinterpret_cast<unsigned *>(static_cast<char *>(temp) + kb + vb + hb);
+  unsigned *dbase = tot + R8;
+  const int P = num_passes8(begin_bit, end_bit);
   return guarded([&] {
     sycl::queue &q = q_of(stream);
     if (P == 0) {
@@ -1391,26 +1439,24 @@ int radix_sort(void *temp, std::size_t &bytes, const K *kin, K *kout, const V *v
       if constexpr (PAIRS) q.submit([&](sycl::handler &h) { h.depends_on(e); h.memcpy(vout, vin, sizeof(V) * n); });
       return;
     }
-    sycl::event ev;
     for (int p = 0; p < P; ++p) {
-      // ping-pong so that the last pass writes kout
-      const bool to_out = ((P - 1 - p) % 2) == 0;
+      const bool to_out = ((P - 1 - p) % 2) == 0;   // the last pass writes kout
       const K *ks = p == 0 ? kin : (to_out ? kalt : kout);
       K *kd = to_out ? kout : kalt;
       const V *vs = p == 0 ? vin : (to_out ? valt : vout);
       V *vd = to_out ? vout : valt;
-      const int shift = begin_bit + p * RADIX_BITS;
-      const int width = std::min(RADIX_BITS, end_bit - shift);
-      auto e1 = q.submit([&](sycl::handler &h) {
-        h.depends_on(ev);
-        sycl::local_accessor<unsigned, 1> cnt(RADIX, h);
+      const int shift = begin_bit + p * R8_BITS;
+      const int width = std::min(R8_BITS, end_bit - shift);
+      // (1) tile histograms, digit-major: hist[d * T + t]
+      q.submit([&](sycl::handler &h) {
+        sycl::local_accessor<unsigned, 1> cnt(R8, h);
         h.parallel_for(sycl::nd_range<1>(T * WG, WG), [=](sycl::nd_item<1> it) {
           const int lid = (int)it.get_local_id(0);
-          if (lid < RADIX) cnt[lid] = 0;
+          cnt[lid] = 0;   // WG == R8
           sycl::group_barrier(it.get_group());
-          const long long base = (long long)it.get_group(0) * SORT_TILE;
-          for (int s = 0; s < SORT_SUBTILES; ++s) {
-            const long long e = base + s * WG + lid;
+          const long long tb = (long long)it.get_group(0) * R8_TILE;
+          for (int j = 0; j < R8_IPT; ++j) {
+            const long long e = tb + (long long)j * WG + lid;
             if (e < n) {
               sycl::atomic_ref<unsigned, sycl::memory_order::relaxed, sycl::memory_scope::work_group,
                                sycl::access::address_space::local_space>
@@ -1419,46 +1465,75 @@ int radix_sort(void *temp, std::size_t &bytes, const K *kin, K *kout, const V *v
             }
           }
           sycl::group_barrier(it.get_group());
-          if (lid < RADIX) hist[(long long)lid * T + it.get_group(0)] = cnt[lid];
+          hist[(long long)lid * T + it.get_group(0)] = cnt[lid];
         });
       });
-      auto e2 = q.submit([&](sycl::handler &h) {
-        h.depends_on(e1);
-        h.parallel_for(sycl::nd_range<1>(WG, WG), [=](sycl::nd_item<1> it) {
-          const long long total = (long long)RADIX * T;
-          unsigned carry = 0;
-          for (long long c = 0; c < total; c += WG) {
-            const long long i = c + (long long)it.get_local_id(0);
-            const unsigned v = i < total ? hist[i] : 0u;
-            const unsigned ex = sycl::exclusive_scan_over_group(it.get_group(), v, sycl::plus<unsigned>());
-            const unsigned tot = sycl::reduce_over_group(it.get_group(), v, sycl::plus<unsigned>());
-            sycl::group_barrier(it.get_group());
-            if (i < total) hist[i] = carry + ex;
-            carry += tot;
-          }
-        });
+      // (2a) per digit: exclusive scan over the tiles, and the digit total
+      q.parallel_for(sycl::nd_range<1>(R8 * WG, WG), [=](sycl::nd_item<1> it) {
+        const long long d = it.get_group(0);
+        const int lid = (int)it.get_local_id(0);
+        unsigned carry = 0;
+        for (long long c = 0; c < T; c += WG) {
+          const long long i = c + lid;
+          const unsigned v = i < T ? hist[d * T + i] : 0u;
+          const unsigned ex = sycl::exclusive_scan_over_group(it.get_group(), v, sycl::plus<unsigned>());
+          const unsigned s = sycl::reduce_over_group(it.get_group(), v, sycl::plus<unsigned>());
+          if (i < T) hist[d * T + i] = carry + ex;
+          carry += s;
+        }
+        if (lid == 0) tot[d] = carry;
       });
-      ev = q.submit([&](sycl::handler &h) {
-        h.depends_on(e2);
-        h.parallel_for(sycl::nd_range<1>(T * WG, WG), [=](sycl::nd_item<1> it) {
+      // (2b) exclusive scan of the digit totals
+      q.parallel_for(sycl::nd_range<1>(WG, WG), [=](sycl::nd_item<1> it) {
+        const int lid = (int)it.get_local_id(0);
+        dbase[lid] = sycl::exclusive_scan_over_group(it.get_group(), tot[lid], sycl::plus<unsigned>());
+      });
+      // (3) stable scatter
+      q.submit([&](sycl::handler &h) {
+        sycl::local_accessor<unsigned, 1> base(R8, h);           // global offset of the tile's next key of digit d
+        sycl::local_accessor<unsigned, 1> wcnt(R8 * R8_NSG, h);  // [sub-group][digit] counts, then bases
+        h.parallel_for(sycl::nd_range<1>(T * WG, WG), [=](sycl::nd_item<1> it) [[sycl::reqd_sub_group_size(R8_SG)]] {
           const int lid = (int)it.get_local_id(0);
-          unsigned basev[RADIX];
-          for (int d = 0; d < RADIX; ++d) basev[d] = hist[(long long)d * T + it.get_group(0)];
-          const long long base = (long long)it.get_group(0) * SORT_TILE;
-          for (int s = 0; s < SORT_SUBTILES; ++s) {
-            const long long e = base + s * WG + lid;
+          const sycl::sub_group sg = it.get_sub_group();
+          const int w = (int)sg.get_group_linear_id(), lane = (int)sg.get_local_linear_id();
+          const long long t = it.get_group(0), tb = t * R8_TILE;
+          base[lid] = dbase[lid] + hist[(long long)lid * T + t];
+          const std::uint32_t lt_mask = (lane == 0) ? 0u : (0xffffffffu >> (32 - lane));
+          for (int j = 0; j < R8_IPT; ++j) {
+            for (int x = 0; x < R8_NSG; ++x) wcnt[x * R8 + lid] = 0;
+            sycl::group_barrier(it.get_group());
+            const long long e = tb + (long long)j * WG + lid;
             const bool valid = e < n;
             K k{};
             int d = 0;
             if (valid) { k = ks[e]; d = digit_of<K, DESC>(k, shift, width); }
-            unsigned totals[RADIX];
-            const unsigned r = rank_digit(it.get_group(), d, valid, totals);
+            std::uint32_t peers;
+            sycl::ext::oneapi::group_ballot(sg, valid).extract_bits(peers);
+            for (int b = 0; b < R8_BITS; ++b) {
+              const bool bit = (d >> b) & 1;
+              std::uint32_t m;
+              sycl::ext::oneapi::group_ballot(sg, valid && bit).extract_bits(m);
+              peers &= bit ? m : ~m;
+            }
+            const unsigned lrank = (unsigned)sycl::popcount(peers & lt_mask);
+            if (valid && lrank == 0) wcnt[w * R8 + d] = (unsigned)sycl::popcount(peers);
+            sycl::group_barrier(it.get_group());
+            {   // column scan for digit lid over the sub-groups
+              unsigned run = base[lid];
+              for (int x = 0; x < R8_NSG; ++x) {
+                const unsigned c = wcnt[x * R8 + lid];
+                wcnt[x * R8 + lid] = run;
+                run += c;
+              }
+              base[lid] = run;
+            }
+            sycl::group_barrier(it.get_group());
             if (valid) {
-              const unsigned dst = basev[d] + r;
+              const unsigned dst = wcnt[w * R8 + d] + lrank;
               kd[dst] = k;
               if constexpr (PAIRS) vd[dst] = vs[e];
             }
-            for (int x = 0; x < RADIX; ++x) basev[x] += totals[x];
+            sycl::group_barrier(it.get_group());   // wcnt is cleared next round
           }
         });
       });
@@ -1535,27 +1610,18 @@ int segmented_sort(void *temp, std::size_t &bytes, const K *kin, K *kout, const 
   });
 }
 
-/// Stable stream compaction (DeviceSelect): one work-group walks the input in
-/// chunks, an exclusive scan of the keep flags gives each kept item its slot.
+/// Stable stream compaction (DeviceSelect): the generic multi-work-group
+/// compaction of cu2sycl/algo.hpp (scan of the keep flags, then a scatter).
 template <class InIt, class Keep, class OutIt, class NumSelT>
 int select(void *temp, std::size_t &bytes, InIt in, Keep keep, OutIt out, NumSelT *num_selected, long long n,
            sycl::queue *stream) {
   if (!temp) { bytes = 1; return 0; }
   return guarded([&] {
     sycl::queue &q = q_of(stream);
-    q.parallel_for(sycl::nd_range<1>(WG, WG), [=](sycl::nd_item<1> it) {
-      const auto g = it.get_group();
-      const long long lid = it.get_local_id(0);
-      long long base = 0;
-      for (long long c = 0; c < n; c += WG) {
-        const long long e = c + lid;
-        const bool k = e < n && keep(e);
-        const long long slot = sycl::exclusive_scan_over_group(g, (long long)k, sycl::plus<long long>());
-        if (k) out[base + slot] = in[e];
-        base += sycl::reduce_over_group(g, (long long)k, sycl::plus<long long>());
-      }
-      if (lid == 0) *num_selected = (NumSelT)base;
-    });
+    const long long c = cu2sycl::algo::compact_n(
+        q, n, [=](long long i) mutable { return (bool)keep(i); }, [=](long long i, long long k) { OutIt o = out; o[k] = in[i]; });
+    const NumSelT cv = (NumSelT)c;
+    q.memcpy(num_selected, &cv, sizeof(NumSelT)).wait();
   });
 }
 
@@ -1601,9 +1667,80 @@ struct DeviceReduce {
   static int Reduce(void *d_temp_storage, std::size_t &temp_storage_bytes, InIt d_in, OutIt d_out,
                     NumItemsT num_items, Op op, T init, sycl::queue *stream = nullptr) {
     constexpr auto K = detail::kind_of_t<Op, detail::value_t<InIt>>();
-    static_assert(K != detail::op_kind::other, "cu2sycl cub::DeviceReduce::Reduce supports sum / max / min ops");
-    return detail::reduce<K>(d_temp_storage, temp_storage_bytes, d_in, d_out, (long long)num_items, init, true,
-                             stream);
+    if constexpr (K == detail::op_kind::other) {
+      // any associative operator: the generic left-to-right reduction
+      if (!d_temp_storage) { temp_storage_bytes = 1; return 0; }
+      return detail::guarded([&] {
+        sycl::queue &q = detail::q_of(stream);
+        const T r = cu2sycl::algo::reduce_n<T>(q, (long long)num_items, [=](long long i) { return d_in[i]; }, init, op);
+        q.single_task([=]() { OutIt o = d_out; o[0] = r; }).wait();
+      });
+    } else {
+      return detail::reduce<K>(d_temp_storage, temp_storage_bytes, d_in, d_out, (long long)num_items, init, true,
+                               stream);
+    }
+  }
+};
+
+// DeviceSegmentedReduce: one work-group per segment [begin[s], end[s]),
+// out[s] = init op (elements of the segment); an empty segment gives init
+struct DeviceSegmentedReduce {
+  template <class InIt, class OutIt, class NumSegT, class BeginIt, class EndIt, class Op, class T>
+  static int Reduce(void *d_temp_storage, std::size_t &temp_storage_bytes, InIt d_in, OutIt d_out,
+                    NumSegT num_segments, BeginIt d_begin, EndIt d_end, Op op, T init, sycl::queue *stream = nullptr) {
+    if (!d_temp_storage) { temp_storage_bytes = 1; return 0; }
+    const long long ns = (long long)num_segments;
+    if (ns <= 0) return 0;
+    using A = T;
+    namespace al = cu2sycl::algo;
+    using blk = typename al::slots<A>::blk;
+    constexpr std::size_t W = al::slots<A>::words;
+    constexpr int WGS = al::WG;
+    return detail::guarded([&] {
+      detail::q_of(stream).submit([&](sycl::handler &h) {
+        sycl::local_accessor<blk, 1> lv(sycl::range<1>(WGS * W), h);
+        sycl::local_accessor<int, 1> lh(sycl::range<1>(WGS), h);
+        h.parallel_for(sycl::nd_range<1>(ns * WGS, WGS), [=](sycl::nd_item<1> it) {
+          Op o_ = op;
+          const int l = static_cast<int>(it.get_local_id(0));
+          const long long s = it.get_group(0);
+          const long long b = (long long)d_begin[s], e = (long long)d_end[s];
+          A *sv = reinterpret_cast<A *>(&lv[0]);
+          int *hv = &lh[0];
+          int has = 0;
+          if (b + l < e) {
+            A v = static_cast<A>(d_in[b + l]);
+            for (long long i = b + l + WGS; i < e; i += WGS) v = o_(v, d_in[i]);
+            new (&sv[l]) A(v);
+            has = 1;
+          }
+          hv[l] = has;
+          al::wg_reduce<A>(it, sv, hv, o_);
+          if (l == 0) {
+            OutIt out = d_out;
+            out[s] = hv[0] ? static_cast<A>(o_(init, sv[0])) : init;
+          }
+        });
+      }).wait();
+    });
+  }
+  template <class InIt, class OutIt, class NumSegT, class BeginIt, class EndIt>
+  static int Sum(void *t, std::size_t &b, InIt in, OutIt out, NumSegT ns, BeginIt begin, EndIt end,
+                 sycl::queue *stream = nullptr) {
+    using V = detail::value_t<InIt>;
+    return Reduce(t, b, in, out, ns, begin, end, cub::Sum(), V(0), stream);
+  }
+  template <class InIt, class OutIt, class NumSegT, class BeginIt, class EndIt>
+  static int Min(void *t, std::size_t &b, InIt in, OutIt out, NumSegT ns, BeginIt begin, EndIt end,
+                 sycl::queue *stream = nullptr) {
+    using V = detail::value_t<InIt>;
+    return Reduce(t, b, in, out, ns, begin, end, cub::Min(), std::numeric_limits<V>::max(), stream);
+  }
+  template <class InIt, class OutIt, class NumSegT, class BeginIt, class EndIt>
+  static int Max(void *t, std::size_t &b, InIt in, OutIt out, NumSegT ns, BeginIt begin, EndIt end,
+                 sycl::queue *stream = nullptr) {
+    using V = detail::value_t<InIt>;
+    return Reduce(t, b, in, out, ns, begin, end, cub::Max(), std::numeric_limits<V>::lowest(), stream);
   }
 };
 
@@ -1621,20 +1758,36 @@ struct DeviceScan {
                                                      (long long)num_items, 0, false, stream);
   }
   template <class InIt, class OutIt, class Op, class NumItemsT>
-  static int InclusiveScan(void *d_temp_storage, std::size_t &temp_storage_bytes, InIt d_in, OutIt d_out, Op,
+  static int InclusiveScan(void *d_temp_storage, std::size_t &temp_storage_bytes, InIt d_in, OutIt d_out, Op op,
                            NumItemsT num_items, sycl::queue *stream = nullptr) {
     constexpr auto K = detail::kind_of_t<Op, detail::value_t<InIt>>();
-    static_assert(K != detail::op_kind::other, "cu2sycl cub::DeviceScan supports sum / max / min scan ops");
-    return detail::scan<K, true>(d_temp_storage, temp_storage_bytes, d_in, d_out, (long long)num_items, 0, false,
-                                 stream);
+    if constexpr (K == detail::op_kind::other) {
+      using A = detail::value_t<InIt>;
+      if (!d_temp_storage) { temp_storage_bytes = 1; return 0; }
+      return detail::guarded([&] {
+        cu2sycl::algo::scan_n<A>(detail::q_of(stream), (long long)num_items, [=](long long i) { return d_in[i]; },
+                                 [=](long long i, const A &v) { OutIt o = d_out; o[i] = v; }, op, true, false, A());
+      });
+    } else {
+      return detail::scan<K, true>(d_temp_storage, temp_storage_bytes, d_in, d_out, (long long)num_items, 0, false,
+                                   stream);
+    }
   }
   template <class InIt, class OutIt, class Op, class Init, class NumItemsT>
-  static int ExclusiveScan(void *d_temp_storage, std::size_t &temp_storage_bytes, InIt d_in, OutIt d_out, Op,
+  static int ExclusiveScan(void *d_temp_storage, std::size_t &temp_storage_bytes, InIt d_in, OutIt d_out, Op op,
                            Init init, NumItemsT num_items, sycl::queue *stream = nullptr) {
     constexpr auto K = detail::kind_of_t<Op, detail::value_t<InIt>>();
-    static_assert(K != detail::op_kind::other, "cu2sycl cub::DeviceScan supports sum / max / min scan ops");
-    return detail::scan<K, false>(d_temp_storage, temp_storage_bytes, d_in, d_out, (long long)num_items, init, true,
-                                  stream);
+    if constexpr (K == detail::op_kind::other) {
+      using A = Init;
+      if (!d_temp_storage) { temp_storage_bytes = 1; return 0; }
+      return detail::guarded([&] {
+        cu2sycl::algo::scan_n<A>(detail::q_of(stream), (long long)num_items, [=](long long i) { return d_in[i]; },
+                                 [=](long long i, const A &v) { OutIt o = d_out; o[i] = v; }, op, false, true, init);
+      });
+    } else {
+      return detail::scan<K, false>(d_temp_storage, temp_storage_bytes, d_in, d_out, (long long)num_items, init, true,
+                                    stream);
+    }
   }
 };
 

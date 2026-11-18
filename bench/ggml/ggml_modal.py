@@ -448,15 +448,21 @@ def build_translated(tgz: bytes, targets: list[str], extra_defines: list[str], v
     defines = [d for d in info["cuda_defines"] if not d.startswith(("GGML_USE_NCCL", "GGML_CUDA_USE_GRAPHS"))]
     defines += extra_defines
     t0 = time.time()
+    # ccache keyed on the translated sources + headers: a translator change that
+    # touches a few files rebuilds only those (/tmp/w is the same path every run)
+    cenv = {**os.environ, "CCACHE_DIR": f"{VOL}/ccache-sycl", "CCACHE_MAXSIZE": "12G", "CCACHE_COMPRESS": "1",
+            "CCACHE_BASEDIR": "/tmp/w", "CCACHE_SLOPPINESS": "time_macros,include_file_mtime,include_file_ctime"}
     rc, out = _sh(["cmake", "-S", str(work / "backend"), "-B", str(bld), "-G", "Ninja",
                    "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_CXX_COMPILER=clang++",
+                   "-DCMAKE_CXX_COMPILER_LAUNCHER=ccache",
                    f"-DCU2SYCL_OUT={work}/out", f"-DLLAMA_SRC={work}/llama", f"-DCU2SYCL_STUBS={work}/stubs",
                    f"-DGGML_BASE_LIB={VOL}/host/bin/libggml-base.so", f"-DSYCL_ARCH=sm_{SM}",
-                   "-DSYCL_EXTRA_FLAGS=-ferror-limit=0 -w " + sycl_flags, "-DGGML_CUDA_DEFINES=" + ";".join(defines)], log=log)
+                   "-DSYCL_EXTRA_FLAGS=-ferror-limit=0 -w " + sycl_flags, "-DGGML_CUDA_DEFINES=" + ";".join(defines)],
+                  env=cenv, log=log)
     res = {"cmake_rc": rc, "cmake_log": out[-3000:], "defines": defines, "targets": {}}
     if rc == 0:
         for t in targets:
-            rc, out = _sh(["ninja", "-C", str(bld), "-k", "0", "-j32", t], log=log, timeout=6600)
+            rc, out = _sh(["ninja", "-C", str(bld), "-k", "0", "-j32", t], env=cenv, log=log, timeout=6600)
             r = {"rc": rc, **_parse_build_log(out), "log_tail": out[-3000:]}
             so = bld / f"lib{t}.so"
             if rc == 0 and so.exists():
@@ -471,6 +477,62 @@ def build_translated(tgz: bytes, targets: list[str], extra_defines: list[str], v
     res["seconds"] = round(time.time() - t0)
     vol.commit()
     return res
+
+
+@app.function(image=build_image, cpu=8.0, memory=32768, timeout=1800, volumes={VOL: vol})
+def compile_remarks_run(tgz: bytes, src: str, flags: list[str], grep: str) -> dict:
+    """Compile one translated file like the backend build (device only) with
+    optimization remarks; return the remark lines matching `grep`."""
+    import re
+    vol.reload()
+    info = json.loads((pathlib.Path(VOL) / "host" / "info.json").read_text())
+    work = pathlib.Path("/tmp/w")
+    _untar(tgz, work)
+    defines = [d for d in info["cuda_defines"] if not d.startswith(("GGML_USE_NCCL", "GGML_CUDA_USE_GRAPHS"))]
+    cmd = (["clang++", "-fsycl", "-fsycl-targets=nvptx64-nvidia-cuda", f"-Xsycl-target-backend=nvptx64-nvidia-cuda",
+            f"--offload-arch=sm_{SM}", "-fsycl-device-only", "-fno-sycl-rdc", "-fsycl-id-queries-range=size_t",
+            "-O3", "-std=gnu++17", "-w", "-c", "-o", "/tmp/o.bc",
+            f"-I{work}/out/ggml-cuda", f"-I{work}/out", f"-I{work}/out/include", f"-I{work}/llama/ggml/src",
+            f"-I{work}/llama/ggml/include", f"-I{work}/stubs", "-Xsycl-target-frontend", "-ffp-contract=fast",
+            "-Xsycl-target-frontend", "-fgpu-flush-denormals-to-zero"]
+           + [f"-D{d}" for d in defines] + flags + [str(work / "out" / src)])
+    rc, out = _sh(cmd, timeout=1500)
+    lines = [ln for ln in out.splitlines() if re.search(grep, ln)]
+    return {"rc": rc, "lines": lines[:200], "tail": out[-3000:]}
+
+
+@app.local_entrypoint()
+def compile_remarks(src: str = "ggml-cuda/mmvq.cpp", flags: str = "-Rpass-missed=loop-unroll,-Rpass=loop-unroll,-Rpass-analysis=loop-unroll",
+                    grep: str = "mmvq.cpp:9[67][0-9]"):
+    llama = pathlib.Path(os.environ.get("LLAMA_CPP", "../llamacpp-src/llama.cpp"))
+    items = [(WORK / "ggml-sycl-out", "out"), (WORK / "stubs", "stubs"),
+             (llama / "ggml/include", "llama/ggml/include")]
+    items += [(p, f"llama/ggml/src/{p.name}") for p in (llama / "ggml/src").glob("*.h")]
+    res = compile_remarks_run.remote(_tar(items), src, [f for f in flags.split(",") if f], grep)
+    print("rc", res["rc"])
+    print("\n".join(res["lines"]) or res["tail"])
+
+
+@app.function(image=build_image, cpu=4.0, memory=8192, timeout=900)
+def native_sycl_configure_run(tgz: bytes, target: str) -> dict:
+    """Configure llama.cpp's own SYCL backend (GGML_SYCL=ON) with this DPC++
+    for `target`; returns cmake's exit code and output (no build)."""
+    work, bld = pathlib.Path("/tmp/ll"), pathlib.Path("/tmp/ll/build")
+    _untar(tgz, work)
+    rc, out = _sh(["cmake", "-S", str(work), "-B", str(bld), "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release",
+                   "-DCMAKE_C_COMPILER=clang", "-DCMAKE_CXX_COMPILER=clang++", "-DGGML_SYCL=ON",
+                   f"-DGGML_SYCL_TARGET={target}", "-DGGML_CUDA=OFF", "-DLLAMA_CURL=OFF"], timeout=600)
+    return {"rc": rc, "log": out[-4000:]}
+
+
+@app.local_entrypoint()
+def native_sycl_configure(target: str = "NVIDIA"):
+    llama = pathlib.Path(os.environ.get("LLAMA_CPP", "../llamacpp-src/llama.cpp"))
+    res = native_sycl_configure_run.remote(_tar(_llama_items(llama)), target)
+    WORK.mkdir(exist_ok=True)
+    (WORK / f"native_sycl_{target}.json").write_text(json.dumps(res, indent=1), encoding="utf-8")
+    print("cmake rc", res["rc"])
+    print(res["log"][-2500:])
 
 
 def _parse_tbo(text: str) -> dict:
@@ -804,10 +866,14 @@ def gpu_programs_run(src_tgz: bytes, names: list[str], flags: str = "") -> dict:
                            env={**os.environ, "SYCL_DUMP_IMAGES": "1"})
         sass = subprocess.run("for f in *.bin; do cuobjdump -sass $f; done", shell=True, cwd=img,
                               capture_output=True, text=True).stdout
+        dirs = subprocess.run("for f in *.bin; do cuobjdump -ptx $f; done | grep -oE '[.](maxntid|minnctapersm|maxnreg|reqntid)[^;]*' | sort -u | tr '\n' ' '",
+                              shell=True, cwd=img, capture_output=True, text=True).stdout.strip()
+        regs = subprocess.run("for f in *.bin; do cuobjdump -res-usage $f; done | grep -o 'REG:[0-9]*' | sort -u | tr '\n' ' '",
+                              shell=True, cwd=img, capture_output=True, text=True).stdout.strip()
         res[n] = {"build_rc": 0, "rc": r.returncode, "out": (r.stdout + r.stderr).decode(errors="replace")[-2000:],
                   "ldg": sass.count("LDG.E"), "ldg_constant": sass.count("CONSTANT"),
                   "mufu": sass.count("MUFU"), "ftz": sass.count(".FTZ"), "ffma": sass.count("FFMA"),
-                  "sass_lines": sass.count("/*0")}
+                  "sass_lines": sass.count("/*0"), "regs": regs + " " + dirs}
     return res
 
 
@@ -842,7 +908,7 @@ def gpu_sycl(dirs: str, flags: str = ""):
     for n, r in res.items():
         print(f"{n:24s} build_rc={r['build_rc']} rc={r.get('rc')} LDG={r.get('ldg')} "
               f"LDG.CONSTANT={r.get('ldg_constant')} MUFU={r.get('mufu')} FTZ={r.get('ftz')} "
-              f"FFMA={r.get('ffma')} SASS={r.get('sass_lines')}  {r.get('out', '').strip()[-200:]}")
+              f"FFMA={r.get('ffma')} SASS={r.get('sass_lines')} {r.get('regs')}  {r.get('out', '').strip()[-200:]}")
         if r["build_rc"]:
             print(r["log"])
 

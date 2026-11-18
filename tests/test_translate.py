@@ -122,64 +122,6 @@ def test_device_only_definitions_always_inline():
     assert re.search(r"always_inline\)\) void k\(", n)
 
 
-def test_launch_bounds_carried_to_launch():
-    # the bounds become a constexpr helper in the kernel's scope (with its
-    # template header) and the launch wraps the SYCL kernel in cu2sycl::bounded
-    t = T("namespace nn {\n"
-          "template <typename P> __global__ __launch_bounds__(P::kT, P::kB) void k(float *a) { a[0] = 0; }\n"
-          "}\n"
-          "__global__ void __launch_bounds__(64 * 4) g(float *a) { a[threadIdx.x] = 0; }\n"
-          "struct P8 { static constexpr int kT = 128, kB = 3; };\n"
-          "void h(float *a) {\n"
-          "  nn::k<P8><<<2, 128>>>(a);\n"
-          "  g<<<dim3(1, 2), dim3(32, 8)>>>(a);\n"
-          "}\n")
-    assert re.search(r"template <typename P>\s*constexpr cu2sycl::launch_bounds_t k_lb_\(\) "
-                     r"\{ return \{\(std::size_t\)\(P::kT\), \(int\)\(P::kB\)\}; \}\s*\}", t.text)
-    assert "constexpr cu2sycl::launch_bounds_t g_lb_() { return {(std::size_t)(64 * 4), (int)(0)}; }" in t.text
-    assert "cu2sycl::bounded<1, nn::k_lb_<P8>().nt, nn::k_lb_<P8>().mb, 0>([=](sycl::nd_item<1> item) {" in t.text
-    assert re.search(r"cu2sycl::bounded<2, g_lb_\(\)\.nt, g_lb_\(\)\.mb, 0>\(\[=\]\(sycl::nd_item<2> item\) \{"
-                     r"\s*\[\[clang::always_inline\]\] g\(a, item\);\s*\}\)\);", t.text)
-
-
-def test_launch_bounds_skipped_when_not_expressible():
-    # deduced template arguments, a launch before the bounded definition,
-    # and overloaded kernels launch without the bounds
-    t = T("template <typename T> __global__ void __launch_bounds__(256) d(T *a) { a[0] = 0; }\n"
-          "__global__ void late(int *a);\n"
-          "__global__ void ov(int *a) { a[0] = 0; }\n"
-          "__global__ void __launch_bounds__(32) ov(float *a) { a[0] = 0; }\n"
-          "void h(int *a, float *b) {\n"
-          "  d<<<1, 32>>>(a);\n"
-          "  late<<<1, 32>>>(a);\n"
-          "  ov<<<1, 32>>>(b);\n"
-          "}\n"
-          "__global__ void __launch_bounds__(32) late(int *a) { a[0] = 1; }\n")
-    assert "cu2sycl::bounded" not in t.text
-    assert "d_lb_" in t.text and "late_lb_" in t.text and "ov_lb_" not in t.text
-
-
-def test_launch_bounds_with_partly_deduced_template_arguments():
-    # moeTopK<TPB>(..., IndType *) deduces its last parameter: no helper call;
-    # a defaulted trailing parameter is fine
-    t = T("template <int TPB, typename I> __global__ __launch_bounds__(TPB) void m(I *a) { a[0] = 0; }\n"
-          "template <int TPB, typename I = int> __global__ __launch_bounds__(TPB) void n(I *a) { a[0] = 0; }\n"
-          "void h(int *a) { m<64><<<1, 64>>>(a); n<64><<<1, 64>>>(a); }\n")
-    assert "m_lb_<64>" not in t.text
-    assert "cu2sycl::bounded<1, n_lb_<64>().nt, n_lb_<64>().mb, 0>" in t.text
-
-
-def test_launch_bounds_with_subgroup_kernel():
-    # a kernel needing the 32-wide sub-group passes the size to the functor
-    t = T("__global__ void __launch_bounds__(128, 4) w(int *a) {\n"
-          "  a[threadIdx.x] = __shfl_xor_sync(0xffffffff, a[threadIdx.x], 1);\n}\n"
-          "void h(int *a) { w<<<1, 128>>>(a); }\n")
-    m = re.search(r"cu2sycl::bounded<1, w_lb_\(\)\.nt, w_lb_\(\)\.mb, (\d+)>\(\[=\]\(sycl::nd_item<1> item\)", t.text)
-    assert m and int(m.group(1)) == 32
-    # kept on the lambda too: small bounds launch the lambda itself
-    assert "(sycl::nd_item<1> item) [[sycl::reqd_sub_group_size(32)]] {" in t.text
-
-
 def test_forceinline_and_inline():
     t = T("__forceinline__ __device__ float sq(float x) { return x * x; }\n"
           "static __device__ __inline__ float cu(float x) { return x; }\n"
@@ -536,6 +478,32 @@ def test_alias_defined_only_for_old_cuda_is_not_expanded():
     }, Options())
     k = next(r.text for r in res if r.path.name == "k.cu")
     assert "const cublasComputeType_t ct = CUBLAS_COMPUTE_32F;" in k
+
+
+def test_launch_bounds_become_maxntid_and_minnctapersm():
+    # ggml mmq.cuh: '__launch_bounds__(get_nthreads(type, J), get_occupancy(type, J))'
+    t = T("template <int nt, int occ> __global__ void __launch_bounds__(nt, occ) k(float *y) { y[threadIdx.x] = 1; }\n"
+          "__global__ void __launch_bounds__(256) k2(float *y) { y[threadIdx.x] = 2; }\n"
+          "__global__ void k3(float *y) { y[threadIdx.x] = 3; }\n"
+          "void h(float *y) { k<128, 2><<<4, 128>>>(y); k2<<<4, 256>>>(y); k3<<<1, 32>>>(y); }\n")
+    assert ("struct c2s_lb0_ { static constexpr int c2s_threads() { return CU2SYCL_DEVICE_VALUE((128), 1024); } "
+            "static constexpr int c2s_blocks() { return CU2SYCL_DEVICE_VALUE((2), 1); } };") in t.text
+    assert "cu2sycl::bounded<c2s_lb0_, 1>([=](sycl::nd_item<1> item) __attribute__((always_inline)) {" in t.text
+    assert "CU2SYCL_DEVICE_VALUE((256), 1024)" in t.text and "CU2SYCL_DEVICE_VALUE((1), 1)" in t.text
+    assert t.text.count("cu2sycl::bounded<") == 2          # k3 has no bounds
+    assert "__launch_bounds__" not in t.text
+
+
+def test_pragma_above_if_annotates_the_else_loop():
+    # ggml gated-delta-net-mma: '#pragma unroll' above '#ifdef HIP / for / #else / for'
+    # applies to the loop that survives preprocessing: no second pragma for it
+    t = T("__global__ void k(float *m, int ne) {\n#pragma unroll\n#ifdef GGML_USE_HIP\n"
+          "  for (int i = 0; i < ne; ++i) {\n    m[i] = 0;\n  }\n#else\n"
+          "  for (int i = 0; i < ne; ++i) {\n    m[i] = 1;\n  }\n"
+          "#endif\n}\n")
+    assert "#pragma unroll 4" not in t.text
+    t = T("__global__ void k(float *m, int ne) {\n  for (int i = 0; i < ne; ++i) {\n    m[i] = 1;\n  }\n}\n")
+    assert "#pragma unroll 4" in t.text            # the same loop without one is annotated
 
 
 def test_use_fast_math_maps_float_math_to_intrinsics():
@@ -2163,14 +2131,6 @@ def test_angle_include_of_project_cuh_is_renamed():
     by = {r.path.name: r for r in res}
     assert "#include <ops.hpp>" in by["k.cu"].text
     assert "#include <other.cuh>" in by["k.cu"].text          # not a project file: left alone
-
-
-def test_mma_header_dropped_and_wmma_reported():
-    t = T("#include <mma.h>\n__global__ void k(float *a) { a[0] = 1.f; }\n")
-    assert "mma.h" not in t.text and not any(d.code == "UNSUPPORTED-WMMA" for d in t.diags.items)
-    t = T("#include <mma.h>\nusing namespace nvcuda;\n__global__ void k(half *a) {\n"
-          "  wmma::fragment<wmma::matrix_a, 16, 16, 16, half, wmma::row_major> f; }\n")
-    assert any(d.code == "UNSUPPORTED-WMMA" for d in t.diags.items)
 
 
 def test_cub_unqualified_under_using_namespace():
