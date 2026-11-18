@@ -1699,12 +1699,30 @@ inline T atomic16_rmw(T *p, F f) {
   }
 }
 
+/// 32-bit atomics on a non-arithmetic 4-byte value (__half2, __nv_bfloat162):
+/// a compare-exchange loop on the word.  CUDA updates the two halves as
+/// separate atomics; updating the pair at once is at least as strong.
+template <sycl::access::address_space S, sycl::memory_scope Sc, class T, class F>
+inline T atomic32_rmw(T *p, F f) {
+  static_assert(sizeof(T) == 4, "32-bit word atomics only");
+  sycl::atomic_ref<unsigned int, sycl::memory_order::relaxed, Sc, S> a(*reinterpret_cast<unsigned int *>(p));
+  unsigned int old = a.load();
+  while (true) {
+    const T ov = sycl::bit_cast<T>(old);
+    const unsigned int nw = sycl::bit_cast<unsigned int>(static_cast<T>(f(ov)));
+    if (a.compare_exchange_weak(old, nw)) return ov;
+  }
+}
+
 template <sycl::access::address_space S = sycl::access::address_space::generic_space,
           sycl::memory_scope Sc = sycl::memory_scope::device, class T, class U>
 inline T atomic_add(T *p, U v) {
   if constexpr (sizeof(T) == 2) {
     const T x = static_cast<T>(v);
     return atomic16_rmw<S, Sc>(p, [x](T o) { return static_cast<T>(o + x); });
+  } else if constexpr (sizeof(T) == 4 && !std::is_arithmetic_v<std::remove_cv_t<T>>) {
+    const T x = static_cast<T>(v);
+    return atomic32_rmw<S, Sc>(p, [x](T o) { return static_cast<T>(o + x); });
   } else
 #if defined(__SYCL_DEVICE_ONLY__) && defined(__NVPTX__)
   if constexpr (std::is_same_v<std::remove_cv_t<T>, float>) {
@@ -2211,6 +2229,74 @@ CU2SYCL_SIMD_ALL(2, 16, 0xffff)
 CU2SYCL_SIMD_ALL(4, 8, 0xff)
 #undef CU2SYCL_SIMD_ALL
 #undef CU2SYCL_SIMD
+
+// CUDA 12 DPX intrinsics (__vimax3_s32, __viaddmax_s16x2, __vibmin_u32, ...):
+// 32-bit lanes, or two 16-bit lanes packed in an unsigned int; _relu clamps
+// the result at 0; the 16-bit lane add wraps like the hardware's.
+namespace detail {
+template <bool S> inline int dpx_lane(unsigned int a, int i) {
+  const unsigned int v = (a >> (16 * i)) & 0xffffu;
+  return S ? (int)(short)v : (int)v;
+}
+template <bool S, class F> inline unsigned int dpx2(unsigned int a, unsigned int b, unsigned int c, F f) {
+  unsigned int r = 0;
+  for (int i = 0; i < 2; ++i) r |= ((unsigned int)f(dpx_lane<S>(a, i), dpx_lane<S>(b, i), dpx_lane<S>(c, i)) & 0xffffu) << (16 * i);
+  return r;
+}
+inline int dpx_wrap16(int v, bool s) { return s ? (int)(short)(v & 0xffff) : (v & 0xffff); }
+}  // namespace detail
+inline int vimax3_s32(int a, int b, int c) { return sycl::max(sycl::max(a, b), c); }
+inline unsigned int vimax3_u32(unsigned int a, unsigned int b, unsigned int c) { return sycl::max(sycl::max(a, b), c); }
+inline int vimin3_s32(int a, int b, int c) { return sycl::min(sycl::min(a, b), c); }
+inline unsigned int vimin3_u32(unsigned int a, unsigned int b, unsigned int c) { return sycl::min(sycl::min(a, b), c); }
+inline int vimax3_s32_relu(int a, int b, int c) { return sycl::max(vimax3_s32(a, b, c), 0); }
+inline int vimin3_s32_relu(int a, int b, int c) { return sycl::max(vimin3_s32(a, b, c), 0); }
+inline int vimax_s32_relu(int a, int b) { return sycl::max(sycl::max(a, b), 0); }
+inline int vimin_s32_relu(int a, int b) { return sycl::max(sycl::min(a, b), 0); }
+inline int viaddmax_s32(int a, int b, int c) { return sycl::max((int)((unsigned)a + (unsigned)b), c); }
+inline unsigned int viaddmax_u32(unsigned int a, unsigned int b, unsigned int c) { return sycl::max(a + b, c); }
+inline int viaddmin_s32(int a, int b, int c) { return sycl::min((int)((unsigned)a + (unsigned)b), c); }
+inline unsigned int viaddmin_u32(unsigned int a, unsigned int b, unsigned int c) { return sycl::min(a + b, c); }
+inline int viaddmax_s32_relu(int a, int b, int c) { return sycl::max(viaddmax_s32(a, b, c), 0); }
+inline int viaddmin_s32_relu(int a, int b, int c) { return sycl::max(viaddmin_s32(a, b, c), 0); }
+inline int vibmax_s32(int a, int b, bool *pred) { *pred = a >= b; return a >= b ? a : b; }
+inline unsigned int vibmax_u32(unsigned int a, unsigned int b, bool *pred) { *pred = a >= b; return a >= b ? a : b; }
+inline int vibmin_s32(int a, int b, bool *pred) { *pred = a <= b; return a <= b ? a : b; }
+inline unsigned int vibmin_u32(unsigned int a, unsigned int b, bool *pred) { *pred = a <= b; return a <= b ? a : b; }
+#define CU2SYCL_DPX16(name, S, expr)                                                         \
+  inline unsigned int name(unsigned int a, unsigned int b, unsigned int c) {                 \
+    return detail::dpx2<S>(a, b, c, [](int x, int y, int z) { (void)z; return (expr); });    \
+  }
+CU2SYCL_DPX16(vimax3_s16x2, true, sycl::max(sycl::max(x, y), z))
+CU2SYCL_DPX16(vimax3_u16x2, false, sycl::max(sycl::max(x, y), z))
+CU2SYCL_DPX16(vimin3_s16x2, true, sycl::min(sycl::min(x, y), z))
+CU2SYCL_DPX16(vimin3_u16x2, false, sycl::min(sycl::min(x, y), z))
+CU2SYCL_DPX16(vimax3_s16x2_relu, true, sycl::max(sycl::max(sycl::max(x, y), z), 0))
+CU2SYCL_DPX16(vimin3_s16x2_relu, true, sycl::max(sycl::min(sycl::min(x, y), z), 0))
+CU2SYCL_DPX16(viaddmax_s16x2, true, sycl::max(detail::dpx_wrap16(x + y, true), z))
+CU2SYCL_DPX16(viaddmax_u16x2, false, sycl::max(detail::dpx_wrap16(x + y, false), z))
+CU2SYCL_DPX16(viaddmin_s16x2, true, sycl::min(detail::dpx_wrap16(x + y, true), z))
+CU2SYCL_DPX16(viaddmin_u16x2, false, sycl::min(detail::dpx_wrap16(x + y, false), z))
+CU2SYCL_DPX16(viaddmax_s16x2_relu, true, sycl::max(sycl::max(detail::dpx_wrap16(x + y, true), z), 0))
+CU2SYCL_DPX16(viaddmin_s16x2_relu, true, sycl::max(sycl::min(detail::dpx_wrap16(x + y, true), z), 0))
+#undef CU2SYCL_DPX16
+inline unsigned int vimax_s16x2_relu(unsigned int a, unsigned int b) { return vimax3_s16x2_relu(a, b, b); }
+inline unsigned int vimin_s16x2_relu(unsigned int a, unsigned int b) { return vimin3_s16x2_relu(a, b, b); }
+template <bool S, bool MAX>
+inline unsigned int vib16(unsigned int a, unsigned int b, bool *pred_hi, bool *pred_lo) {
+  unsigned int r = 0;
+  for (int i = 0; i < 2; ++i) {
+    const int x = detail::dpx_lane<S>(a, i), y = detail::dpx_lane<S>(b, i);
+    const bool p = MAX ? x >= y : x <= y;
+    *(i ? pred_hi : pred_lo) = p;
+    r |= ((unsigned int)(p ? x : y) & 0xffffu) << (16 * i);
+  }
+  return r;
+}
+inline unsigned int vibmax_s16x2(unsigned int a, unsigned int b, bool *ph, bool *pl) { return vib16<true, true>(a, b, ph, pl); }
+inline unsigned int vibmax_u16x2(unsigned int a, unsigned int b, bool *ph, bool *pl) { return vib16<false, true>(a, b, ph, pl); }
+inline unsigned int vibmin_s16x2(unsigned int a, unsigned int b, bool *ph, bool *pl) { return vib16<true, false>(a, b, ph, pl); }
+inline unsigned int vibmin_u16x2(unsigned int a, unsigned int b, bool *ph, bool *pl) { return vib16<false, false>(a, b, ph, pl); }
 
 // __cvta_generic_to_shared: see ptx.hpp (cu2sycl::cvta_generic_to_shared).
 
