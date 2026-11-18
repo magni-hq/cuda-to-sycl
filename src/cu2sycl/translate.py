@@ -14,6 +14,8 @@ from .macros import DEFINE, defined_names, expand_project
 from .parse import Function, GlobalVar, Launch, SharedDecl, TYPE_KEYWORDS, Unit, parse
 from .source import Rewriter, SourceFile
 from .launch_ex import lower_launch_ex
+from .launch_pp import expand_launch_conditionals
+from .shared_globals import lift_shared_globals
 from .wrappers import inline_launch_wrappers
 from .typeinfer import MATH_D, MATH_F, VEC_RE, Ty, TypeEnv, _norm_base, float_literal
 from .nvmath_table import NVMATH as _NVMATH  # noqa: E402
@@ -637,6 +639,60 @@ class FileTranslator:
         fq = getattr(ctx.fn, "qualname", "") or ""
         return g.name if fq.startswith(q) else f"{q}{g.name}"
 
+    def _tu_local_syms(self) -> set[str]:
+        """Symbols defined under the same name in several source files and never
+        declared 'extern': without -rdc each translation unit has its own (Chai
+        CEDD: 'gaus' in two kernel files), so they must not clash at link time."""
+        cache = getattr(self.proj, "_tu_local_syms_cache", None)
+        if cache is None:
+            defs: dict[str, set] = {}
+            ext: set[str] = set()
+            for un in self.proj.units:
+                header = un.file.path.suffix.lower() in (".cuh", ".h", ".hpp", ".hh", ".inl")
+                for x in un.globals:
+                    if x.is_extern:
+                        ext.add(x.name)
+                    elif not header and not x.is_static and not x.tparams:
+                        defs.setdefault(x.name, set()).add(un.file)
+            # read by a launch in a file that does not define it (alternative kernel
+            # files, one of which is linked: ISPASS CP): it must stay external
+            cross: set[str] = set()
+            for ln in self.proj.launches:
+                seen = self.proj.includes_of(ln.file) | {ln.file}
+                for imp in self.proj.implicit_of(ln.callee):
+                    if imp.kind == "sym" and imp.sym.name in defs and not defs[imp.sym.name] & seen:
+                        cross.add(imp.sym.name)
+            cache = {n for n, fs in defs.items() if len(fs) > 1 and n not in ext and n not in cross}
+            self.proj._tu_local_syms_cache = cache
+        return cache
+
+    def _declare_symbol(self, g, ctx: Ctx) -> None:
+        """A launch reads a symbol defined in another translation unit (the
+        kernel's file, '-rdc=true'): declare it 'extern' ahead of the launching
+        function, as the kernel's own declaration is."""
+        u = self.unit.file
+        seen = self.proj.includes_of(u) | {u}
+        if g.file in seen or g.is_static or g.tparams or getattr(g, "qual", "") or g.name in self._tu_local_syms():
+            return
+        if any(x.name == g.name for un in self.proj.units if un.file in seen for x in un.globals):
+            return
+        fn = ctx.fn
+        if fn is None or fn.in_class or "::" in (fn.qualname or ""):
+            return
+        done = self.__dict__.setdefault("_declared_syms", set())
+        if g.name in done:
+            return
+        done.add(g.name)
+        dims = list(g.dims)
+        if dims and dims[0].strip() == "" and g.init is not None:
+            iv = g.init.strip()
+            if iv.startswith("{") and iv.endswith("}"):
+                dims[0] = str(len([e for e in _top_level_split(iv[1:-1]) if e.strip()]))
+        t = g.type_text + "".join(f"[{d}]" for d in dims)
+        managed = ", true" if g.space == "managed" else ""
+        self.rw.insert_before(fn.decl_start, f"extern cu2sycl::symbol<{t}{managed}> {g.name};  "
+                                             f"// cu2sycl: defined in {g.file.path.name}\n")
+
     def _param_type(self, fn, i: int) -> str | None:
         """The type of parameter i when it is a single name ('T v' -> 'T')."""
         params = fn.param_ranges()
@@ -732,9 +788,11 @@ class FileTranslator:
                     dims[0] = str(n)
             t = x.type_text + "".join(f"[{d}]" for d in dims)
             if x.space == "managed":
-                self.diags.warn(f, a, "MANAGED-GLOBAL",
-                                f"__managed__ variable '{x.name}' is mapped to a device symbol; host access needs explicit copies")
+                self.diags.note(f, a, "MANAGED-GLOBAL",
+                                f"__managed__ variable '{x.name}' is a shared-USM symbol; host code uses it through *{x.name}.ptr()")
             spec = ("extern " if x.is_extern else "") + ("static " if x.is_static else "")
+            if not spec and x.name in self._tu_local_syms():
+                spec = "static "    # whole-program nvcc: each .cu has its own copy
             if not spec and f.path.suffix.lower() in (".cuh", ".h", ".hpp", ".hh", ".inl"):
                 spec = "inline "  # C++17 inline variable: one definition across TUs
             init = ""
@@ -747,8 +805,13 @@ class FileTranslator:
                 base = " ".join("const" if w == "__const__" else w for w in x.type_text.split())
                 parts.append(f"{spec}{base} {x.name}{''.join(f'[{d}]' for d in dims)} = {x.init.strip()}")
                 continue
-            parts.append(f"{tmpl}{spec}cu2sycl::symbol<{t}> {x.name}{init}")
-        self.rw.replace(a, b, ";\n".join(parts))
+            managed = ", true" if x.space == "managed" else ""
+            parts.append(f"{tmpl}{spec}cu2sycl::symbol<{t}{managed}> {x.name}{init}")
+        # directives inside the declaration ('__constant__\n#endif\n#pragma ..\nstatic T x[]')
+        # stay, ahead of it, so that conditionals keep balanced
+        pp = "".join(m.group(0).rstrip() + "\n"
+                     for m in re.finditer(r"(?m)^[ \t]*#(?:[^\n]*\\\n)*[^\n]*", f.text_of(a, b)))
+        self.rw.replace(a, b, ("\n" + pp if pp else "") + ";\n".join(parts))
 
     # ------------------------------------------------------------------
     # device code
@@ -1348,6 +1411,12 @@ class FileTranslator:
                                           or self._inside_brackets(x, a0, b0) for x in range(a0 + 1, b0)):
                     rw.replace(p, rp + 1, lambda r, a0=a0, b0=b0: r(a0 + 1, b0))
                     return lp
+            if s == "rsqrtf" and len(args) == 1 and ctx.env is not None:
+                t = ctx.env.infer(*args[0])
+                if t is None or t.ptr or t.scalar_kind != "float":
+                    # an integer (or double) argument: sycl::rsqrt has no such overload;
+                    # rsqrtf converts it to float
+                    tmpl = "sycl::rsqrt(static_cast<float>({0}))"
             rw.replace(p, rp + 1, lambda r, tmpl=tmpl: tmpl.format(*[r(a, b) for a, b in args]))
             return lp
         if s in ("min", "max") and f.t(p - 1) != "::" and len(args) == 2 and s not in proj.user_macros                 and s not in proj.funcs:
@@ -1492,6 +1561,24 @@ class FileTranslator:
             q += 1
         return t
 
+    def _in_call_parens(self, p: int, lb: int) -> bool:
+        """Is token p inside an unclosed '(' of its statement (a call argument)?"""
+        f = self.f
+        depth = 0
+        q = p - 1
+        while q > lb:
+            t = f.t(q)
+            if t in (")", "]"):
+                depth += 1
+            elif t in ("(", "["):
+                if depth == 0:
+                    return t == "(" and f.t(q - 1) != "for"
+                depth -= 1
+            elif t in (";", "{", "}") and depth == 0:
+                return False
+            q -= 1
+        return False
+
     def _inside_brackets(self, x: int, a: int, b: int) -> bool:
         f = self.f
         depth = 0
@@ -1612,8 +1699,9 @@ class FileTranslator:
             if nxt in ("=", ";", ",", "[", "(", "{", ":", ")") and (
                     (f.is_ident(p - 1) and prev not in ("return", "case", "goto", "new", "delete", "throw", "else", "do"))
                     or prev in ("*", "&", ">", "&&")):
-                if prev in ("*", "&") and f.t(p - 2) == "," and nxt in (",", ";", "=", "["):
-                    names.add(f.t(p))  # 'float *a, *b;'
+                if prev in ("*", "&") and f.t(p - 2) == "," and nxt in (",", ";", "=", "[") \
+                        and not self._in_call_parens(p, lb):
+                    names.add(f.t(p))  # 'float *a, *b;' (not 'f(x, &a[i])')
                     continue
                 if prev in ("*", "&") and (f.t(p - 2) == f.t(p) or f.t(p - 2) in names):
                     continue  # 'rc * rc', 'n * w': a product of known names, not 'T *x'
@@ -1639,6 +1727,8 @@ class FileTranslator:
             return p + 1
         if f.t(p - 1) in (".", "->"):
             return p + 1
+        if self._managed_ref(ctx, p):
+            return p + 1
         if s in TYPE_MAP:
             rw.replace(p, p + 1, self._type_text(p, s))
             return p + 1
@@ -1650,6 +1740,12 @@ class FileTranslator:
             # CUDA-only math (rsqrtf, erfinvf, normcdff, ...) is host-callable under
             # nvcc; the C library has none of it
             if s in ("rsqrtf", "rsqrt"):
+                cp = call_parts(f, p)
+                if s == "rsqrtf" and cp and len(cp[2]) == 1:
+                    # 'rsqrtf(n)' with an integer n: sycl::rsqrt has no integer overload
+                    lp, rp, ((a0, a1),) = cp
+                    rw.replace(p, rp + 1, lambda r, a0=a0, a1=a1: f"sycl::rsqrt(static_cast<float>({r(a0, a1)}))")
+                    return lp
                 rw.replace(p, p + 1, "sycl::rsqrt")
                 return p + 1
             cp = call_parts(f, p)
@@ -1696,6 +1792,53 @@ class FileTranslator:
                 rw.replace(p, rp + 1, text_fn)
             return lp
         return p + 1
+
+    def _managed_ref(self, ctx: Ctx, p: int) -> bool:
+        """Host access of a __managed__ variable: through its shared-USM storage."""
+        f = self.f
+        s = f.t(p)
+        g = self.proj.globals.get(s) if f.is_ident(p) else None
+        if g is None or g.space != "managed" or g.tparams or f.t(p - 1) in (".", "->", "::")                 or self._symbol_api_arg(p) or self._shadowed_host(ctx, s):
+            return False
+        if f.is_ident(p - 1) and f.t(p - 1) not in ("return", "case", "else", "throw", "sizeof", "delete")                 and f.t(p + 1) in ("=", ";", ",", ")", "[", "{", "("):
+            return False                             # a declaration of that name ('int f(int m)')
+        self.rw.replace(p, p + 1, f"(*{s}.ptr())")
+        return True
+
+    def _shadowed_host(self, ctx: Ctx, name: str) -> bool:
+        """Does the host function declare a parameter or local called `name`?"""
+        fn = ctx.fn
+        if fn is None or not fn.body:
+            return False
+        cache = self.__dict__.setdefault("_host_shadow", {})
+        key = (id(fn), name)
+        if key not in cache:
+            f = self.f
+            lb, rb = fn.body
+            cache[key] = name in fn.param_names() or any(
+                f.t(x) == name and f.is_ident(x - 1) and f.t(x + 1) in ("=", ";", ",", "[", "{", "(", ")")
+                and f.t(x - 1) not in ("return", "case", "else", "goto", "throw", "delete", "sizeof", "co_return")
+                for x in range(lb + 1, rb))
+        return cache[key]
+
+    def _symbol_api_arg(self, p: int) -> bool:
+        """Is token p an argument of a cuda*Symbol* call ('cudaMemcpyToSymbol(x, ..)')?"""
+        f = self.f
+        if f.t(p - 1) not in ("(", ",") or f.t(p + 1) not in (",", ")"):
+            return False                             # the symbol is a whole argument
+        q, depth = p - 1, 0
+        while q > 0:
+            t = f.t(q)
+            if t in (")", "]", "}"):
+                depth += 1
+            elif t in ("(", "[", "{"):
+                if depth == 0:
+                    return t == "(" and f.is_ident(q - 1) and f.t(q - 1).startswith("cuda") and "Symbol" in f.t(q - 1)
+                depth -= 1
+            elif t == ";" and depth == 0:
+                return False
+            q -= 1
+        return False
 
     def _cub_ctor(self, ctx: Ctx, p: int) -> None:
         """Construction of a CUB block collective: pass the item as an extra
@@ -2009,6 +2152,9 @@ class FileTranslator:
 
     def _launch(self, ctx: Ctx, ln: Launch) -> None:
         f, rw, proj = self.f, self.rw, self.proj
+        for a, b in list(ln.cfg) + list(ln.args):     # managed variables in the launch's host expressions
+            for x in range(a, b):
+                self._managed_ref(ctx, x)
         targets = proj.kernel_ptrs.get(ln.callee) if ln.callee not in proj.funcs else None
         if targets:
             # launch through a kernel pointer: dispatch on the host to each kernel
@@ -2030,6 +2176,9 @@ class FileTranslator:
             kname, targs = alias
             ln = Launch(ln.file, ln.func, ln.callee, ln.callee_range, targs if ln.targs is None else ln.targs,
                         ln.cfg, ln.args, ln.stmt, ln.is_stmt)
+        for imp in proj.implicit_of(kname):
+            if imp.kind == "sym" and imp.targs is None:
+                self._declare_symbol(imp.sym, ctx)
         gen = self._launch_gen(ctx, ln, kname)
         end = ln.stmt[1] + 1 if f.t(ln.stmt[1]) == ";" else ln.stmt[1]
         rw.replace(ln.stmt[0], end, gen)
@@ -2404,6 +2553,9 @@ class FileTranslator:
             if k in (K.NUMBER, K.STRING, K.CHAR):
                 return False
             if f.is_ident(a):
+                g = self.proj.globals.get(f.t(a))
+                if g is not None and g.space == "managed":
+                    return True                      # read on the host: '(*m.ptr())'
                 # an object-like macro for a constant ('#define M 17') stays in the
                 # kernel call, where DPC++ can fold it as nvcc folds a literal argument
                 return f.t(a) not in locals_ and f.t(a) not in ("true", "false", "nullptr", "NULL") \
@@ -2427,7 +2579,8 @@ class FileTranslator:
             if t in ("this", "->", "new", "++", "--", "=", "+=", "-="):
                 return True
             if f.is_ident(x) and f.t(x - 1) not in (".", "->", "::") and f.t(x + 1) not in ("::", "(") \
-                    and t not in locals_ and t not in TYPE_KEYWORDS and not t[0].isupper() \
+                    and t not in locals_ and t not in TYPE_KEYWORDS \
+                    and (not t[0].isupper() or t in _host_globals(self.proj)) \
                     and t not in ("sizeof", "true", "false", "nullptr"):
                 return True
         return False
@@ -2878,7 +3031,7 @@ def _translate_group(sources: dict[str, str], opts: Options, diags: Diagnostics,
             unlexable[path] = text
             del sources[path]
             diags.items.append(Diag("warning", "NOT-CXX", str(path), 0, f"not translated: {e}"))
-    sources = normalize_launch_chevrons(sources)
+    sources = lift_shared_globals(expand_launch_conditionals(normalize_launch_chevrons(sources)))
     sources = lower_launch_ex(sources, diags)
     sources = inline_launch_wrappers(sources, diags)
     sources, expanded = expand_project(sources)
@@ -2910,7 +3063,102 @@ def _translate_group(sources: dict[str, str], opts: Options, diags: Diagnostics,
         results.append(Result(u.file.path, out_name(u.file.path), text))
     for path, text in unlexable.items():
         results.append(Result(Path(path), Path(path), text))
+    _propagate_preamble(results)
     return results, diags
+
+
+def _preamble(text: str) -> list[str] | None:
+    lines = text.split("\n")
+    for i, ln in enumerate(lines):
+        if ln.strip() == "#include <sycl/sycl.hpp>":
+            j = i
+            while j + 1 < len(lines) and lines[j + 1].lstrip().startswith(("#define CU2SYCL_", '#include "cu2sycl/')):
+                j += 1
+            return lines[i:j + 1]
+    return None
+
+
+def _propagate_preamble(results: list[Result]) -> None:
+    """A file without the SYCL preamble that includes a header with it gets the
+    preamble first: otherwise the program's own macros, defined before that
+    include ('#define T double' in a common header), leak into the SYCL headers."""
+    key = lambda p: os.path.normcase(os.path.abspath(str(p)))  # noqa: E731
+    by = {key(r.out_path): r for r in results}
+    pre = {k: _preamble(r.text) for k, r in by.items()}
+    changed = True
+    while changed:
+        changed = False
+        for k, r in by.items():
+            if pre[k] or r.out_path.suffix.lower() == ".c":
+                continue
+            for inc in _QINCLUDE.findall(r.text):
+                t = pre.get(key(os.path.join(os.path.dirname(k), inc)))
+                if t:
+                    out = r.text.split("\n")
+                    i = 0
+                    while i < len(out) and (out[i].strip().startswith("//") or out[i].strip() == ""
+                                            or out[i].strip().startswith("#pragma once")):
+                        i += 1
+                    out[i:i] = t
+                    r.text = "\n".join(out)
+                    pre[k] = t
+                    changed = True
+                    break
+
+
+def _host_globals(proj: Project) -> set[str]:
+    """Names of non-const variables declared at file or namespace scope in host
+    code ('int Size;', 'float *m_cuda, *a_cuda;'): a kernel lambda cannot capture
+    them, so launch arguments that read them are evaluated before the launch."""
+    cache = getattr(proj, "_host_globals_cache", None)
+    if cache is not None:
+        return cache
+    out: set[str] = set()
+    skip = {"typedef", "using", "template", "struct", "class", "union", "enum", "const", "constexpr",
+            "extern", "static_assert", "namespace", "friend", "operator", "return"}
+    for un in proj.units:
+        f = un.file
+        n = len(f.sig)
+        depth, start, p = 0, 0, 0
+        while p < n:
+            t = f.t(p)
+            if t == "{":
+                # namespace bodies are file scope; any other brace is a body or initializer
+                if f.t(p - 1) == "namespace" or (f.is_ident(p - 1) and f.t(p - 2) == "namespace"):
+                    start = p + 1
+                    p += 1
+                    continue
+                q = f.match.get(p, p)
+                p = q + 1
+                if depth == 0 and f.t(p) != ";" and f.t(p) != ",":
+                    start = p                       # a function body ends the declaration
+                continue
+            if t == "}":
+                start = p + 1
+            elif t == ";":
+                toks = [f.t(x) for x in range(start, p)]
+                if toks and not (set(toks) & skip) and not any(x in GLOBAL_QUALS for x in toks) \
+                        and toks[0] != "#":
+                    pd = 0
+                    for x in range(start, p):
+                        tx = f.t(x)
+                        if tx in ("(", "["):
+                            pd += 1
+                        elif tx in (")", "]"):
+                            pd -= 1
+                        elif pd == 0 and f.is_ident(x) and f.t(x + 1) in ("=", ";", ",", "[") \
+                                and (f.is_ident(x - 1) or f.t(x - 1) in ("*", "&", ",", ">")) and x > start:
+                            out.add(tx)
+                            if f.t(x + 1) == "=":            # skip the initializer
+                                while x + 1 < p and f.t(x + 1) != ",":
+                                    x += 1
+                start = p + 1
+            p += 1
+    proj._host_globals_cache = out
+    return out
+
+
+GLOBAL_QUALS = {"__device__", "__constant__", "__managed__", "__shared__", "__global__", "__host__"}
 
 
 def _device_copyable(proj: Project) -> None:

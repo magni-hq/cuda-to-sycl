@@ -48,6 +48,62 @@ def _collect(inputs: list[str]) -> tuple[Path, list[Path]]:
 _INCLUDE = __import__("re").compile(r'^[ \t]*#[ \t]*include[ \t]*"([^"]+)"', __import__("re").M)
 
 
+EXT_DIR = "_cu2sycl_ext"
+_HDR_EXTS = {".h", ".hpp", ".hh", ".cuh", ".inl"}
+
+
+def _outside_headers(files: list[Path], root: Path) -> list[Path]:
+    """Headers the files include by a quoted relative path that leads outside the
+    translation root ('#include "../include/SDKBitMap.h"', a sibling program's
+    'utils.h'), transitively: they are part of the program and get translated
+    too, into <out>/_cu2sycl_ext/."""
+    root = root.resolve()
+    seen = {f.resolve() for f in files}
+    out: list[Path] = []
+    todo = list(files)
+    while todo:
+        f = todo.pop()
+        try:
+            text = f.read_text(encoding="utf-8-sig", errors="surrogateescape")
+        except OSError:
+            continue
+        for inc in _INCLUDE.findall(text):
+            c = (f.parent / inc)
+            if not c.is_file() or c.suffix.lower() not in _HDR_EXTS:
+                continue
+            r = c.resolve()
+            if r in seen or r.is_relative_to(root):
+                continue
+            seen.add(r)
+            out.append(r)
+            todo.append(r)
+    return out
+
+
+def _ext_rel(p: Path, base: Path) -> Path:
+    from .translate import out_name
+    return Path(EXT_DIR) / out_name(p.resolve().relative_to(base))
+
+
+def _rewrite_ext_includes(text: str, src: Path, dst_rel: Path, ext: dict[Path, Path]) -> str:
+    """Point quoted includes of outside headers at their translations."""
+    import os
+    import re
+
+    def sub(m):
+        inc = m.group(2)
+        cands = [inc]
+        if inc.endswith(".hpp"):
+            cands.append(inc[:-4] + ".cuh")
+        for c in cands:
+            r = (src.parent / c).resolve()
+            if r in ext:
+                new = os.path.relpath(ext[r], dst_rel.parent if str(dst_rel.parent) else ".").replace("\\", "/")
+                return m.group(1) + new + m.group(3)
+        return m.group(0)
+    return re.sub(r'^([ \t]*#[ \t]*include[ \t]*")([^"]+)(")', sub, text, flags=re.M)
+
+
 def _with_include_dirs(files: list[Path], dirs: list[Path]) -> list[Path]:
     """Add the headers that the files include (transitively) from the -I
     directories: they are part of the program and get translated too."""
@@ -121,6 +177,11 @@ def main(argv: list[str] | None = None) -> int:
     root, files = _collect(a.inputs)
     if a.include_dir:
         files = _with_include_dirs(files, [Path(d) for d in a.include_dir])
+    outside = _outside_headers(files, root)
+    import os
+    ext_base = Path(os.path.commonpath([str(root.resolve())] + [str(p) for p in outside])) if outside else None
+    ext = {p: _ext_rel(p, ext_base) for p in outside}
+    files = files + outside
     t0 = time.perf_counter()
     sources = {str(p): p.read_text(encoding="utf-8-sig", errors="surrogateescape") for p in files}
     results, diags = translate_sources(sources, opts)
@@ -132,10 +193,15 @@ def main(argv: list[str] | None = None) -> int:
     else:
         out = Path(a.out)
         for r in results:
-            rel = r.out_path.resolve().relative_to(root) if r.out_path.resolve().is_relative_to(root) else Path(r.out_path.name)
+            src = Path(r.path).resolve()
+            if src in ext:
+                rel = ext[src]
+            else:
+                rel = r.out_path.resolve().relative_to(root) if r.out_path.resolve().is_relative_to(root) else Path(r.out_path.name)
+            text = _rewrite_ext_includes(r.text, src, rel, ext) if ext and src not in ext else r.text
             dst = out / rel
             dst.parent.mkdir(parents=True, exist_ok=True)
-            dst.write_text(r.text, encoding="utf-8", errors="surrogateescape", newline="")
+            dst.write_text(text, encoding="utf-8", errors="surrogateescape", newline="")
         if not a.no_runtime:
             shutil.copytree(RUNTIME_DIR, out / "include", dirs_exist_ok=True)
     if not a.quiet:

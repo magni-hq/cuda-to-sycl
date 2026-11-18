@@ -91,6 +91,7 @@ SHIM_HEADERS = {
     "cuda_fp8.h": "fp8.hpp",
     "cuda_fp16.h": "fp16.hpp",
     "cuda_bf16.h": "fp16.hpp",
+    "cublas.h": "cublas_legacy.hpp",
     "cublas_v2.h": "cublas.hpp",
     "cublas_api.h": "cublas.hpp",
     "cublasLt.h": "cublas.hpp",

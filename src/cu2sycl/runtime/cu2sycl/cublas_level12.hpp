@@ -281,3 +281,152 @@ CU2SYCL_BLAS_V2(cublasIdamin, CU2SYCL_A_IAM(double), cu2sycl::blas::l12::iamaxmi
 #undef CU2SYCL_A_IAM
 #undef CU2SYCL_BLAS_SD
 #undef CU2SYCL_BLAS_V2
+
+// ---------------------------------------------------------------------------
+// cublasDotEx: real 16F / 16BF / 32F / 64F vectors, accumulated in the
+// execution type, stored as the result type.
+// ---------------------------------------------------------------------------
+namespace cu2sycl {
+namespace blas {
+namespace l12 {
+template <class X, class E, class R>
+inline cublasStatus_t dot_ex(cublasContext *h, int n, const void *xv, int incx, const void *yv, int incy, void *rv) {
+  auto &q = queue_of(h);
+  const X *x = static_cast<const X *>(xv);
+  const X *y = static_cast<const X *>(yv);
+  E *acc = sycl::malloc_device<E>(1, q);
+  R *res = sycl::malloc_device<R>(1, q);
+  q.memset(acc, 0, sizeof(E));
+  if (n > 0) {
+    q.submit([&](sycl::handler &cgh) {
+      cgh.parallel_for(sycl::range<1>((size_t)n), sycl::reduction(acc, sycl::plus<E>()), [=](sycl::id<1> i, auto &a) {
+        a += static_cast<E>(x[vidx(i[0], n, incx)]) * static_cast<E>(y[vidx(i[0], n, incy)]);
+      });
+    });
+  }
+  q.single_task([=] { *res = static_cast<R>(*acc); });
+  q.wait();
+  sycl::free(acc, q);
+  return put_result(h, q, res, static_cast<R *>(rv));
+}
+}  // namespace l12
+}  // namespace blas
+}  // namespace cu2sycl
+
+inline cublasStatus_t cublasDotEx(cublasHandle_t h, int n, const void *x, cudaDataType_t xType, int incx,
+                                  const void *y, cudaDataType_t yType, int incy, void *result,
+                                  cudaDataType_t resultType, cudaDataType_t executionType) {
+  using namespace cu2sycl::blas::l12;
+  if (!h) return CUBLAS_STATUS_NOT_INITIALIZED;
+  if (!x || !y || !result || xType != yType) return CUBLAS_STATUS_INVALID_VALUE;
+  using H = sycl::half;
+  using B = sycl::ext::oneapi::bfloat16;
+  if (xType == CUDA_R_32F && executionType == CUDA_R_32F && resultType == CUDA_R_32F)
+    return dot_ex<float, float, float>(h, n, x, incx, y, incy, result);
+  if (xType == CUDA_R_64F && executionType == CUDA_R_64F && resultType == CUDA_R_64F)
+    return dot_ex<double, double, double>(h, n, x, incx, y, incy, result);
+  if (xType == CUDA_R_16F && executionType == CUDA_R_32F && resultType == CUDA_R_16F)
+    return dot_ex<H, float, H>(h, n, x, incx, y, incy, result);
+  if (xType == CUDA_R_16F && executionType == CUDA_R_32F && resultType == CUDA_R_32F)
+    return dot_ex<H, float, float>(h, n, x, incx, y, incy, result);
+  if (xType == CUDA_R_16BF && executionType == CUDA_R_32F && resultType == CUDA_R_16BF)
+    return dot_ex<B, float, B>(h, n, x, incx, y, incy, result);
+  if (xType == CUDA_R_16BF && executionType == CUDA_R_32F && resultType == CUDA_R_32F)
+    return dot_ex<B, float, float>(h, n, x, incx, y, incy, result);
+  return CUBLAS_STATUS_NOT_SUPPORTED;
+}
+inline cublasStatus_t cublasDotcEx(cublasHandle_t h, int n, const void *x, cudaDataType_t xType, int incx,
+                                   const void *y, cudaDataType_t yType, int incy, void *result,
+                                   cudaDataType_t resultType, cudaDataType_t executionType) {
+  return cublasDotEx(h, n, x, xType, incx, y, yType, incy, result, resultType, executionType);  // real types
+}
+
+// ---------------------------------------------------------------------------
+// cublasGemmGroupedBatchedEx: one batched GEMM per group (each group its own
+// shapes, transposes and host scalars; the pointer arrays run across groups).
+// ---------------------------------------------------------------------------
+inline cublasStatus_t cublasGemmGroupedBatchedEx(
+    cublasHandle_t h, const cublasOperation_t transa_array[], const cublasOperation_t transb_array[],
+    const int m_array[], const int n_array[], const int k_array[], const void *alpha_array,
+    const void *const Aarray[], cudaDataType_t Atype, const int lda_array[], const void *const Barray[],
+    cudaDataType_t Btype, const int ldb_array[], const void *beta_array, void *const Carray[],
+    cudaDataType_t Ctype, const int ldc_array[], int group_count, const int group_size[],
+    cublasComputeType_t computeType) {
+  using namespace cu2sycl::blas::detail;
+  if (!h) return CUBLAS_STATUS_NOT_INITIALIZED;
+  if (group_count < 0) return CUBLAS_STATUS_INVALID_VALUE;
+  const std::size_t sz = elem_size(scalar_type_of((int)computeType));
+  long long off = 0;
+  for (int g = 0; g < group_count; ++g) {
+    const cublasStatus_t s = cublasGemmBatchedEx(
+        h, transa_array[g], transb_array[g], m_array[g], n_array[g], k_array[g],
+        static_cast<const char *>(alpha_array) + g * sz, Aarray + off, Atype, lda_array[g], Barray + off, Btype,
+        ldb_array[g], static_cast<const char *>(beta_array) + g * sz, Carray + off, Ctype, ldc_array[g],
+        group_size[g], computeType);
+    if (s != CUBLAS_STATUS_SUCCESS) return s;
+    off += group_size[g];
+  }
+  return CUBLAS_STATUS_SUCCESS;
+}
+
+// ---------------------------------------------------------------------------
+// cublas{S,D}getrfBatched: LU with partial pivoting (LAPACK getrf: P[i] is the
+// 1-based row swapped with row i, info = i + 1 at the first zero pivot), one
+// work-item per n x n column-major matrix.  P == nullptr: no pivoting.
+// ---------------------------------------------------------------------------
+namespace cu2sycl {
+namespace blas {
+namespace l12 {
+template <class T>
+inline cublasStatus_t getrf_batched(cublasContext *h, int n, T *const A[], int lda, int *P, int *info, int batch) {
+  if (!h) return CUBLAS_STATUS_NOT_INITIALIZED;
+  if (n < 0 || lda < (n > 1 ? n : 1) || batch < 0 || !info) return CUBLAS_STATUS_INVALID_VALUE;
+  if (batch == 0) return CUBLAS_STATUS_SUCCESS;
+  queue_of(h).parallel_for(sycl::range<1>((std::size_t)batch), [=](sycl::id<1> id) {
+    const int b = (int)id[0];
+    T *a = A[b];
+    int *piv = P ? P + (long long)b * n : nullptr;
+    int bad = 0;
+    for (int j = 0; j < n; ++j) {
+      int p = j;
+      if (piv) {
+        T best = sycl::fabs(a[j + (long long)j * lda]);
+        for (int i = j + 1; i < n; ++i) {
+          const T v = sycl::fabs(a[i + (long long)j * lda]);
+          if (v > best) { best = v; p = i; }
+        }
+        piv[j] = p + 1;
+        if (p != j)
+          for (int c = 0; c < n; ++c) {
+            const T t = a[j + (long long)c * lda];
+            a[j + (long long)c * lda] = a[p + (long long)c * lda];
+            a[p + (long long)c * lda] = t;
+          }
+      }
+      const T d = a[j + (long long)j * lda];
+      if (d == T(0)) {
+        if (!bad) bad = j + 1;
+        continue;
+      }
+      for (int i = j + 1; i < n; ++i) a[i + (long long)j * lda] /= d;
+      for (int c = j + 1; c < n; ++c) {
+        const T u = a[j + (long long)c * lda];
+        if (u != T(0))
+          for (int i = j + 1; i < n; ++i) a[i + (long long)c * lda] -= a[i + (long long)j * lda] * u;
+      }
+    }
+    info[b] = bad;
+  });
+  return CUBLAS_STATUS_SUCCESS;
+}
+}  // namespace l12
+}  // namespace blas
+}  // namespace cu2sycl
+inline cublasStatus_t cublasSgetrfBatched(cublasHandle_t h, int n, float *const A[], int lda, int *P, int *info,
+                                          int batchSize) {
+  return cu2sycl::blas::l12::getrf_batched(h, n, A, lda, P, info, batchSize);
+}
+inline cublasStatus_t cublasDgetrfBatched(cublasHandle_t h, int n, double *const A[], int lda, int *P, int *info,
+                                          int batchSize) {
+  return cu2sycl::blas::l12::getrf_batched(h, n, A, lda, P, info, batchSize);
+}
