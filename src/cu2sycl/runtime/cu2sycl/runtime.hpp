@@ -472,7 +472,7 @@ inline device_prop device_properties(int dev = -1) {
   p.hostNativeAtomicSupported = !gpu;
   p.globalL1CacheSupported = p.localL1CacheSupported = 1;
   p.streamPrioritiesSupported = 0;
-  p.memoryPoolsSupported = 0;
+  p.memoryPoolsSupported = 1;   // cudaMallocAsync / cudaFreeAsync / default-pool attributes are provided
 #if defined(SYCL_EXT_INTEL_DEVICE_INFO)
   try {
     if (d.has(sycl::aspect::ext_intel_memory_bus_width))
