@@ -1443,8 +1443,6 @@ class FileTranslator:
         elif s in NVMATH and f.t(p - 1) != "::" and len(args) == NVMATH[s].count("{") - NVMATH[s].count("{{"):
             rw.replace(p, rp + 1, lambda r, tmpl=NVMATH[s]: tmpl.format(*[r(a, b) for a, b in args]))
             return lp
-        if s == "__hadd" and len(args) == 2 and not self._integer_hadd(ctx, args):
-            return lp                          # cuda_fp16.h's __hadd(__half, __half): fp16.hpp provides it
         if s in INTRINSICS:
             tmpl = INTRINSICS[s]
             nargs = len(set(re.findall(r"\{(\d)\}", tmpl)))
@@ -1613,23 +1611,6 @@ class FileTranslator:
             v = not any(_GRAPH_NODE_API.search(u.file.text) for u in self.proj.units)
             self._capture_graphs_ok = v
         return v
-
-    def _integer_hadd(self, ctx: Ctx, args) -> bool:
-        """'__hadd' is both CUDA's integer halving add and cuda_fp16.h's half
-        addition: integer arguments (or unknown ones in a program without the
-        fp16 headers) mean the integer one."""
-        kinds = [ctx.env.infer(a, b) if ctx.env is not None else None for a, b in args]
-        if any(t is not None and t.scalar_kind not in (None, "int") for t in kinds):
-            return False
-        if any(t is not None and t.scalar_kind is None and not t.ptr for t in kinds):
-            return False                       # a class type (__half, __nv_bfloat16, ...)
-        if all(t is not None and t.scalar_kind == "int" for t in kinds):
-            return True
-        fp16 = self.__dict__.get("_has_fp16_headers")
-        if fp16 is None:
-            fp16 = any(re.search(r"cuda_fp16|cuda_bf16|\b__half\b|\b__nv_bfloat16\b", u.file.text) for u in self.proj.units)
-            self._has_fp16_headers = fp16
-        return not fp16
 
     def _in_call_parens(self, p: int, lb: int) -> bool:
         """Is token p inside an unclosed '(' of its statement (a call argument)?"""

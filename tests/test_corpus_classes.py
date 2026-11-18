@@ -634,17 +634,6 @@ def test_bc3_nvcc_identity_macros_resolve_as_under_nvcc():
     assert "#if 1 /* cu2sycl: ifndef __CUDACC_RTC__ (undefined under nvcc) */" in t.text
 
 
-def test_bc3_hadd_on_half_and_bfloat16_is_not_the_integer_halving_add():
-    t = T("#include <cuda_fp16.h>\n#include <cuda_bf16.h>\n"
-          "__global__ void k(half *h, int *i, __nv_bfloat16 *b) {\n"
-          "  h[0] = __hadd(h[1], h[2]); i[0] = __hadd(i[1], i[2]); b[0] = __hadd(b[1], b[2]); }\n")
-    code = code_only(t.text)
-    assert "h[0] = __hadd(h[1], h[2])" in code and "b[0] = __hadd(b[1], b[2])" in code
-    assert "i[0] = sycl::hadd(i[1], i[2])" in code
-    t2 = T("__global__ void k(int *i) { i[0] = __hadd(i[1], 3); }\n")
-    assert "sycl::hadd(i[1], 3)" in code_only(t2.text)
-
-
 def test_bc3_stream_capture_graphs_unless_the_program_edits_graph_nodes():
     src = ("__global__ void k(float *x) { x[threadIdx.x] += 1; }\n"
            "void run(float *x, cudaStream_t s) { cudaGraph_t g; cudaGraphExec_t e;\n"
