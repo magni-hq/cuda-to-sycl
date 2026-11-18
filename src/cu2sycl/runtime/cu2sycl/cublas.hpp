@@ -44,10 +44,16 @@
 // kernel.
 //
 // Backend seam: every GEMM entry point funnels into cu2sycl::blas::detail::
-// gemm(const gemm_args &).  Defining CU2SYCL_USE_ONEMATH is reserved for a
-// oneMath (oneapi::math::blas::column_major::gemm / gemm_batch) backend
-// behind that function; it is not implemented yet and is rejected at compile
-// time.
+// gemm(const gemm_args &).  With CU2SYCL_USE_ONEMATH (the oneMath library,
+// <oneapi/math.hpp>) or CU2SYCL_USE_ONEMKL (Intel oneMKL's SYCL API,
+// <oneapi/mkl.hpp>, the same interface in namespace oneapi::mkl) defined,
+// GEMMs whose operands are a pointer + stride, with host alpha/beta and a
+// type combination the library has (f32 -> f32, f16 -> f16, f16 / bf16 ->
+// f32) go to blas::column_major::gemm / gemm_batch on the handle's stream, the vendor GEMM, as
+// cuBLAS is on NVIDIA; the rest (pointer-array batches, device-pointer
+// scalars, other mixes) keep the kernels above.  CU2SYCL_BLAS_LIB=0 turns
+// the library off at run time.  The program links the library (e.g. oneMKL:
+// MKL::MKL_SYCL::BLAS).
 #pragma once
 
 #include <sycl/sycl.hpp>
@@ -64,7 +70,11 @@
 #include "cu2sycl/fp16.hpp"
 
 #if defined(CU2SYCL_USE_ONEMATH)
-#error "cu2sycl/cublas.hpp: the oneMath GEMM backend (CU2SYCL_USE_ONEMATH) is not implemented yet"
+#include <oneapi/math.hpp>
+#define CU2SYCL_BLAS_LIB_NS oneapi::math
+#elif defined(CU2SYCL_USE_ONEMKL)
+#include <oneapi/mkl.hpp>
+#define CU2SYCL_BLAS_LIB_NS oneapi::mkl
 #endif
 
 #define CUBLAS_VER_MAJOR 12
@@ -594,6 +604,53 @@ inline void launch_gemm_tc_auto(sycl::queue &q, const gemm_args &g) {
   else launch_gemm_tc<TAB, 2, 2>(q, g);
 }
 
+#ifdef CU2SYCL_BLAS_LIB_NS
+inline bool blas_lib_enabled() {
+  static const bool on = [] {
+    const char *e = std::getenv("CU2SYCL_BLAS_LIB");
+    return !(e && e[0] == '0');
+  }();
+  return on;
+}
+inline CU2SYCL_BLAS_LIB_NS::transpose lib_op(cublasOperation_t t) {
+  return t == CUBLAS_OP_N ? CU2SYCL_BLAS_LIB_NS::transpose::nontrans
+         : t == CUBLAS_OP_T ? CU2SYCL_BLAS_LIB_NS::transpose::trans
+                            : CU2SYCL_BLAS_LIB_NS::transpose::conjtrans;
+}
+template <class TA, class TC, class TS>
+inline void lib_gemm(sycl::queue &q, const gemm_args &g) {
+  namespace cm = CU2SYCL_BLAS_LIB_NS::blas::column_major;
+  const TA *a = static_cast<const TA *>(g.a.base), *b = static_cast<const TA *>(g.b.base);
+  TC *c = static_cast<TC *>(const_cast<void *>(g.c.base));
+  // gemm_batch requires stride_c >= ldc * n, also for a single matrix
+  if (g.batch == 1)
+    cm::gemm(q, lib_op(g.ta), lib_op(g.tb), g.m, g.n, g.k, TS(g.alpha.host), a, g.lda, b, g.ldb, TS(g.beta.host), c,
+             g.ldc);
+  else
+    cm::gemm_batch(q, lib_op(g.ta), lib_op(g.tb), g.m, g.n, g.k, TS(g.alpha.host), a, g.lda, g.a.stride, b, g.ldb,
+                   g.b.stride, TS(g.beta.host), c, g.ldc, g.c.stride, g.batch);
+}
+/// The library's GEMM where it covers the call; false: use the kernels.
+inline bool try_lib_gemm(sycl::queue &q, const gemm_args &g) {
+  if (!blas_lib_enabled() || g.alpha.dev || g.beta.dev || g.a.ptrs || g.b.ptrs || g.c.ptrs) return false;
+  // batches of C that overlap (cuBLAS leaves the result undefined; the kernels keep a defined one)
+  if (g.batch > 1 && g.c.stride < g.ldc * (long long)g.n) return false;
+  // and the library's own stride rule for A and B (no broadcast stride 0)
+  if (g.batch > 1 && (g.a.stride < g.lda * (long long)(g.ta == CUBLAS_OP_N ? g.k : g.m) ||
+                      g.b.stride < g.ldb * (long long)(g.tb == CUBLAS_OP_N ? g.n : g.k)))
+    return false;
+  using half = sycl::half;
+  using bf16 = sycl::ext::oneapi::bfloat16;
+  if (g.tab == elem::f32 && g.tc == elem::f32) lib_gemm<float, float, float>(q, g);
+  else if (g.tab == elem::f16 && g.tc == elem::f16 && g.alpha.type == elem::f16) lib_gemm<half, half, half>(q, g);
+  else if (g.tab == elem::f16 && g.tc == elem::f16) lib_gemm<half, half, float>(q, g);
+  else if (g.tab == elem::f16 && g.tc == elem::f32) lib_gemm<half, float, float>(q, g);
+  else if (g.tab == elem::bf16 && g.tc == elem::f32) lib_gemm<bf16, float, float>(q, g);
+  else return false;
+  return true;
+}
+#endif
+
 /// The single GEMM backend entry point (the oneMath seam).
 inline cublasStatus_t gemm(cublasContext *h, const gemm_args &g) {
   if (!h) return CUBLAS_STATUS_NOT_INITIALIZED;
@@ -609,6 +666,9 @@ inline cublasStatus_t gemm(cublasContext *h, const gemm_args &g) {
   if (g.m == 0 || g.n == 0 || g.batch == 0) return CUBLAS_STATUS_SUCCESS;
   try {
     sycl::queue &q = cu2sycl::stream(h->stream);
+#ifdef CU2SYCL_BLAS_LIB_NS
+    if (try_lib_gemm(q, g)) return CUBLAS_STATUS_SUCCESS;
+#endif
     switch (g.tab) {
       case elem::f32: launch_gemm<float>(q, g); return CUBLAS_STATUS_SUCCESS;
       case elem::f16:
@@ -622,7 +682,7 @@ inline cublasStatus_t gemm(cublasContext *h, const gemm_args &g) {
         return CUBLAS_STATUS_SUCCESS;
       default: return CUBLAS_STATUS_NOT_SUPPORTED;
     }
-  } catch (const sycl::exception &) {
+  } catch (const std::exception &) {  // sycl::exception, or the BLAS library's
     return CUBLAS_STATUS_EXECUTION_FAILED;
   }
 }
