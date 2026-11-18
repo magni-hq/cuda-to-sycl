@@ -702,3 +702,11 @@ def test_bc3_statement_macros_with_device_math_are_translated_in_place():
     t = T("#define TW() { float s, c; sincosf(a * k, &s, &c); o[k] = s + c + __expf(a); }\n"
           "__global__ void kern(float *o, float a) { int k = threadIdx.x; TW(); }\n")
     assert "cu2sycl::sincos(a * k, &s, &c)" in t.text and "sycl::native::exp(a)" in t.text
+
+
+def test_bc3_large_constant_blocks_get_launch_bounds():
+    t = T("__global__ void k(float *o) { o[threadIdx.y * 32 + threadIdx.x] = 1; }\n"
+          "__global__ void s(float *o) { o[threadIdx.x] = 2; }\n"
+          "void h(float *o) { dim3 t(32, 32, 1); dim3 b(1, 1, 1); k<<<b, t>>>(o); s<<<1, 256>>>(o); }\n")
+    code = code_only(t.text)
+    assert "CU2SYCL_DEVICE_VALUE((1024), 1024)" in code and code.count("cu2sycl::bounded<") == 1

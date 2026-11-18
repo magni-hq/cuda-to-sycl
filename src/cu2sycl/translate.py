@@ -1612,6 +1612,41 @@ class FileTranslator:
             self._capture_graphs_ok = v
         return v
 
+    def _const_block_threads(self, ctx: Ctx, ln) -> int | None:
+        """Threads per block of a launch when its block argument is a constant: a
+        literal, 'dim3(32, 32)', or a local 'dim3 b(32, 32, 1);' / 'const int b = 256;'
+        declared earlier in the launching function (and not reassigned)."""
+        f = self.f
+        a, b = ln.cfg[1]
+        text = f.compact(a, b).replace(" ", "")
+        def prod(args: str) -> int | None:
+            vals = [x for x in args.split(",") if x]
+            if not vals or not all(re.fullmatch(r"\d+[uUlL]*", v) for v in vals):
+                return None
+            n = 1
+            for v in vals:
+                n *= int(re.match(r"\d+", v).group(0))
+            return n
+        if re.fullmatch(r"\d+[uUlL]*", text):
+            return int(re.match(r"\d+", text).group(0))
+        m = re.fullmatch(r"dim3\((.*)\)", text)
+        if m:
+            return prod(m.group(1))
+        if not re.fullmatch(r"[A-Za-z_]\w*", text) or ctx.fn is None or not ctx.fn.body:
+            return None
+        lb = ctx.fn.body[0]
+        body = f.compact(lb + 1, ln.stmt[0]).replace(" ", "")
+        if re.search(rf"(?<![\w.]){text}(=|\.[xyz]=|\+=|\*=)", body):
+            if not re.search(rf"dim3{text}=dim3\(|(int|unsigned|size_t){text}=", body):
+                return None                  # assigned after its declaration
+        hits = re.findall(rf"dim3{text}(?:\((.*?)\)|=dim3\((.*?)\)|\{{(.*?)\}});", body)
+        if len(hits) == 1:
+            return prod(next(x for x in hits[0] if x))
+        hits = re.findall(rf"(?:const|constexpr)(?:int|unsigned|size_t){text}=(\d+)[uUlL]*;", body)
+        if len(hits) == 1:
+            return int(hits[0])
+        return None
+
     def _in_call_parens(self, p: int, lb: int) -> bool:
         """Is token p inside an unclosed '(' of its statement (a call argument)?"""
         f = self.f
@@ -2555,6 +2590,12 @@ class FileTranslator:
                 call = f"std::apply([&](auto... p{j}_) {{ {call} }}, pk{j}_);"
             ind2 = indent + "    "
             lbs = _launch_bounds(kdef, tmap) if kdef is not None else None
+            if lbs is None and len(ln.cfg) > 1:
+                # a large constant block without __launch_bounds__: nvcc's code fits it
+                # (registers), the SYCL compiler does not know it -- give it the bound
+                nb = self._const_block_threads(ctx, ln)
+                if nb is not None and nb > 512:
+                    lbs = (str(nb), "1")
             wrap_open = wrap_close = ""
             if lbs is not None:
                 # __launch_bounds__ -> .maxntid / .minnctapersm (cu2sycl::bounded)
