@@ -639,6 +639,52 @@ class FileTranslator:
         fq = getattr(ctx.fn, "qualname", "") or ""
         return g.name if fq.startswith(q) else f"{q}{g.name}"
 
+    def _tu_local_syms(self) -> set[str]:
+        """Symbols defined under the same name in several source files and never
+        declared 'extern': without -rdc each translation unit has its own (Chai
+        CEDD: 'gaus' in two kernel files), so they must not clash at link time."""
+        cache = getattr(self.proj, "_tu_local_syms_cache", None)
+        if cache is None:
+            defs: dict[str, set] = {}
+            ext: set[str] = set()
+            for un in self.proj.units:
+                header = un.file.path.suffix.lower() in (".cuh", ".h", ".hpp", ".hh", ".inl")
+                for x in un.globals:
+                    if x.is_extern:
+                        ext.add(x.name)
+                    elif not header and not x.is_static and not x.tparams:
+                        defs.setdefault(x.name, set()).add(un.file)
+            cache = {n for n, fs in defs.items() if len(fs) > 1 and n not in ext}
+            self.proj._tu_local_syms_cache = cache
+        return cache
+
+    def _declare_symbol(self, g, ctx: Ctx) -> None:
+        """A launch reads a symbol defined in another translation unit (the
+        kernel's file, '-rdc=true'): declare it 'extern' ahead of the launching
+        function, as the kernel's own declaration is."""
+        u = self.unit.file
+        seen = self.proj.includes_of(u) | {u}
+        if g.file in seen or g.is_static or g.tparams or getattr(g, "qual", "") or g.name in self._tu_local_syms():
+            return
+        if any(x.name == g.name for un in self.proj.units if un.file in seen for x in un.globals):
+            return
+        fn = ctx.fn
+        if fn is None or fn.in_class or "::" in (fn.qualname or ""):
+            return
+        done = self.__dict__.setdefault("_declared_syms", set())
+        if g.name in done:
+            return
+        done.add(g.name)
+        dims = list(g.dims)
+        if dims and dims[0].strip() == "" and g.init is not None:
+            iv = g.init.strip()
+            if iv.startswith("{") and iv.endswith("}"):
+                dims[0] = str(len([e for e in _top_level_split(iv[1:-1]) if e.strip()]))
+        t = g.type_text + "".join(f"[{d}]" for d in dims)
+        managed = ", true" if g.space == "managed" else ""
+        self.rw.insert_before(fn.decl_start, f"extern cu2sycl::symbol<{t}{managed}> {g.name};  "
+                                             f"// cu2sycl: defined in {g.file.path.name}\n")
+
     def _param_type(self, fn, i: int) -> str | None:
         """The type of parameter i when it is a single name ('T v' -> 'T')."""
         params = fn.param_ranges()
@@ -737,6 +783,8 @@ class FileTranslator:
                 self.diags.note(f, a, "MANAGED-GLOBAL",
                                 f"__managed__ variable '{x.name}' is a shared-USM symbol; host code uses it through *{x.name}.ptr()")
             spec = ("extern " if x.is_extern else "") + ("static " if x.is_static else "")
+            if not spec and x.name in self._tu_local_syms():
+                spec = "static "    # whole-program nvcc: each .cu has its own copy
             if not spec and f.path.suffix.lower() in (".cuh", ".h", ".hpp", ".hh", ".inl"):
                 spec = "inline "  # C++17 inline variable: one definition across TUs
             init = ""
@@ -2092,6 +2140,9 @@ class FileTranslator:
             kname, targs = alias
             ln = Launch(ln.file, ln.func, ln.callee, ln.callee_range, targs if ln.targs is None else ln.targs,
                         ln.cfg, ln.args, ln.stmt, ln.is_stmt)
+        for imp in proj.implicit_of(kname):
+            if imp.kind == "sym" and imp.targs is None:
+                self._declare_symbol(imp.sym, ctx)
         gen = self._launch_gen(ctx, ln, kname)
         end = ln.stmt[1] + 1 if f.t(ln.stmt[1]) == ";" else ln.stmt[1]
         rw.replace(ln.stmt[0], end, gen)
@@ -2475,7 +2526,8 @@ class FileTranslator:
             if t in ("this", "->", "new", "++", "--", "=", "+=", "-="):
                 return True
             if f.is_ident(x) and f.t(x - 1) not in (".", "->", "::") and f.t(x + 1) not in ("::", "(") \
-                    and t not in locals_ and t not in TYPE_KEYWORDS and not t[0].isupper() \
+                    and t not in locals_ and t not in TYPE_KEYWORDS \
+                    and (not t[0].isupper() or t in _host_globals(self.proj)) \
                     and t not in ("sizeof", "true", "false", "nullptr"):
                 return True
         return False
@@ -2979,6 +3031,61 @@ def _propagate_preamble(results: list[Result]) -> None:
                     pre[k] = t
                     changed = True
                     break
+
+
+def _host_globals(proj: Project) -> set[str]:
+    """Names of non-const variables declared at file or namespace scope in host
+    code ('int Size;', 'float *m_cuda, *a_cuda;'): a kernel lambda cannot capture
+    them, so launch arguments that read them are evaluated before the launch."""
+    cache = getattr(proj, "_host_globals_cache", None)
+    if cache is not None:
+        return cache
+    out: set[str] = set()
+    skip = {"typedef", "using", "template", "struct", "class", "union", "enum", "const", "constexpr",
+            "extern", "static_assert", "namespace", "friend", "operator", "return"}
+    for un in proj.units:
+        f = un.file
+        n = len(f.sig)
+        depth, start, p = 0, 0, 0
+        while p < n:
+            t = f.t(p)
+            if t == "{":
+                # namespace bodies are file scope; any other brace is a body or initializer
+                if f.t(p - 1) == "namespace" or (f.is_ident(p - 1) and f.t(p - 2) == "namespace"):
+                    start = p + 1
+                    p += 1
+                    continue
+                q = f.match.get(p, p)
+                p = q + 1
+                if depth == 0 and f.t(p) != ";" and f.t(p) != ",":
+                    start = p                       # a function body ends the declaration
+                continue
+            if t == "}":
+                start = p + 1
+            elif t == ";":
+                toks = [f.t(x) for x in range(start, p)]
+                if toks and not (set(toks) & skip) and not any(x in GLOBAL_QUALS for x in toks) \
+                        and toks[0] != "#":
+                    pd = 0
+                    for x in range(start, p):
+                        tx = f.t(x)
+                        if tx in ("(", "["):
+                            pd += 1
+                        elif tx in (")", "]"):
+                            pd -= 1
+                        elif pd == 0 and f.is_ident(x) and f.t(x + 1) in ("=", ";", ",", "[") \
+                                and (f.is_ident(x - 1) or f.t(x - 1) in ("*", "&", ",", ">")) and x > start:
+                            out.add(tx)
+                            if f.t(x + 1) == "=":            # skip the initializer
+                                while x + 1 < p and f.t(x + 1) != ",":
+                                    x += 1
+                start = p + 1
+            p += 1
+    proj._host_globals_cache = out
+    return out
+
+
+GLOBAL_QUALS = {"__device__", "__constant__", "__managed__", "__shared__", "__global__", "__host__"}
 
 
 def _device_copyable(proj: Project) -> None:

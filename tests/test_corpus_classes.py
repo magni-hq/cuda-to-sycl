@@ -548,3 +548,44 @@ def test_bc2_files_including_a_sycl_header_get_the_preamble_first():
     assert '#include "cu2sycl/runtime.hpp"' in host
     kern = next(r.text for r in res if r.path.name == "kernel.h")
     assert "sycl.hpp" not in kern                         # includes no SYCL header itself
+
+
+def _group(files):
+    from cu2sycl import translate_sources
+    res, _ = translate_sources(files)
+    return {r.path.name: r.text for r in res}
+
+
+def test_bc2_symbol_of_a_kernel_in_another_translation_unit_is_declared_extern():
+    out = _group({"p/k.cu": "__constant__ float c[4];\n__global__ void scale(float *o) { o[threadIdx.x] = c[threadIdx.x]; }\n"
+                            "void set_c(const float *h) { cudaMemcpyToSymbol(c, h, 16); }\n",
+                  "p/main.cu": "__global__ void scale(float *o);\nvoid set_c(const float *h);\n"
+                               "int main() { float *d; cudaMalloc(&d, 16); scale<<<1, 4>>>(d); }\n"})
+    main = out["main.cu"]
+    assert "extern cu2sycl::symbol<float[4]> c;" in main
+    assert main.index("extern cu2sycl::symbol") < main.index("int main()") < main.index("c.ptr()")
+    assert "extern cu2sycl::symbol" not in out["k.cu"] and "cu2sycl::symbol<float[4]> c;" in out["k.cu"]
+
+
+def test_bc2_same_named_symbols_in_several_files_are_translation_unit_local():
+    out = _group({"p/a.cu": "__constant__ float g[2] = {1, 2};\n__global__ void ka(float *o) { o[0] = g[1]; }\n"
+                            "void ra(float *o) { ka<<<1, 1>>>(o); }\n",
+                  "p/b.cu": "__constant__ float g[2] = {3, 4};\n__global__ void kb(float *o) { o[0] = g[0]; }\n"
+                            "void rb(float *o) { kb<<<1, 1>>>(o); }\n",
+                  "p/main.cu": "void ra(float *); void rb(float *);\nint main() { float *o; cudaMalloc(&o, 8); ra(o); rb(o); }\n"})
+    assert "static cu2sycl::symbol<float[2]> g{{1, 2}};" in out["a.cu"]
+    assert "static cu2sycl::symbol<float[2]> g{{3, 4}};" in out["b.cu"]
+
+
+def test_bc2_launch_arguments_reading_host_globals_are_evaluated_before_the_launch():
+    t = T("int Size;\nconst int Cap = 8;\nfloat *m_cuda;\n"
+          "__global__ void Fan2(float *m, int n, int t) { m[threadIdx.x] = n - t; }\n"
+          "void run(int t) { Fan2<<<1, 32>>>(m_cuda, Size-t, Cap*t); }\n")
+    code = code_only(t.text)
+    assert "auto n_arg = Size-t;" in code and "Fan2(m_arg, n_arg, Cap*t, item)" in code
+
+
+def test_bc2_legacy_cublas_header():
+    t = T('#include "cublas.h"\nint main() { float *d; cublasInit(); cublasAlloc(4, 4, (void **)&d);\n'
+          "  cublasSgemm('N', 'N', 2, 2, 2, 1.0f, d, 2, d, 2, 0.0f, d, 2); cublasShutdown(); }\n")
+    assert '#include "cu2sycl/cublas_legacy.hpp"' in t.text and "cublas.h" not in code_only(t.text)
