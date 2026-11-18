@@ -1,0 +1,14 @@
+{
+ "sources": [
+  {"repo": "causal-conv1d", "path": "csrc/causal_conv1d_fwd.cu", "dest": "causal-conv1d/csrc/causal_conv1d_fwd.cu",
+   "strip": {"drop_includes": ["c10/"], "cut_from": "^template void causal_conv1d_fwd_cuda<"}},
+  {"repo": "causal-conv1d", "path": "csrc/causal_conv1d_update.cu", "dest": "causal-conv1d/csrc/causal_conv1d_update.cu",
+   "strip": {"drop_includes": ["c10/"], "cut_from": "^template void causal_conv1d_update_cuda<"}},
+  {"repo": "causal-conv1d", "glob": ["csrc/causal_conv1d.h", "csrc/causal_conv1d_common.h", "csrc/static_switch.h"]},
+  {"repo": "pytorch", "glob": ["torch/headeronly/**/*.h"], "dest_dir": "."},
+  {"repo": "pytorch", "path": "torch/headeronly/macros/cmake_macros.h.in", "dest": "torch/headeronly/macros/cmake_macros.h",
+   "configure": {}}
+ ],
+ "includes": ["."],
+ "nvcc_flags": ["--expt-relaxed-constexpr"]
+}

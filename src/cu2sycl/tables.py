@@ -20,7 +20,7 @@ TYPE_MAP = {
     **{f"cudaError{k}": str(v) for k, v in {   # the codes cu2sycl's runtime returns, and peers
         "InvalidValue": 1, "MemoryAllocation": 2, "InitializationError": 3, "CudartUnloading": 4,
         "InvalidConfiguration": 9, "InvalidSymbol": 13, "InvalidDevicePointer": 17,
-        "InvalidMemcpyDirection": 21, "InsufficientDriver": 35, "NoDevice": 100, "InvalidDevice": 101,
+        "InvalidMemcpyDirection": 21, "InsufficientDriver": 35, "InvalidDeviceFunction": 98, "NoDevice": 100, "InvalidDevice": 101,
         "InvalidResourceHandle": 400, "NotReady": 600, "IllegalAddress": 700, "LaunchOutOfResources": 701,
         "LaunchTimeout": 702, "PeerAccessAlreadyEnabled": 704, "PeerAccessNotEnabled": 705, "Assert": 710,
         "MisalignedAddress": 716, "InvalidPc": 718, "IllegalInstruction": 715, "HardwareStackError": 714,
@@ -62,6 +62,30 @@ TYPE_MAP = {
     "CUresult": "int",
     "CUDA_SUCCESS": "0",
     "CUdevice": "int",
+    "CUDA_ERROR_NOT_SUPPORTED": "801",
+    "CUDA_ERROR_UNKNOWN": "999",
+    # driver entry points (cu2sycl::get_driver_entry_point reports none)
+    "cudaDriverEntryPointQueryResult": "int",
+    "cudaDriverEntryPointSuccess": "0",
+    "cudaDriverEntryPointSymbolNotFound": "1",
+    "cudaDriverEntryPointVersionNotSufficent": "2",
+    "cudaEnableDefault": "0ull",
+    "cudaEnableLegacyStream": "1ull",
+    "cudaEnablePerThreadDefaultStream": "2ull",
+    # TMA descriptors (driver API types; opaque, nothing encodes them)
+    "CUtensorMap": "cu2sycl::tensor_map",
+    "CUtensorMap_st": "cu2sycl::tensor_map",
+    **{t: "int" for t in ("CUtensorMapDataType", "CUtensorMapInterleave", "CUtensorMapSwizzle",
+                          "CUtensorMapL2promotion", "CUtensorMapFloatOOBfill", "CUtensorMapIm2ColWideMode")},
+    **{f"CU_TENSOR_MAP_DATA_TYPE_{k}": str(v) for v, k in enumerate((
+        "UINT8", "UINT16", "UINT32", "INT32", "UINT64", "INT64", "FLOAT16", "FLOAT32", "FLOAT64", "BFLOAT16",
+        "FLOAT32_FTZ", "TFLOAT32", "TFLOAT32_FTZ", "16U4_ALIGN8B", "16U4_ALIGN16B", "16U6_ALIGN16B"))},
+    **{f"CU_TENSOR_MAP_INTERLEAVE_{k}": str(v) for v, k in enumerate(("NONE", "16B", "32B"))},
+    **{f"CU_TENSOR_MAP_SWIZZLE_{k}": str(v) for v, k in enumerate((
+        "NONE", "32B", "64B", "128B", "128B_ATOM_32B", "128B_ATOM_32B_FLIP_8B", "128B_ATOM_64B"))},
+    **{f"CU_TENSOR_MAP_L2_PROMOTION_{k}": str(v) for v, k in enumerate(("NONE", "L2_64B", "L2_128B", "L2_256B"))},
+    **{f"CU_TENSOR_MAP_FLOAT_OOB_FILL_{k}": str(v) for v, k in enumerate(("NONE", "NAN_REQUEST_ZERO_FMA"))},
+    **{f"CU_TENSOR_MAP_IM2COL_WIDE_MODE_{k}": str(v) for v, k in enumerate(("W", "W128"))},
     # stream capture (graphs are not translated, so nothing is ever capturing)
     "cudaStreamCaptureStatus": "int",
     "cudaStreamCaptureStatusNone": "0",
@@ -102,6 +126,13 @@ SHIM_HEADERS = {
     "cublasLt.h": "cublas.hpp",
     "cub/cub.cuh": "cub.hpp",
     "cuda/iterator": "cub.hpp",
+    "cuda/functional": "cccl.hpp",
+    "cuda/cmath": "cccl.hpp",
+    "cuda/type_traits": "cccl.hpp",
+    # cuRAND's per-generator device headers
+    "curand_philox4x32_x.h": "curand.hpp",
+    "curand_uniform.h": "curand.hpp",
+    "curand_normal.h": "curand.hpp",
     "nvToolsExt.h": "nvtx.hpp",
     "nvToolsExtCuda.h": "nvtx.hpp",
     "nvToolsExtCudaRt.h": "nvtx.hpp",
@@ -112,13 +143,15 @@ SHIM_HEADERS = {
 }
 # CUB block-level collectives (cu2sycl/cub.hpp).  They need the work-group, so
 # the translator passes the item as an extra trailing constructor argument.
-CUB_BLOCK_CLASSES = {"BlockScan", "BlockReduce", "BlockLoad", "BlockStore", "WarpReduce"}
+CUB_BLOCK_CLASSES = {"BlockScan", "BlockReduce", "BlockLoad", "BlockStore", "WarpReduce",
+                     "BlockRadixSort", "BlockAdjacentDifference", "BlockDiscontinuity"}
 
 # Include-path prefixes whose headers all map to one shim ('<cub/block/block_scan.cuh>').
 SHIM_PREFIXES = {
     "cub/": "cub.hpp",
     "thrust/": "thrust.hpp",
-    "cuda/std/": "cuda_std.hpp",
+    # libcu++ / CCCL: cuda::std::* (cuda_std.hpp) plus cuda::maximum etc.
+    "cuda/std/": "cccl.hpp",
 }
 
 
@@ -135,6 +168,8 @@ UNSUPPORTED_LIBS = {
 
 
 def unsupported_lib(path: str) -> str | None:
+    if shim_header(path):
+        return None                   # mapped by a runtime shim (e.g. cuRAND's device API)
     base = path.split("/")[-1]
     for pre, name in UNSUPPORTED_LIBS.items():
         if path.startswith(pre) or ("/" not in pre and base.startswith(pre)):
@@ -159,6 +194,8 @@ CUDA_INCLUDES = {
     "device_functions.h", "cuda_device_runtime_api.h", "vector_types.h", "vector_functions.h",
     "math_functions.h", "sm_20_atomic_functions.h", "sm_60_atomic_functions.h",
     "driver_types.h", "cooperative_groups.h", "cuda_profiler_api.h", "helper_math.h",
+    # inline-PTX support and its companions live in the runtime (cu2sycl/ptx.hpp)
+    "cuda_pipeline.h", "cuda_pipeline_primitives.h", "sm_32_intrinsics.h", "sm_61_intrinsics.h",
 }
 
 # warp-level primitives (need the sub-group).  value: (fast spelling, faithful helper,
@@ -241,8 +278,8 @@ INTRINSICS = {
     "__ffsll": "cu2sycl::ffsll({0})",
     "__brev": "cu2sycl::brev({0})",
     "__byte_perm": "cu2sycl::byte_perm({0}, {1}, {2})",
-    "__umulhi": "sycl::mul_hi({0}, {1})",
-    "__mulhi": "sycl::mul_hi({0}, {1})",
+    "__umulhi": "sycl::mul_hi((unsigned)({0}), (unsigned)({1}))",
+    "__mulhi": "sycl::mul_hi((int)({0}), (int)({1}))",
     "__umul24": "cu2sycl::umul24({0}, {1})",
     "__mul24": "cu2sycl::mul24({0}, {1})",
     "__brevll": "cu2sycl::brevll({0})",
@@ -256,12 +293,12 @@ INTRINSICS = {
     "__fsub_rn": "(({0}) - ({1}))",
     "__dsub_rn": "(({0}) - ({1}))",
     "__uhadd": "sycl::hadd({0}, {1})",
-    "__hadd": "sycl::hadd({0}, {1})",
+    "__hadd": "cu2sycl::hadd({0}, {1})",  # int, or __half/__nv_bfloat16 (fp16.hpp)
     "__urhadd": "sycl::rhadd({0}, {1})",
     "__rhadd": "sycl::rhadd({0}, {1})",
     "__sad": "sycl::abs_diff({0}, {1}) + ({2})",
-    "__umul64hi": "sycl::mul_hi({0}, {1})",
-    "__mul64hi": "sycl::mul_hi({0}, {1})",
+    "__umul64hi": "sycl::mul_hi((unsigned long long)({0}), (unsigned long long)({1}))",
+    "__mul64hi": "sycl::mul_hi((long long)({0}), (long long)({1}))",
     "__usad": "sycl::abs_diff({0}, {1}) + ({2})",
     "__ldg": "cu2sycl::ldg({0})",
     "__ldcg": "*({0})",
@@ -296,6 +333,7 @@ INTRINSICS.update({
     "__dp2a_lo": "cu2sycl::dp2a_lo({0}, {1}, {2})",
     "__dp2a_hi": "cu2sycl::dp2a_hi({0}, {1}, {2})",
     "__trap": "cu2sycl::trap()",
+    "__brkpt": "cu2sycl::trap()",
     "__nanosleep": "cu2sycl::nanosleep({0})",
     "__cvta_generic_to_shared": "cu2sycl::cvta_generic_to_shared({0})",
 })

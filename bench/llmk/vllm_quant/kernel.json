@@ -1,0 +1,18 @@
+{
+ "sources": [
+  {"repo": "vllm", "path": "csrc/quantization/w8a8/fp8/common.cu", "dest": "vllm/csrc/quantization/w8a8/fp8/common.cu",
+   "strip": {"drop_includes": ["../../../torch_utils.h", "torch/csrc/"], "cut_from": "^void static_scaled_fp8_quant\\("}},
+  {"repo": "vllm", "path": "csrc/quantization/w8a8/int8/scaled_quant.cu", "dest": "vllm/csrc/quantization/w8a8/int8/scaled_quant.cu",
+   "strip": {"drop_includes": ["../../../torch_utils.h", "torch/csrc/"], "cut_from": "^void static_scaled_int8_quant\\("}},
+  {"repo": "vllm", "glob": ["csrc/core/cuda_compat.h", "csrc/core/vec_dtypes/*", "csrc/dispatch_utils.h", "csrc/cub_helpers.h",
+                            "csrc/quantization/utils.cuh", "csrc/quantization/vectorization.cuh",
+                            "csrc/quantization/vectorization_utils.cuh", "csrc/quantization/w8a8/fp8/common.cuh",
+                            "csrc/quantization/w8a8/fp8/nvidia/quant_utils.cuh"]},
+  {"repo": "pytorch", "glob": ["torch/headeronly/**/*.h"], "dest_dir": "."},
+  {"repo": "pytorch", "path": "torch/headeronly/macros/cmake_macros.h.in", "dest": "torch/headeronly/macros/cmake_macros.h",
+   "configure": {}}
+ ],
+ "includes": [".", "vllm/csrc"],
+ "defines": ["-DENABLE_FP8"],
+ "nvcc_flags": ["--expt-relaxed-constexpr", "--expt-extended-lambda"]
+}

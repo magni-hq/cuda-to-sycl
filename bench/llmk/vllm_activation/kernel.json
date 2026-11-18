@@ -1,0 +1,13 @@
+{
+ "sources": [
+  {"repo": "vllm", "path": "csrc/activation_kernels.cu", "dest": "vllm/csrc/activation_kernels.cu",
+   "strip": {"drop_includes": ["torch_utils.h", "torch/csrc/"], "cut_from": "^#define LAUNCH_ACTIVATION_GATE_KERNEL\\("}},
+  {"repo": "vllm", "glob": ["csrc/core/cuda_compat.h", "csrc/async_util.cuh", "csrc/cuda_vec_utils.cuh",
+                            "csrc/dispatch_utils.h"]},
+  {"repo": "pytorch", "glob": ["torch/headeronly/**/*.h"], "dest_dir": "."},
+  {"repo": "pytorch", "path": "torch/headeronly/macros/cmake_macros.h.in", "dest": "torch/headeronly/macros/cmake_macros.h",
+   "configure": {}}
+ ],
+ "includes": ["."],
+ "nvcc_flags": ["--expt-relaxed-constexpr", "--expt-extended-lambda"]
+}

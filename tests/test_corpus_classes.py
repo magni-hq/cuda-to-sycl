@@ -45,10 +45,13 @@ def test_b2_compute_mode_enumerators_and_attribute():
 
 
 def test_l1_l2_unsupported_libraries_are_reported():
-    for hdr, lib in (("cusolverSp.h", "cuSOLVER sparse"), ("cusolverRf.h", "cuSOLVER refactorization"),
-                     ("cub/device/device_scan.cuh", "CUB device-wide")):
+    for hdr, lib in (("cusolverSp.h", "cuSOLVER sparse"), ("cusolverRf.h", "cuSOLVER refactorization")):
         t = T(f"#include <{hdr}>\n__global__ void k() {{}}\n")
         assert "UNSUPPORTED-LIB" in t.codes and lib in str(t.diags.items), hdr
+    # cuRAND's device API and CUB's device-wide algorithms have runtime shims: not reported
+    for hdr, shim in (("curand_kernel.h", "curand.hpp"), ("cub/device/device_scan.cuh", "cub.hpp")):
+        t = T(f"#include <{hdr}>\n__global__ void k() {{}}\n")
+        assert "UNSUPPORTED-LIB" not in t.codes and f'#include "cu2sycl/{shim}"' in t.text, hdr
 
 
 def test_lib_thrust_cusparse_curand_headers_map_to_runtime_shims():
@@ -200,7 +203,8 @@ def test_sd_ws_shared_complex_types_and_warpsize_names():
           " return __shfl_down_sync(0xffffffff, v, d, width); }\n"
           "__device__ int red(int v) { int warpSize = 32; return sd(v, warpSize / 2); }\n")
     code = code_only(t.text)
-    assert "union cu2sycl_shared_t0& u = *sycl::ext::oneapi::group_local_memory_for_overwrite<union cu2sycl_shared_t0>" in code
+    assert "union cu2sycl_shared_k_u { int a[32]; float b[32]; } ;" in code
+    assert "cu2sycl_shared_k_u& u = *sycl::ext::oneapi::group_local_memory_for_overwrite<cu2sycl_shared_k_u>" in code
     assert "::type (&ws)[32] = *sycl::ext::oneapi::group_local_memory_for_overwrite<" in code
     assert "int width = 32)" in code and "int warpSize = 32;" in code and "__shared__" not in code
 
@@ -270,7 +274,8 @@ def test_dn_lb_gk_reserved_names_launch_bounds_macro_grid_constant():
           "void h(P p) { k<<<1, 128, 16>>>(p); }\n")
     code = code_only(t.text)
     assert "void  k(const P p, const sycl::nd_item<1>& item, cu2sycl::smem_chunk* dyn_smem)" in code
-    assert "char* dyn_smem_user = reinterpret_cast<char*>(dyn_smem);" in code and "__grid_constant__" not in code
+    assert "char (&dyn_smem_user)[] = *reinterpret_cast<char (*)[]>(cu2sycl::smem_base(dyn_smem));" in code
+    assert "__grid_constant__" not in code
 
 
 def test_er_cr_ka_struct_return_cg_reduce_fn_op_auto_kernel_alias():

@@ -1,0 +1,12 @@
+{
+ "sources": [
+  {"repo": "exllamav2", "glob": ["exllamav2/exllamav2_ext/config.h",
+                                 "exllamav2/exllamav2_ext/cuda/q_gemm_kernel_gptq.cuh",
+                                 "exllamav2/exllamav2_ext/cuda/compat.cuh",
+                                 "exllamav2/exllamav2_ext/cuda/matrix_view.cuh",
+                                 "exllamav2/exllamav2_ext/cuda/quant/qdq_4.cuh",
+                                 "exllamav2/exllamav2_ext/cuda/quant/qdq_util.cuh"]}
+ ],
+ "includes": ["."],
+ "nvcc_flags": []
+}

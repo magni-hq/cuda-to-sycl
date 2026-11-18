@@ -1,0 +1,9 @@
+{
+ "sources": [
+  {"repo": "vllm", "path": "csrc/quantization/gptq/q_gemm.cu", "dest": "vllm/csrc/quantization/gptq/q_gemm.cu",
+   "strip": {"drop_includes": ["../../torch_utils.h", "torch/csrc/stable/"], "cut_from": "^torch::stable::Tensor gptq_gemm\\("}},
+  {"repo": "vllm", "glob": ["csrc/quantization/gptq/*.cuh"]}
+ ],
+ "includes": ["."],
+ "nvcc_flags": ["-lcublas"]
+}

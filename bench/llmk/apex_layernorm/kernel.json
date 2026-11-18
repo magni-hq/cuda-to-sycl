@@ -1,0 +1,14 @@
+{
+ "sources": [
+  {"repo": "apex", "path": "csrc/layer_norm_cuda_kernel.cu", "dest": "apex/csrc/layer_norm_cuda_kernel.cu",
+   "strip": {"drop_includes": ["ATen/"], "cut_from": "^template <typename V>\\s*$"}},
+  {"repo": "apex", "path": "csrc/type_shim.h", "dest": "apex/csrc/type_shim.h",
+   "strip": {"drop_includes": ["ATen/"]}},
+  {"repo": "apex", "glob": ["csrc/static_switch.h"]},
+  {"repo": "pytorch", "glob": ["torch/headeronly/**/*.h"], "dest_dir": "."},
+  {"repo": "pytorch", "path": "torch/headeronly/macros/cmake_macros.h.in", "dest": "torch/headeronly/macros/cmake_macros.h",
+   "configure": {}}
+ ],
+ "includes": ["."],
+ "nvcc_flags": ["--expt-relaxed-constexpr"]
+}

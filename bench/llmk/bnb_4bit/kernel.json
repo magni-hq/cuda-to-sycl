@@ -1,0 +1,10 @@
+{
+ "sources": [
+  {"repo": "bitsandbytes", "path": "csrc/kernels.cu", "dest": "bitsandbytes/csrc/kernels.cu",
+   "strip": {"cut_from": "^//={20,}"}},
+  {"repo": "bitsandbytes", "glob": ["csrc/kernels.cuh", "csrc/ops.cuh", "csrc/common.cuh", "csrc/common.h",
+                                    "csrc/compat.cuh", "csrc/compat_device.cuh"]}
+ ],
+ "includes": [".", "bitsandbytes/csrc"],
+ "nvcc_flags": []
+}
