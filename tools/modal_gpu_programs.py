@@ -48,7 +48,7 @@ def run(tgz: bytes, names: list[str]) -> dict:
     def build(n):
         out = {}
         for v, cmd in (("sycl", f"{sy} {n}.cpp -o {n}.sycl"),
-                       ("cuda", f"nvcc -O2 -std=c++17 -w --extended-lambda -arch=sm_{SM} {n}.cu -o {n}.cuda -lcublas -lcurand -lcusparse")):
+                       ("cuda", f"nvcc -O2 -std=c++17 -w --extended-lambda -arch=sm_{SM} {n}.cu -o {n}.cuda -lcublas -lcurand -lcusparse -lcufft -lcusolver")):
             r = subprocess.run(cmd, shell=True, cwd=w, capture_output=True, text=True)
             out[v] = r.returncode, (r.stdout + r.stderr)[-3000:]
         return n, out
