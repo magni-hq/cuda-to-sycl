@@ -67,9 +67,11 @@ EXPLICIT_GRAPH_APIS = {"cudaGraphAddKernelNode", "cudaGraphAddDependencies", "cu
 _GRAPH_NODE_API = re.compile(r"\bcuda(Graph(ExecUpdate|GetNodes|NodeGetType|KernelNode\w*|Add\w*|Clone|"
                              r"Exec\w*NodeSetParams|Node\w*|Upload|DebugDotPrint)|StreamGetCaptureInfo\w*)\b")
 
+# literal full warp masks; any other mask expression (a variable named 'mask' is
+# often a per-group mask) takes the masked forms, which are the same operation
+# when the value is in fact the full mask
 FULL_MASKS = {"0xffffffff", "0xFFFFFFFF", "0xffffffffu", "0xFFFFFFFFu", "0xffffffffU",
-              "0xFFFFFFFFU", "~0", "~0u", "-1", "0xffffffffUL", "FULL_MASK", "__activemask()",
-              "FULLMASK", "MASK", "WARP_MASK", "FULL_WARP_MASK", "full_mask", "mask"}
+              "0xFFFFFFFFU", "~0", "~0u", "~0U", "-1", "0xffffffffUL", "__activemask()"}
 EXT_LOCAL = "sycl::ext::oneapi::group_local_memory_for_overwrite"
 # CUDA vector types (cu2sycl/runtime.hpp, 16- / 8-byte aligned) read with one vector load
 VLOAD_TYPES = {"int4", "uint4", "float4", "double2", "longlong2", "ulonglong2",
@@ -2456,14 +2458,33 @@ class FileTranslator:
             s = s + "_sync"
         else:
             margs = list(args)
-        if s not in ("__syncwarp", "__activemask") and margs and margs[0] is not None:
+        partial = False
+        if s != "__activemask" and margs and margs[0] is not None:
             mask = f.compact(*margs[0])
-            if mask not in FULL_MASKS:
+            partial = mask not in FULL_MASKS
+            if partial and not (s in SHUFFLES or s in ("__ballot_sync", "__any_sync", "__all_sync", "__syncwarp")):
                 self.diags.warn(f, p, "PARTIAL-MASK",
                                 f"warp mask '{mask}' is treated as a full sub-group; verify convergence assumptions")
 
         def R(r, i):
             return r(*margs[i])
+
+        if partial:
+            # the program's member mask: NVIDIA executes the operation with it (lanes of
+            # other groups may be elsewhere in the code); other devices use the sub-group
+            if s in SHUFFLES:
+                width = margs[3] if len(margs) > 3 else None
+                fn_ = SHUFFLES[s][1] + "_m"
+                rw.replace(p, rp + 1, lambda r: f"{fn_}({sg}, {R(r, 0)}, {R(r, 1)}, {R(r, 2)}"
+                           + (f", {r(*width)}" if width else "") + ")")
+                return
+            masked = {"__ballot_sync": "ballot_m", "__any_sync": "any_m", "__all_sync": "all_m"}
+            if s in masked:
+                rw.replace(p, rp + 1, lambda r, n=masked[s]: f"cu2sycl::{n}({sg}, {R(r, 0)}, {R(r, 1)})")
+                return
+            if s == "__syncwarp":
+                rw.replace(p, rp + 1, lambda r: f"cu2sycl::syncwarp_m({sg}, {R(r, 0)})")
+                return
 
         if s in SHUFFLES:
             fast, faithful = SHUFFLES[s]

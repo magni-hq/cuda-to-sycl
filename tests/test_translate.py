@@ -835,8 +835,18 @@ def test_votes():
     assert "ACTIVEMASK" not in t.codes                      # the hardware mask on NVIDIA
 
 
-def test_partial_mask_warns():
-    t = T("__global__ void k(int *o) { o[0] = __shfl_sync(0x0000ffff, o[0], 0); }\nvoid h(int *o) { k<<<1, 32>>>(o); }\n")
+def test_partial_mask_is_honoured():
+    t = T("__global__ void k(int *o, unsigned m) { o[0] = __shfl_sync(0x0000ffff, o[0], 0);\n"
+          " if (threadIdx.x < 16) { __syncwarp(m); o[1] = __ballot_sync(m, o[1] > 0) + __shfl_up_sync(m, o[2], 1, 16); } }\n"
+          "void h(int *o) { k<<<1, 32>>>(o, 0xffffu); }\n")
+    assert "PARTIAL-MASK" not in t.codes
+    assert t.has("cu2sycl::shfl_m(item.get_sub_group(), 0x0000ffff, o[0], 0)",
+                 "cu2sycl::syncwarp_m(item.get_sub_group(), m)", "cu2sycl::ballot_m(item.get_sub_group(), m, o[1] > 0)",
+                 "cu2sycl::shfl_up_m(item.get_sub_group(), m, o[2], 1, 16)")
+
+
+def test_partial_mask_reduction_still_warns():
+    t = T("__global__ void k(int *o) { o[0] = __reduce_add_sync(0x0000ffff, o[0]); }\nvoid h(int *o) { k<<<1, 32>>>(o); }\n")
     assert "PARTIAL-MASK" in t.codes
 
 
