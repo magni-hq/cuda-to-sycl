@@ -702,6 +702,215 @@ inline bool try_lib_gemm(sycl::queue &q, const gemm_args &g) {
 }
 #endif
 
+// ---------------------------------------------------------------------------
+// FP32 GEMM, register-blocked: a BM x BN block tile per work-group, 8 x 8
+// outputs per work-item (two 4-row by two 4-column float4 sub-blocks, so the
+// local-memory reads are float4), BK = 8 deep k slices double-buffered in
+// local memory with the next slice prefetched into registers, and float4
+// global loads along the contiguous dimension when alignment allows.
+// ---------------------------------------------------------------------------
+template <int BM, int BN, bool TA, bool TB>
+struct sgemm_kernel;
+
+template <int BM, int BN, bool TA, bool TB>
+inline void launch_sgemm_rb(sycl::queue &q, const gemm_args &g, bool vec_a, bool vec_b) {
+  constexpr int BK = 8, NT = (BM / 8) * (BN / 8);
+  constexpr int LA = BM * BK / 4 / NT, LB = BN * BK / 4 / NT;  // float4 groups per work-item
+  static_assert(LA >= 1 && LB >= 1 && LA * NT * 4 == BM * BK && LB * NT * 4 == BN * BK, "tile shape");
+  const int tiles_m = (g.m + BM - 1) / BM, tiles_n = (g.n + BN - 1) / BN;
+  const std::size_t groups = (std::size_t)tiles_m * tiles_n * g.batch;
+  const gemm_args a = g;
+  q.submit([&](sycl::handler &h) {
+    sycl::local_accessor<float, 1> As(sycl::range<1>(2 * BK * BM), h);
+    sycl::local_accessor<float, 1> Bs(sycl::range<1>(2 * BK * BN), h);
+    h.parallel_for<sgemm_kernel<BM, BN, TA, TB>>(
+        sycl::nd_range<1>(groups * NT, NT), [=](sycl::nd_item<1> it) {
+          const std::size_t grp = it.get_group(0);
+          const int tm = (int)(grp % tiles_m);
+          const int tn = (int)((grp / tiles_m) % tiles_n);
+          const int bi = (int)(grp / ((std::size_t)tiles_m * tiles_n));
+          const int lid = (int)it.get_local_id(0);
+          const int tx = lid % (BM / 8), ty = lid / (BM / 8);
+          const float *A = a.a.ptrs ? static_cast<const float *>(a.a.ptrs[bi])
+                                    : static_cast<const float *>(a.a.base) + (long long)bi * a.a.stride;
+          const float *B = a.b.ptrs ? static_cast<const float *>(a.b.ptrs[bi])
+                                    : static_cast<const float *>(a.b.base) + (long long)bi * a.b.stride;
+          const int m0 = tm * BM, n0 = tn * BN, M = a.m, N = a.n, K = a.k;
+          const long long lda = a.lda, ldb = a.ldb;
+          float *as = &As[0], *bs = &Bs[0];
+          sycl::float4 ra[LA], rb[LB];
+
+          // op(A)[m0 + i, k0 + l] -> registers (group e: 4 consecutive elements
+          // along A's contiguous dimension)
+          auto load_a = [&](int k0) {
+#pragma unroll
+            for (int u = 0; u < LA; ++u) {
+              const int e = lid + u * NT;
+              int i, l;
+              if constexpr (!TA) { l = e / (BM / 4); i = (e % (BM / 4)) * 4; }   // contiguous in i
+              else { i = e / (BK / 4); l = (e % (BK / 4)) * 4; }                 // contiguous in l
+              const int gi = m0 + i, gl = k0 + l;
+              sycl::float4 v(0.f);
+              if constexpr (!TA) {
+                const float *p = A + gi + (long long)gl * lda;
+                if (gl < K) {
+                  if (vec_a && gi + 3 < M) v = *reinterpret_cast<const sycl::float4 *>(p);
+                  else
+                    for (int c = 0; c < 4; ++c) if (gi + c < M) v[c] = p[c];
+                }
+              } else {
+                const float *p = A + gl + (long long)gi * lda;
+                if (gi < M) {
+                  if (vec_a && gl + 3 < K) v = *reinterpret_cast<const sycl::float4 *>(p);
+                  else
+                    for (int c = 0; c < 4; ++c) if (gl + c < K) v[c] = p[c];
+                }
+              }
+              ra[u] = v;
+            }
+          };
+          auto load_b = [&](int k0) {
+#pragma unroll
+            for (int u = 0; u < LB; ++u) {
+              const int e = lid + u * NT;
+              int j, l;
+              if constexpr (!TB) { j = e / (BK / 4); l = (e % (BK / 4)) * 4; }   // contiguous in l
+              else { l = e / (BN / 4); j = (e % (BN / 4)) * 4; }                 // contiguous in j
+              const int gj = n0 + j, gl = k0 + l;
+              sycl::float4 v(0.f);
+              if constexpr (!TB) {
+                const float *p = B + gl + (long long)gj * ldb;
+                if (gj < N) {
+                  if (vec_b && gl + 3 < K) v = *reinterpret_cast<const sycl::float4 *>(p);
+                  else
+                    for (int c = 0; c < 4; ++c) if (gl + c < K) v[c] = p[c];
+                }
+              } else {
+                const float *p = B + gj + (long long)gl * ldb;
+                if (gl < K) {
+                  if (vec_b && gj + 3 < N) v = *reinterpret_cast<const sycl::float4 *>(p);
+                  else
+                    for (int c = 0; c < 4; ++c) if (gj + c < N) v[c] = p[c];
+                }
+              }
+              rb[u] = v;
+            }
+          };
+          // registers -> local slice buf: As[buf][l][i], Bs[buf][l][j]
+          auto store = [&](int buf) {
+            float *sa = as + buf * BK * BM, *sb = bs + buf * BK * BN;
+#pragma unroll
+            for (int u = 0; u < LA; ++u) {
+              const int e = lid + u * NT;
+              if constexpr (!TA) {
+                const int l = e / (BM / 4), i = (e % (BM / 4)) * 4;
+                *reinterpret_cast<sycl::float4 *>(sa + l * BM + i) = ra[u];
+              } else {
+                const int i = e / (BK / 4), l = (e % (BK / 4)) * 4;
+                for (int c = 0; c < 4; ++c) sa[(l + c) * BM + i] = ra[u][c];
+              }
+            }
+#pragma unroll
+            for (int u = 0; u < LB; ++u) {
+              const int e = lid + u * NT;
+              if constexpr (!TB) {
+                const int j = e / (BK / 4), l = (e % (BK / 4)) * 4;
+                for (int c = 0; c < 4; ++c) sb[(l + c) * BN + j] = rb[u][c];
+              } else {
+                const int l = e / (BN / 4), j = (e % (BN / 4)) * 4;
+                *reinterpret_cast<sycl::float4 *>(sb + l * BN + j) = rb[u];
+              }
+            }
+          };
+
+          float acc[8][8];
+#pragma unroll
+          for (int r = 0; r < 8; ++r)
+#pragma unroll
+            for (int c = 0; c < 8; ++c) acc[r][c] = 0.f;
+
+          load_a(0);
+          load_b(0);
+          store(0);
+          sycl::group_barrier(it.get_group());
+          int buf = 0;
+          for (int k0 = 0; k0 < K; k0 += BK) {
+            const bool more = k0 + BK < K;
+            if (more) {
+              load_a(k0 + BK);
+              load_b(k0 + BK);
+            }
+            const float *sa = as + buf * BK * BM, *sb = bs + buf * BK * BN;
+#pragma unroll
+            for (int l = 0; l < BK; ++l) {
+              const sycl::float4 a0 = *reinterpret_cast<const sycl::float4 *>(sa + l * BM + tx * 4);
+              const sycl::float4 a1 = *reinterpret_cast<const sycl::float4 *>(sa + l * BM + BM / 2 + tx * 4);
+              const sycl::float4 b0 = *reinterpret_cast<const sycl::float4 *>(sb + l * BN + ty * 4);
+              const sycl::float4 b1 = *reinterpret_cast<const sycl::float4 *>(sb + l * BN + BN / 2 + ty * 4);
+              const float av[8] = {a0[0], a0[1], a0[2], a0[3], a1[0], a1[1], a1[2], a1[3]};
+              const float bv[8] = {b0[0], b0[1], b0[2], b0[3], b1[0], b1[1], b1[2], b1[3]};
+#pragma unroll
+              for (int r = 0; r < 8; ++r)
+#pragma unroll
+                for (int c = 0; c < 8; ++c) acc[r][c] = sycl::fma(av[r], bv[c], acc[r][c]);
+            }
+            if (more) store(buf ^ 1);
+            sycl::group_barrier(it.get_group());
+            buf ^= 1;
+          }
+
+          const elem tc = a.tc;
+          const long long csz = tc == elem::f32 ? 4 : 2;
+          char *C = a.c.ptrs ? static_cast<char *>(const_cast<void *>(a.c.ptrs[bi]))
+                             : static_cast<char *>(const_cast<void *>(a.c.base)) + (long long)bi * a.c.stride * csz;
+          long long ldd;
+          char *D = out_ptr(a, C, bi, csz, ldd);
+          const float alpha = a.alpha.get(), beta = a.beta.get();
+#pragma unroll
+          for (int c = 0; c < 8; ++c) {
+            const int j = n0 + (c < 4 ? ty * 4 + c : BN / 2 + ty * 4 + c - 4);
+            if (j >= N) continue;
+#pragma unroll
+            for (int r = 0; r < 8; ++r) {
+              const int i = m0 + (r < 4 ? tx * 4 + r : BM / 2 + tx * 4 + r - 4);
+              if (i >= M) continue;
+              float v = alpha * acc[r][c];
+              if (beta != 0.f) v = sycl::fma(beta, load_c(C + (i + (long long)j * a.ldc) * csz, tc), v);
+              if (a.epi) v = apply_epi(a, v, i, bi);
+              store_c(D + (i + (long long)j * ldd) * csz, tc, v);
+            }
+          }
+        });
+  });
+}
+
+/// float A and B: the register-blocked kernel, with the block tile chosen so
+/// that the grid covers the device (128 x 128 tiles once there are enough).
+inline void launch_sgemm(sycl::queue &q, const gemm_args &g) {
+  static const long long cus = (long long)q.get_device().get_info<sycl::info::device::max_compute_units>();
+  auto aligned = [](const operand &o, long long ld) {
+    if (ld % 4) return false;
+    if (o.ptrs) return false;   // per-batch pointers: alignment unknown on the host
+    return (reinterpret_cast<std::uintptr_t>(o.base) % 16) == 0 && (o.stride % 4) == 0;
+  };
+  const bool va = aligned(g.a, g.lda), vb = aligned(g.b, g.ldb);
+  const bool ta = g.ta != CUBLAS_OP_N, tb = g.tb != CUBLAS_OP_N;
+  const long long t128 = (long long)((g.m + 127) / 128) * ((g.n + 127) / 128) * g.batch;
+  const long long t64 = (long long)((g.m + 127) / 128) * ((g.n + 63) / 64) * g.batch;
+  auto go = [&](auto bm, auto bn) {
+    constexpr int BM = decltype(bm)::value, BN = decltype(bn)::value;
+    if (!ta && !tb) launch_sgemm_rb<BM, BN, false, false>(q, g, va, vb);
+    else if (!ta && tb) launch_sgemm_rb<BM, BN, false, true>(q, g, va, vb);
+    else if (ta && !tb) launch_sgemm_rb<BM, BN, true, false>(q, g, va, vb);
+    else launch_sgemm_rb<BM, BN, true, true>(q, g, va, vb);
+  };
+  using I128 = std::integral_constant<int, 128>;
+  using I64 = std::integral_constant<int, 64>;
+  if (t128 >= 2 * cus) go(I128{}, I128{});
+  else if (t64 >= 2 * cus) go(I128{}, I64{});
+  else go(I64{}, I64{});
+}
+
 /// The single GEMM backend entry point (the oneMath seam).
 inline cublasStatus_t gemm(cublasContext *h, const gemm_args &g) {
   if (!h) return CUBLAS_STATUS_NOT_INITIALIZED;
@@ -721,7 +930,7 @@ inline cublasStatus_t gemm(cublasContext *h, const gemm_args &g) {
     if (try_lib_gemm(q, g)) return CUBLAS_STATUS_SUCCESS;
 #endif
     switch (g.tab) {
-      case elem::f32: launch_gemm<float>(q, g); return CUBLAS_STATUS_SUCCESS;
+      case elem::f32: launch_sgemm(q, g); return CUBLAS_STATUS_SUCCESS;
       case elem::f16:
         if (tc_arch(q) >= tc_min_arch<sycl::half>()) launch_gemm_tc_auto<sycl::half>(q, g);
         else launch_gemm<sycl::half>(q, g);
