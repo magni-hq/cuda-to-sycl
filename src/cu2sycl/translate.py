@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from types import SimpleNamespace
 
-from .analysis import CG_FUNCS, GROUP_FUNCS, WARP_FUNCS, Implicit, Options, Project, global_scope, qualifier, resolved
+from .analysis import CG_FUNCS, GROUP_FUNCS, WARP_FUNCS, Implicit, Options, Project, global_scope, ns_symbol, qualifier, resolved
 from .diagnostics import Diag, Diagnostics
 from .lexer import K, LexError, tokenize
 from .macros import DEFINE, defined_names, expand_project
@@ -404,6 +404,9 @@ class FileTranslator:
         self._stray_qualifiers()
         text = self.rw.render_file()
         text = self._pp_pass(text)
+        accs = self._sym_accessor_defs()
+        if accs:
+            text = text.rstrip("\n") + "\n" + accs
         return text
 
     # ------------------------------------------------------------------
@@ -644,7 +647,12 @@ class FileTranslator:
         if "__device__" in fn.qual_names and fn.body and not fn.tparams and self.f.is_ident(fn.name_p)                 and self._calls_itself(fn):
             self.diags.warn(self.f, fn.name_p, "DEVICE-RECURSION", f"recursive device function '{fn.qualname}': "
                              "SYCL device code cannot recurse; rewrite it with an explicit stack or loop")
-        if fn.name in getattr(self.proj, "externals", ()) and not fn.tparams and                 "static" not in {self.f.t(x) for x in range(fn.spec_start, fn.name_p)}:
+        # (templates too: 'template __global__ void k<int>(int*);' in the defining
+        # file is then emitted for the device, for launches in other files; an
+        # explicit instantiation itself takes no attribute)
+        if fn.name in getattr(self.proj, "externals", ()) and \
+                "static" not in {self.f.t(x) for x in range(fn.spec_start, fn.name_p)} and \
+                not (self.f.t(fn.decl_start) == "template" and self.f.t(fn.decl_start + 1) != "<"):
             self._sycl_external(fn.spec_start)      # (not a file-local overload of the name)
         force = self.opts.inline and self._inline_device(fn)
         for q in fn.quals:
@@ -991,13 +999,39 @@ class FileTranslator:
             self.proj._tu_local_syms_cache = cache
         return cache
 
+    def _launch_sym(self, kname: str, imp: Implicit, launch_file) -> tuple[str, str] | None:
+        """How a launch in `launch_file` reaches implicit symbol `imp` of kernel
+        `kname`: None = by its name (visible there, or declared 'extern'), else
+        (accessor, owner file path) when the symbol the kernel sees is file-local
+        to another translation unit ('static __constant__ c[4];' or one in an
+        unnamed namespace, next to the kernel definition, and the kernel launched
+        through a header declaration from main.cu).  CUDA launches the kernel's
+        own TU's symbol; the owner TU defines 'void* <accessor>()' returning it."""
+        return _launch_sym_plan(self.proj, kname, imp, launch_file)
+
+    def _sym_ptr(self, kname: str, imp: Implicit, ctx: Ctx) -> str:
+        """The device pointer of implicit symbol `imp` at a launch of `kname`."""
+        plan = self._launch_sym(kname, imp, self.unit.file)
+        if plan is None:
+            return f"{self._sym_ref(imp.sym, ctx)}.ptr()"
+        return f"static_cast<std::add_pointer_t<{plan[1]}>>({plan[0]}())"
+
+    def _sym_accessor_defs(self) -> str:
+        """Definitions of the accessors other files' launches use to reach this
+        file's file-local symbols (see _launch_sym)."""
+        accs = getattr(self.proj, "_sym_accessors", {}).get(id(self.unit.file), {})
+        if not accs:
+            return ""
+        return ("\n// cu2sycl: launches in other files reach this file's file-local device symbols through these\n"
+                + "".join(f"void* {a}() {{ return {e}.ptr(); }}\n" for a, e in sorted(accs.items())))
+
     def _declare_symbol(self, g, ctx: Ctx) -> None:
         """A launch reads a symbol defined in another translation unit (the
         kernel's file, '-rdc=true'): declare it 'extern' ahead of the launching
         function, as the kernel's own declaration is."""
         u = self.unit.file
         seen = self.proj.includes_of(u) | {u}
-        if g.file in seen or g.is_static or g.tparams or getattr(g, "qual", "") or g.name in self._tu_local_syms():
+        if g.file in seen or _per_tu_symbol(g) or g.tparams or getattr(g, "qual", "") or g.name in self._tu_local_syms():
             return
         if any(x.name == g.name for un in self.proj.units if un.file in seen for x in un.globals):
             return
@@ -1118,8 +1152,10 @@ class FileTranslator:
             spec = ("extern " if x.is_extern else "") + ("static " if x.is_static else "")
             if not spec and x.name in self._tu_local_syms():
                 spec = "static "    # whole-program nvcc: each .cu has its own copy
-            if not spec and f.path.suffix.lower() in (".cuh", ".h", ".hpp", ".hh", ".inl"):
-                spec = "inline "  # C++17 inline variable: one definition across TUs
+            if not spec and _is_header(f):
+                # whole-program nvcc: each includer of the header has its own copy
+                # (a variable template stays one C++17 inline variable)
+                spec = "inline " if x.tparams else "static "
             init = ""
             if x.init is not None and not x.is_extern:
                 iv = x.init.strip()
@@ -1928,6 +1964,15 @@ class FileTranslator:
             return p + 1
         if not f.is_ident(p):
             return p + 1
+        if f.t(p + 1) == "::" and ctx.fn is not None and f.t(p - 1) not in ("::", ".", "->"):
+            e = p
+            while f.t(e + 1) == "::" and f.is_ident(e + 2):
+                e += 2
+            if e > p and ns_symbol(proj.globals, f, e) is not None and \
+                    any(i.key == f"sym:{f.t(e)}" for i in proj.implicit_of(ctx.fn.name)):
+                # 'cfg::c_n' in device code: the implicit parameter carrying the symbol
+                rw.replace(p, e + 1, f.t(e))
+                return e + 1
         if s == "reinterpret_cast" and f.t(p + 1) == "<":
             self._vector_load(p)
             return p + 1
@@ -3093,7 +3138,13 @@ class FileTranslator:
                         ln.cfg, ln.args, ln.stmt, ln.is_stmt)
         for imp in proj.implicit_of(kname):
             if imp.kind == "sym" and imp.targs is None:
-                self._declare_symbol(imp.sym, ctx)
+                plan = self._launch_sym(kname, imp, self.unit.file)
+                if plan is None:
+                    self._declare_symbol(imp.sym, ctx)
+                elif plan[0] not in self.__dict__.setdefault("_declared_accessors", set()):
+                    self._declared_accessors.add(plan[0])
+                    self.rw.insert_before(0, f"void* {plan[0]}();  // cu2sycl: a file-local device symbol "
+                                             "of another translation unit\n")
         gen = self._launch_gen(ctx, ln, kname)
         end = ln.stmt[1] + 1 if f.t(ln.stmt[1]) == ";" else ln.stmt[1]
         rw.replace(ln.stmt[0], end, gen)
@@ -3402,12 +3453,12 @@ class FileTranslator:
                             # condition, so without it there is no symbol and nothing to pass
                             t = imp.sym.type_text + "".join(f"[{d}]" for d in imp.sym.dims)
                             hoist.append(f"\n#if {cond}")
-                            hoist.append(f"auto* {nm} = {self._sym_ref(imp.sym, ctx)}.ptr();")
+                            hoist.append(f"auto* {nm} = {self._sym_ptr(kname, imp, ctx)};")
                             hoist.append(f"\n#else")
                             hoist.append(f"std::add_pointer_t<{t}> {nm} = nullptr;")
                             hoist.append(f"\n#endif")
                         else:
-                            hoist.append(f"auto* {nm} = {self._sym_ref(imp.sym, ctx)}.ptr();")
+                            hoist.append(f"auto* {nm} = {self._sym_ptr(kname, imp, ctx)};")
                     elif not self._vt_dependent(imp):
                         hoist.append(f"auto* {nm} = {imp.sym.name}<{', '.join(imp.targs)}>.ptr();")
                     else:
@@ -4162,6 +4213,7 @@ def _translate_group(sources: dict[str, str], opts: Options, diags: Diagnostics,
     proj.run()
     _item_names(proj)
     _externals(proj)
+    _plan_sym_accessors(proj)
     results = []
     for u in units:
         proj.set_translation_unit(u.file)
@@ -4679,16 +4731,88 @@ def _modified(f: SourceFile, body: tuple[int, int], name: str, proj: Project | N
     return False
 
 
+_HEADER_SUFFIXES = (".cuh", ".h", ".hpp", ".hh", ".inl")
+
+
+def _is_header(f) -> bool:
+    return f.path.suffix.lower() in _HEADER_SUFFIXES
+
+
+def _per_tu_symbol(g) -> bool:
+    """Does every translation unit that sees device symbol g have its own copy:
+    file-local ('static', unnamed namespace), or defined in a header (nvcc
+    without -rdc compiles device code per TU, so each includer of
+    '__device__ int count;' in a header has its own; with -rdc a header
+    definition included twice does not link)."""
+    return g.internal or (_is_header(g.file) and not g.is_extern and not g.tparams)
+
+
+def _sym_type(g) -> str:
+    """The C++ type of device symbol g ('float[4]'; 'T a[] = {..}' sized by its initializer)."""
+    dims = list(g.dims)
+    if dims and dims[0].strip() == "" and g.init is not None:
+        iv = g.init.strip()
+        if iv.startswith("{") and iv.endswith("}"):
+            dims[0] = str(len([e for e in _top_level_split(iv[1:-1]) if e.strip()]))
+    return g.type_text + "".join(f"[{d}]" for d in dims)
+
+
+def _launch_sym_plan(proj: Project, kname: str, imp: Implicit, lf) -> tuple[str, str] | None:
+    """See FileTranslator._launch_sym: None, or (accessor name, symbol type)."""
+    if imp.kind != "sym" or imp.targs is not None or imp.sym is None:
+        return None
+    cache = proj.__dict__.setdefault("_launch_sym_cache", {})
+    key = (kname, imp.sym.name, id(lf))
+    if key in cache:
+        return cache[key]
+    res = None
+    seen_l = proj.includes_of(lf) | {lf}
+    defs = [d for d in proj.funcs.get(kname, []) if d.body and d.is_kernel]
+    here = [d for d in defs if d.file in seen_l]
+    kdef = here[0].file if here else (defs[0].file if len({d.file for d in defs}) == 1 else None)
+    name = imp.sym.name
+    cands = [g for u in proj.units for g in u.globals
+             if g.name == name and not g.is_extern and not g.tparams]
+    seen_k = proj.includes_of(kdef) | {kdef} if kdef is not None else seen_l
+    vis = [g for g in cands if g.file in seen_k]
+    # the symbol the kernel's code sees: in its own TU, else (a -rdc device
+    # function of another file reads it) the only definition of that name
+    g = vis[0] if len(vis) == 1 else (cands[0] if not vis and len(cands) == 1 else None)
+    if g is not None and _per_tu_symbol(g) and not g.is_const_value and g.file is not lf \
+            and not (here and g.file in seen_l):
+        owner = g.file if not _is_header(g.file) else kdef
+        if owner is not None and not _is_header(owner):
+            import hashlib
+            tag = hashlib.md5(str(owner.path).encode("utf-8", "surrogateescape")).hexdigest()[:6]
+            stem = re.sub(r"\W", "_", owner.path.stem)
+            acc = f"cu2sycl_sym_{stem}_{tag}_{name}"
+            res = (acc, _sym_type(g))
+            proj.__dict__.setdefault("_sym_accessors", {}).setdefault(id(owner), {})[acc] = g.qual + name
+    cache[key] = res
+    return res
+
+
+def _plan_sym_accessors(proj: Project) -> None:
+    """Accessors the launches need (see _launch_sym_plan), so that each owner
+    file can define its own before the files are translated."""
+    proj._sym_accessors = {}
+    for ln in proj.launches:
+        for imp in proj.implicit_of(ln.callee):
+            _launch_sym_plan(proj, ln.callee, imp, ln.file)
+
+
 def _externals(proj: Project) -> None:
     """Device functions/kernels defined in one translation unit and declared or
-    launched from another need SYCL_EXTERNAL (on every declaration)."""
+    launched from another need SYCL_EXTERNAL (on every declaration).  Function
+    templates included: a template defined in a .cu, declared in a header and
+    explicitly instantiated next to its definition (separate compilation)."""
     defs: dict[str, set] = {}
     for u in proj.units:
         if u.file.path.suffix.lower() not in (".cu", ".cpp", ".cc", ".cxx", ".c"):
             continue     # definitions in headers are compiled into each includer
         for fn in u.functions:
             spec = {fn.file.t(x) for x in range(fn.decl_start, fn.name_p)}
-            if fn.body and fn.is_device_code and not fn.tparams and not fn.in_class \
+            if fn.body and fn.is_device_code and not fn.in_class \
                     and not spec & {"static", "inline", "__forceinline__", "constexpr"}:
                 defs.setdefault(fn.name, set()).add(u.file)
     ext: set[str] = set()

@@ -2,7 +2,9 @@
 compile them with DPC++ and run them on the SYCL CPU device inside WSL.
 
 Every program prints OK (exit 0) or FAIL (exit 1).  All programs are
-compiled and run in parallel inside a single WSL invocation.
+compiled and run in parallel inside a single WSL invocation.  The multi-file
+projects under tests/projects/ (tools/projects.py) are translated together and
+built unit by unit, then linked.
 
 On the development laptop (Windows or WSL) these builds are OPT-IN: they run
 only with CU2SYCL_LOCAL_BUILD=1 (and then with at most 2 parallel compiles).
@@ -24,10 +26,12 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 from localguard import local_build_problem, local_jobs  # noqa: E402
+import projects as P  # noqa: E402
 PROG_DIR = ROOT / "tests" / "programs"
 BUILD = ROOT / "tests" / "_build"
 WSL_RUN = ROOT / "tools" / "wsl_run.sh"
 PROGRAMS = sorted(p.stem for p in PROG_DIR.glob("*.cu"))
+PROJECTS = P.names()
 
 pytestmark = pytest.mark.wsl
 
@@ -133,6 +137,14 @@ one() {
 }
 export -f one
 printf '%s\n' "$@" | xargs -P "$JOBS" -I{} bash -c 'one "$@"' _ {}
+# multi-file projects: projects/<name>/build.sh compiles each unit and links
+proj() {
+  d="projects/$1"
+  ( cd "$d" && rm -f compile.rc run.rc && bash build.sh >compile.log 2>&1; echo $? >compile.rc
+    if [ "$(cat compile.rc)" = 0 ]; then timeout 180 "./$1.bin" >run.log 2>&1; echo $? >run.rc; fi )
+}
+export -f proj
+if [ -d projects ]; then ls projects | xargs -P "$JOBS" -I{} bash -c 'proj "$@"' _ {}; fi
 echo BUILD_DONE
 """
 
@@ -150,6 +162,16 @@ def built():
                            cwd=ROOT, env=env, capture_output=True, text=True, encoding="utf-8")
         (BUILD / f"{name}.cpp").write_text(r.stdout, encoding="utf-8", newline="\n")
         info[name] = {"translate_rc": r.returncode, "translate_err": r.stderr}
+    if (BUILD / "projects").exists():
+        shutil.rmtree(BUILD / "projects")
+    for name in PROJECTS:
+        d = BUILD / "projects" / name
+        r = P.translate(name, d)
+        info[f"project:{name}"] = {"translate_rc": r.returncode, "translate_err": r.stderr}
+        cmd = P.sycl_script(name, '"$CU2SYCL_SYCLCXX"', "-fsycl -O2 -std=c++17",
+                            _to_wsl(ROOT / "src" / "cu2sycl" / "runtime"),
+                            cc='"$(dirname "$CU2SYCL_SYCLCXX")/clang"')
+        (d / "build.sh").write_text("set -e\n" + cmd.replace(" && ", "\n") + "\n", encoding="utf-8", newline="\n")
     (BUILD / "build.sh").write_text(BUILD_SH.replace("@SLOW@", "|".join(SLOW_RUN)), encoding="utf-8", newline="\n")
     jobs = local_jobs(max(1, min(8, os.cpu_count() or 4)))
     names = " ".join(PROGRAMS)
@@ -168,6 +190,12 @@ def built():
         d["compile_log"] = rd(BUILD / f"{name}.compile.log")
         d["run_rc"] = rd(BUILD / f"{name}.run.rc").strip()
         d["run_log"] = rd(BUILD / f"{name}.run.log")
+    for name in PROJECTS:
+        d, pd = info[f"project:{name}"], BUILD / "projects" / name
+        d["compile_rc"] = rd(pd / "compile.rc").strip()
+        d["compile_log"] = rd(pd / "compile.log")
+        d["run_rc"] = rd(pd / "run.rc").strip()
+        d["run_log"] = rd(pd / "run.log")
     return info
 
 
@@ -183,7 +211,15 @@ def _params():
 
 @pytest.mark.parametrize("name", _params())
 def test_program(built, name):
-    d = built[name]
+    _check(built[name])
+
+
+@pytest.mark.parametrize("name", PROJECTS)
+def test_project(built, name):
+    _check(built[f"project:{name}"])
+
+
+def _check(d):
     assert d["translate_rc"] == 0, f"cu2sycl reported errors:\n{d['translate_err']}"
     assert d["compile_rc"] == "0", f"DPC++ compile failed:\n{d['compile_log'][-4000:]}"
     assert d["run_rc"] == "0" and "OK" in d["run_log"], \

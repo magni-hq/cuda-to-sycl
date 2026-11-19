@@ -2,6 +2,9 @@
 
     python -m modal run tools/modal_gpu_programs.py [--only a,b] [--dir DIR]
 
+The multi-file projects under tests/projects/ (see tools/projects.py) run
+too: translated together, each unit compiled separately and linked.
+
 tests/test_programs.py runs the translations on the SYCL CPU device; this
 builds them for the CUDA backend instead (DPC++ nvptx64), so NVIDIA-only
 runtime paths (inline PTX atomics and shuffles) are exercised. Each program
@@ -13,6 +16,7 @@ from __future__ import annotations
 import io
 import os
 import pathlib
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -34,65 +38,98 @@ image = (
 app = modal.App("cu2sycl-gpu-programs", image=image)
 
 
+SYCL_FLAGS = (f"-fsycl -fsycl-targets=nvptx64-nvidia-cuda --cuda-path=/usr/local/cuda "
+              f"-Xsycl-target-backend --offload-arch=sm_{SM} -O2 -std=c++17 -w")
+
+
 @app.function(gpu=GPU, cpu=8.0, memory=16384, timeout=3600)
-def run(tgz: bytes, names: list[str]) -> dict:
+def run(tgz: bytes, names: list[str], projects: dict | None = None) -> dict:
+    """projects: name -> {"sycl": cmd, "cuda": cmd}, built in projects/<name>
+    (translation) and projects/<name>/cuda (the CUDA sources)."""
     import tempfile
     from concurrent.futures import ThreadPoolExecutor
 
     w = pathlib.Path(tempfile.mkdtemp())
     with tarfile.open(fileobj=io.BytesIO(tgz), mode="r:gz") as t:
         t.extractall(w, filter="data")
-    sy = (f"clang++ -fsycl -fsycl-targets=nvptx64-nvidia-cuda --cuda-path=/usr/local/cuda "
-          f"-Xsycl-target-backend --offload-arch=sm_{SM} -O2 -std=c++17 -w -I runtime")
+    sy = f"clang++ {SYCL_FLAGS} -I runtime"
+    projects = projects or {}
+    jobs = {}   # key -> {variant: (cwd, build command, executable)}
+    for n in names:
+        jobs[n] = {"sycl": (w, f"{sy} {n}.cpp -o {n}.sycl", f"./{n}.sycl"),
+                   "cuda": (w, f"nvcc -O2 -std=c++17 -w --extended-lambda -arch=sm_{SM} {n}.cu -o {n}.cuda -lcublas -lcublasLt -lcurand -lcusparse -lcufft -lcusolver", f"./{n}.cuda")}
+    for n, c in projects.items():
+        d = w / "projects" / n
+        jobs[f"project:{n}"] = {"sycl": (d, c["sycl"], f"./{n}.bin"), "cuda": (d / "cuda", c["cuda"], f"./{n}.cuda")}
 
-    def build(n):
+    def build(k):
         out = {}
-        for v, cmd in (("sycl", f"{sy} {n}.cpp -o {n}.sycl"),
-                       ("cuda", f"nvcc -O2 -std=c++17 -w --extended-lambda -arch=sm_{SM} {n}.cu -o {n}.cuda -lcublas -lcublasLt -lcurand -lcusparse -lcufft -lcusolver")):
-            r = subprocess.run(cmd, shell=True, cwd=w, capture_output=True, text=True)
+        for v, (cwd, cmd, _) in jobs[k].items():
+            r = subprocess.run(cmd, shell=True, cwd=cwd, capture_output=True, text=True)
             out[v] = r.returncode, (r.stdout + r.stderr)[-3000:]
-        return n, out
+        return k, out
 
     with ThreadPoolExecutor(8) as ex:
-        built = dict(ex.map(build, names))
+        built = dict(ex.map(build, jobs))
     res = {}
-    for n in names:
-        res[n] = {}
+    for k in jobs:
+        res[k] = {}
         for v in ("cuda", "sycl"):
-            rc, log = built[n][v]
+            rc, log = built[k][v]
             if rc:
-                res[n][v] = {"build_rc": rc, "log": log}
+                res[k][v] = {"build_rc": rc, "log": log}
                 continue
+            cwd, _, exe = jobs[k][v]
             try:
-                r = subprocess.run([f"./{n}.{v}"], cwd=w, capture_output=True, text=True, timeout=120)
-                res[n][v] = {"rc": r.returncode, "out": (r.stdout + r.stderr)[-2000:]}
+                r = subprocess.run([exe], cwd=cwd, capture_output=True, text=True, timeout=120)
+                res[k][v] = {"rc": r.returncode, "out": (r.stdout + r.stderr)[-2000:]}
             except subprocess.TimeoutExpired:
-                res[n][v] = {"rc": "timeout", "out": "timed out after 120 s"}
+                res[k][v] = {"rc": "timeout", "out": "timed out after 120 s"}
     return res
 
 
 @app.local_entrypoint()
 def main(only: str = "", dir: str = ""):
     """--dir runs every single-file *.cu program under DIR instead (OK or PASS = success)."""
+    import tempfile
+    sys.path.insert(0, str(ROOT / "tools"))
+    import projects as P
+
     src_dir = pathlib.Path(dir) if dir else ROOT / "tests" / "programs"
     files = {p.stem: p for p in sorted(src_dir.rglob("*.cu") if dir else src_dir.glob("*.cu"))}
     progs = sorted(files)
+    projs = [] if dir else P.names()
     if only:
-        progs = [p for p in progs if p in set(only.split(","))]
+        sel = set(only.split(","))
+        progs = [p for p in progs if p in sel]
+        projs = [p for p in projs if p in sel]
     env = dict(os.environ, PYTHONPATH=str(ROOT / "src"))
     buf = io.BytesIO()
-    with tarfile.open(fileobj=buf, mode="w:gz") as t:
-        t.add(ROOT / "src" / "cu2sycl" / "runtime", arcname="runtime")
-        for n in progs:
-            src = files[n]
-            r = subprocess.run([sys.executable, "-m", "cu2sycl", str(src), "--stdout", "-q"], env=env,
-                               capture_output=True, text=True, encoding="utf-8")
-            data = r.stdout.encode()
-            ti = tarfile.TarInfo(f"{n}.cpp")
-            ti.size = len(data)
-            t.addfile(ti, io.BytesIO(data))
-            t.add(src, arcname=f"{n}.cu")
-    res = run.remote(buf.getvalue(), progs)
+    projects = {}
+    tmp = pathlib.Path(tempfile.mkdtemp())
+    try:
+        with tarfile.open(fileobj=buf, mode="w:gz") as t:
+            t.add(ROOT / "src" / "cu2sycl" / "runtime", arcname="runtime")
+            for n in progs:
+                src = files[n]
+                r = subprocess.run([sys.executable, "-m", "cu2sycl", str(src), "--stdout", "-q"], env=env,
+                                   capture_output=True, text=True, encoding="utf-8")
+                data = r.stdout.encode()
+                ti = tarfile.TarInfo(f"{n}.cpp")
+                ti.size = len(data)
+                t.addfile(ti, io.BytesIO(data))
+                t.add(src, arcname=f"{n}.cu")
+            for n in projs:
+                r = P.translate(n, tmp / n)
+                if r.returncode:
+                    print(f"--- project {n}: cu2sycl rc={r.returncode}\n{r.stderr[-2000:]}")
+                t.add(tmp / n, arcname=f"projects/{n}")
+                t.add(P.PROJ_DIR / n, arcname=f"projects/{n}/cuda")
+                projects[n] = {"sycl": P.sycl_script(n, "clang++", SYCL_FLAGS, "../../runtime"),
+                               "cuda": P.nvcc_command(n, SM)}
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    res = run.remote(buf.getvalue(), progs, projects)
     bad = 0
     for n, r in res.items():
         line = []

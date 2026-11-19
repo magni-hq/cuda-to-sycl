@@ -1,0 +1,1 @@
+{"sources": ["state.cu", "work.cu", "main.cu"], "nvcc_flags": "-rdc=true"}

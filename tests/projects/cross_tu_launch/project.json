@@ -1,0 +1,1 @@
+{"sources": ["kernels.cu", "main.cu"], "nvcc_flags": ""}

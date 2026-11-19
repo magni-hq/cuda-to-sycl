@@ -1,0 +1,1 @@
+{"sources": ["mathlib.cu", "chain.cu", "main.cu"], "nvcc_flags": "-rdc=true"}

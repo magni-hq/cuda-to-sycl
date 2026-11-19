@@ -1,0 +1,1 @@
+{"sources": ["src/kern.cu", "src/main.cu"], "includes": ["include"], "nvcc_flags": "-rdc=true"}
