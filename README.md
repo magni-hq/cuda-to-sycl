@@ -29,8 +29,9 @@ line matches CUDA's.
 | HeCBench speed vs CUDA, 141 programs all variants pass, geomean (median) | 1.005x (0.997x) | 0.871x (0.998x) | same |
 
 Each batch is scored once, on the translator of the day, before any work that could have seen it.
-A later re-score of batch 2 after one development round gave 79 vs 47 matches and a 0.95x
-geomean; see [rolling](bench/results/holdout_rolling.md).
+Re-scores after one more development round each: batch 2 gave 79 vs 47 matches (geomean
+0.95x), batch 3 gave 81 vs 63, both within run-to-run noise on matches; see
+[rolling](bench/results/holdout_rolling.md).
 
 **Against native CUDA:** median speed on matching held-out programs is 0.96-1.00x, the geomean
 0.84-0.91x per batch ([rolling](bench/results/holdout_rolling.md)). On the 158 HeCBench
@@ -56,6 +57,29 @@ backend op tests passing ([ggml_gap.md](bench/results/ggml_gap.md), third-round 
 - **Not an Intel-tuned backend.** On an Intel Arc B390, llama.cpp's hand-written SYCL
   backend is faster than cu2sycl's translation of its CUDA backend (cu2sycl at 0.79-0.90x)
   ([intel_arc.md](bench/results/intel_arc.md)).
+
+### Porting with an AI agent
+
+cu2sycl also ships as an MCP server (`cu2sycl-mcp`) that an AI coding agent can call. Its
+latest pre-registered evaluation used fresh, sealed sets: 10 projects of 1k–22k lines and 15
+programs of 275–1.6k lines. Each was ported by an agent working alone ("raw"), by an agent
+with optional MCP tools, and by an agent told to translate first. Every port was built and
+run next to CUDA on an NVIDIA L4
+([agentport.md](bench/results/agentport.md), "Final evaluation 4"):
+
+| set | arm | ports that match CUDA | speed vs CUDA (geomean) | agent minutes (median) | tokens (median) |
+|---|---|---|---|---|---|
+| large (10) | raw agent | 8 | 0.89x | 7.3 | 176k |
+| large (10) | agent + optional MCP | **10** | 1.13x | 7.2 | 129k |
+| large (10) | agent, translate first | 9 | 1.10x | **4.8** | **127k** |
+| small (15) | raw agent | 15 | 0.96x | 3.3 | 95k |
+| small (15) | agent + optional MCP | 15 | **1.01x** | 3.3 | 98k |
+| small (15) | agent, translate first | 15 | 0.95x | **2.3** | 102k |
+
+With cu2sycl, agents got more large projects right, produced faster code, and used about
+27% fewer tokens. On small programs all three arms were correct. The previous evaluation
+showed the same pattern (large projects: raw 6, MCP 7, translate-first 9 of 10 passing).
+The sets are small (10 and 15), so treat the differences as indicative, not conclusive.
 
 All result docs, and a glossary of their terms, are indexed in
 [bench/results/README.md](bench/results/README.md).
