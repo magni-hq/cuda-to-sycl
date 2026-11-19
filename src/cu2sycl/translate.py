@@ -3691,6 +3691,15 @@ class FileTranslator:
                                     out[k].strip().startswith("#pragma once")):
                 k += 1
             out[k:k] = arch_prologue(self.opts.cuda_arch)
+        if inserted and is_cu and any(_COMPLEX_SHIMS.search(ln) for ln in out):
+            # DPC++'s <complex> wrapper calls clog() unqualified: included after a
+            # 'using namespace std;' in one of the program's headers (which come
+            # ahead of the runtime include), through thrust.hpp, cufft.hpp ..., that
+            # call is ambiguous with std::clog.  Included first, it is parsed before.
+            k = 0
+            while k < len(out) and (out[k].strip().startswith("//") or out[k].strip() == ""):
+                k += 1
+            out[k:k] = ["#include <complex>  // cu2sycl: before the program's headers (see the runtime shims)"]
         return "\n".join(out)
 
     def _project_header(self, hdr: str) -> bool:

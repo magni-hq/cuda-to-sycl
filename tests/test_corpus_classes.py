@@ -817,3 +817,60 @@ def test_bc4_kernel_after_a_declaration_macro_without_semicolon():
           "void h(int *o) { k<<<1, 32>>>(o); }\n")
     assert "UNKNOWN-KERNEL" not in t.codes
     assert "void k(int *o, const sycl::nd_item<" in code_only(t.text)
+
+
+def test_r5_constant_array_bound_from_a_using_directive():
+    # miniFE: 'float gauss_pts_c[numGaussPointsPerDim]' declared under 'using namespace Hex8'
+    t = T("namespace Hex8 { enum { numGaussPointsPerDim = 2 }; }\nusing namespace Hex8;\n"
+          "__constant__ float gauss_pts_c[numGaussPointsPerDim];\n"
+          "__device__ float f(int i) { return gauss_pts_c[i]; }\n"
+          "__global__ void k(float *o) { o[threadIdx.x] = f(threadIdx.x); }\n"
+          "void h(float *o) { k<<<1, 2>>>(o); }\n")
+    assert "float f(int i, decltype(::gauss_pts_c)::type& gauss_pts_c)" in code_only(t.text)
+
+
+def test_r5_same_named_kernels_of_separate_programs_keep_their_own_symbols():
+    # Altis cfd: euler3d.cu and pre_euler3d.cu both define cuda_compute_flux; only
+    # pre_euler3d's reads the ff_fc_* constants
+    from cu2sycl import translate_sources
+    a = ("__constant__ float ff_variable[5];\n"
+         "__global__ void cuda_compute_flux(float *o) { o[0] = ff_variable[0]; }\n"
+         "void a(float *o) { cuda_compute_flux<<<1, 1>>>(o); }\n")
+    b = ("__constant__ double ff_variable[5];\n__constant__ double ff_fc[1];\n"
+         "__global__ void cuda_compute_flux(double *o) { o[0] = ff_variable[0] + ff_fc[0]; }\n"
+         "void b(double *o) { cuda_compute_flux<<<1, 1>>>(o); }\n")
+    res, _ = translate_sources({"a.cu": a, "b.cu": b})
+    ta, tb = (code_only(r.text) for r in res)
+    assert "ff_fc" not in ta and "extern" not in ta
+    assert "decltype(::ff_variable)::type& ff_variable" in ta and "ff_fc" in tb
+
+
+def test_r5_complex_is_included_before_the_programs_headers():
+    # Altis where: OptionParser.h has 'using namespace std;' and comes before the
+    # runtime include; thrust.hpp's <complex> would then see an ambiguous clog
+    t = T('#include "OptionParser.h"\n#include <thrust/scan.h>\n__global__ void k(int *o) { o[0] = 1; }\n'
+          "void h(int *o) { k<<<1, 1>>>(o); }\n")
+    lines = t.text.splitlines()
+    assert lines.index(next(l for l in lines if l.startswith("#include <complex>"))) < \
+        lines.index('#include "OptionParser.h"')
+
+
+def test_r5_explicit_graph_kernel_nodes():
+    t = T("__global__ void k(float *x, int n) { x[threadIdx.x] = n; }\n"
+          "void h(float *x, cudaStream_t s) { int n = 4; cudaGraph_t g; cudaGraphCreate(&g, 0); cudaGraphNode_t a, b;\n"
+          " void *args[] = {&x, &n}; cudaKernelNodeParams p = {0}; p.func = (void *)k; p.gridDim = dim3(1);\n"
+          " p.blockDim = dim3(4); p.kernelParams = args; cudaGraphAddKernelNode(&a, g, nullptr, 0, &p);\n"
+          " cudaGraphAddKernelNode(&b, g, &a, 1, &p); cudaGraphAddDependencies(g, &a, &b, 1);\n"
+          " cudaGraphExec_t e; cudaGraphInstantiate(&e, g, nullptr, nullptr, 0); cudaGraphLaunch(e, s); }\n")
+    code = code_only(t.text)
+    assert "cu2sycl::graph_add_kernel_node(&a, g, nullptr, 0, &p)" in code
+    assert "cu2sycl::graph_add_dependencies(g, &a, &b, 1)" in code
+    assert "cu2sycl::graph_launch(e, s)" in code and "UNSUPPORTED-API" not in t.codes
+
+
+def test_r5_texture_object_apis_stay_as_written():
+    t = T("__global__ void k(cudaTextureObject_t t, float *o) { o[0] = tex2D<float>(t, 0.5f, 0.5f); }\n"
+          "void h(float *o, cudaArray *a) { cudaResourceDesc r = {}; r.resType = cudaResourceTypeArray;\n"
+          " r.res.array.array = a; cudaTextureDesc d = {}; cudaTextureObject_t t;\n"
+          " cudaCreateTextureObject(&t, &r, &d, NULL); k<<<1, 1>>>(t, o); cudaDestroyTextureObject(t); }\n")
+    assert "cudaCreateTextureObject(&t, &r, &d, NULL)" in t.text and "UNSUPPORTED-API" not in t.codes
