@@ -2854,6 +2854,10 @@ class FileTranslator:
             return (lambda r: f"cu2sycl::runtime_version({A(r, 0)})"), False
         if name == "cudaFuncGetAttributes" and n >= 1:
             # the kernel argument is not inspected (and need not be a host expression)
+            # 'func' is the kernel's host launch stub (kernel_ptrs.py): the runtime
+            # queries the compiled kernel through it
+            if n >= 2:
+                return (lambda r: f"cu2sycl::func_get_attributes({A(r, 0)}, {A(r, 1)})"), False
             return (lambda r: f"cu2sycl::func_get_attributes({A(r, 0)})"), False
         if name == "cudaDeviceGetPCIBusId" and n >= 3:
             return (lambda r: f"cu2sycl::device_pci_bus_id({A(r, 0)}, {A(r, 1)}, {A(r, 2)})"), False
@@ -2908,7 +2912,9 @@ class FileTranslator:
             return (lambda r: f"cu2sycl::launch_host_func({q}, {A(r, 1)}, {A(r, 2)})"), False
         if name == "cudaOccupancyMaxPotentialBlockSize" and n >= 3:
             lim = (lambda r: A(r, 4)) if n >= 5 else (lambda r: "0")
-            return (lambda r: f"cu2sycl::occupancy_max_potential_block_size({A(r, 0)}, {A(r, 1)}, {lim(r)})"), False
+            dyn = (lambda r: A(r, 3)) if n >= 4 else (lambda r: "0")
+            return (lambda r: f"cu2sycl::occupancy_max_potential_block_size({A(r, 0)}, {A(r, 1)}, {A(r, 2)}, "
+                              f"{dyn(r)}, {lim(r)})"), False
         if name == "cudaDeviceGetDefaultMemPool" and n >= 2:
             return (lambda r: f"cu2sycl::device_get_default_mem_pool({A(r, 0)}, {A(r, 1)})"), False
         if name in ("cudaMemPoolSetAttribute", "cudaMemPoolGetAttribute") and n >= 3:
@@ -3025,9 +3031,11 @@ class FileTranslator:
             a1 = f.compact(*args[1])
             if a1.startswith("cudaDevAttr") and a1[len("cudaDevAttr"):] in DEV_ATTRS:
                 field_ = DEV_ATTRS[a1[len("cudaDevAttr"):]]
-                return (lambda r: f"{_deref(A(r, 0))} = cu2sycl::device_properties({A(r, 2)}).{field_}"), True
+                return (lambda r: f"cu2sycl::device_attribute({A(r, 0)}, {A(r, 2)}, "
+                                  f"[](const cu2sycl::device_prop &p_) {{ return (int)(p_.{field_}); }})"), False
             self.diags.warn(f, p, "DEVICE-ATTR", f"device attribute '{a1}' has no SYCL equivalent; reported as 0")
-            return (lambda r: f"{_deref(A(r, 0))} = 0"), True
+            return (lambda r: f"cu2sycl::device_attribute({A(r, 0)}, {A(r, 2)}, "
+                              f"[](const cu2sycl::device_prop &) {{ return 0; }})"), False
         if name in self.proj.funcs or name in self.proj.user_macros or name in RUNTIME_NAMED_APIS:
             return None                           # the program's own 'cudaCheck' etc.; texture.hpp's
         self.diags.warn(f, p, "UNSUPPORTED-API", f"CUDA runtime API '{name}' is not translated")
@@ -3924,6 +3932,22 @@ DEV_ATTRS = {
     "MemoryPoolsSupported": "memoryPoolsSupported", "ClusterLaunch": "clusterLaunch",
     "ReservedSharedMemoryPerBlock": "reservedSharedMemPerBlock",
     "GpuOverlap": "deviceOverlap",
+    "MaxPitch": "memPitch", "TextureAlignment": "textureAlignment",
+    "TexturePitchAlignment": "texturePitchAlignment", "SurfaceAlignment": "surfaceAlignment",
+    "KernelExecTimeout": "kernelExecTimeoutEnabled", "IsMultiGpuBoard": "isMultiGpuBoard",
+    "MultiGpuBoardGroupID": "multiGpuBoardGroupID", "TccDriver": "tccDriver",
+    "ComputePreemptionSupported": "computePreemptionSupported",
+    "DirectManagedMemAccessFromHost": "directManagedMemAccessFromHost",
+    "MaxPersistingL2CacheSize": "persistingL2CacheMaxSize",
+    "MaxAccessPolicyWindowSize": "accessPolicyMaxWindowSize",
+    "SingleToDoublePrecisionPerfRatio": "singleToDoublePrecisionPerfRatio",
+    "PageableMemoryAccessUsesHostPageTables": "pageableMemoryAccessUsesHostPageTables",
+    "HostRegisterSupported": "hostRegisterSupported",
+    "MaxTexture1DWidth": "maxTexture1D", "MaxTexture1DLinearWidth": "maxTexture1DLinear",
+    "MaxTexture2DWidth": "maxTexture2D[0]", "MaxTexture2DHeight": "maxTexture2D[1]",
+    "MaxTexture3DWidth": "maxTexture3D[0]", "MaxTexture3DHeight": "maxTexture3D[1]",
+    "MaxTexture3DDepth": "maxTexture3D[2]", "MaxSurface1DWidth": "maxSurface1D",
+    "MaxSurface2DWidth": "maxSurface2D[0]", "MaxSurface2DHeight": "maxSurface2D[1]",
 }
 
 

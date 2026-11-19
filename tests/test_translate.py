@@ -989,7 +989,7 @@ def test_device_queries():
     t = T("void h() { int n, d, v; cudaGetDeviceCount(&n); cudaSetDevice(0); cudaGetDevice(&d); cudaDeviceProp p;"
           " cudaGetDeviceProperties(&p, 0); cudaDeviceGetAttribute(&v, cudaDevAttrMultiProcessorCount, 0); }\n")
     assert t.has("n = cu2sycl::device_count();", "cu2sycl::set_device(0);", "d = cu2sycl::get_device();",
-                 "p = cu2sycl::device_properties(0);", "v = cu2sycl::device_properties(0).multiProcessorCount;")
+                 "p = cu2sycl::device_properties(0);", "cu2sycl::device_attribute(&v, 0, [](const cu2sycl::device_prop &p_) { return (int)(p_.multiProcessorCount); });")
 
 
 def test_noop_and_unknown_apis():
@@ -2242,8 +2242,8 @@ def test_host_runtime_gaps():
                  "cu2sycl::memcpy_peer(q, a, 1, b, 0, n, false);",
                  "int st; st = 0;", "cu2sycl::runtime_version(v);",
                  "cu2sycl::device_pci_bus_id(pci, 32, 0);",
-                 "cu2sycl::func_attributes fa; cu2sycl::func_get_attributes(&fa);",
-                 "*(v) = cu2sycl::device_properties(0).cooperativeLaunch;",
+                 "cu2sycl::func_attributes fa; cu2sycl::func_get_attributes(&fa, h);",
+                 "cu2sycl::device_attribute(v, 0, [](const cu2sycl::device_prop &p_) { return (int)(p_.cooperativeLaunch); });",
                  "cu2sycl::stream_t ps = nullptr;")
     assert "UNSUPPORTED-API" not in t.codes and "NOOP" not in t.codes
 FNPTR_TABLE = (

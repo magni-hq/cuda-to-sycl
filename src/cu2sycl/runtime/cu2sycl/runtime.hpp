@@ -1042,6 +1042,15 @@ inline int runtime_version(int *v) {
   return 0;
 }
 
+/// cudaDeviceGetAttribute: one field of the device's cudaDeviceProp (get reads it)
+template <class F>
+inline int device_attribute(int *v, int dev, F get) {
+  if (!v) return 1;                                                      // cudaErrorInvalidValue
+  if (dev < 0 || dev >= (int)detail::state::get().devices.size()) return 101;  // cudaErrorInvalidDevice
+  *v = get(device_properties(dev));
+  return 0;
+}
+
 /// cudaFuncAttributes.  Per-kernel resource usage is not visible through SYCL
 /// before the kernel is built for a device, so the fields describe the device
 /// limits; ptxVersion/binaryVersion are the reported compute capability.
@@ -1366,6 +1375,7 @@ struct occupancy_query_t {
   int *out = nullptr;          // blocks per multiprocessor; set while a query runs
   std::size_t smem = 0;        // dynamic shared memory per block
   sycl::queue *q = nullptr;
+  func_attributes *attrs = nullptr;  // cudaFuncGetAttributes: describe the compiled kernel instead
 };
 inline occupancy_query_t &occupancy_query() {
   static thread_local occupancy_query_t s;
@@ -1374,6 +1384,31 @@ inline occupancy_query_t &occupancy_query() {
 template <class K, int D>
 inline bool answer_occupancy_query(const sycl::nd_range<D> &r) {
   occupancy_query_t &oq = occupancy_query();
+  if (oq.attrs) {
+    // the compiled kernel's own limits: its largest work-group (__launch_bounds__,
+    // registers), private memory per work-item and, on CUDA, registers per thread
+    try {
+      sycl::queue &q = *oq.q;
+      const sycl::device dev = q.get_device();
+      const sycl::kernel_id kid = sycl::get_kernel_id<K>();
+      auto kb = sycl::get_kernel_bundle<sycl::bundle_state::executable>(q.get_context(), {dev}, {kid});
+      const sycl::kernel k = kb.get_kernel(kid);
+      oq.attrs->maxThreadsPerBlock = (int)k.get_info<sycl::info::kernel_device_specific::work_group_size>(dev);
+      oq.attrs->localSizeBytes = (std::size_t)k.get_info<sycl::info::kernel_device_specific::private_mem_size>(dev);
+#ifdef SYCL_EXT_CODEPLAY_KERNEL_INFO
+      try {
+        if (dev.get_backend() == sycl::backend::ext_oneapi_cuda)
+          oq.attrs->numRegs =
+              (int)k.get_info<sycl::ext::codeplay::experimental::info::kernel_device_specific::num_regs>(dev);
+      } catch (const std::exception &) {
+      }
+#endif
+    } catch (const std::exception &e) {
+      if (std::getenv("CU2SYCL_DEBUG_OCCUPANCY")) std::fprintf(stderr, "cu2sycl: kernel attributes: %s\n", e.what());
+    }
+    (void)r;
+    return true;
+  }
   if (!oq.out) return false;
 #if CU2SYCL_HAS_LAUNCH_QUERIES
   try {
@@ -3296,6 +3331,59 @@ inline int occupancy_max_active_blocks(int *n, const void *fn, int block_size, s
   if (n) *n = r;
   return 0;
 }
+/// cudaFuncGetAttributes(a, func) with 'func' a kernel's host launch stub:
+/// device-derived defaults (func_get_attributes(a)), then the stub runs with
+/// detail::occupancy_query's attrs slot set and its launch reports the
+/// compiled kernel's work-group limit, private memory and registers.  Static
+/// shared memory is not visible through SYCL and stays 0.
+inline int func_get_attributes(func_attributes *a, const void *fn) {
+  const int rc = func_get_attributes(a);
+  if (rc) return rc;
+  auto &reg = kernel_registry();
+  auto it = reg.find(fn);
+  if (it == reg.end()) return 0;
+  static std::mutex mu;
+  static std::unordered_map<const void *, func_attributes> cache;
+  {
+    std::lock_guard<std::mutex> g(mu);
+    auto c = cache.find(fn);
+    if (c != cache.end()) {
+      const int dyn = a->maxDynamicSharedSizeBytes;
+      *a = c->second;
+      a->maxDynamicSharedSizeBytes = dyn;
+      return 0;
+    }
+  }
+  alignas(256) static const unsigned char zeros[4096] = {};
+  void *args[128];
+  for (void *&x : args) x = const_cast<unsigned char *>(zeros);
+  detail::occupancy_query_t &oq = detail::occupancy_query();
+  const detail::occupancy_query_t saved = oq;
+  const pending_launch_t saved_pl = pending_launch();
+  const int saved_err = detail::last_error();
+  oq = detail::occupancy_query_t{nullptr, 0, &default_queue(), a};
+  // a block size every kernel accepts, so the launch reaches the query
+  pending_launch() = pending_launch_t{dim3(1), dim3(1), 0, nullptr};
+  try {
+    it->second(args);
+  } catch (...) {
+  }
+  oq = saved;
+  pending_launch() = saved_pl;
+  detail::last_error() = saved_err;
+  std::lock_guard<std::mutex> g(mu);
+  cache[fn] = *a;
+  return 0;
+}
+template <class F>
+inline int func_get_attributes(func_attributes *a, F fn) {
+  if constexpr (std::is_pointer_v<F> && std::is_function_v<std::remove_pointer_t<F>>)
+    return func_get_attributes(a, reinterpret_cast<const void *>(fn));
+  else if constexpr (std::is_convertible_v<F, const void *>)
+    return func_get_attributes(a, static_cast<const void *>(fn));
+  else
+    return func_get_attributes(a);
+}
 template <class F>
 inline int occupancy_max_active_blocks(int *n, F fn, int block_size, std::size_t dyn_smem) {
   if constexpr (std::is_pointer_v<F> && std::is_function_v<std::remove_pointer_t<F>>)
@@ -3304,6 +3392,46 @@ inline int occupancy_max_active_blocks(int *n, F fn, int block_size, std::size_t
     return occupancy_max_active_blocks(n, static_cast<const void *>(fn), block_size, dyn_smem);
   else
     return occupancy_max_active_blocks(n, block_size, dyn_smem);
+}
+
+/// cudaOccupancyMaxPotentialBlockSize(minGrid, block, func, dynSmem, limit)
+/// as CUDA computes it: over block sizes that are multiples of the warp size
+/// up to the kernel's own limit (and blockSizeLimit), the one with the most
+/// resident threads per multiprocessor (ties: the larger block); minGrid fills
+/// every multiprocessor at that occupancy.
+inline int occupancy_max_potential_block_size(int *min_grid, int *block, const void *fn, std::size_t dyn_smem,
+                                              int limit) {
+  if (!kernel_registry().count(fn)) return occupancy_max_potential_block_size(min_grid, block, limit);
+  func_attributes fa;
+  func_get_attributes(&fa, fn);
+  const device_prop p = device_properties();
+  int top = fa.maxThreadsPerBlock > 0 ? fa.maxThreadsPerBlock : p.maxThreadsPerBlock;
+  if (limit > 0 && limit < top) top = limit;
+  const int w = p.warpSize > 0 ? p.warpSize : 32;
+  int best_b = top < w ? top : top / w * w, best_blocks = 0;
+  long long best_threads = -1;
+  for (int b = top / w * w; b >= w; b -= w) {
+    int nb = 0;
+    occupancy_max_active_blocks(&nb, fn, b, dyn_smem);
+    if ((long long)nb * b > best_threads) {
+      best_threads = (long long)nb * b;
+      best_b = b;
+      best_blocks = nb;
+    }
+  }
+  if (best_b <= 0) best_b = top > 0 ? top : 1;
+  if (block) *block = best_b;
+  if (min_grid) *min_grid = (best_blocks > 0 ? best_blocks : 1) * p.multiProcessorCount;
+  return 0;
+}
+template <class F>
+inline int occupancy_max_potential_block_size(int *min_grid, int *block, F fn, std::size_t dyn_smem, int limit) {
+  if constexpr (std::is_pointer_v<F> && std::is_function_v<std::remove_pointer_t<F>>)
+    return occupancy_max_potential_block_size(min_grid, block, reinterpret_cast<const void *>(fn), dyn_smem, limit);
+  else if constexpr (std::is_convertible_v<F, const void *>)
+    return occupancy_max_potential_block_size(min_grid, block, static_cast<const void *>(fn), dyn_smem, limit);
+  else
+    return occupancy_max_potential_block_size(min_grid, block, limit);
 }
 
 }  // namespace cu2sycl
@@ -3483,3 +3611,6 @@ inline int occupancy_max_potential_cluster_size(int *size, F, const cudaLaunchCo
 
 // CUDA arrays and texture objects (cudaCreateTextureObject, tex2D<T>, ...)
 #include "cu2sycl/texture.hpp"
+
+// cudaPointerGetAttributes, cudaDeviceGetByPCIBusId
+#include "cu2sycl/queries.hpp"

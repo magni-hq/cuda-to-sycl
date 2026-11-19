@@ -40,7 +40,7 @@ def test_b2_compute_mode_enumerators_and_attribute():
     t = T("int h() { int m; cudaDeviceGetAttribute(&m, cudaDevAttrComputeMode, 0);\n"
           " return m != cudaComputeModeProhibited && m == cudaComputeModeDefault; }\n")
     code = code_only(t.text)
-    assert "device_properties(0).computeMode" in code
+    assert "(int)(p_.computeMode)" in code
     assert "m != 2 && m == 0" in code
 
 
@@ -235,7 +235,7 @@ def test_x1_x5_f8_pitched_3d_memory_host_funcs_occupancy_pools():
           " cudaMemPoolSetAttribute(mp, cudaMemPoolAttrReleaseThreshold, &th); }\n")
     code = code_only(t.text)
     for f in ("malloc_pitch((void **)&d, &pitch, 20, 3", "memset_2d(", "malloc_3d(&pp", "memcpy_3d(", "get_symbol_size(&sz, g)",
-              "launch_host_func(cu2sycl::stream(s), cb, nullptr)", "occupancy_max_potential_block_size(&mg, &bs, 256)",
+              "launch_host_func(cu2sycl::stream(s), cb, nullptr)", "occupancy_max_potential_block_size(&mg, &bs, (void *)0, 0, 256)",
               "device_get_default_mem_pool(&mp, 0)", "mem_pool_set_attribute(mp"):
         assert f"cu2sycl::{f}" in code, f
     assert "UNSUPPORTED-API" not in t.codes

@@ -396,7 +396,8 @@ PDL_DEVICE_NOOPS = {"cudaGridDependencySynchronize", "cudaTriggerProgrammaticLau
 # calls to them stay as written
 RUNTIME_NAMED_APIS = {"cudaMallocArray", "cudaMalloc3DArray", "cudaFreeArray", "cudaMemcpyToArray",
                       "cudaMemcpyFromArray", "cudaMemcpy2DToArray", "cudaMemcpy2DFromArray",
-                      "cudaCreateTextureObject", "cudaDestroyTextureObject", "cudaCreateChannelDesc"}
+                      "cudaCreateTextureObject", "cudaDestroyTextureObject", "cudaCreateChannelDesc",
+                      "cudaPointerGetAttributes", "cudaDeviceGetByPCIBusId"}
 STATUS_APIS = {"cudaGetLastError": "cu2sycl::get_last_error()", "cudaPeekAtLastError": "cu2sycl::peek_at_last_error()"}
 
 INTRINSICS.update({
