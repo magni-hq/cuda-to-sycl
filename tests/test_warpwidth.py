@@ -255,3 +255,17 @@ void h(float *y) { explicit_w<<<1, 64>>>(y); defaulted<<<1, 64>>>(y); }
     assert "reqd_sub_group_size(16)" in t.text and "reqd_sub_group_size(32)" in t.text
     assert any("'defaulted' keeps 32" in n and "WARP_SIZE" in n for n in _notes(t))
     assert any("'explicit_w' runs with 16" in n for n in _notes(t))
+
+
+def test_code_for_particular_widths_keeps_32():
+    # ggml conv3d: 'warp_size == 32 ? threadIdx.x : threadIdx.x % (BN / 2)' handles 32 and 64 only
+    t = T(PRELUDE + """
+__global__ void k(float *y) {
+    constexpr int ws = phys_warp();
+    const int lane = ws == 32 ? threadIdx.x : threadIdx.x % 16;
+    y[lane] = warp_sum<ws>(y[threadIdx.x]);
+}
+void h(float *y) { k<<<1, 64>>>(y); }
+""", **ONLY_FN)
+    assert "reqd_sub_group_size(32)" in t.text
+    assert any("compares the warp width with 32" in n for n in _notes(t))

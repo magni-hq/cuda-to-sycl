@@ -47,6 +47,8 @@ FULL_MASKS = {"0xffffffff", "0xFFFFFFFF", "0xffffffffu", "0xFFFFFFFFu", "0xfffff
               "~0", "~0u", "~0U", "__activemask()"}
 LANE_LITERALS = {("%", "32"), ("/", "32"), ("&", "31"), ("&", "0x1f"), ("&", "0x1F"), (">>", "5"), ("<<", "5"),
                  ("%", "32u"), ("/", "32u"), ("&", "31u")}
+OPERAND_START = {"(", ",", "=", "?", ":", "return", "&&", "||", "!", ";", "{", "}"}
+OPERAND_END = {")", ";", ",", "?", ":", "&&", "||", "]", "}"}
 LANEISH = re.compile(r"(?i)lane|warp|threadIdx|laneid")
 
 
@@ -98,6 +100,30 @@ class _Planner:
         if v is None and re.fullmatch(r"[A-Za-z_]\w*", t or "") and t not in self.syms and                 t in self.p.user_macros and t not in self._wv.get(self._cur, ()):
             v = self.p.int_consts.get(t)
         return v
+
+    def _width_operand_left(self, f: SourceFile, op: int) -> bool:
+        """The whole left operand of the comparison at `op` is the warp width."""
+        if f.t(op - 1) == ")" and f.t(op - 2) == "(" and f.t(op - 3) in self.syms:
+            start = op - 3
+        elif self._widthish(f, op - 1):
+            start = op - 1
+        else:
+            return False
+        return f.t(start - 1) in OPERAND_START
+
+    def _width_operand_right(self, f: SourceFile, op: int) -> bool:
+        if not self._widthish(f, op + 1):
+            return False
+        end = op + 3 if f.t(op + 2) == "(" and f.t(op + 3) == ")" else op + 1
+        return f.t(end + 1) in OPERAND_END
+
+    def _widthish(self, f: SourceFile, p: int) -> bool:
+        """A width token, or (at the end of an expression) a name holding the width."""
+        if self._width_tok(f, p):
+            return True
+        if f.t(p) == ")" and f.t(p - 1) == "(" and f.t(p - 2) in self.syms:
+            return True                       # 'sym()' ending at p
+        return f.is_ident(p) and f.t(p) in self._wv.get(self._cur, ()) and f.t(p - 1) not in (".", "->")
 
     def _width_tok(self, f: SourceFile, p: int) -> bool:
         return f.t(p) == "warpSize" or bool(self._sym_use(f, p))
@@ -212,6 +238,13 @@ class _Planner:
                 _, e = self._stmt(f, p, lo, hi)
                 if any(f.t(x) == "[" and _int(f.t(x + 1)) == 32 and f.t(x + 2) == "]" for x in range(p, e)):
                     out.append(f"line {line}: a __shared__ array sized 32 (one slot per lane or per 32-lane warp)")
+            elif s in ("==", "!=", "<", ">", "<=", ">=") and (
+                    (self._width_operand_left(f, p) and self._lit(f.t(p + 1)) is not None and
+                     f.t(p + 2) in OPERAND_END) or
+                    (self._width_operand_right(f, p) and self._lit(f.t(p - 1)) is not None and
+                     f.t(p - 2) in OPERAND_START)):
+                other = f.t(p + 1) if self._lit(f.t(p + 1)) is not None else f.t(p - 1)
+                out.append(f"line {line}: compares the warp width with {other} (code for particular widths)")
             elif s == "static_assert" and f.t(p + 1) == "(":
                 close = f.close_of(p + 1)
                 if any(self._width_tok(f, x) or (f.t(x) in derived and f.t(x - 1) not in (".", "->"))
