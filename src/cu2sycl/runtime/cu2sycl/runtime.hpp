@@ -1141,32 +1141,33 @@ inline int peek_at_last_error() { return detail::last_error(); }
 #define CU2SYCL_MIN_BLOCKS(n)
 #endif
 struct no_props {};
+// bounds<Tag>(): the launch's kernel properties, built where the launch is
+// submitted (detail::kernel_props) together with its dynamic shared memory size
+template <class Tag> struct bounds_t {
+  using tag_type = Tag;
+};
 #ifdef CU2SYCL_LAUNCH_BOUNDS
 template <class Tag>
-inline auto bounds() {
-  return sycl::ext::oneapi::experimental::properties{
-      sycl::ext::oneapi::experimental::max_linear_work_group_size<Tag::c2s_threads()>};
-}
+inline bounds_t<Tag> bounds() { return {}; }
 #else
 template <class Tag>
 inline no_props bounds() { return {}; }
 #endif
+namespace detail {
+template <int D, class P, class K>
+inline void launch_h(sycl::handler &h, const sycl::nd_range<D> &r, const P &p, const K &k);
+template <class K, int D>
+inline bool answer_occupancy_query(const sycl::nd_range<D> &r);
+}  // namespace detail
 // queue / handler parallel_for with the kernel properties of bounds<Tag>()
 template <int D, class P, class K>
 inline sycl::event parallel_for(sycl::queue &q, const sycl::nd_range<D> &r, const P &p, const K &k) {
-  if constexpr (std::is_same_v<P, no_props>) {
-    return q.parallel_for(r, k);
-  } else {
-    return q.submit([&](sycl::handler &h) { h.parallel_for(r, p, k); });
-  }
+  if (detail::answer_occupancy_query<K>(r)) return {};
+  return q.submit([&](sycl::handler &h) { detail::launch_h(h, r, p, k); });
 }
 template <int D, class P, class K>
 inline void parallel_for(sycl::handler &h, const sycl::nd_range<D> &r, const P &p, const K &k) {
-  if constexpr (std::is_same_v<P, no_props>) {
-    h.parallel_for(r, k);
-  } else {
-    h.parallel_for(r, p, k);
-  }
+  detail::launch_h(h, r, p, k);
 }
 // A kernel's __launch_bounds__(nt, mb), from the translator's <kernel>_lb_()
 // helper next to the kernel's declaration (evaluated in the kernel's scope);
@@ -1176,38 +1177,120 @@ struct launch_bounds_t {
   int mb;
 };
 
+// cudaOccupancyMaxActiveBlocksPerMultiprocessor on a kernel pointer runs the
+// kernel's host launch stub with this slot set: the launch then asks the SYCL
+// runtime how many groups of the real compiled kernel fit on the device
+// (sycl_ext_oneapi_launch_queries; on CUDA the driver's occupancy calculator,
+// so registers and static shared memory count) instead of submitting it.
+#if defined(__has_include)
+#if __has_include(<sycl/ext/oneapi/experimental/kernel_queue_info.hpp>)
+#include <sycl/ext/oneapi/experimental/kernel_queue_info.hpp>
+#define CU2SYCL_HAS_LAUNCH_QUERIES 1
+#endif
+#endif
+#ifndef CU2SYCL_HAS_LAUNCH_QUERIES
+#define CU2SYCL_HAS_LAUNCH_QUERIES 0
+#endif
+// Dynamic shared memory (`extern __shared__`) comes from DPC++'s
+// work-group scratch memory where available: its window is declared
+// `.extern .shared .align 128` on CUDA, while a local_accessor's is `.align 4`,
+// which keeps ptxas and LLVM from merging neighbouring shared loads into
+// 64/128-bit ones as nvcc's code gets (CUDA's window is 16-byte aligned).
+// The size is recorded by cu2sycl::dynamic_smem and passed to the next
+// launch() in the command group as a work_group_scratch_size property.
+// -DCU2SYCL_NO_SCRATCH_SMEM selects local_accessor storage instead.
+#if defined(SYCL_EXT_ONEAPI_WORK_GROUP_SCRATCH_MEMORY) && !defined(CU2SYCL_NO_SCRATCH_SMEM)
+#define CU2SYCL_SCRATCH_SMEM 1
+#include <sycl/ext/oneapi/work_group_scratch_memory.hpp>
+#else
+#define CU2SYCL_SCRATCH_SMEM 0
+#endif
+namespace detail {
+inline std::size_t &pending_scratch_bytes() {
+  static thread_local std::size_t n = 0;
+  return n;
+}
+struct occupancy_query_t {
+  int *out = nullptr;          // blocks per multiprocessor; set while a query runs
+  std::size_t smem = 0;        // dynamic shared memory per block
+  sycl::queue *q = nullptr;
+};
+inline occupancy_query_t &occupancy_query() {
+  static thread_local occupancy_query_t s;
+  return s;
+}
+template <class K, int D>
+inline bool answer_occupancy_query(const sycl::nd_range<D> &r) {
+  occupancy_query_t &oq = occupancy_query();
+  if (!oq.out) return false;
+#if CU2SYCL_HAS_LAUNCH_QUERIES
+  try {
+    sycl::queue &q = *oq.q;
+    const sycl::kernel_id kid = sycl::get_kernel_id<K>();
+    auto kb = sycl::get_kernel_bundle<sycl::bundle_state::executable>(q.get_context(), {q.get_device()}, {kid});
+    const sycl::kernel k = kb.get_kernel(kid);
+    namespace qx = sycl::ext::oneapi::experimental::info::kernel_queue_specific;
+    const std::size_t groups = k.ext_oneapi_get_info<qx::max_num_work_groups>(q, r.get_local_range(), oq.smem);
+    const std::size_t cus = q.get_device().get_info<sycl::info::device::max_compute_units>();
+    // 0: the device cannot answer (OpenCL CPU) or the block does not fit;
+    // the estimate decides (it is 0 too when the block cannot launch)
+    *oq.out = cus && groups >= cus ? (int)(groups / cus) : -1;
+  } catch (const std::exception &e) {
+    if (std::getenv("CU2SYCL_DEBUG_OCCUPANCY")) std::fprintf(stderr, "cu2sycl: occupancy query: %s\n", e.what());
+    *oq.out = -1;
+  }
+#else
+  (void)r;
+  if (std::getenv("CU2SYCL_DEBUG_OCCUPANCY")) std::fprintf(stderr, "cu2sycl: no sycl_ext_oneapi_launch_queries\n");
+  *oq.out = -1;
+#endif
+  return true;
+}
+// The properties of one launch: bounds<Tag>()'s max_linear_work_group_size
+// and the dynamic shared memory size.  Every handler launch of a kernel goes
+// through here with the same property list type (a kernel lambda launched in
+// two forms would be two definitions of one kernel name), so the scratch size
+// is passed even when it is 0.
+template <class P>
+inline auto kernel_props(const P &, std::size_t scratch) {
+  namespace sx = sycl::ext::oneapi::experimental;
+  (void)scratch;
+  if constexpr (std::is_same_v<P, no_props>) {
+#if CU2SYCL_SCRATCH_SMEM
+    return sx::properties{sx::work_group_scratch_size(scratch)};
+#else
+    return no_props{};
+#endif
+  } else {
+#if CU2SYCL_SCRATCH_SMEM
+    return sx::properties{sx::max_linear_work_group_size<P::tag_type::c2s_threads()>,
+                          sx::work_group_scratch_size(scratch)};
+#else
+    return sx::properties{sx::max_linear_work_group_size<P::tag_type::c2s_threads()>};
+#endif
+  }
+}
+template <int D, class P, class K>
+inline void launch_h(sycl::handler &h, const sycl::nd_range<D> &r, const P &p, const K &k) {
+  const std::size_t scratch = std::exchange(pending_scratch_bytes(), 0);
+  if (answer_occupancy_query<K>(r)) return;
+  const auto props = kernel_props(p, scratch);
+  if constexpr (std::is_same_v<std::decay_t<decltype(props)>, no_props>)
+    h.parallel_for(r, k);
+  else
+    h.parallel_for(r, props, k);
+}
+}  // namespace detail
+
 #if defined(SYCL_EXT_ONEAPI_ENQUEUE_FUNCTIONS)
 namespace syclex_ = sycl::ext::oneapi::experimental;
 template <int D, class K>
 inline void launch(sycl::queue &q, const sycl::nd_range<D> &r, const K &k) {
+  if (detail::answer_occupancy_query<K>(r)) return;
   try {
     syclex_::nd_launch(q, r, k);
   } catch (const sycl::exception &ex) {
     detail::launch_rejected(ex);
-  }
-}
-template <int D, class K>
-inline void launch(sycl::handler &h, const sycl::nd_range<D> &r, const K &k) { syclex_::nd_launch(h, r, k); }
-// with bounds<Tag>()'s kernel properties (nd_launch's launch_config takes no
-// compile-time properties): the handler's parallel_for in a submit
-template <int D, class P, class K>
-inline void launch(sycl::queue &q, const sycl::nd_range<D> &r, const P &p, const K &k) {
-  if constexpr (std::is_same_v<P, no_props>) {
-    launch(q, r, k);
-  } else {
-    try {
-      syclex_::submit(q, [&](sycl::handler &h) { h.parallel_for(r, p, k); });
-    } catch (const sycl::exception &) {
-      detail::last_error() = 9;
-    }
-  }
-}
-template <int D, class P, class K>
-inline void launch(sycl::handler &h, const sycl::nd_range<D> &r, const P &p, const K &k) {
-  if constexpr (std::is_same_v<P, no_props>) {
-    launch(h, r, k);
-  } else {
-    h.parallel_for(r, p, k);
   }
 }
 template <class F>
@@ -1222,18 +1305,29 @@ inline void memcpy(sycl::queue &q, void *dst, const void *src, std::size_t n) { 
 inline void memset(sycl::queue &q, void *p, int v, std::size_t n) { syclex_::memset(q, p, v, n); }
 #else
 template <int D, class K>
-inline void launch(sycl::queue &q, const sycl::nd_range<D> &r, const K &k) { q.parallel_for(r, k); }
-template <int D, class K>
-inline void launch(sycl::handler &h, const sycl::nd_range<D> &r, const K &k) { h.parallel_for(r, k); }
-template <int D, class P, class K>
-inline void launch(sycl::queue &q, const sycl::nd_range<D> &r, const P &p, const K &k) { parallel_for(q, r, p, k); }
-template <int D, class P, class K>
-inline void launch(sycl::handler &h, const sycl::nd_range<D> &r, const P &p, const K &k) { parallel_for(h, r, p, k); }
+inline void launch(sycl::queue &q, const sycl::nd_range<D> &r, const K &k) {
+  if (!detail::answer_occupancy_query<K>(r)) q.parallel_for(r, k);
+}
 template <class F>
 inline void submit(sycl::queue &q, F &&cgf) { q.submit(std::forward<F>(cgf)); }
 inline void memcpy(sycl::queue &q, void *dst, const void *src, std::size_t n) { q.memcpy(dst, src, n); }
 inline void memset(sycl::queue &q, void *p, int v, std::size_t n) { q.memset(p, v, n); }
 #endif
+template <int D, class K>
+inline void launch(sycl::handler &h, const sycl::nd_range<D> &r, const K &k) { detail::launch_h(h, r, no_props{}, k); }
+template <int D, class P, class K>
+inline void launch(sycl::handler &h, const sycl::nd_range<D> &r, const P &p, const K &k) { detail::launch_h(h, r, p, k); }
+// with bounds<Tag>(): the handler's parallel_for in a submit (nd_launch's
+// launch_config takes no compile-time properties)
+template <int D, class P, class K>
+inline void launch(sycl::queue &q, const sycl::nd_range<D> &r, const P &p, const K &k) {
+  if constexpr (std::is_same_v<P, no_props>) {
+    launch(q, r, k);
+  } else {
+    if (detail::answer_occupancy_query<K>(r)) return;
+    submit(q, [&](sycl::handler &h) { detail::launch_h(h, r, p, k); });
+  }
+}
 // A queue captured by copy in a non-mutable lambda (`auto run = [=] { kernel<<<g, b, 0, s>>>(); }`)
 // is const there; sycl::queue is a shared handle, so submit through a copy.
 template <int D, class K>
@@ -1483,6 +1577,27 @@ template <class T>
 inline T *smem_base(T *p) {
   return static_cast<T *>(__builtin_assume_aligned(p, alignof(smem_chunk)));
 }
+/// A launch's dynamic shared memory, `n` smem_chunks: constructed in the
+/// command group (host), indexed in the kernel (`&dyn_smem_acc[0]`).
+#if CU2SYCL_SCRATCH_SMEM
+struct dynamic_smem {
+  dynamic_smem(sycl::range<1> n, sycl::handler &) { detail::pending_scratch_bytes() = n[0] * sizeof(smem_chunk); }
+  smem_chunk &operator[](std::size_t i) const {
+#ifdef __SYCL_DEVICE_ONLY__
+    return static_cast<smem_chunk *>(sycl::ext::oneapi::experimental::get_work_group_scratch_memory())[i];
+#else
+    (void)i;
+    std::abort();
+#endif
+  }
+};
+#else
+struct dynamic_smem {
+  sycl::local_accessor<smem_chunk, 1> acc;
+  dynamic_smem(sycl::range<1> n, sycl::handler &h) : acc(n, h) {}
+  smem_chunk &operator[](std::size_t i) const { return acc[i]; }
+};
+#endif
 
 #define CU2SYCL_VEC2(T, N, A)                                   \
   struct alignas(A) N##2 { T x, y; };                           \
@@ -2893,6 +3008,77 @@ template <class... P>
 inline int launch_kernel(void (*fn)(P...), const dim3 &grid, const dim3 &block, void **args,
                          std::size_t smem = 0, sycl::queue *stream = nullptr) {
   return launch_kernel(reinterpret_cast<const void *>(fn), grid, block, args, smem, stream);
+}
+
+/// cudaOccupancyMaxActiveBlocksPerMultiprocessor(n, func, block_size, smem)
+/// with 'func' a kernel's host launch stub: the stub runs with a query set
+/// (detail::occupancy_query) and the arguments of a zeroed buffer, and its
+/// launch answers for the compiled kernel instead of submitting.  Results are
+/// cached per (kernel, block size, shared memory); a kernel that cannot be
+/// queried gets the estimate above.
+inline int occupancy_max_active_blocks(int *n, const void *fn, int block_size, std::size_t dyn_smem) {
+  struct key_t {
+    const void *fn;
+    int bs;
+    std::size_t smem;
+    bool operator==(const key_t &o) const { return fn == o.fn && bs == o.bs && smem == o.smem; }
+  };
+  struct hash_t {
+    std::size_t operator()(const key_t &k) const {
+      return std::hash<const void *>()(k.fn) ^ (std::size_t(k.bs) * 0x9e3779b97f4a7c15ull) ^ (k.smem << 20);
+    }
+  };
+  static std::mutex mu;
+  static std::unordered_map<key_t, int, hash_t> cache;
+  const key_t key{fn, block_size, dyn_smem};
+  {
+    std::lock_guard<std::mutex> g(mu);
+    auto it = cache.find(key);
+    if (it != cache.end()) {
+      if (n) *n = it->second;
+      return 0;
+    }
+  }
+  int r = -1;
+  auto &reg = kernel_registry();
+  auto it = reg.find(fn);
+  if (it != reg.end() && block_size > 0) {
+    alignas(256) static const unsigned char zeros[4096] = {};
+    void *args[128];
+    for (void *&a : args) a = const_cast<unsigned char *>(zeros);
+    detail::occupancy_query_t &oq = detail::occupancy_query();
+    const detail::occupancy_query_t saved = oq;
+    const pending_launch_t saved_pl = pending_launch();
+    const int saved_err = detail::last_error();
+    oq = detail::occupancy_query_t{&r, dyn_smem, &default_queue()};
+    pending_launch() = pending_launch_t{dim3(1), dim3(block_size), dyn_smem, nullptr};
+    try {
+      it->second(args);
+    } catch (...) {
+      r = -1;
+    }
+    oq = saved;
+    pending_launch() = saved_pl;
+    detail::last_error() = saved_err;
+  }
+  if (r < 0 && std::getenv("CU2SYCL_DEBUG_OCCUPANCY"))
+    std::fprintf(stderr, "cu2sycl: occupancy of %p (%s): estimated\n", fn, it == reg.end() ? "no stub" : "query failed");
+  if (r < 0) occupancy_max_active_blocks(&r, block_size, dyn_smem);
+  {
+    std::lock_guard<std::mutex> g(mu);
+    cache[key] = r;
+  }
+  if (n) *n = r;
+  return 0;
+}
+template <class F>
+inline int occupancy_max_active_blocks(int *n, F fn, int block_size, std::size_t dyn_smem) {
+  if constexpr (std::is_pointer_v<F> && std::is_function_v<std::remove_pointer_t<F>>)
+    return occupancy_max_active_blocks(n, reinterpret_cast<const void *>(fn), block_size, dyn_smem);
+  else if constexpr (std::is_convertible_v<F, const void *>)
+    return occupancy_max_active_blocks(n, static_cast<const void *>(fn), block_size, dyn_smem);
+  else
+    return occupancy_max_active_blocks(n, block_size, dyn_smem);
 }
 
 }  // namespace cu2sycl
