@@ -299,7 +299,7 @@ All six variants were built in one CPU pass and run in the same L4 containers. O
 
 Two private synthetic projects fill the flow gaps (NVRTC, `-rdc`, a torch-extension-style op library).
 
-**Budgets.** Each agent got
+**Limits.** Each agent got
 - `min(25, 3 + ceil(L/2000))` build/compile calls;
 - `min(480, 60 + L/100)` minutes;
 - `min(15M, 4M + 200·L)` tokens.

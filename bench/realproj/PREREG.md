@@ -100,7 +100,7 @@ build; the build shows what they cost.
   - reference cases passed / total;
   - wall time of the test run. Where the project prints its own timings, the speed check is the CUDA
     time over the SYCL time from those outputs: mcx photon/ms, finufft throughput, pbrt render time.
-- **Spend:** the projects run cheapest first. If Modal spend for this work reaches the stop point, the
+- **Compute limit:** the projects run in the listed order. If this work reaches its compute limit, the
   remaining projects are reported as not run.
 - **Infrastructure failures:** a Modal or container error, not a build or test outcome, may be re-run
   for that project only.
