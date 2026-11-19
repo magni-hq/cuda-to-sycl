@@ -89,3 +89,33 @@ Remaining slowdowns traced to DPC++/LLVM rather than to the translation
   translation states the 16-byte alignment of its `local_accessor<smem_chunk>`
   with `cu2sycl::smem_base`, without which Marlin's 16-byte B fragments
   (`Vec<int, 4>`) load as four `ld.shared.b32`.
+
+## Open cases below 0.95x
+
+All 185 checked cases pass. The geomean over all timed cases is 0.993 in device
+time and 0.988 in stream time (`bench/results/llmk.md`). These are the cases
+still below 0.95x in device time. None is closed, and this round adds no more
+per-kernel tuning. Repeated A/B runs in one container move a single case by
+up to about 3%; a case that lands near 0.95x in only one run (vLLM GPTQ m50,
+the flash-attention non-causal prefill) is mostly noise.
+
+- **vLLM paged attention v1, b1 l512 (0.80).** nvcc's SASS has 94 registers
+  and 1576 instructions; ours has 48 and 1056. The extra is address math and
+  predicates. With 32 blocks the kernel is latency bound; at b16 ours is
+  faster (1.16x). No generic cause found.
+- **vLLM MoE top-k softmax, 128 experts / k 8 (0.83 at t16, 0.93 at t4096).**
+  Ours runs fewer instructions (592 vs 856 SASS), and the renormalization loop
+  pays the missing induction-variable widening described above.
+- **vLLM fp8/int8 dynamic quantization, bf16 at t4096 (0.77-0.88).** Not
+  investigated.
+- **FlashInfer top-p sampling (0.87-0.88).** A single 1024-thread block runs
+  about 32 rounds of BlockReduce plus barriers; our second reduction stage
+  costs about what CUB's does. Not resolved without a profiler.
+- **FlashInfer single prefill causal q512 and q2048 (0.87-0.89), FasterTransformer
+  MMHA t1024 (0.88).** Not investigated.
+- **Close to the line (0.91-0.95):** bnb NF4 GEMV, causal conv1d channel-last
+  l2048, exllamav2 GPTQ m16, flash-attention causal prefill, mamba scan l2048,
+  vLLM activation, vLLM fused add-RMSNorm bf16 t16.
+- Building flash-attention without `-fgpu-flush-denormals-to-zero` costs it
+  about 0.5% (geomean 0.963 -> 0.958 in an A/B). On NVPTX that flag also
+  flushes f16 math and f16-to-f32 conversions, which nvcc's `--ftz=true` does not.
