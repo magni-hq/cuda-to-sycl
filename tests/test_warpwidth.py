@@ -225,3 +225,33 @@ __global__ void k(float *y) {
 void h(float *y) { k<<<1, 64>>>(y); }
 """, **NARROW)
     assert "reqd_sub_group_size(16)" in t.text
+
+
+ONLY_FN = dict(narrow_width=16, warp_size_symbols=("phys_warp",))   # WARP_SIZE not declared
+
+
+def test_undeclared_macro_equal_to_32_counts_as_a_literal():
+    t = T(PRELUDE + """
+__global__ void k(float *y) {
+    constexpr int w = phys_warp();
+    float v = warp_sum<w>(y[threadIdx.x]);
+    if (threadIdx.x % WARP_SIZE == 0) y[0] = v;
+}
+void h(float *y) { k<<<1, 64>>>(y); }
+""", **ONLY_FN)
+    assert "reqd_sub_group_size(32)" in t.text
+    assert any("% 32" in n or "'%" in n for n in _notes(t))
+
+
+def test_width_parameter_defaulted_to_an_undeclared_macro_is_checked_per_call():
+    t = T(PRELUDE + """
+__global__ void explicit_w(float *y) {
+    constexpr int w = phys_warp();
+    y[threadIdx.x] = warp_sum<w>(y[threadIdx.x]);
+}
+__global__ void defaulted(float *y) { y[threadIdx.x] = warp_sum(y[threadIdx.x]); }
+void h(float *y) { explicit_w<<<1, 64>>>(y); defaulted<<<1, 64>>>(y); }
+""", **ONLY_FN)
+    assert "reqd_sub_group_size(16)" in t.text and "reqd_sub_group_size(32)" in t.text
+    assert any("'defaulted' keeps 32" in n and "WARP_SIZE" in n for n in _notes(t))
+    assert any("'explicit_w' runs with 16" in n for n in _notes(t))
