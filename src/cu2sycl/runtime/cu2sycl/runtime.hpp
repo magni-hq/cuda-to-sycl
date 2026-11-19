@@ -2848,10 +2848,12 @@ template <class T> struct bit_xor { T operator()(T a, T b) const { return a ^ b;
 
 template <class G> inline void sync(const G &g) { g.sync(); }
 
-/// cg::reduce over a tile (butterfly; every lane receives the result).
+/// cg::reduce over a tile (butterfly; every lane receives the result).  The
+/// SYCL group reduction takes scalar arithmetic types only; bf16, half/bf16
+/// pairs and user types go through the shuffle butterfly with the operator.
 template <unsigned N, class T, class Op>
 inline T reduce(const thread_block_tile<N> &t, T v, Op op) {
-  if constexpr (N == 32) {
+  if constexpr (N == 32 && (std::is_arithmetic_v<T> || std::is_same_v<T, sycl::half>)) {
     if constexpr (std::is_same_v<Op, plus<T>>) return sycl::reduce_over_group(t.sg, v, sycl::plus<T>());
     else if constexpr (std::is_same_v<Op, less<T>>) return sycl::reduce_over_group(t.sg, v, sycl::minimum<T>());
     else if constexpr (std::is_same_v<Op, greater<T>>) return sycl::reduce_over_group(t.sg, v, sycl::maximum<T>());
