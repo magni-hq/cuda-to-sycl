@@ -2151,6 +2151,20 @@ class FileTranslator:
             extra = ", ".join(self._imp_arg(ctx.fn, i) for i in proj.implicit_of(s))
             rw.insert_before(close, (", " if close > p + 3 else "") + extra)
             return p + 1
+        if s in proj.ctor_names and f.t(p + 1) == "<" and ctx.fn is not None and proj.implicit_of(s) \
+                and f.t(p - 1) not in (".", "->", "::"):
+            q = f.skip_angles(p + 1)                                    # class template: 'L<T> l(p);'
+            if f.t(q - 1) in (">", ">>"):
+                extra = ", ".join(self._imp_arg(ctx.fn, i) for i in proj.implicit_of(s))
+                if f.is_ident(q) and f.t(q + 1) in ("(", "{"):
+                    close = f.close_of(q + 1)
+                    rw.insert_before(close, (", " if close > q + 2 else "") + extra)
+                elif f.is_ident(q) and f.t(q + 1) == ";":
+                    rw.insert_after(q, f"({extra})")
+                elif f.t(q) == "(":                                     # temporary 'L<T>(p)'
+                    close = f.close_of(q)
+                    rw.insert_before(close, (", " if close > q + 1 else "") + extra)
+            return p + 1
         if f.t(p + 1) == "(" and ctx.fn is not None and s in ctx.fn.param_names() \
                 and "operator()" in proj.device_names and proj.implicit_of("operator()"):
             close = f.close_of(p + 1)                                   # functor parameter call
