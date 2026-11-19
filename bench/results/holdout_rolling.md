@@ -20,7 +20,7 @@ not shared with the compiler sessions.
 | 2, before round 6 | 100 (2026-09 .. 2026-11) | `51c99bb` | **81** | 91 | 0.907x / 0.956x | 49 | 63 | 0.768x |
 | 2, after round 6 | same 100 | `58392c6` | **79** | 92 | 0.950x / 1.000x | 47 | 63 | 0.765x |
 | 3, before round 7 | 100 (2026-08 .. 2026-11) | `58392c6` | **80** | 92 | 0.840x / 1.001x | 61 | 77 | 0.816x |
-| 3, after round 7 | same 100 | *(round 7 merge)* | pending | | | | | |
+| 3, after round 7 | same 100 | `cfab981` | **81** | 92 | 0.788x / 0.971x | 63 | 77 | 0.800x |
 
 - **Match:** the strict wild rule. Every stable CUDA result line appears in order with equal numbers
   (relative 1e-3, absolute 1e-5), the exit code is equal, and there is no failure text. Rules D1-D8 are
@@ -193,5 +193,53 @@ bio/string 2 / 2 of 2, crypto 2 / 2 of 2, finance 1 / 0 of 1.
 - cuBLAS 5/6, unified memory 4/6, half/bf16 3/4, WMMA/MMA 2/3;
 - CUB 0/3, inline PTX 0/1, graphs 0/1.
 
-**After round 7:** restore the trees (`ROLL_BATCH=3 … vet_modal.py --stage restore`), then score with
-`ROLL_PHASE=after ROLL_TRANSLATOR=<round-7 merge sha>` on the same list. Then retire batch 3.
+## Batch 3, after round 7 (translator `cfab981`)
+
+The same sealed list (sha256 checked again), harness and rules. All 94 repositories were restored at their
+vetted commits. cuda, cu2sycl and SYCLomatic were rebuilt and rerun together. SYCLomatic did not change,
+so it is the control.
+
+| | before (`58392c6`) | after (`cfab981`) | SYCLomatic before | SYCLomatic after |
+|---|---|---|---|---|
+| translated | 100 | 100 | - | - |
+| built | 92 | 92 | 77 | 77 |
+| **match (strict)** | **80** | **81** | 61 | 63 |
+| HeCBench-style verdict (looser) | 92 | 92 | 74 | 74 |
+| multi-file matches (of 35) | 21 | **23** | 15 | 16 |
+| single-file matches (of 65) | 59 | 58 | 46 | 47 |
+| geomean speed (matches) | 0.840x | 0.788x | 0.816x | 0.800x |
+| median speed | 1.001x | 0.971x | 0.992x | 0.966x |
+| matches below 0.8x | 11 | 23 | 9 | 18 |
+
+**Matches.**
+- cu2sycl: gained 2 programs, both multi-file, and lost 1. The loss's CUDA reference picked up two extra
+  stable lines between the two scores, the same pattern behind batch 2's flips.
+- SYCLomatic gained 2 with no translator change.
+- Net: +1 for cu2sycl against +2 for the control, which is within run-to-run noise. The build count and
+  the looser verdict are unchanged.
+
+**Speed: no conclusion this time.**
+- The before run's shards all landed on one L4 driver (610.57). The after run's shards were split
+  between two drivers (610.57 and 620.70). Within a program all variants share a container, but wall
+  times moved: the CUDA wall time rose 18% (geomean over all 100 programs).
+- Wall-time speeds fell for both variants. Over programs that match in both scores:
+
+  | speed source | cu2sycl (n) | cu2sycl before → after | SYCLomatic (n) | SYCLomatic before → after |
+  |---|---|---|---|---|
+  | wall time | 51 | 0.845x → 0.771x | 42 | 0.822x → 0.798x |
+  | programs' own timers | 26 | 0.824x → 0.806x (-2%) | 18 | 0.801x → 0.828x (+3%) |
+
+- The count of matches below 0.8x doubled for both variants (11 → 23 and 9 → 18).
+- A 2-5% slowdown from round 7 on short timed kernels cannot be ruled out. It is the same size as the
+  host spread, so this batch does not show it either way.
+- Pinning one driver per score is not possible on Modal today. A future rule change could drop
+  wall-time speeds, or run before and after in the same container, but either would need its own
+  pre-registration.
+
+**cu2sycl failure categories after round 7 (19 non-matching programs):**
+- wrong or missing output line: 11;
+- build errors: 7 (missing header 4, unknown type name 2, no matching function 1);
+- harness `-fopenmp` mapping: 1 (unchanged).
+
+**Batch 3 is retired.** Both its scores are used, and its per-program results stay in `_private`. Round 8
+is measured on batch 4 (`ROLL_BATCH=4`), which excludes the batch 1-3 pools.
