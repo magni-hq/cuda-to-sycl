@@ -696,6 +696,18 @@
   "cu2sycl_onemkl_7b_final": {
    "ppl": 6.9539,
    "err": 0.18516
+  },
+  "native_f16_0p5b": {
+   "ppl": 15.8755,
+   "err": 0.46563
+  },
+  "native_f16_7b": {
+   "ppl": 6.9535,
+   "err": 0.18515
+  },
+  "vulkan_release_0p5b": {
+   "ppl": 15.8769,
+   "err": 0.4657
   }
  },
  "test_backend_ops": {
@@ -1874,6 +1886,1827 @@
    "filter": "^(?!.*kv=(256|512|768|1024|1280|2048|4096|8192|16384|32768),nb=[12],)",
    "passed": 3493,
    "total": 3493
+  },
+  "native_f16_per_op": {
+   "DUP": {
+    "passed": 10,
+    "total": 10,
+    "aborted": false
+   },
+   "ADD": {
+    "passed": 149,
+    "total": 149,
+    "aborted": true,
+    "abort_tail": [
+     "  ADD(type=bf16,ne=[128,1,8,1],nr=[1,4,1,1],nf=1,perm1=0,src_overlap=0): OK",
+     "ggml_sycl_op_bin_bcast: unsupported types: dst: f8_e4m3, src0: f8_e4m3, src1: f32",
+     "<work>\\src\\llama.cpp\\ggml\\src\\ggml-sycl\\binbcast.cpp:306: fatal error"
+    ]
+   },
+   "ADD_ID": {
+    "passed": 72,
+    "total": 72,
+    "aborted": false
+   },
+   "ACC": {
+    "passed": 6,
+    "total": 6,
+    "aborted": false
+   },
+   "SUB": {
+    "passed": 142,
+    "total": 142,
+    "aborted": false
+   },
+   "MUL": {
+    "passed": 143,
+    "total": 143,
+    "aborted": false
+   },
+   "DIV": {
+    "passed": 142,
+    "total": 142,
+    "aborted": false
+   },
+   "SQR": {
+    "passed": 6,
+    "total": 6,
+    "aborted": false
+   },
+   "SQRT": {
+    "passed": 6,
+    "total": 6,
+    "aborted": false
+   },
+   "LOG": {
+    "passed": 6,
+    "total": 6,
+    "aborted": false
+   },
+   "SIN": {
+    "passed": 6,
+    "total": 6,
+    "aborted": false
+   },
+   "COS": {
+    "passed": 6,
+    "total": 6,
+    "aborted": false
+   },
+   "SUM": {
+    "passed": 4,
+    "total": 4,
+    "aborted": false
+   },
+   "SUM_ROWS": {
+    "passed": 5,
+    "total": 5,
+    "aborted": false
+   },
+   "CUMSUM": {
+    "passed": 15,
+    "total": 15,
+    "aborted": false
+   },
+   "MEAN": {
+    "passed": 14,
+    "total": 14,
+    "aborted": false
+   },
+   "ARGMAX": {
+    "passed": 7,
+    "total": 7,
+    "aborted": false
+   },
+   "COUNT_EQUAL": {
+    "passed": 4,
+    "total": 4,
+    "aborted": false
+   },
+   "REPEAT": {
+    "passed": 18,
+    "total": 18,
+    "aborted": false
+   },
+   "REPEAT_BACK": {
+    "passed": 10,
+    "total": 10,
+    "aborted": false
+   },
+   "CONCAT": {
+    "passed": 236,
+    "total": 236,
+    "aborted": false
+   },
+   "SILU_BACK": {
+    "passed": 0,
+    "total": 0,
+    "aborted": false
+   },
+   "NORM": {
+    "passed": 61,
+    "total": 61,
+    "aborted": false
+   },
+   "RMS_NORM": {
+    "passed": 61,
+    "total": 61,
+    "aborted": false
+   },
+   "RMS_NORM_BACK": {
+    "passed": 10,
+    "total": 10,
+    "aborted": false
+   },
+   "GROUP_NORM": {
+    "passed": 2,
+    "total": 3,
+    "aborted": false
+   },
+   "L2_NORM": {
+    "passed": 31,
+    "total": 31,
+    "aborted": false
+   },
+   "MUL_MAT": {
+    "passed": 159,
+    "total": 159,
+    "aborted": true,
+    "abort_tail": [
+     "  MUL_MAT(type_a=nvfp4,type_b=f32,m=16,n=1,k=4096,bs=[1,1],nr=[1,1],per=[0,1,2,3],k_v=0,o=1,src_overlap=0,m_v=0,pad=0,offset_a=0): OK",
+     "  MUL_MAT(type_a=nvfp4,type_b=f32,m=16,n=8,k=4096,bs=[1,1],nr=[1,1],per=[0,1,2,3],k_v=0,o=1,src_overlap=0,m_v=0,pad=0,offset_a=0): OK",
+     "<work>\\src\\llama.cpp\\ggml\\src\\ggml-sycl\\convert.cpp:773: fatal error: unsupport data type=f8_e4m3"
+    ]
+   },
+   "MUL_MAT_ID": {
+    "passed": 132,
+    "total": 132,
+    "aborted": true,
+    "abort_tail": [
+     "  MUL_MAT_ID(type_a=mxfp4,type_b=f32,n_mats=4,n_used=2,b=0,m=64,n=16,k=96,m_v=0,ids_offset=0,skip=0): OK",
+     "  MUL_MAT_ID(type_a=nvfp4,type_b=f32,n_mats=4,n_used=2,b=0,m=64,n=16,k=192,m_v=0,ids_offset=0,skip=0): OK",
+     "<work>\\src\\llama.cpp\\ggml\\src\\ggml-sycl\\convert.cpp:773: fatal error: unsupport data type=f8_e4m3"
+    ]
+   },
+   "OUT_PROD": {
+    "passed": 87,
+    "total": 87,
+    "aborted": false
+   },
+   "SCALE": {
+    "passed": 4,
+    "total": 4,
+    "aborted": false
+   },
+   "SET": {
+    "passed": 6,
+    "total": 6,
+    "aborted": false
+   },
+   "CPY": {
+    "passed": 109,
+    "total": 109,
+    "aborted": true,
+    "abort_tail": [
+     "  CPY(type_src=f8_e4m3,type_dst=f8_e4m3,ne_src=[1,2,3,4],permute_src=[0,0,0,0],permute_dst=[0,0,0,0],_src_transpose=0): OK",
+     "ggml_sycl_cpy: unsupported type combination (f8_e4m3 to f8_e4m3)",
+     "<work>\\src\\llama.cpp\\ggml\\src\\ggml-sycl\\cpy.cpp:1425: fatal error"
+    ]
+   },
+   "CONT": {
+    "passed": 91,
+    "total": 91,
+    "aborted": false
+   },
+   "GET_ROWS": {
+    "passed": 216,
+    "total": 216,
+    "aborted": false
+   },
+   "GET_ROWS_BACK": {
+    "passed": 6,
+    "total": 6,
+    "aborted": false
+   },
+   "SET_ROWS": {
+    "passed": 171,
+    "total": 171,
+    "aborted": true,
+    "abort_tail": [
+     "  SET_ROWS(type_src=f16,type_dst=nvfp4,type_idx=i64,ne=[256,11,1,7],nr23=[2,3],r=7,v=1): OK",
+     "  SET_ROWS(type_src=f16,type_dst=nvfp4,type_idx=i64,ne=[192,3,7,1],nr23=[2,3],r=2,v=1): OK",
+     "<work>\\src\\llama.cpp\\ggml\\src\\ggml-sycl\\set_rows.cpp:550: Unsupported tensor type: src0 f16 src1 i64 dst f8_e4m3"
+    ]
+   },
+   "DIAG": {
+    "passed": 3,
+    "total": 3,
+    "aborted": false
+   },
+   "SOFT_MAX": {
+    "passed": 214,
+    "total": 214,
+    "aborted": false
+   },
+   "SOFT_MAX_BACK": {
+    "passed": 24,
+    "total": 24,
+    "aborted": false
+   },
+   "ROPE": {
+    "passed": 510,
+    "total": 510,
+    "aborted": false
+   },
+   "ROPE_BACK": {
+    "passed": 424,
+    "total": 424,
+    "aborted": false
+   },
+   "CLAMP": {
+    "passed": 8,
+    "total": 8,
+    "aborted": false
+   },
+   "CONV_TRANSPOSE_1D": {
+    "passed": 116,
+    "total": 116,
+    "aborted": false
+   },
+   "IM2COL": {
+    "passed": 113,
+    "total": 113,
+    "aborted": false
+   },
+   "IM2COL_3D": {
+    "passed": 2051,
+    "total": 2051,
+    "aborted": false
+   },
+   "COL2IM_1D": {
+    "passed": 33,
+    "total": 33,
+    "aborted": false
+   },
+   "CONV_2D": {
+    "passed": 2030,
+    "total": 2030,
+    "aborted": false
+   },
+   "CONV_3D": {
+    "passed": 286,
+    "total": 286,
+    "aborted": false
+   },
+   "CONV_2D_DW": {
+    "passed": 8,
+    "total": 8,
+    "aborted": false
+   },
+   "CONV_TRANSPOSE_2D": {
+    "passed": 8,
+    "total": 8,
+    "aborted": false
+   },
+   "POOL_1D": {
+    "passed": 216,
+    "total": 216,
+    "aborted": false
+   },
+   "POOL_2D": {
+    "passed": 144,
+    "total": 144,
+    "aborted": false
+   },
+   "UPSCALE": {
+    "passed": 24,
+    "total": 24,
+    "aborted": false
+   },
+   "PAD": {
+    "passed": 26,
+    "total": 26,
+    "aborted": false
+   },
+   "PAD_REFLECT_1D": {
+    "passed": 6,
+    "total": 7,
+    "aborted": false
+   },
+   "ROLL": {
+    "passed": 1,
+    "total": 2,
+    "aborted": false
+   },
+   "ARANGE": {
+    "passed": 10,
+    "total": 10,
+    "aborted": false
+   },
+   "TIMESTEP_EMBEDDING": {
+    "passed": 4,
+    "total": 4,
+    "aborted": false
+   },
+   "ARGSORT": {
+    "passed": 98,
+    "total": 98,
+    "aborted": false
+   },
+   "TOP_K": {
+    "passed": 534,
+    "total": 534,
+    "aborted": false
+   },
+   "LEAKY_RELU": {
+    "passed": 7,
+    "total": 7,
+    "aborted": false
+   },
+   "TRI": {
+    "passed": 8,
+    "total": 8,
+    "aborted": false
+   },
+   "FILL": {
+    "passed": 7,
+    "total": 7,
+    "aborted": false
+   },
+   "FLASH_ATTN_EXT": {
+    "passed": 4309,
+    "total": 4309,
+    "aborted": true,
+    "abort_tail": [
+     " #9 0x00007ff7f1053580 (<work>\\run\\nf16\\test-backend-ops.exe+0x183580)",
+     "#10 0x00007ffc2b3fe8d7 (C:\\Windows\\System32\\KERNEL32.DLL+0x2e8d7)",
+     "#11 0x00007ffc2c5ec53c (C:\\Windows\\SYSTEM32\\ntdll.dll+0x8c53c)"
+    ]
+   },
+   "SSM_CONV": {
+    "passed": 60,
+    "total": 60,
+    "aborted": false
+   },
+   "SSM_SCAN": {
+    "passed": 12,
+    "total": 12,
+    "aborted": false
+   },
+   "RWKV_WKV6": {
+    "passed": 4,
+    "total": 4,
+    "aborted": false
+   },
+   "GATED_LINEAR_ATTN": {
+    "passed": 4,
+    "total": 4,
+    "aborted": false
+   },
+   "RWKV_WKV7": {
+    "passed": 5,
+    "total": 5,
+    "aborted": false
+   },
+   "SOLVE_TRI": {
+    "passed": 7,
+    "total": 7,
+    "aborted": false
+   },
+   "GATED_DELTA_NET": {
+    "passed": 43,
+    "total": 43,
+    "aborted": false
+   },
+   "LIGHTNING_INDEXER": {
+    "passed": 210,
+    "total": 210,
+    "aborted": false
+   },
+   "DSV4_HC_COMB": {
+    "passed": 11,
+    "total": 11,
+    "aborted": false
+   },
+   "DSV4_HC_PRE": {
+    "passed": 18,
+    "total": 18,
+    "aborted": false
+   },
+   "DSV4_HC_POST": {
+    "passed": 11,
+    "total": 11,
+    "aborted": false
+   },
+   "TOP_K_MASK": {
+    "passed": 0,
+    "total": 0,
+    "aborted": false
+   },
+   "CROSS_ENTROPY_LOSS": {
+    "passed": 2,
+    "total": 2,
+    "aborted": false
+   },
+   "CROSS_ENTROPY_LOSS_BACK": {
+    "passed": 2,
+    "total": 2,
+    "aborted": false
+   },
+   "OPT_STEP_ADAMW": {
+    "passed": 1,
+    "total": 1,
+    "aborted": false
+   },
+   "OPT_STEP_SGD": {
+    "passed": 1,
+    "total": 1,
+    "aborted": false
+   },
+   "ABS": {
+    "passed": 12,
+    "total": 12,
+    "aborted": false
+   },
+   "SGN": {
+    "passed": 12,
+    "total": 12,
+    "aborted": false
+   },
+   "NEG": {
+    "passed": 12,
+    "total": 12,
+    "aborted": false
+   },
+   "STEP": {
+    "passed": 12,
+    "total": 12,
+    "aborted": false
+   },
+   "TANH": {
+    "passed": 12,
+    "total": 12,
+    "aborted": false
+   },
+   "ELU": {
+    "passed": 12,
+    "total": 12,
+    "aborted": false
+   },
+   "RELU": {
+    "passed": 12,
+    "total": 12,
+    "aborted": false
+   },
+   "SIGMOID": {
+    "passed": 8,
+    "total": 12,
+    "aborted": false
+   },
+   "GELU": {
+    "passed": 12,
+    "total": 12,
+    "aborted": false
+   },
+   "GELU_QUICK": {
+    "passed": 12,
+    "total": 12,
+    "aborted": false
+   },
+   "SILU": {
+    "passed": 12,
+    "total": 12,
+    "aborted": false
+   },
+   "HARDSWISH": {
+    "passed": 12,
+    "total": 12,
+    "aborted": false
+   },
+   "HARDSIGMOID": {
+    "passed": 10,
+    "total": 12,
+    "aborted": false
+   },
+   "EXP": {
+    "passed": 12,
+    "total": 12,
+    "aborted": false
+   },
+   "EXPM1": {
+    "passed": 12,
+    "total": 12,
+    "aborted": false
+   },
+   "SOFTPLUS": {
+    "passed": 12,
+    "total": 12,
+    "aborted": false
+   },
+   "GELU_ERF": {
+    "passed": 12,
+    "total": 12,
+    "aborted": false
+   },
+   "XIELU": {
+    "passed": 6,
+    "total": 6,
+    "aborted": false
+   },
+   "FLOOR": {
+    "passed": 18,
+    "total": 18,
+    "aborted": false
+   },
+   "CEIL": {
+    "passed": 18,
+    "total": 18,
+    "aborted": false
+   },
+   "ROUND": {
+    "passed": 18,
+    "total": 18,
+    "aborted": false
+   },
+   "TRUNC": {
+    "passed": 18,
+    "total": 18,
+    "aborted": false
+   },
+   "REGLU": {
+    "passed": 24,
+    "total": 24,
+    "aborted": false
+   },
+   "GEGLU": {
+    "passed": 24,
+    "total": 24,
+    "aborted": false
+   },
+   "SWIGLU": {
+    "passed": 24,
+    "total": 24,
+    "aborted": false
+   },
+   "SWIGLU_OAI": {
+    "passed": 16,
+    "total": 16,
+    "aborted": false
+   },
+   "GEGLU_ERF": {
+    "passed": 24,
+    "total": 24,
+    "aborted": false
+   },
+   "GEGLU_QUICK": {
+    "passed": 24,
+    "total": 24,
+    "aborted": false
+   },
+   "SWIGLU_CLAMP": {
+    "passed": 8,
+    "total": 8,
+    "aborted": false
+   }
+  },
+  "native_f16_rerun_without_f8_e4m3": {
+   "ADD": {
+    "passed": 167,
+    "total": 167,
+    "aborted": false
+   },
+   "MUL_MAT": {
+    "passed": 2427,
+    "total": 2427,
+    "aborted": false
+   },
+   "MUL_MAT_ID": {
+    "passed": 1154,
+    "total": 1154,
+    "aborted": false
+   },
+   "CPY": {
+    "passed": 391,
+    "total": 391,
+    "aborted": false
+   },
+   "SET_ROWS": {
+    "passed": 511,
+    "total": 511,
+    "aborted": false
+   },
+   "FLASH_ATTN_EXT": {
+    "passed": 4387,
+    "total": 4387,
+    "aborted": false
+   }
+  }
+ },
+ "baseline_note": "native ggml-sycl with GGML_SYCL_F16=ON is the fastest native configuration and the baseline; cu2sycl maps cuBLAS GEMMs to oneMKL",
+ "bench_six_variants": {
+  "0p5b": {
+   "final": {
+    "pp": {
+     "samples_ts": [
+      6463.41,
+      6507.71,
+      6491.18,
+      6430.46,
+      6553.67,
+      6396.87,
+      6494.04,
+      6465.53,
+      6528.82,
+      6490.74,
+      6447.12,
+      6549.79,
+      6512.06,
+      6428.24,
+      6509.01
+     ],
+     "runs": [
+      {
+       "avg_ts": 6489.284994,
+       "stddev_ts": 46.417304,
+       "n_prompt": 512,
+       "n_gen": 0,
+       "backends": "CUDA",
+       "model_type": "qwen2 1B Q4_0",
+       "build_commit": "unknown",
+       "test_time": "2026-11-19T00:52:04Z"
+      },
+      {
+       "avg_ts": 6475.201173,
+       "stddev_ts": 49.245315,
+       "n_prompt": 512,
+       "n_gen": 0,
+       "backends": "CUDA",
+       "model_type": "qwen2 1B Q4_0",
+       "build_commit": "unknown",
+       "test_time": "2026-11-19T00:57:11Z"
+      },
+      {
+       "avg_ts": 6489.244824,
+       "stddev_ts": 50.181521,
+       "n_prompt": 512,
+       "n_gen": 0,
+       "backends": "CUDA",
+       "model_type": "qwen2 1B Q4_0",
+       "build_commit": "unknown",
+       "test_time": "2026-11-19T01:02:25Z"
+      }
+     ],
+     "median_ts": 6491.18
+    },
+    "tg": {
+     "samples_ts": [
+      120.819,
+      120.426,
+      120.702,
+      120.284,
+      120.34,
+      120.842,
+      120.47,
+      120.216,
+      120.972,
+      120.664,
+      121.119,
+      120.864,
+      120.791,
+      120.805,
+      120.656
+     ],
+     "runs": [
+      {
+       "avg_ts": 120.514122,
+       "stddev_ts": 0.234293,
+       "n_prompt": 0,
+       "n_gen": 128,
+       "backends": "CUDA",
+       "model_type": "qwen2 1B Q4_0",
+       "build_commit": "unknown",
+       "test_time": "2026-11-19T00:52:22Z"
+      },
+      {
+       "avg_ts": 120.632778,
+       "stddev_ts": 0.300206,
+       "n_prompt": 0,
+       "n_gen": 128,
+       "backends": "CUDA",
+       "model_type": "qwen2 1B Q4_0",
+       "build_commit": "unknown",
+       "test_time": "2026-11-19T00:57:28Z"
+      },
+      {
+       "avg_ts": 120.84692,
+       "stddev_ts": 0.170007,
+       "n_prompt": 0,
+       "n_gen": 128,
+       "backends": "CUDA",
+       "model_type": "qwen2 1B Q4_0",
+       "build_commit": "unknown",
+       "test_time": "2026-11-19T01:02:46Z"
+      }
+     ],
+     "median_ts": 120.7
+    }
+   },
+   "native": {
+    "pp": {
+     "samples_ts": [
+      5182.7,
+      5191.44,
+      5201.02,
+      5224.3,
+      5207.86,
+      5184.06,
+      5189.86,
+      5178.24,
+      5185.21,
+      5185.01,
+      5143.38,
+      5184.64,
+      5158,
+      5181.25,
+      5195.3
+     ],
+     "runs": [
+      {
+       "avg_ts": 5201.463132,
+       "stddev_ts": 15.93037,
+       "n_prompt": 512,
+       "n_gen": 0,
+       "backends": "SYCL",
+       "model_type": "qwen2 1B Q4_0",
+       "build_commit": "unknown",
+       "test_time": "2026-11-19T00:47:29Z"
+      },
+      {
+       "avg_ts": 5184.478876,
+       "stddev_ts": 4.147921,
+       "n_prompt": 512,
+       "n_gen": 0,
+       "backends": "SYCL",
+       "model_type": "qwen2 1B Q4_0",
+       "build_commit": "unknown",
+       "test_time": "2026-11-19T00:53:39Z"
+      },
+      {
+       "avg_ts": 5172.515259,
+       "stddev_ts": 21.223039,
+       "n_prompt": 512,
+       "n_gen": 0,
+       "backends": "SYCL",
+       "model_type": "qwen2 1B Q4_0",
+       "build_commit": "unknown",
+       "test_time": "2026-11-19T00:58:51Z"
+      }
+     ],
+     "median_ts": 5185.01
+    },
+    "tg": {
+     "samples_ts": [
+      131.41,
+      132.207,
+      132.176,
+      132.431,
+      132.109,
+      132.814,
+      132.315,
+      131.668,
+      132.129,
+      132.11,
+      132.297,
+      132.292,
+      132.495,
+      131.803,
+      132.206
+     ],
+     "runs": [
+      {
+       "avg_ts": 132.066475,
+       "stddev_ts": 0.386551,
+       "n_prompt": 0,
+       "n_gen": 128,
+       "backends": "SYCL",
+       "model_type": "qwen2 1B Q4_0",
+       "build_commit": "unknown",
+       "test_time": "2026-11-19T00:47:34Z"
+      },
+      {
+       "avg_ts": 132.207337,
+       "stddev_ts": 0.414219,
+       "n_prompt": 0,
+       "n_gen": 128,
+       "backends": "SYCL",
+       "model_type": "qwen2 1B Q4_0",
+       "build_commit": "unknown",
+       "test_time": "2026-11-19T00:53:44Z"
+      },
+      {
+       "avg_ts": 132.218586,
+       "stddev_ts": 0.255365,
+       "n_prompt": 0,
+       "n_gen": 128,
+       "backends": "SYCL",
+       "model_type": "qwen2 1B Q4_0",
+       "build_commit": "unknown",
+       "test_time": "2026-11-19T00:58:56Z"
+      }
+     ],
+     "median_ts": 132.21
+    }
+   },
+   "nf16": {
+    "pp": {
+     "samples_ts": [
+      8205.35,
+      8183.25,
+      8186.56,
+      8265.21,
+      8284.33,
+      8234.23,
+      8096.62,
+      8238.92,
+      8304.7,
+      8281.81,
+      8216.27,
+      8230.15,
+      8240.88,
+      8317.13,
+      8338.45
+     ],
+     "runs": [
+      {
+       "avg_ts": 8224.942681,
+       "stddev_ts": 46.75321,
+       "n_prompt": 512,
+       "n_gen": 0,
+       "backends": "SYCL",
+       "model_type": "qwen2 1B Q4_0",
+       "build_commit": "unknown",
+       "test_time": "2026-11-19T00:48:23Z"
+      },
+      {
+       "avg_ts": 8231.255123,
+       "stddev_ts": 80.849368,
+       "n_prompt": 512,
+       "n_gen": 0,
+       "backends": "SYCL",
+       "model_type": "qwen2 1B Q4_0",
+       "build_commit": "unknown",
+       "test_time": "2026-11-19T00:54:29Z"
+      },
+      {
+       "avg_ts": 8268.574732,
+       "stddev_ts": 55.271648,
+       "n_prompt": 512,
+       "n_gen": 0,
+       "backends": "SYCL",
+       "model_type": "qwen2 1B Q4_0",
+       "build_commit": "unknown",
+       "test_time": "2026-11-19T00:59:42Z"
+      }
+     ],
+     "median_ts": 8238.92
+    },
+    "tg": {
+     "samples_ts": [
+      133.95,
+      133.234,
+      133.497,
+      133.802,
+      134.11,
+      133.92,
+      133.975,
+      133.774,
+      133.516,
+      133.586,
+      133.872,
+      133.344,
+      132.357,
+      133.115,
+      132.602
+     ],
+     "runs": [
+      {
+       "avg_ts": 133.718548,
+       "stddev_ts": 0.352817,
+       "n_prompt": 0,
+       "n_gen": 128,
+       "backends": "SYCL",
+       "model_type": "qwen2 1B Q4_0",
+       "build_commit": "unknown",
+       "test_time": "2026-11-19T00:48:44Z"
+      },
+      {
+       "avg_ts": 133.75417,
+       "stddev_ts": 0.20099,
+       "n_prompt": 0,
+       "n_gen": 128,
+       "backends": "SYCL",
+       "model_type": "qwen2 1B Q4_0",
+       "build_commit": "unknown",
+       "test_time": "2026-11-19T00:54:33Z"
+      },
+      {
+       "avg_ts": 133.058124,
+       "stddev_ts": 0.601503,
+       "n_prompt": 0,
+       "n_gen": 128,
+       "backends": "SYCL",
+       "model_type": "qwen2 1B Q4_0",
+       "build_commit": "unknown",
+       "test_time": "2026-11-19T00:59:47Z"
+      }
+     ],
+     "median_ts": 133.59
+    }
+   },
+   "nf16aot": {
+    "pp": {
+     "samples_ts": [
+      8248.9,
+      8314.77,
+      8344.36,
+      8386.6,
+      8382.19,
+      8170.89,
+      8264.76,
+      8195.28,
+      8165.71,
+      8342.92,
+      8220.92,
+      8122.64,
+      8207.76,
+      8317.47,
+      8373.4
+     ],
+     "runs": [
+      {
+       "avg_ts": 8335.361836,
+       "stddev_ts": 56.56614,
+       "n_prompt": 512,
+       "n_gen": 0,
+       "backends": "SYCL",
+       "model_type": "qwen2 1B Q4_0",
+       "build_commit": "unknown",
+       "test_time": "2026-11-19T00:49:57Z"
+      },
+      {
+       "avg_ts": 8227.910774,
+       "stddev_ts": 75.448613,
+       "n_prompt": 512,
+       "n_gen": 0,
+       "backends": "SYCL",
+       "model_type": "qwen2 1B Q4_0",
+       "build_commit": "unknown",
+       "test_time": "2026-11-19T00:55:15Z"
+      },
+      {
+       "avg_ts": 8248.438251,
+       "stddev_ts": 98.257343,
+       "n_prompt": 512,
+       "n_gen": 0,
+       "backends": "SYCL",
+       "model_type": "qwen2 1B Q4_0",
+       "build_commit": "unknown",
+       "test_time": "2026-11-19T01:00:28Z"
+      }
+     ],
+     "median_ts": 8264.76
+    },
+    "tg": {
+     "samples_ts": [
+      130.204,
+      131.763,
+      130.205,
+      131.159,
+      132.886,
+      133.712,
+      132.749,
+      132.555,
+      133.268,
+      133.05,
+      134.134,
+      133.563,
+      133.84,
+      134.715,
+      133.955
+     ],
+     "runs": [
+      {
+       "avg_ts": 131.243508,
+       "stddev_ts": 1.133088,
+       "n_prompt": 0,
+       "n_gen": 128,
+       "backends": "SYCL",
+       "model_type": "qwen2 1B Q4_0",
+       "build_commit": "unknown",
+       "test_time": "2026-11-19T00:49:59Z"
+      },
+      {
+       "avg_ts": 133.066821,
+       "stddev_ts": 0.452475,
+       "n_prompt": 0,
+       "n_gen": 128,
+       "backends": "SYCL",
+       "model_type": "qwen2 1B Q4_0",
+       "build_commit": "unknown",
+       "test_time": "2026-11-19T00:55:16Z"
+      },
+      {
+       "avg_ts": 134.041454,
+       "stddev_ts": 0.429751,
+       "n_prompt": 0,
+       "n_gen": 128,
+       "backends": "SYCL",
+       "model_type": "qwen2 1B Q4_0",
+       "build_commit": "unknown",
+       "test_time": "2026-11-19T01:00:30Z"
+      }
+     ],
+     "median_ts": 133.05
+    }
+   },
+   "rel-sycl": {
+    "pp": {
+     "samples_ts": [
+      5160.6,
+      5169.01,
+      5155.02,
+      5193.62,
+      5181.49,
+      5181.26,
+      5157.4,
+      5212.21,
+      5186.48,
+      5244.9,
+      5189.24,
+      5187.81,
+      5197.34,
+      5227.47,
+      5230.92
+     ],
+     "runs": [
+      {
+       "avg_ts": 5171.949568,
+       "stddev_ts": 15.69286,
+       "n_prompt": 512,
+       "n_gen": 0,
+       "backends": "SYCL",
+       "model_type": "qwen2 1B Q4_0",
+       "build_commit": "c7518dbec",
+       "test_time": "2026-11-19T00:50:40Z"
+      },
+      {
+       "avg_ts": 5196.451266,
+       "stddev_ts": 33.357073,
+       "n_prompt": 512,
+       "n_gen": 0,
+       "backends": "SYCL",
+       "model_type": "qwen2 1B Q4_0",
+       "build_commit": "c7518dbec",
+       "test_time": "2026-11-19T00:55:51Z"
+      },
+      {
+       "avg_ts": 5206.556963,
+       "stddev_ts": 21.019716,
+       "n_prompt": 512,
+       "n_gen": 0,
+       "backends": "SYCL",
+       "model_type": "qwen2 1B Q4_0",
+       "build_commit": "c7518dbec",
+       "test_time": "2026-11-19T01:01:04Z"
+      }
+     ],
+     "median_ts": 5187.81
+    },
+    "tg": {
+     "samples_ts": [
+      132.334,
+      132.154,
+      132.149,
+      131.875,
+      131.861,
+      132.859,
+      131.74,
+      130.281,
+      131.657,
+      132.229,
+      132.783,
+      132.551,
+      132.112,
+      131.629,
+      131.961
+     ],
+     "runs": [
+      {
+       "avg_ts": 132.074453,
+       "stddev_ts": 0.202844,
+       "n_prompt": 0,
+       "n_gen": 128,
+       "backends": "SYCL",
+       "model_type": "qwen2 1B Q4_0",
+       "build_commit": "c7518dbec",
+       "test_time": "2026-11-19T00:50:44Z"
+      },
+      {
+       "avg_ts": 131.753132,
+       "stddev_ts": 0.952275,
+       "n_prompt": 0,
+       "n_gen": 128,
+       "backends": "SYCL",
+       "model_type": "qwen2 1B Q4_0",
+       "build_commit": "c7518dbec",
+       "test_time": "2026-11-19T00:55:55Z"
+      },
+      {
+       "avg_ts": 132.207315,
+       "stddev_ts": 0.462071,
+       "n_prompt": 0,
+       "n_gen": 128,
+       "backends": "SYCL",
+       "model_type": "qwen2 1B Q4_0",
+       "build_commit": "c7518dbec",
+       "test_time": "2026-11-19T01:01:10Z"
+      }
+     ],
+     "median_ts": 132.11
+    }
+   },
+   "rel-vulkan": {
+    "pp": {
+     "samples_ts": [
+      9235.88,
+      9304.95,
+      9454.12,
+      9527.87,
+      9345.15,
+      9091.64,
+      9508.46,
+      9303.88,
+      9303.31,
+      9560.87,
+      8759.22,
+      9283.32,
+      9494.09,
+      9363.23,
+      9304.2
+     ],
+     "runs": [
+      {
+       "avg_ts": 9373.590583,
+       "stddev_ts": 117.017779,
+       "n_prompt": 512,
+       "n_gen": 0,
+       "backends": "Vulkan",
+       "model_type": "qwen2 1B Q4_0",
+       "build_commit": "c7518dbec",
+       "test_time": "2026-11-19T00:51:33Z"
+      },
+      {
+       "avg_ts": 9353.630331,
+       "stddev_ts": 187.462937,
+       "n_prompt": 512,
+       "n_gen": 0,
+       "backends": "Vulkan",
+       "model_type": "qwen2 1B Q4_0",
+       "build_commit": "c7518dbec",
+       "test_time": "2026-11-19T00:56:40Z"
+      },
+      {
+       "avg_ts": 9240.810584,
+       "stddev_ts": 281.465277,
+       "n_prompt": 512,
+       "n_gen": 0,
+       "backends": "Vulkan",
+       "model_type": "qwen2 1B Q4_0",
+       "build_commit": "c7518dbec",
+       "test_time": "2026-11-19T01:01:54Z"
+      }
+     ],
+     "median_ts": 9304.95
+    },
+    "tg": {
+     "samples_ts": [
+      216.424,
+      216.393,
+      215.748,
+      216.499,
+      212.942,
+      215.721,
+      216.936,
+      216.843,
+      217.6,
+      216.763,
+      214.849,
+      215.126,
+      216.496,
+      217.532,
+      216.236
+     ],
+     "runs": [
+      {
+       "avg_ts": 215.601249,
+       "stddev_ts": 1.516931,
+       "n_prompt": 0,
+       "n_gen": 128,
+       "backends": "Vulkan",
+       "model_type": "qwen2 1B Q4_0",
+       "build_commit": "c7518dbec",
+       "test_time": "2026-11-19T00:51:36Z"
+      },
+      {
+       "avg_ts": 216.772695,
+       "stddev_ts": 0.67499,
+       "n_prompt": 0,
+       "n_gen": 128,
+       "backends": "Vulkan",
+       "model_type": "qwen2 1B Q4_0",
+       "build_commit": "c7518dbec",
+       "test_time": "2026-11-19T00:56:42Z"
+      },
+      {
+       "avg_ts": 216.047577,
+       "stddev_ts": 1.086897,
+       "n_prompt": 0,
+       "n_gen": 128,
+       "backends": "Vulkan",
+       "model_type": "qwen2 1B Q4_0",
+       "build_commit": "c7518dbec",
+       "test_time": "2026-11-19T01:01:56Z"
+      }
+     ],
+     "median_ts": 216.42
+    }
+   }
+  },
+  "7b": {
+   "final": {
+    "pp7b": {
+     "samples_ts": [
+      850.795,
+      849.383,
+      849.775,
+      809.051,
+      804.978,
+      809.075,
+      844.897,
+      844.258,
+      845.457
+     ],
+     "runs": [
+      {
+       "avg_ts": 849.984153,
+       "stddev_ts": 0.729088,
+       "n_prompt": 512,
+       "n_gen": 0,
+       "backends": "CUDA",
+       "model_type": "qwen2 7B Q4_0",
+       "build_commit": "unknown",
+       "test_time": "2026-11-19T00:52:42Z"
+      },
+      {
+       "avg_ts": 807.701318,
+       "stddev_ts": 2.358465,
+       "n_prompt": 512,
+       "n_gen": 0,
+       "backends": "CUDA",
+       "model_type": "qwen2 7B Q4_0",
+       "build_commit": "unknown",
+       "test_time": "2026-11-19T00:57:49Z"
+      },
+      {
+       "avg_ts": 844.870645,
+       "stddev_ts": 0.600246,
+       "n_prompt": 512,
+       "n_gen": 0,
+       "backends": "CUDA",
+       "model_type": "qwen2 7B Q4_0",
+       "build_commit": "unknown",
+       "test_time": "2026-11-19T01:03:09Z"
+      }
+     ],
+     "median_ts": 844.9
+    },
+    "tg7b": {
+     "samples_ts": [
+      17.5599,
+      17.5382,
+      17.2446,
+      17.5477,
+      17.5304,
+      17.4516,
+      17.5541,
+      17.5415,
+      17.2795
+     ],
+     "runs": [
+      {
+       "avg_ts": 17.447557,
+       "stddev_ts": 0.176133,
+       "n_prompt": 0,
+       "n_gen": 128,
+       "backends": "CUDA",
+       "model_type": "qwen2 7B Q4_0",
+       "build_commit": "unknown",
+       "test_time": "2026-11-19T00:53:03Z"
+      },
+      {
+       "avg_ts": 17.509892,
+       "stddev_ts": 0.051247,
+       "n_prompt": 0,
+       "n_gen": 128,
+       "backends": "CUDA",
+       "model_type": "qwen2 7B Q4_0",
+       "build_commit": "unknown",
+       "test_time": "2026-11-19T00:58:15Z"
+      },
+      {
+       "avg_ts": 17.45835,
+       "stddev_ts": 0.154995,
+       "n_prompt": 0,
+       "n_gen": 128,
+       "backends": "CUDA",
+       "model_type": "qwen2 7B Q4_0",
+       "build_commit": "unknown",
+       "test_time": "2026-11-19T01:03:31Z"
+      }
+     ],
+     "median_ts": 17.54
+    }
+   },
+   "native": {
+    "pp7b": {
+     "samples_ts": [
+      326.868,
+      327.42,
+      326.874,
+      384.116,
+      382.34,
+      383.18,
+      325.766,
+      324.701,
+      324.099
+     ],
+     "runs": [
+      {
+       "avg_ts": 327.053971,
+       "stddev_ts": 0.316708,
+       "n_prompt": 512,
+       "n_gen": 0,
+       "backends": "SYCL",
+       "model_type": "qwen2 7B Q4_0",
+       "build_commit": "unknown",
+       "test_time": "2026-11-19T00:47:44Z"
+      },
+      {
+       "avg_ts": 383.211921,
+       "stddev_ts": 0.888594,
+       "n_prompt": 512,
+       "n_gen": 0,
+       "backends": "SYCL",
+       "model_type": "qwen2 7B Q4_0",
+       "build_commit": "unknown",
+       "test_time": "2026-11-19T00:53:54Z"
+      },
+      {
+       "avg_ts": 324.855347,
+       "stddev_ts": 0.844206,
+       "n_prompt": 512,
+       "n_gen": 0,
+       "backends": "SYCL",
+       "model_type": "qwen2 7B Q4_0",
+       "build_commit": "unknown",
+       "test_time": "2026-11-19T00:59:06Z"
+      }
+     ],
+     "median_ts": 326.87
+    },
+    "tg7b": {
+     "samples_ts": [
+      20.789,
+      20.7105,
+      20.7297,
+      20.7482,
+      20.7098,
+      20.7364,
+      20.6761,
+      20.7417,
+      20.7251
+     ],
+     "runs": [
+      {
+       "avg_ts": 20.743063,
+       "stddev_ts": 0.040881,
+       "n_prompt": 0,
+       "n_gen": 128,
+       "backends": "SYCL",
+       "model_type": "qwen2 7B Q4_0",
+       "build_commit": "unknown",
+       "test_time": "2026-11-19T00:47:57Z"
+      },
+      {
+       "avg_ts": 20.731449,
+       "stddev_ts": 0.019662,
+       "n_prompt": 0,
+       "n_gen": 128,
+       "backends": "SYCL",
+       "model_type": "qwen2 7B Q4_0",
+       "build_commit": "unknown",
+       "test_time": "2026-11-19T00:54:06Z"
+      },
+      {
+       "avg_ts": 20.714266,
+       "stddev_ts": 0.034119,
+       "n_prompt": 0,
+       "n_gen": 128,
+       "backends": "SYCL",
+       "model_type": "qwen2 7B Q4_0",
+       "build_commit": "unknown",
+       "test_time": "2026-11-19T00:59:20Z"
+      }
+     ],
+     "median_ts": 20.73
+    }
+   },
+   "nf16": {
+    "pp7b": {
+     "samples_ts": [
+      985.682,
+      983.241,
+      989.194,
+      903.899,
+      900.799,
+      901.74,
+      986.725,
+      986.828,
+      988.555
+     ],
+     "runs": [
+      {
+       "avg_ts": 986.039301,
+       "stddev_ts": 2.992495,
+       "n_prompt": 512,
+       "n_gen": 0,
+       "backends": "SYCL",
+       "model_type": "qwen2 7B Q4_0",
+       "build_commit": "unknown",
+       "test_time": "2026-11-19T00:48:59Z"
+      },
+      {
+       "avg_ts": 902.146008,
+       "stddev_ts": 1.589359,
+       "n_prompt": 512,
+       "n_gen": 0,
+       "backends": "SYCL",
+       "model_type": "qwen2 7B Q4_0",
+       "build_commit": "unknown",
+       "test_time": "2026-11-19T00:54:43Z"
+      },
+      {
+       "avg_ts": 987.369083,
+       "stddev_ts": 1.027981,
+       "n_prompt": 512,
+       "n_gen": 0,
+       "backends": "SYCL",
+       "model_type": "qwen2 7B Q4_0",
+       "build_commit": "unknown",
+       "test_time": "2026-11-19T00:59:57Z"
+      }
+     ],
+     "median_ts": 985.68
+    },
+    "tg7b": {
+     "samples_ts": [
+      20.7804,
+      20.788,
+      20.7343,
+      20.7454,
+      20.7061,
+      20.7679,
+      20.754,
+      20.7153,
+      20.7643
+     ],
+     "runs": [
+      {
+       "avg_ts": 20.767582,
+       "stddev_ts": 0.029052,
+       "n_prompt": 0,
+       "n_gen": 128,
+       "backends": "SYCL",
+       "model_type": "qwen2 7B Q4_0",
+       "build_commit": "unknown",
+       "test_time": "2026-11-19T00:49:09Z"
+      },
+      {
+       "avg_ts": 20.739798,
+       "stddev_ts": 0.031254,
+       "n_prompt": 0,
+       "n_gen": 128,
+       "backends": "SYCL",
+       "model_type": "qwen2 7B Q4_0",
+       "build_commit": "unknown",
+       "test_time": "2026-11-19T00:54:52Z"
+      },
+      {
+       "avg_ts": 20.744548,
+       "stddev_ts": 0.025871,
+       "n_prompt": 0,
+       "n_gen": 128,
+       "backends": "SYCL",
+       "model_type": "qwen2 7B Q4_0",
+       "build_commit": "unknown",
+       "test_time": "2026-11-19T01:00:05Z"
+      }
+     ],
+     "median_ts": 20.75
+    }
+   },
+   "nf16aot": {
+    "pp7b": {
+     "samples_ts": [
+      979.237,
+      976.582,
+      977.206,
+      1003.27,
+      1000.47,
+      999.801,
+      985.346,
+      984.38,
+      984.116
+     ],
+     "runs": [
+      {
+       "avg_ts": 977.675151,
+       "stddev_ts": 1.388471,
+       "n_prompt": 512,
+       "n_gen": 0,
+       "backends": "SYCL",
+       "model_type": "qwen2 7B Q4_0",
+       "build_commit": "unknown",
+       "test_time": "2026-11-19T00:50:07Z"
+      },
+      {
+       "avg_ts": 1001.180788,
+       "stddev_ts": 1.840153,
+       "n_prompt": 512,
+       "n_gen": 0,
+       "backends": "SYCL",
+       "model_type": "qwen2 7B Q4_0",
+       "build_commit": "unknown",
+       "test_time": "2026-11-19T00:55:24Z"
+      },
+      {
+       "avg_ts": 984.614091,
+       "stddev_ts": 0.647738,
+       "n_prompt": 512,
+       "n_gen": 0,
+       "backends": "SYCL",
+       "model_type": "qwen2 7B Q4_0",
+       "build_commit": "unknown",
+       "test_time": "2026-11-19T01:00:38Z"
+      }
+     ],
+     "median_ts": 984.38
+    },
+    "tg7b": {
+     "samples_ts": [
+      20.7764,
+      20.7827,
+      20.7352,
+      20.7739,
+      20.7638,
+      20.7361,
+      20.785,
+      20.7702,
+      20.7092
+     ],
+     "runs": [
+      {
+       "avg_ts": 20.764786,
+       "stddev_ts": 0.025795,
+       "n_prompt": 0,
+       "n_gen": 128,
+       "backends": "SYCL",
+       "model_type": "qwen2 7B Q4_0",
+       "build_commit": "unknown",
+       "test_time": "2026-11-19T00:50:13Z"
+      },
+      {
+       "avg_ts": 20.757925,
+       "stddev_ts": 0.019555,
+       "n_prompt": 0,
+       "n_gen": 128,
+       "backends": "SYCL",
+       "model_type": "qwen2 7B Q4_0",
+       "build_commit": "unknown",
+       "test_time": "2026-11-19T00:55:30Z"
+      },
+      {
+       "avg_ts": 20.754835,
+       "stddev_ts": 0.040162,
+       "n_prompt": 0,
+       "n_gen": 128,
+       "backends": "SYCL",
+       "model_type": "qwen2 7B Q4_0",
+       "build_commit": "unknown",
+       "test_time": "2026-11-19T01:00:44Z"
+      }
+     ],
+     "median_ts": 20.77
+    }
+   },
+   "rel-sycl": {
+    "pp7b": {
+     "samples_ts": [
+      382.658,
+      381.613,
+      382.759,
+      383.323,
+      384.716,
+      385.095,
+      382.943,
+      383.873,
+      384.276
+     ],
+     "runs": [
+      {
+       "avg_ts": 382.343219,
+       "stddev_ts": 0.634341,
+       "n_prompt": 512,
+       "n_gen": 0,
+       "backends": "SYCL",
+       "model_type": "qwen2 7B Q4_0",
+       "build_commit": "c7518dbec",
+       "test_time": "2026-11-19T00:50:54Z"
+      },
+      {
+       "avg_ts": 384.378221,
+       "stddev_ts": 0.933244,
+       "n_prompt": 512,
+       "n_gen": 0,
+       "backends": "SYCL",
+       "model_type": "qwen2 7B Q4_0",
+       "build_commit": "c7518dbec",
+       "test_time": "2026-11-19T00:56:05Z"
+      },
+      {
+       "avg_ts": 383.697366,
+       "stddev_ts": 0.683598,
+       "n_prompt": 512,
+       "n_gen": 0,
+       "backends": "SYCL",
+       "model_type": "qwen2 7B Q4_0",
+       "build_commit": "c7518dbec",
+       "test_time": "2026-11-19T01:01:20Z"
+      }
+     ],
+     "median_ts": 383.32
+    },
+    "tg7b": {
+     "samples_ts": [
+      20.7417,
+      20.6631,
+      20.7459,
+      20.7245,
+      20.7268,
+      20.736,
+      20.739,
+      20.7415,
+      20.7426
+     ],
+     "runs": [
+      {
+       "avg_ts": 20.716888,
+       "stddev_ts": 0.046626,
+       "n_prompt": 0,
+       "n_gen": 128,
+       "backends": "SYCL",
+       "model_type": "qwen2 7B Q4_0",
+       "build_commit": "c7518dbec",
+       "test_time": "2026-11-19T00:51:06Z"
+      },
+      {
+       "avg_ts": 20.729075,
+       "stddev_ts": 0.00612,
+       "n_prompt": 0,
+       "n_gen": 128,
+       "backends": "SYCL",
+       "model_type": "qwen2 7B Q4_0",
+       "build_commit": "c7518dbec",
+       "test_time": "2026-11-19T00:56:17Z"
+      },
+      {
+       "avg_ts": 20.741018,
+       "stddev_ts": 0.001848,
+       "n_prompt": 0,
+       "n_gen": 128,
+       "backends": "SYCL",
+       "model_type": "qwen2 7B Q4_0",
+       "build_commit": "c7518dbec",
+       "test_time": "2026-11-19T01:01:32Z"
+      }
+     ],
+     "median_ts": 20.74
+    }
+   },
+   "rel-vulkan": {
+    "pp7b": {
+     "samples_ts": [
+      851.295,
+      853.17,
+      854.35,
+      852.124,
+      857.091,
+      850.868,
+      858.325,
+      855.555,
+      853.143
+     ],
+     "runs": [
+      {
+       "avg_ts": 852.938431,
+       "stddev_ts": 1.540334,
+       "n_prompt": 512,
+       "n_gen": 0,
+       "backends": "Vulkan",
+       "model_type": "qwen2 7B Q4_0",
+       "build_commit": "c7518dbec",
+       "test_time": "2026-11-19T00:51:41Z"
+      },
+      {
+       "avg_ts": 853.360931,
+       "stddev_ts": 3.290776,
+       "n_prompt": 512,
+       "n_gen": 0,
+       "backends": "Vulkan",
+       "model_type": "qwen2 7B Q4_0",
+       "build_commit": "c7518dbec",
+       "test_time": "2026-11-19T00:56:47Z"
+      },
+      {
+       "avg_ts": 855.674502,
+       "stddev_ts": 2.593397,
+       "n_prompt": 512,
+       "n_gen": 0,
+       "backends": "Vulkan",
+       "model_type": "qwen2 7B Q4_0",
+       "build_commit": "c7518dbec",
+       "test_time": "2026-11-19T01:02:01Z"
+      }
+     ],
+     "median_ts": 853.17
+    },
+    "tg7b": {
+     "samples_ts": [
+      23.8313,
+      23.791,
+      23.8145,
+      23.7854,
+      23.7639,
+      23.6169,
+      23.8212,
+      23.7951,
+      23.6147
+     ],
+     "runs": [
+      {
+       "avg_ts": 23.812259,
+       "stddev_ts": 0.020209,
+       "n_prompt": 0,
+       "n_gen": 128,
+       "backends": "Vulkan",
+       "model_type": "qwen2 7B Q4_0",
+       "build_commit": "c7518dbec",
+       "test_time": "2026-11-19T00:51:46Z"
+      },
+      {
+       "avg_ts": 23.722063,
+       "stddev_ts": 0.091735,
+       "n_prompt": 0,
+       "n_gen": 128,
+       "backends": "Vulkan",
+       "model_type": "qwen2 7B Q4_0",
+       "build_commit": "c7518dbec",
+       "test_time": "2026-11-19T00:56:52Z"
+      },
+      {
+       "avg_ts": 23.74365,
+       "stddev_ts": 0.112473,
+       "n_prompt": 0,
+       "n_gen": 128,
+       "backends": "Vulkan",
+       "model_type": "qwen2 7B Q4_0",
+       "build_commit": "c7518dbec",
+       "test_time": "2026-11-19T01:02:06Z"
+      }
+     ],
+     "median_ts": 23.79
+    }
+   }
   }
  }
 }
