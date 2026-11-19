@@ -175,3 +175,19 @@ def test_c_source_int_to_enum_argument_and_void_pointer_dereference():
     assert "name_of((enum code)(m))" in t
     assert "const char *name_of(enum code c)" in t           # the definition is left alone
     assert "= (unsigned char *)*img;" in t.replace("char*", "char *")
+
+
+def test_c_function_prototypes_keep_c_linkage_in_cpp_translations(tmp_path):
+    src = _project(tmp_path, {
+        "exif.h": "#pragma once\nstruct tags;\nvoid exif_destroy(struct tags *t);\nint exif_add(struct tags **t, const char *s);\n",
+        "exif.c": '#include "exif.h"\nvoid exif_destroy(struct tags *t) { (void)t; }\n'
+                  "int exif_add(struct tags **t, const char *s) { (void)t; (void)s; return 0; }\n",
+        "enc.c": '#include "exif.h"\n#include <cuda_runtime.h>\n'
+                 "void enc(void) { void *p; cudaMalloc(&p, 4); exif_destroy(0); }\n",
+    })
+    out = tmp_path / "out"
+    assert main([str(src), "-o", str(out), "-q", "--no-runtime"]) == 0
+    t = (out / "exif.h").read_text(encoding="utf-8")
+    cpp = t.split("#else /* C */")[0]
+    assert 'extern "C" void exif_destroy(struct tags *t);' in cpp and 'extern "C" int exif_add(' in cpp
+    assert 'extern "C"' not in t.split("#else /* C */")[1]          # the C branch is the original text
