@@ -2549,6 +2549,10 @@ class FileTranslator:
             if cp is None:
                 return p + 1
             lp, rp, args = cp
+            if args:
+                # keep template-ids whole: cudaOccupancyMaxActiveBlocksPerMultiprocessor(&n,
+                # k<A, B>, threads, smem) has four arguments, not five
+                args = f.split_args(lp + 1, rp)
             self._api_p = p
             res = self._api(ctx, p, s, args)
             if res is None:
@@ -2763,9 +2767,10 @@ class FileTranslator:
             return (lambda r: f"{_deref(A(r, 1))} = 0"), True
         if name in ("cudaOccupancyMaxActiveBlocksPerMultiprocessor",
                     "cudaOccupancyMaxActiveBlocksPerMultiprocessorWithFlags") and n >= 4:
-            # estimate from the block size and dynamic shared memory; the kernel
-            # itself (its registers / static shared memory) is not inspected
-            return (lambda r: f"cu2sycl::occupancy_max_active_blocks({A(r, 0)}, {A(r, 2)}, {A(r, 3)})"), True
+            # the kernel argument is its host launch stub (kernel_ptrs.py): the
+            # runtime queries the compiled kernel through it (registers, static
+            # shared memory), else estimates from block size and shared memory
+            return (lambda r: f"cu2sycl::occupancy_max_active_blocks({A(r, 0)}, {A(r, 1)}, {A(r, 2)}, {A(r, 3)})"), True
         if name == "cudaOccupancyMaxPotentialClusterSize" and n >= 3:
             # thread-block clusters are not translated: every launch has clusters
             # of one block (the size the CUDA API reports for a non-cluster launch)
@@ -3341,7 +3346,7 @@ class FileTranslator:
                         cnt = "1"
                     else:
                         cnt = f"({paren(smem_bytes)} + 15) / 16"
-                    cg.append(f"sycl::local_accessor<cu2sycl::smem_chunk, 1> dyn_smem_acc(sycl::range<1>({cnt}), cgh);")
+                    cg.append(f"cu2sycl::dynamic_smem dyn_smem_acc(sycl::range<1>({cnt}), cgh);")
                     kargs.append("&dyn_smem_acc[0]")
                 elif imp.kind == "sym":
                     pn = imp.param_name(kname)
@@ -3408,9 +3413,12 @@ class FileTranslator:
                     bt = f.compact(*ln.cfg[1]).replace(" ", "")
                     if any(tp.kind == "value" and tp.name == bt for tp in ctx.fn.tparams):
                         lbs = (bt, "1")
-            wrap_open = wrap_close = ""
+            props = pre = ""
             if lbs is not None:
-                # __launch_bounds__ -> .maxntid / .minnctapersm (cu2sycl::bounded)
+                # __launch_bounds__ -> .maxntid (the bounds<Tag>() kernel property
+                # passed with the launch) / .minnctapersm (CU2SYCL_MIN_BLOCKS on
+                # the lambda); the kernel stays a plain lambda, whose captures
+                # DPC++ passes as separate parameters
                 k = self.__dict__.setdefault("_lb_count", [0])
                 tag = f"c2s_lb{k[0]}_"
                 k[0] += 1
@@ -3429,11 +3437,10 @@ class FileTranslator:
                     hoist.append(f"struct {tag} {{ "
                                  f"static constexpr int c2s_threads() {{ return CU2SYCL_DEVICE_VALUE(({lbs[0]}), 1024); }} "
                                  f"static constexpr int c2s_blocks() {{ return CU2SYCL_DEVICE_VALUE(({lbs[1]}), 1); }} }};")
-                wrap_open = f"cu2sycl::bounded<{tag}, {D}{', ' + str(sg) if sg else ''}>("
-                wrap_close = ")"
-                attr = attr.replace(f" [[sycl::reqd_sub_group_size({sg})]]", "")
-                # the kernel body is now a call from the wrapper: out of line, its
-                # captures and arrays land on the stack (ggml MMQ: 0 -> 376 B)
+                props = f"cu2sycl::bounds<{tag}>(), "
+                # before the parameter list: it appertains to the call operator
+                # (DPC++ rejects it after the parameters, on the lambda's type)
+                pre = f" CU2SYCL_MIN_BLOCKS({tag}::c2s_blocks()) "
                 attr = " __attribute__((always_inline))" + attr
             if cg:
                 inner = ind2 + "    "
@@ -3444,26 +3451,29 @@ class FileTranslator:
                 else:
                     lines = [f"{q}.submit([&](sycl::handler& cgh) {{"]
                     lines += [f"{ind2}{c}" for c in cg]
-                    lines.append(f"{ind2}cgh.parallel_for(")
+                    # cu2sycl::launch passes the dynamic shared memory size
+                    # (cu2sycl::dynamic_smem) as a launch property
+                    lines.append(f"{ind2}cu2sycl::launch(cgh,")
                 lines.append(f"{inner}{nd},")
                 if linear:
-                    lines.append(f"{inner}{wrap_open}[=](sycl::nd_item<{D}> it_){attr} {{")
+                    lines.append(f"{inner}{props}[=]{pre}(sycl::nd_item<{D}> it_){attr} {{")
                     lines.append(f"{inner}    const cu2sycl::warp_item<{D}> {lam_item}(it_, wl_);")
                 else:
-                    lines.append(f"{inner}{wrap_open}[=](sycl::nd_item<{D}> {lam_item}){attr} {{")
+                    lines.append(f"{inner}{props}[=]{pre}(sycl::nd_item<{D}> {lam_item}){attr} {{")
                 lines.append(f"{inner}    {call}")
-                lines.append(f"{inner}}}{wrap_close});")
+                lines.append(f"{inner}}});")
                 lines.append(f"{indent}}})")
             else:
-                lines = [f"cu2sycl::launch({q}," if self.opts.eventless else f"{q}.parallel_for("]
+                lines = [f"cu2sycl::launch({q}," if self.opts.eventless else
+                         f"cu2sycl::parallel_for({q}," if props else f"{q}.parallel_for("]
                 lines.append(f"{ind2}{nd},")
                 if linear:
-                    lines.append(f"{ind2}{wrap_open}[=](sycl::nd_item<{D}> it_){attr} {{")
+                    lines.append(f"{ind2}{props}[=]{pre}(sycl::nd_item<{D}> it_){attr} {{")
                     lines.append(f"{ind2}    const cu2sycl::warp_item<{D}> {lam_item}(it_, wl_);")
                 else:
-                    lines.append(f"{ind2}{wrap_open}[=](sycl::nd_item<{D}> {lam_item}){attr} {{")
+                    lines.append(f"{ind2}{props}[=]{pre}(sycl::nd_item<{D}> {lam_item}){attr} {{")
                 lines.append(f"{ind2}    {call}")
-                lines.append(f"{ind2}}}{wrap_close})")
+                lines.append(f"{ind2}}})")
             body = ("\n" + indent).join([lines[0]]) + "\n" + "\n".join(lines[1:])
             if hoist:
                 hs = "".join(f"\n{ind2}{h}" for h in hoist)

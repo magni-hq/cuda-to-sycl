@@ -319,40 +319,67 @@ def geomean(xs):
 
 def cmd_report(a) -> None:
     res = json.loads(Path(a.input).read_text())
+    notes = {k["name"]: k.get("baseline_note", "") for k in kernels()}
     rows = ["| kernel | case | pass | CUDA µs | cu2sycl µs | ratio | CUDA stream µs | cu2sycl stream µs | stream ratio |",
             "|---|---|---|---:|---:|---:|---:|---:|---:|"]
-    per_kernel = []
+    per_kernel, excluded = [], []
+    all_dev, all_str = [], []
     for k in res["kernels"]:
         c = k.get("cuda", {}).get("cases", {})
         s = k.get("cu2sycl", {}).get("cases", {})
-        ratios = []
+        dev, strm, passed, total = [], [], 0, 0
         if not c:
             rows.append(f"| {k['name']} | – | CUDA: {k.get('cuda', {}).get('status', 'n/a')} | | | |")
         for case, cv in c.items():
             sv = s.get(case)
+            if not cv["ok"]:  # no valid baseline: neither counted nor timed against
+                why = "no valid baseline: the nvcc build fails the CPU-reference check"
+                excluded.append((k["name"], case, why + (f"; {notes[k['name']]}" if notes.get(k["name"]) else "")))
+            elif not cv["us"] > 0:
+                excluded.append((k["name"], case, "correctness-only case: the driver checks it but does not time it"))
             if sv is None:
                 rows.append(f"| {k['name']} | {case} | ✗ ({k.get('cu2sycl', {}).get('status', 'missing')}) | "
                             f"{cv['us']:.2f} | – | – |")
-                ratios.append(None)
+                if cv["ok"]:
+                    total += 1
                 continue
             r = cv["us"] / sv["us"] if sv["us"] > 0 else float("nan")
-            ratios.append(r if sv["ok"] else None)
             cs, ss = cv.get("stream_us"), sv.get("stream_us")
             sr = f"{cs / ss:.3f}" if cs and ss else "–"
             rows.append(f"| {k['name']} | {case} | {'✓' if sv['ok'] else '✗'}{'' if cv['ok'] else ' (CUDA ✗)'} | "
                         f"{cv['us']:.2f} | {sv['us']:.2f} | {r:.3f} | {cs or 0:.2f} | {ss or 0:.2f} | {sr} |")
-        ok = [r for r in ratios if r is not None]
-        per_kernel.append((k["name"], len(ok), len(ratios), geomean(ok), min(ok) if ok else float("nan")))
-    summ = ["| kernel | cases passed | geomean ratio | worst case |", "|---|---|---:|---:|"]
-    for n, p, t, g, w in per_kernel:
-        summ.append(f"| {n} | {p}/{t} | {g:.3f} | {w:.3f} |")
+            if not cv["ok"]:
+                continue
+            total += 1
+            passed += bool(sv["ok"])
+            if sv["ok"] and cv["us"] > 0 and sv["us"] > 0:
+                dev.append(r)
+                if cs and ss:
+                    strm.append(cs / ss)
+        all_dev += dev
+        all_str += strm
+        per_kernel.append((k["name"], passed, total, dev, strm))
+
+    def gw(xs):
+        return (f"{geomean(xs):.3f}", f"{min(xs):.3f}") if xs else ("–", "–")
+
+    summ = ["| kernel | cases passed | device geomean | device worst | stream geomean | stream worst |",
+            "|---|---|---:|---:|---:|---:|"]
+    for n, p, t, dev, strm in per_kernel:
+        summ.append(f"| {n} | {p}/{t} | {' | '.join(gw(dev))} | {' | '.join(gw(strm))} |")
+    summ.append(f"| **all** | {sum(x[1] for x in per_kernel)}/{sum(x[2] for x in per_kernel)} | "
+                f"{' | '.join(gw(all_dev))} | {' | '.join(gw(all_str))} |")
+    exc = ["| kernel | case | reason |", "|---|---|---|"] + [f"| {n} | {c} | {w} |" for n, c, w in excluded]
     md = [f"# LLM kernels through cu2sycl ({res.get('gpu', '?')})", "",
           "Ratio = CUDA time / cu2sycl time (>1 means the SYCL translation is faster). Device time: a batch of "
           "launches enqueued behind a busy kernel, so the GPU runs them back to back (host submission excluded, as "
           "with CUDA graphs); stream time: the same batch on an idle GPU (includes per-launch host submission). "
           "Median of 25 batches per case; variants run back to back in one container, order alternating per "
           "round (best round kept). Pass = the cu2sycl result matches the driver's CPU reference; "
-          "'(CUDA ✗)' marks cases where the nvcc build itself fails that check.", "", *summ, "", "## Per case", "", *rows, ""]
+          "'(CUDA ✗)' marks cases where the nvcc build itself fails that check. Geomeans and worst cases cover the "
+          "timed cases that pass in both builds; a case cu2sycl fails counts against 'cases passed'. Every case left "
+          "out of the counts is listed under 'Excluded cases' with its reason.", "", *summ, "",
+          "## Excluded cases", "", *(exc if excluded else ["None."]), "", "## Per case", "", *rows, ""]
     Path(a.output).write_text("\n".join(md), encoding="utf-8", newline="\n")
     print("\n".join(summ))
 

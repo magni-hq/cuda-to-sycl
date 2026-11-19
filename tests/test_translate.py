@@ -444,7 +444,7 @@ def test_dynamic_shared_memory():
     assert "cu2sycl::smem_chunk* dyn_smem" in kernel_sig(t.text, "k")
     assert "float (&dyn)[] = *reinterpret_cast<float (*)[]>(cu2sycl::smem_base(dyn_smem));" in t.text
     assert "int (&dyn2)[] = *reinterpret_cast<int (*)[]>(cu2sycl::smem_base(dyn_smem));" in t.text
-    assert "sycl::local_accessor<cu2sycl::smem_chunk, 1> dyn_smem_acc(sycl::range<1>(((n * sizeof(float)) + 15) / 16), cgh);" in t.text
+    assert "cu2sycl::dynamic_smem dyn_smem_acc(sycl::range<1>(((n * sizeof(float)) + 15) / 16), cgh);" in t.text
     assert "cu2sycl::submit(cu2sycl::stream(s), " in t.text
     assert "k(o, n, item, &dyn_smem_acc[0]);" in t.text
 
@@ -493,9 +493,13 @@ def test_launch_bounds_become_maxntid_and_minnctapersm():
     assert "constexpr cu2sycl::launch_bounds_t c2s_lb0_v_ = k_lb_<128, 2>();" in t.text
     assert ("struct c2s_lb0_ { static constexpr int c2s_threads() { return c2s_lb0_v_.nt; } "
             "static constexpr int c2s_blocks() { return c2s_lb0_v_.mb; } };") in t.text
-    assert "cu2sycl::bounded<c2s_lb0_, 1>([=](sycl::nd_item<1> item) __attribute__((always_inline)) {" in t.text
+    # .maxntid: a kernel property passed with the launch; .minnctapersm: an
+    # attribute of the lambda's call operator (the kernel stays a lambda)
+    assert ("cu2sycl::bounds<c2s_lb0_>(), [=] CU2SYCL_MIN_BLOCKS(c2s_lb0_::c2s_blocks()) "
+            "(sycl::nd_item<1> item) __attribute__((always_inline)) {") in t.text
     assert "{CU2SYCL_DEVICE_VALUE((int)(256), 1024), CU2SYCL_DEVICE_VALUE((int)(1), 1)}" in t.text
-    assert t.text.count("cu2sycl::bounded<") == 2          # k3 has no bounds
+    assert t.text.count("cu2sycl::bounds<") == 2          # k3 has no bounds
+    assert "bounded" not in t.text
     assert "__launch_bounds__" not in t.text
 
 
@@ -1700,10 +1704,26 @@ def test_error_string_by_name_and_driver_basics():
     assert "cu2sycl::error_name(e)" in t.text                 # cudaGetErrorName: the enum name
 
 
-def test_occupancy_estimate():
+def test_occupancy_queries_the_kernel():
+    # the kernel argument names its host launch stub, through which the runtime
+    # queries the compiled kernel (registers and static shared memory count)
     t = T("__global__ void k(int *a) { a[0] = 1; }\n"
           "void h() { int n; cudaOccupancyMaxActiveBlocksPerMultiprocessor(&n, k, 256, 1024); }\n")
-    assert "cu2sycl::occupancy_max_active_blocks(&n, 256, 1024)" in t.text
+    assert "cu2sycl::occupancy_max_active_blocks(&n, k_ptr_, 256, 1024)" in t.text
+    assert "void k_ptr_(int *a)" in t.text
+
+
+def test_api_args_keep_template_ids_whole():
+    # ggml launch_fattn passes a template kernel (after launch-wrapper inlining):
+    # 'k<3, 4>' is one argument, so the block size and shared memory stay in place
+    t = T("template <int A, int B> __global__ void k(int *a) { a[0] = A + B; }\n"
+          "typedef void (*kt)(int *);\n"
+          "template <int A, int B> void w(kt fk, int n) {\n"
+          "  int m; cudaOccupancyMaxActiveBlocksPerMultiprocessor(&m, fk, n, 0); fk<<<1, n>>>(nullptr); }\n"
+          "void h() { w<1, 2>(k<1, 2>, 64);\n"
+          "  int m; cudaOccupancyMaxActiveBlocksPerMultiprocessor(&m, k<3, 4>, 128, 16); }\n")
+    assert "cu2sycl::occupancy_max_active_blocks(&m, k_ptr_<3, 4>, 128, 16)" in t.text
+    assert "cu2sycl::occupancy_max_active_blocks(&m, k_ptr_<1, 2>, 64, 0)" in t.text
     assert "UNSUPPORTED-API" not in t.codes
 
 def test_implicit_item_through_member_calls():
