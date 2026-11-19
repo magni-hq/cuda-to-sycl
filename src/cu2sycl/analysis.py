@@ -478,20 +478,37 @@ class Project:
                 by_name.setdefault(p.name, []).append((p.as_posix(), sf))
             self.__dict__["_by_name"] = by_name
         by_name = self.__dict__["_by_name"]
+        direct = self.__dict__.setdefault("_inc_direct", {})
+
+        def edges(cur: SourceFile) -> list[SourceFile]:
+            # the project files cur includes directly (scanned once per file)
+            e = direct.get(cur)
+            if e is None:
+                e = []
+                for m in re.finditer(r'^[ \t]*#[ \t]*include[ \t]*(?:"([^"]+)"|<([^>]+\.cuh)>)', cur.text, re.M):
+                    inc = m.group(1) or m.group(2)
+                    g = by_path.get(resolved(cur.path.parent / inc)) if m.group(1) else None
+                    if g is None:
+                        tail = "/" + inc.replace("\\", "/").lstrip("./")
+                        hits = [sf for p, sf in by_name.get(tail.rsplit("/", 1)[-1], []) if p.endswith(tail)]
+                        g = hits[0] if len(hits) == 1 else None
+                    if g is not None:
+                        e.append(g)
+                direct[cur] = e
+            return e
+
         out: set[SourceFile] = set()
         stack = [f]
         while stack:
             cur = stack.pop()
-            for m in re.finditer(r'^[ \t]*#[ \t]*include[ \t]*(?:"([^"]+)"|<([^>]+\.cuh)>)', cur.text, re.M):
-                inc = m.group(1) or m.group(2)
-                g = by_path.get(resolved(cur.path.parent / inc)) if m.group(1) else None
-                if g is None:
-                    tail = "/" + inc.replace("\\", "/").lstrip("./")
-                    hits = [sf for p, sf in by_name.get(tail.rsplit("/", 1)[-1], []) if p.endswith(tail)]
-                    g = hits[0] if len(hits) == 1 else None
-                if g is not None and g not in out:
+            for g in edges(cur):
+                if g not in out:
                     out.add(g)
-                    stack.append(g)
+                    known = cache.get(g)
+                    if known is not None:
+                        out |= known     # g's closure is already known: no need to walk it
+                    else:
+                        stack.append(g)
         cache[f] = out
         return out
 
