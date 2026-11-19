@@ -139,6 +139,7 @@ inline void gebrd(sycl::queue &q, int m, int n, T *Aw, const brd_ws<T> &w) {
           if (!last_group(it, part, w.acc, w.tick, G, xn2)) return;
           T tt, beta, scal;
           reflector(Aw[c + c * ld], xn2, tt, beta, scal);
+          bar(it);  // every item has read alpha before item 0 stores the implicit 1
           if (tt != T(0))
             for (int rr = c + 1 + lid; rr < m; rr += 256) Aw[rr + c * ld] *= scal;
           if (lid == 0) {
@@ -206,6 +207,7 @@ inline void gebrd(sycl::queue &q, int m, int n, T *Aw, const brd_ws<T> &w) {
           if (!last_group(it, part, w.acc + 1, w.tick + 1, G, xn2)) return;
           T tt, beta, scal;
           reflector(Aw[c + (c + 1) * ld], xn2, tt, beta, scal);
+          bar(it);  // every item has read alpha before item 0 stores the implicit 1
           if (tt != T(0))
             for (int jj = c + 2 + lid; jj < n; jj += 256) Aw[c + jj * ld] *= scal;
           if (lid == 0) {
