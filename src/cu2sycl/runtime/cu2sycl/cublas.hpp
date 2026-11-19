@@ -682,6 +682,8 @@ inline void lib_gemm(sycl::queue &q, const gemm_args &g) {
 /// The library's GEMM where it covers the call; false: use the kernels.
 inline bool try_lib_gemm(sycl::queue &q, const gemm_args &g) {
   if (!blas_lib_enabled() || g.alpha.dev || g.beta.dev || g.a.ptrs || g.b.ptrs || g.c.ptrs) return false;
+  // cuBLASLt: a separate D or an epilogue stays with the kernels
+  if (g.d.base || g.d.ptrs || g.epi) return false;
   // batches of C that overlap (cuBLAS leaves the result undefined; the kernels keep a defined one)
   if (g.batch > 1 && g.c.stride < g.ldc * (long long)g.n) return false;
   // and the library's own stride rule for A and B (no broadcast stride 0)
