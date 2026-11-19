@@ -16,12 +16,14 @@ test = ["pytest>=7"]
 
 [project.scripts]
 cu2sycl = "cu2sycl.cli:main"
+cu2sycl-cc = "cu2sycl.cc:main"
+cu2sycl-cxx = "cu2sycl.cc:main_cxx"
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.setuptools.package-data]
-cu2sycl = ["runtime/cu2sycl/*.hpp"]
+cu2sycl = ["runtime/cu2sycl/*.hpp", "cmake/*.cmake", "cmake/probe/*.h"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
