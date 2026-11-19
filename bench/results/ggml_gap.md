@@ -40,6 +40,35 @@ So there is no hand-written SYCL number for this GPU and commit; the feasibility
 study (README section 2) compares individual ggml-sycl kernels compiled for NVPTX
 by the harness instead.
 
+## Held-out models (measured once, no tuning before or between runs)
+
+Same build as the tables above (`sm89p`, main 6b58473; current main 2f4be6e does
+not build ggml-cuda, see below), same llama.cpp commit and options, nvcc CUDA vs
+cu2sycl in one L4 container per model, `ggml_modal.py::perf --model ...`
+(`ggml_heldout_q4km.json`, `ggml_heldout_q6k.json`). Models from
+bartowski/Meta-Llama-3.1-8B-Instruct-GGUF; sha256 in `ggml_heldout_models.json`.
+Perplexity: WikiText-2, 40 x 512.
+
+| Llama-3.1-8B-Instruct | CUDA | cu2sycl | ratio |
+|---|---:|---:|---:|
+| Q4_K_M pp512 (t/s) | 2,988 | 2,709 | 0.91x |
+| Q4_K_M pp512 GPU time per run | 163.97 ms | 177.98 ms | 0.92x |
+| Q4_K_M tg128 (t/s) | 48.8 | 47.8 | 0.98x |
+| Q4_K_M tg128 GPU time per run | 1915.8 ms | 1953.4 ms | 0.98x |
+| Q4_K_M perplexity | 7.2983 | **1,208,922 (wrong)** | |
+| Q6_K pp512 (t/s) | 2,549 | 2,260 | 0.89x |
+| Q6_K pp512 GPU time per run | 188.72 ms | 214.41 ms | 0.88x |
+| Q6_K tg128 (t/s) | 37.7 | 37.2 | 0.99x |
+| Q6_K tg128 GPU time per run | 2490.9 ms | 2531.7 ms | 0.98x |
+| Q6_K perplexity | 7.1551 | 7.1552 | |
+| test-backend-ops MUL_MAT, GET_ROWS (all types) | | 2,915 / 2,915 | |
+
+Qwen2.5-0.5B Q4_0 with the same build (top table): pp512 0.88x (GPU 0.85x),
+tg128 0.95x (GPU 0.94x). Speed holds up on the 8B model (decode closer to
+CUDA, prefill similar), but the Q4_K_M model's output is wrong: a correctness
+bug that test-backend-ops' MUL_MAT shapes do not catch. Anything changed after
+this measurement means these two models are no longer held out.
+
 ## What changed (all generic: translator, runtime or build flags)
 
 1. **Translate at the device's own arch (`--cuda-arch 890`).** ggml's tensor-core

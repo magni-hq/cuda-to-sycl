@@ -284,6 +284,14 @@ MODEL = {
            "9217f5db79a29953eb74d5343926648285ec7e67/qwen2.5-0.5b-instruct-q4_0.gguf",
     "sha256": "7671c0c304e6ce5a7fc577bcb12aba01e2c155cc2efd29b2213c95b18edaf6ed",
 }
+# Held-out models (not used for tuning): single-file GGUFs, fetched to the
+# Volume's models/ by fetch_model (the sha256 is recorded, not checked).
+EXTRA_MODELS = {
+    "llama31-8b-q4_k_m": "https://huggingface.co/bartowski/Meta-Llama-3.1-8B-Instruct-GGUF/resolve/main/"
+                         "Meta-Llama-3.1-8B-Instruct-Q4_K_M.gguf",
+    "llama31-8b-q6_k": "https://huggingface.co/bartowski/Meta-Llama-3.1-8B-Instruct-GGUF/resolve/main/"
+                       "Meta-Llama-3.1-8B-Instruct-Q6_K.gguf",
+}
 # Same CUDA backend configuration for the nvcc baseline and the translation:
 # no VMM (driver API), no CUDA graphs, no NCCL, one real arch.
 HOST_CMAKE = [
@@ -639,6 +647,36 @@ def nvcc_census(src: str = "ggml-cuda/template-instances/mmq-instance-q4_0.cu",
         for r in rows:
             if "shared" in r[0] or r[0].startswith(("ldmatrix", "cp.async")):
                 print("   ", *r)
+
+
+@app.function(image=build_image, cpu=2.0, memory=4096, timeout=3600, volumes={VOL: vol})
+def fetch_model_run(names: list[str]) -> dict:
+    """Download EXTRA_MODELS to the Volume's models/ (once); report sizes and sha256."""
+    import hashlib
+    import urllib.request
+    out = {}
+    dst = pathlib.Path(VOL) / "models"
+    dst.mkdir(parents=True, exist_ok=True)
+    for n in names:
+        path = dst / f"{n}.gguf"
+        if not path.exists():
+            tmp = path.with_suffix(".part")
+            urllib.request.urlretrieve(EXTRA_MODELS[n], tmp)
+            tmp.rename(path)
+        h = hashlib.sha256()
+        with open(path, "rb") as f:
+            for chunk in iter(lambda: f.read(1 << 24), b""):
+                h.update(chunk)
+        out[n] = {"bytes": path.stat().st_size, "sha256": h.hexdigest(), "url": EXTRA_MODELS[n]}
+    vol.commit()
+    return out
+
+
+@app.local_entrypoint()
+def fetch_model(names: str = "llama31-8b-q4_k_m,llama31-8b-q6_k"):
+    res = fetch_model_run.remote(names.split(","))
+    (WORK / "models_fetched.json").write_text(json.dumps(res, indent=1), encoding="utf-8")
+    print(json.dumps(res, indent=1))
 
 
 @app.function(image=build_image, cpu=2.0, memory=4096, timeout=900)
@@ -1017,7 +1055,7 @@ def gpu_programs_run(src_tgz: bytes, names: list[str], flags: str = "") -> dict:
 
 
 @app.local_entrypoint()
-def gpu_programs(names: str = "fp16_half2_ops,fp16_basic,warp_grid3d_block1d,warp_2d_3d,cublas_gemm"):
+def gpu_programs(names: str = "fp16_half2_ops,fp16_basic,warp_grid3d_block1d,warp_2d_3d,cublas_gemm", flags: str = ""):
     import subprocess
     import tempfile
 
@@ -1029,11 +1067,11 @@ def gpu_programs(names: str = "fp16_half2_ops,fp16_basic,warp_grid3d_block1d,war
                         "-o", str(tmp / n), "-q"], check=True, cwd=root,
                        env={**os.environ, "PYTHONPATH": str(root / "src")})
         items.append((tmp / n, n))
-    res = gpu_programs_run.remote(_tar(items), names.split(","))
+    res = gpu_programs_run.remote(_tar(items), names.split(","), flags)
     for n, r in res.items():
         ok = r.get("rc") == 0 and "OK" in r.get("out", "")
         print(f"{n:24s} {'OK' if ok else 'FAIL'}  build_rc={r['build_rc']} rc={r.get('rc')} "
-              f"LDG={r.get('ldg')} LDG.CONSTANT={r.get('ldg_constant')}")
+              f"LDG={r.get('ldg')} LDG.CONSTANT={r.get('ldg_constant')} SASS={r.get('sass_lines')}")
         if not ok:
             print(r.get("log") or r.get("out"))
         else:
@@ -1069,7 +1107,7 @@ def _json_obj(text: str):
 @app.function(image=profile_image, gpu=GPU, cpu=8.0, memory=32768, timeout=5400,
               volumes={VOL: vol})
 def perf_run(variants: list[str], reps: int, nsys: bool, ppl_chunks: int, ops: str,
-             checked: list[str] | None = None) -> dict:
+             checked: list[str] | None = None, model_name: str = "") -> dict:
     import re
     import shutil
     import time
@@ -1078,8 +1116,9 @@ def perf_run(variants: list[str], reps: int, nsys: bool, ppl_chunks: int, ops: s
     vroot = pathlib.Path(VOL)
     run = pathlib.Path("/tmp/run")
     shutil.copytree(vroot / "host" / "bin", run / "bin", symlinks=True)
-    model = run / MODEL["name"]
-    shutil.copy2(vroot / "models" / MODEL["name"], model)
+    mname = f"{model_name}.gguf" if model_name else MODEL["name"]
+    model = run / mname
+    shutil.copy2(vroot / "models" / mname, model)
     binp = run / "bin"
     env = {**os.environ, "LD_LIBRARY_PATH": f"{binp}:{os.environ.get('LD_LIBRARY_PATH', '')}"}
     nsysb = shutil.which("nsys")
@@ -1137,11 +1176,13 @@ def perf_run(variants: list[str], reps: int, nsys: bool, ppl_chunks: int, ops: s
 
 @app.local_entrypoint()
 def perf(variants: str = "cuda,cu2sycl", reps: int = 5, nsys: bool = True, ppl_chunks: int = 0, ops: str = "",
-         tag: str = "", checked: str = ""):
+         tag: str = "", checked: str = "", model: str = ""):
     """llama-bench pp512/tg128 per variant (same container), nsys kernel summaries,
     optional llama-perplexity on ppl_chunks WikiText-2 chunks and a test-backend-ops -o filter
-    (run on the `checked` variants, default all)."""
-    res = perf_run.remote(variants.split(","), reps, nsys, ppl_chunks, ops, [c for c in checked.split(",") if c])
+    (run on the `checked` variants, default all).  model: an EXTRA_MODELS key
+    (fetch_model first); default the Qwen2.5-0.5B Q4_0 model."""
+    res = perf_run.remote(variants.split(","), reps, nsys, ppl_chunks, ops, [c for c in checked.split(",") if c],
+                          model)
     WORK.mkdir(exist_ok=True)
     (WORK / f"perf{'_' + tag if tag else ''}.json").write_text(json.dumps(res, indent=1), encoding="utf-8")
     print(res["gpu"], res["nsys"])
