@@ -148,6 +148,18 @@ SHIM_HEADERS = {
     "cuda/barrier": "cuda_barrier.hpp", "cuda/pipeline": "cuda_pipeline_lib.hpp",
     "cusolverDn.h": "cusolver.hpp",
     "cusolver_common.h": "cusolver.hpp",
+    # the inline-definition halves of the fp16 / bf16 / fp8 headers
+    "cuda_fp16.hpp": "fp16.hpp", "cuda_bf16.hpp": "fp16.hpp", "cuda_fp8.hpp": "fp8.hpp",
+    # CUDA's math constants (CUDART_PI_F, CUDART_INF, ...)
+    "math_constants.h": "math_constants.hpp",
+    # the remaining cuRAND device headers
+    "curand_discrete.h": "curand.hpp", "curand_discrete2.h": "curand.hpp", "curand_globals.h": "curand.hpp",
+    "curand_lognormal.h": "curand.hpp", "curand_mrg32k3a.h": "curand.hpp", "curand_poisson.h": "curand.hpp",
+    "curand_normal_static.h": "curand.hpp", "curand_precalc.h": "curand.hpp", "curand_mtgp32.h": "curand.hpp",
+    "curand_mtgp32_kernel.h": "curand.hpp", "curand_mtgp32_host.h": "curand.hpp",
+    "curand_mtgp32dc_p_11213.h": "curand.hpp",
+    "nvtx3/nvToolsExtSync.h": "nvtx.hpp", "nvtx3/nvtx3.hpp": "nvtx.hpp",
+    "library_types.h": "cublas.hpp",
 }
 # CUB block-level collectives (cu2sycl/cub.hpp).  They need the work-group, so
 # the translator passes the item as an extra trailing constructor argument.
@@ -204,6 +216,17 @@ CUDA_INCLUDES = {
     "driver_types.h", "cooperative_groups.h", "cuda_profiler_api.h", "helper_math.h",
     # inline-PTX support and its companions live in the runtime (cu2sycl/ptx.hpp)
     "cuda_pipeline.h", "cuda_pipeline_primitives.h", "sm_32_intrinsics.h", "sm_61_intrinsics.h",
+    # toolkit headers whose declarations the runtime provides (included directly by
+    # some programs; they need CUDA's include path otherwise)
+    "builtin_types.h", "channel_descriptor.h", "common_functions.h", "device_atomic_functions.h",
+    "device_atomic_functions.hpp", "device_double_functions.h", "device_types.h", "driver_functions.h",
+    "host_config.h", "host_defines.h", "cuda_stdint.h", "cudart_platform.h", "vector_functions.hpp",
+    "sm_20_atomic_functions.hpp", "sm_20_intrinsics.h", "sm_20_intrinsics.hpp", "sm_30_intrinsics.h",
+    "sm_30_intrinsics.hpp", "sm_32_atomic_functions.h", "sm_32_atomic_functions.hpp", "sm_32_intrinsics.hpp",
+    "sm_35_atomic_functions.h", "sm_35_intrinsics.h", "sm_60_atomic_functions.hpp", "sm_61_intrinsics.hpp",
+    "surface_types.h", "texture_types.h", "cuda_surface_types.h", "cuda_texture_types.h",
+    "texture_fetch_functions.h", "texture_indirect_functions.h", "surface_functions.h",
+    "surface_indirect_functions.h", "cuda_pipeline_helpers.h", "cudaProfiler.h",
 }
 
 # warp-level primitives (need the sub-group).  value: (fast spelling, faithful helper,

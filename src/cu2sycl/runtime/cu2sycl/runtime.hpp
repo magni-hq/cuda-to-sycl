@@ -3664,3 +3664,9 @@ inline int occupancy_max_potential_cluster_size(int *size, F, const cudaLaunchCo
 
 // cudaPointerGetAttributes, cudaDeviceGetByPCIBusId
 #include "cu2sycl/queries.hpp"
+
+// CUDA math constants (CUDART_PI_F, CUDART_INF, ...), also without math_constants.h
+#include "cu2sycl/math_constants.hpp"
+
+// remaining CUDA runtime enumerations and flag macros (CUDA 12.9 values)
+#include "cu2sycl/cuda_enums.hpp"
