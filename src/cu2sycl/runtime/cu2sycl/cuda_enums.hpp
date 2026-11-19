@@ -400,7 +400,10 @@ enum cudaGraphChildGraphNodeOwnership {
 };
 enum cudaGraphDependencyType_enum {
   cudaGraphDependencyTypeDefault = 0,
-  cudaGraphDependencyTypeProgrammatic = 1 } cudaGraphDependencyType; typedef __device_builtin__ struct cudaGraphEdgeData_st { unsigned char from_port; unsigned char to_port; unsigned char type; unsigned char reserved[5]; } cudaGraphEdgeData; #define cudaGraphKernelNodePortDefault 0 #define cudaGraphKernelNodePortProgrammatic 1 #define cudaGraphKernelNodePortLaunchCompletion 2 typedef struct CUgraphExec_st* cudaGraphExec_t; enum __device_builtin__ cudaGraphExecUpdateResult { cudaGraphExecUpdateSuccess = 0x0,
+  cudaGraphDependencyTypeProgrammatic = 1,
+};
+enum cudaGraphExecUpdateResult {
+  cudaGraphExecUpdateSuccess = 0x0,
   cudaGraphExecUpdateError = 0x1,
   cudaGraphExecUpdateErrorTopologyChanged = 0x2,
   cudaGraphExecUpdateErrorNodeTypeChanged = 0x3,
@@ -416,7 +419,10 @@ enum cudaGraphInstantiateResult {
   cudaGraphInstantiateInvalidStructure = 2,
   cudaGraphInstantiateNodeOperationNotSupported = 3,
   cudaGraphInstantiateMultipleDevicesNotSupported = 4,
-  cudaGraphInstantiateConditionalHandleUnused = 5 } cudaGraphInstantiateResult; typedef __device_builtin__ struct cudaGraphInstantiateParams_st { unsigned long long flags; cudaStream_t uploadStream; cudaGraphNode_t errNode_out; cudaGraphInstantiateResult result_out; } cudaGraphInstantiateParams; typedef __device_builtin__ struct cudaGraphExecUpdateResultInfo_st { enum cudaGraphExecUpdateResult result; cudaGraphNode_t errorNode; cudaGraphNode_t errorFromNode; } cudaGraphExecUpdateResultInfo; typedef struct CUgraphDeviceUpdatableNode_st* cudaGraphDeviceNode_t; enum __device_builtin__ cudaGraphKernelNodeField { cudaGraphKernelNodeFieldInvalid = 0,
+  cudaGraphInstantiateConditionalHandleUnused = 5,
+};
+enum cudaGraphKernelNodeField {
+  cudaGraphKernelNodeFieldInvalid = 0,
   cudaGraphKernelNodeFieldGridDim,
   cudaGraphKernelNodeFieldParam,
   cudaGraphKernelNodeFieldEnabled,
@@ -440,11 +446,17 @@ enum cudaGraphInstantiateFlags {
   cudaGraphInstantiateFlagDeviceLaunch = 4,
   cudaGraphInstantiateFlagUseNodePriority = 8,
 };
-inline constexpr int cudaLaunchMemSyncDomainDefault = (int)(0);
-inline constexpr int cudaLaunchMemSyncDomainRemote = (int)(1 } cudaLaunchMemSyncDomain; typedef __device_builtin__ struct cudaLaunchMemSyncDomainMap_st { unsigned char default_; unsigned char remote; } cudaLaunchMemSyncDomainMap; typedef __device_builtin__ enum cudaLaunchAttributeID { cudaLaunchAttributeIgnore = 0);
+enum cudaLaunchMemSyncDomain {
+  cudaLaunchMemSyncDomainDefault = 0,
+  cudaLaunchMemSyncDomainRemote = 1,
+};
 inline constexpr int cudaLaunchAttributePreferredClusterDimension = (int)(11);
 inline constexpr int cudaLaunchAttributeDeviceUpdatableKernelNode = (int)(13);
-inline constexpr int cudaLaunchAttributePreferredSharedMemoryCarveout = (int)(14 } cudaLaunchAttributeID; typedef __device_builtin__ union cudaLaunchAttributeValue { char pad[64]; struct cudaAccessPolicyWindow accessPolicyWindow; int cooperative; enum cudaSynchronizationPolicy syncPolicy; struct { unsigned int x; unsigned int y; unsigned int z; } clusterDim; enum cudaClusterSchedulingPolicy clusterSchedulingPolicyPreference; int programmaticStreamSerializationAllowed; struct { cudaEvent_t event; int flags; int triggerAtBlockStart; } programmaticEvent; int priority; cudaLaunchMemSyncDomainMap memSyncDomainMap; cudaLaunchMemSyncDomain memSyncDomain; struct { unsigned int x; unsigned int y; unsigned int z; } preferredClusterDim; struct { cudaEvent_t event; int flags; } launchCompletionEvent; struct { int deviceUpdatable; cudaGraphDeviceNode_t devNode; } deviceUpdatableKernelNode; unsigned int sharedMemCarveout; } cudaLaunchAttributeValue; typedef __device_builtin__ struct cudaLaunchAttribute_st { cudaLaunchAttributeID id; char pad[8 - sizeof(cudaLaunchAttributeID)]; cudaLaunchAttributeValue val; } cudaLaunchAttribute; typedef __device_builtin__ struct cudaLaunchConfig_st { dim3 gridDim; dim3 blockDim; size_t dynamicSmemBytes; cudaStream_t stream; cudaLaunchAttribute *attrs; unsigned int numAttrs; } cudaLaunchConfig_t; #define cudaStreamAttrID cudaLaunchAttributeID #define cudaStreamAttributeAccessPolicyWindow cudaLaunchAttributeAccessPolicyWindow #define cudaStreamAttributeSynchronizationPolicy cudaLaunchAttributeSynchronizationPolicy #define cudaStreamAttributeMemSyncDomainMap cudaLaunchAttributeMemSyncDomainMap #define cudaStreamAttributeMemSyncDomain cudaLaunchAttributeMemSyncDomain #define cudaStreamAttributePriority cudaLaunchAttributePriority #define cudaStreamAttrValue cudaLaunchAttributeValue #define cudaKernelNodeAttrID cudaLaunchAttributeID #define cudaKernelNodeAttributeAccessPolicyWindow cudaLaunchAttributeAccessPolicyWindow #define cudaKernelNodeAttributeCooperative cudaLaunchAttributeCooperative #define cudaKernelNodeAttributePriority cudaLaunchAttributePriority #define cudaKernelNodeAttributeClusterDimension cudaLaunchAttributeClusterDimension #define cudaKernelNodeAttributeClusterSchedulingPolicyPreference cudaLaunchAttributeClusterSchedulingPolicyPreference #define cudaKernelNodeAttributeMemSyncDomainMap cudaLaunchAttributeMemSyncDomainMap #define cudaKernelNodeAttributeMemSyncDomain cudaLaunchAttributeMemSyncDomain #define cudaKernelNodeAttributePreferredSharedMemoryCarveout cudaLaunchAttributePreferredSharedMemoryCarveout #define cudaKernelNodeAttributeDeviceUpdatableKernelNode cudaLaunchAttributeDeviceUpdatableKernelNode #define cudaKernelNodeAttrValue cudaLaunchAttributeValue enum __device_builtin__ cudaDeviceNumaConfig { cudaDeviceNumaConfigNone = 0);
+inline constexpr int cudaLaunchAttributePreferredSharedMemoryCarveout = (int)(14);
+enum cudaDeviceNumaConfig {
+  cudaDeviceNumaConfigNone = 0,
+  cudaDeviceNumaConfigNumaNode,
+};
 enum cudaSurfaceBoundaryMode {
   cudaBoundaryModeZero = 0,
   cudaBoundaryModeClamp = 1,
