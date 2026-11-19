@@ -1496,6 +1496,7 @@ inline auto stage_plain(sycl::queue *q, const T &v) { return stage_plain(stream(
 // writes directly (through *ptr()).
 template <class T, bool Managed = false>
 struct symbol {
+  using type = T;   // the CUDA variable's type (an array type for arrays)
   static constexpr int max_devices = 64;
   T init{};
   std::atomic<T *> dev[max_devices] = {};

@@ -904,7 +904,56 @@ class Project:
         return True
 
     def implicit_of(self, name: str) -> list[Implicit]:
-        return self.implicits.get(name, [])
+        lst = self.implicits.get(name, [])
+        tu = self.__dict__.get("_tu_files")
+        if tu is None or not any(i.kind == "sym" for i in lst):
+            return lst
+        return [i for i in lst if i.kind != "sym" or self._sym_in_tu(name, i.key, i.sym.name, set())]
+
+    def set_translation_unit(self, f: SourceFile | None) -> None:
+        """Scope implicit_of to the translation units f takes part in (f, what it
+        includes, what includes it).  Facts are keyed by function name across the
+        project, so a same-named kernel of another program in the directory
+        ('cuda_compute_flux' in euler3d.cu and pre_euler3d.cu) would otherwise
+        pass that program's __constant__ symbols."""
+        if f is None:
+            self.__dict__.pop("_tu_files", None)
+            return
+        roots = {f} | {u.file for u in self.units if f in self.includes_of(u.file)}
+        tu: set[SourceFile] = set()
+        for r in roots:
+            tu |= {r} | self.includes_of(r)
+        self._tu_files = tu
+        self.__dict__["_tu_cache"] = {}
+
+    def _sym_in_tu(self, name: str, key: str, gname: str, seen: set[str]) -> bool:
+        """Whether function `name`, as this translation unit defines or calls it,
+        needs symbol `gname`: the unit declares it, or a callee the unit does not
+        define (one compiled elsewhere, -rdc) needs it."""
+        tu = self._tu_files
+        cache = self.__dict__["_tu_cache"]
+        if (name, key) in cache:
+            return cache[(name, key)]
+        declared = any(g.name == gname and g.file in tu for u in self.units for g in u.globals)
+        if declared:
+            cache[(name, key)] = True
+            return True
+        seen = seen | {name}
+        ff = self.facts.get(name)
+        ok = False
+        if ff is not None:
+            for c in ff.calls:
+                if c in seen or not any(i.key == key for i in self.implicits.get(c, [])):
+                    continue
+                defined_here = any(fn.body and fn.file in tu for fn in self.funcs.get(c, []))
+                if not defined_here or self._sym_in_tu(c, key, gname, seen):
+                    ok = True
+                    break
+        here = any(fn.body and fn.file in tu for fn in self.funcs.get(name, []))
+        if not here:
+            ok = True       # defined elsewhere: its own unit decides its parameters
+        cache[(name, key)] = ok
+        return ok
 
     def local_callables(self, fn: Function) -> set[str]:
         """Names of local lambdas/callables ('auto load = [=](...) {...};')

@@ -906,9 +906,32 @@ class FileTranslator:
         if imp.targs is not None:                     # variable template: substitute its arguments
             m = {tp.name: a for tp, a in zip(g.tparams, imp.targs)}
             ty, dims = subst_words(ty, m), [subst_words(d, m) for d in dims]
+        elif not g.tparams and not g.is_const_value and self._symbol_type_needs_decltype(g):
+            # the symbol's own type: its declared type and bounds resolve where it
+            # is declared ('float c[numGaussPointsPerDim]' under 'using namespace
+            # Hex8'), and the name is this unit's variable even when another
+            # translation unit of the project declares one of the same name with
+            # another type ('double ff_variable[NVAR]' next to 'float ...')
+            return f"decltype(::{g.qual}{g.name})::type& {name}"
         if dims:
             return f"{const}{ty} (&{name}){''.join('[' + d + ']' for d in dims)}"
         return f"{const}{ty}& {name}"
+
+    def _symbol_type_needs_decltype(self, g) -> bool:
+        """A symbol parameter spelled from the declaration ('float (&c)[N]') reads
+        best and needs no earlier declaration of the symbol (a header's kernel
+        prototype may come first).  decltype of the symbol itself is for bounds
+        naming something other than a macro (an enumerator or constant that
+        may not resolve at the function: 'c[numGaussPointsPerDim]' under a
+        'using namespace Hex8;') and for a same-named global of another type in
+        the project ('double ff_variable[NVAR]' next to 'float ...')."""
+        macros = self.proj.user_macros
+        for d in g.dims:
+            if any(w not in macros and w != "sizeof" for w in re.findall(r"\b[A-Za-z_]\w*\b", d)
+                   if not re.fullmatch(r"\d+[uUlL]*", w)):
+                return True
+        return any(o.name == g.name and o.qual == g.qual and (o.type_text, o.dims) != (g.type_text, g.dims)
+                   for u in self.proj.units for o in u.globals)
 
     def _sym_condition(self, g) -> str | None:
         """The '#if' condition a device symbol is declared under (None when
@@ -4084,11 +4107,13 @@ def _translate_group(sources: dict[str, str], opts: Options, diags: Diagnostics,
     _externals(proj)
     results = []
     for u in units:
+        proj.set_translation_unit(u.file)
         ft = FileTranslator(proj, u)
         text = ft.run()
         if opts.comments:
             text = _inline_comments(text, u.file, diags)
         results.append(Result(u.file.path, out_name(u.file.path), text))
+    proj.set_translation_unit(None)
     for path, text in unlexable.items():
         results.append(Result(Path(path), Path(path), text))
     _propagate_preamble(results)
