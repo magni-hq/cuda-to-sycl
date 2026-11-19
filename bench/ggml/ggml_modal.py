@@ -284,6 +284,14 @@ MODEL = {
            "9217f5db79a29953eb74d5343926648285ec7e67/qwen2.5-0.5b-instruct-q4_0.gguf",
     "sha256": "7671c0c304e6ce5a7fc577bcb12aba01e2c155cc2efd29b2213c95b18edaf6ed",
 }
+# Held-out models (not used for tuning): single-file GGUFs, fetched to the
+# Volume's models/ by fetch_model (the sha256 is recorded, not checked).
+EXTRA_MODELS = {
+    "llama31-8b-q4_k_m": "https://huggingface.co/bartowski/Meta-Llama-3.1-8B-Instruct-GGUF/resolve/main/"
+                         "Meta-Llama-3.1-8B-Instruct-Q4_K_M.gguf",
+    "llama31-8b-q6_k": "https://huggingface.co/bartowski/Meta-Llama-3.1-8B-Instruct-GGUF/resolve/main/"
+                       "Meta-Llama-3.1-8B-Instruct-Q6_K.gguf",
+}
 # Same CUDA backend configuration for the nvcc baseline and the translation:
 # no VMM (driver API), no CUDA graphs, no NCCL, one real arch.
 HOST_CMAKE = [
@@ -493,8 +501,7 @@ def compile_remarks_run(tgz: bytes, src: str, flags: list[str], grep: str) -> di
             f"--offload-arch=sm_{SM}", "-fsycl-device-only", "-fno-sycl-rdc", "-fsycl-id-queries-range=size_t",
             "-O3", "-std=gnu++17", "-w", "-c", "-o", "/tmp/o.bc",
             f"-I{work}/out/ggml-cuda", f"-I{work}/out", f"-I{work}/out/include", f"-I{work}/llama/ggml/src",
-            f"-I{work}/llama/ggml/include", f"-I{work}/stubs", "-Xsycl-target-frontend", "-ffp-contract=fast",
-            "-Xsycl-target-frontend", "-fgpu-flush-denormals-to-zero"]
+            f"-I{work}/llama/ggml/include", f"-I{work}/stubs", "-Xsycl-target-frontend", "-ffp-contract=fast"]
            + [f"-D{d}" for d in defines] + flags + [str(work / "out" / src)])
     rc, out = _sh(cmd, timeout=1500)
     lines = [ln for ln in out.splitlines() if re.search(grep, ln)]
@@ -511,6 +518,229 @@ def compile_remarks(src: str = "ggml-cuda/mmvq.cpp", flags: str = "-Rpass-missed
     res = compile_remarks_run.remote(_tar(items), src, [f for f in flags.split(",") if f], grep)
     print("rc", res["rc"])
     print("\n".join(res["lines"]) or res["tail"])
+
+
+@app.function(image=build_image, cpu=8.0, memory=32768, timeout=1800, volumes={VOL: vol})
+def load_census_run(tgz: bytes, src: str, fn_re: str, flags: list[str]) -> dict:
+    """Optimized device LLVM IR of one translated file (with line tables):
+    for each function matching fn_re, count loads/stores by
+    (address space, type, alignment, source line)."""
+    import collections
+    import re
+    vol.reload()
+    info = json.loads((pathlib.Path(VOL) / "host" / "info.json").read_text())
+    work = pathlib.Path("/tmp/w")
+    _untar(tgz, work)
+    defines = [d for d in info["cuda_defines"] if not d.startswith(("GGML_USE_NCCL", "GGML_CUDA_USE_GRAPHS"))]
+    cmd = (["clang++", "-fsycl", "-fsycl-targets=nvptx64-nvidia-cuda", f"-Xsycl-target-backend=nvptx64-nvidia-cuda",
+            f"--offload-arch=sm_{SM}", "-fsycl-device-only", "-fno-sycl-rdc", "-fsycl-id-queries-range=size_t",
+            "-O3", "-std=gnu++17", "-w", "-S", "-emit-llvm", "-gline-tables-only", "-o", "/tmp/o.ll",
+            f"-I{work}/out/ggml-cuda", f"-I{work}/out", f"-I{work}/out/include", f"-I{work}/llama/ggml/src",
+            f"-I{work}/llama/ggml/include", f"-I{work}/stubs", "-Xsycl-target-frontend", "-ffp-contract=fast",
+            "-mllvm", "-unroll-partial-threshold=300"]
+           + [f"-D{d}" for d in defines] + flags + [str(work / "out" / src)])
+    rc, out = _sh(cmd, timeout=1500)
+    if rc:
+        return {"rc": rc, "tail": out[-4000:]}
+    ir = pathlib.Path("/tmp/o.ll").read_text(errors="replace")
+    locs = {m.group(1): (m.group(2), m.group(3)) for m in
+            re.finditer(r"^(![0-9]+) = !DILocation\(line: ([0-9]+), column: [0-9]+, scope: (![0-9]+)", ir, re.M)}
+    scopes = {}
+    for m in re.finditer(r"^(![0-9]+) = distinct !DISubprogram\(name: \"([^\"]*)\".*?file: (![0-9]+)", ir, re.M):
+        scopes[m.group(1)] = m.group(3)
+    for m in re.finditer(r"^(![0-9]+) = (?:distinct )?!DILexicalBlock(?:File)?\(scope: ![0-9]+, file: (![0-9]+)", ir, re.M):
+        scopes[m.group(1)] = m.group(2)
+    files = {m.group(1): m.group(2) for m in re.finditer(r'^(![0-9]+) = !DIFile\(filename: "([^"]*)"', ir, re.M)}
+    res = {}
+    for m in re.finditer(r"^define [^@]*@([^(]+)\(.*?^}", ir, re.M | re.S):
+        name = m.group(1)
+        if not re.search(fn_re, name):
+            continue
+        c = collections.Counter()
+        for ln in m.group(0).splitlines():
+            mm = re.search(r"= load ([^,]+), ptr addrspace\(([0-9])\)[^,]*, align ([0-9]+).*!dbg (![0-9]+)", ln) or                  re.search(r"= load ([^,]+), ptr [^,]*, align ([0-9]+)()(?:.*!dbg (![0-9]+))?", ln)
+            st = re.search(r"store ([^,]+?) [^ ,]+, ptr addrspace\(([0-9])\)[^,]*, align ([0-9]+).*!dbg (![0-9]+)", ln)
+            for kind, x in (("ld", mm), ("st", st)):
+                if not x:
+                    continue
+                if kind == "ld" and x.re.pattern.startswith("= load ([^,]+), ptr [^,]*"):
+                    ty, al, asp, dbg = x.group(1), x.group(2), "0", x.group(4)
+                else:
+                    ty, asp, al, dbg = x.group(1), x.group(2), x.group(3), x.group(4)
+                line, sc = locs.get(dbg, ("?", None))
+                fname = files.get(scopes.get(sc, ""), "?").rsplit("/", 1)[-1]
+                c[(kind, "as" + asp, ty, "a" + al, f"{fname}:{line}")] += 1
+        res[name[:200]] = sorted(([*k, v] for k, v in c.items()), key=lambda r: (r[1], r[0], -r[-1]))
+    return {"rc": 0, "functions": res}
+
+
+@app.local_entrypoint()
+def load_census(src: str = "ggml-cuda/template-instances/mmq-instance-q4_0.cpp", fn_re: str = "mul_mat_q",
+                flags: str = ""):
+    llama = pathlib.Path(os.environ.get("LLAMA_CPP", "../llamacpp-src/llama.cpp"))
+    items = [(WORK / "ggml-sycl-out", "out"), (WORK / "stubs", "stubs"),
+             (llama / "ggml/include", "llama/ggml/include")]
+    items += [(p, f"llama/ggml/src/{p.name}") for p in (llama / "ggml/src").glob("*.h")]
+    res = load_census_run.remote(_tar(items), src, fn_re, [f for f in flags.split(",") if f])
+    (WORK / "load_census.json").write_text(json.dumps(res, indent=1), encoding="utf-8")
+    if res["rc"]:
+        print(res["tail"])
+        return
+    for fn, rows in res["functions"].items():
+        print("==", fn)
+        for r in rows:
+            if r[1] in ("as3", "as0"):
+                print("   ", *r)
+
+
+@app.function(image=build_image, cpu=8.0, memory=16384, timeout=1800, volumes={VOL: vol})
+def nvcc_census_run(tgz: bytes, src: str, fn_re: str) -> dict:
+    """nvcc -lineinfo PTX of one ggml-cuda file: per function matching fn_re,
+    count ld/st by (state space + vector width + type, file:line)."""
+    import collections
+    import re
+    vol.reload()
+    info = json.loads((pathlib.Path(VOL) / "host" / "info.json").read_text())
+    work = pathlib.Path("/tmp/w")
+    _untar(tgz, work)
+    defines = [d for d in info["cuda_defines"] if not d.startswith(("GGML_USE_NCCL", "GGML_CUDA_USE_GRAPHS"))]
+    cmd = (["nvcc", f"-arch=sm_{SM}", "-O3", "-use_fast_math", "-lineinfo", "-ptx", "-std=c++17", "-w",
+            "-o", "/tmp/o.ptx", f"-I{work}/llama/ggml/src/ggml-cuda", f"-I{work}/llama/ggml/src",
+            f"-I{work}/llama/ggml/include"] + [f"-D{d}" for d in defines] + [str(work / "llama/ggml/src" / src)])
+    rc, out = _sh(cmd, timeout=1500)
+    if rc:
+        return {"rc": rc, "tail": out[-4000:]}
+    ptx = pathlib.Path("/tmp/o.ptx").read_text(errors="replace")
+    files = {m.group(1): m.group(2).rsplit("/", 1)[-1] for m in re.finditer(r'^\s*\.file\s+(\d+)\s+"([^"]+)"', ptx, re.M)}
+    res = {}
+    for m in re.finditer(r"^(?:\.visible\s+|\.weak\s+)?\.entry\s+(\S+)\((.*?)^}", ptx, re.M | re.S):
+        if not re.search(fn_re, m.group(1)):
+            continue
+        c = collections.Counter()
+        loc = "?"
+        for ln in m.group(2).splitlines():
+            ml = re.match(r"\s*\.loc\s+(\d+)\s+(\d+)", ln)
+            if ml:
+                loc = f"{files.get(ml.group(1), '?')}:{ml.group(2)}"
+                continue
+            mi = re.match(r"\s*(?:@%p\d+\s+)?((?:ld|st|ldmatrix|cp\.async)[.\w]*)", ln)
+            if mi:
+                c[(mi.group(1), loc)] += 1
+        res[m.group(1)[:200]] = sorted(([*k, v] for k, v in c.items()), key=lambda r: (r[0], -r[-1]))
+    return {"rc": 0, "functions": res}
+
+
+@app.local_entrypoint()
+def nvcc_census(src: str = "ggml-cuda/template-instances/mmq-instance-q4_0.cu",
+                fn_re: str = "mul_mat_qIL9ggml_type2ELi128ELb0EL9ggml_prec30ELb0EE"):
+    llama = pathlib.Path(os.environ.get("LLAMA_CPP", "../llamacpp-src/llama.cpp"))
+    items = [(llama / "ggml/include", "llama/ggml/include"), (llama / "ggml/src/ggml-cuda", "llama/ggml/src/ggml-cuda")]
+    items += [(p, f"llama/ggml/src/{p.name}") for p in (llama / "ggml/src").glob("*.h")]
+    res = nvcc_census_run.remote(_tar(items), src, fn_re)
+    (WORK / "nvcc_census.json").write_text(json.dumps(res, indent=1), encoding="utf-8")
+    if res["rc"]:
+        print(res["tail"])
+        return
+    for fn, rows in res["functions"].items():
+        print("==", fn)
+        for r in rows:
+            if "shared" in r[0] or r[0].startswith(("ldmatrix", "cp.async")):
+                print("   ", *r)
+
+
+@app.function(gpu=GPU, cpu=8.0, memory=32768, timeout=3600, volumes={VOL: vol})
+def mm_check_run(src_tgz: bytes, variants: list[str], cases: list[str]) -> dict:
+    """bench/ggml/mm_check.cpp (MUL_MAT on CUDA0 vs the CPU backend) against
+    staged backends; cases are 'ENV=VAL ... types ns' lines."""
+    import shutil
+    vol.reload()
+    vroot = pathlib.Path(VOL)
+    work = pathlib.Path("/tmp/mmc")
+    _untar(src_tgz, work)
+    shutil.copytree(vroot / "host" / "bin", work / "bin", symlinks=True)
+    rc, log = _sh(f"g++ -O2 -std=c++17 {work}/src/mm_check.cpp -I{work}/include -L{work}/bin -lggml -lggml-base "
+                  f"-Wl,-rpath,{work}/bin -o {work}/mm_check", timeout=600)
+    if rc:
+        return {"build": log[-3000:]}
+    out = {}
+    for v in variants:
+        d = work / f"be-{v}"
+        d.mkdir()
+        shutil.copy2(vroot / "backends" / v / "libggml-cuda.so", d)
+        for f in (work / "bin").glob("libggml-cpu*.so"):
+            shutil.copy2(f, d)
+        res = []
+        for c in cases:
+            parts = c.split()
+            env = dict(x.split("=", 1) for x in parts if "=" in x)
+            args = [x for x in parts if "=" not in x]
+            rc, txt = _sh([str(work / "mm_check"), *args], cwd=d, env={**os.environ, **env}, timeout=1800)
+            res.append({"case": c, "rc": rc,
+                        "lines": [ln for ln in txt.splitlines() if "MUL_MAT" in ln or "subnormal" in ln or "failing" in ln]})
+        out[v] = res
+    return out
+
+
+@app.local_entrypoint()
+def mm_check(variants: str = "cuda,cu2sycl",
+             cases: str = "q4_0,q4_K,q5_K,q6_K,q8_0 16,32,64;MM_TINY=1 q4_K,q5_K 16,32,64"):
+    """MUL_MAT regression check beyond test-backend-ops' shapes: model-sized K,
+    batches of 16-64 (MMQ with J>=32) and, with MM_TINY=1, K-quant weights whose
+    fp16 block scales are subnormal as in real models."""
+    llama = pathlib.Path(os.environ.get("LLAMA_CPP", "../llamacpp-src/llama.cpp"))
+    items = [(HERE / "mm_check.cpp", "src/mm_check.cpp"), (llama / "ggml/include", "include")]
+    res = mm_check_run.remote(_tar(items), variants.split(","), cases.split(";"))
+    (WORK / "mm_check.json").write_text(json.dumps(res, indent=1), encoding="utf-8")
+    if "build" in res:
+        print(res["build"])
+        return
+    for v, rs in res.items():
+        for r in rs:
+            fails = [ln for ln in r["lines"] if "FAIL" in ln and "MUL_MAT" in ln]
+            print(f"{v:8s} [{r['case']}] rc={r['rc']} {r['lines'][-1] if r['lines'] else ''}")
+            for ln in [x for x in r["lines"] if "subnormal" in x][:3] + fails[:6]:
+                print("     ", ln)
+
+
+@app.function(image=build_image, cpu=2.0, memory=4096, timeout=3600, volumes={VOL: vol})
+def fetch_model_run(names: list[str]) -> dict:
+    """Download EXTRA_MODELS to the Volume's models/ (once); report sizes and sha256."""
+    import hashlib
+    import urllib.request
+    out = {}
+    dst = pathlib.Path(VOL) / "models"
+    dst.mkdir(parents=True, exist_ok=True)
+    for n in names:
+        path = dst / f"{n}.gguf"
+        if not path.exists():
+            tmp = path.with_suffix(".part")
+            urllib.request.urlretrieve(EXTRA_MODELS[n], tmp)
+            tmp.rename(path)
+        h = hashlib.sha256()
+        with open(path, "rb") as f:
+            for chunk in iter(lambda: f.read(1 << 24), b""):
+                h.update(chunk)
+        out[n] = {"bytes": path.stat().st_size, "sha256": h.hexdigest(), "url": EXTRA_MODELS[n]}
+    vol.commit()
+    return out
+
+
+@app.local_entrypoint()
+def fetch_model(names: str = "llama31-8b-q4_k_m,llama31-8b-q6_k"):
+    res = fetch_model_run.remote(names.split(","))
+    (WORK / "models_fetched.json").write_text(json.dumps(res, indent=1), encoding="utf-8")
+    print(json.dumps(res, indent=1))
+
+
+@app.function(image=build_image, cpu=2.0, memory=4096, timeout=900)
+def cpu_cmd_run(cmd: str) -> str:
+    """A shell command in the build image (toolchain headers, no GPU)."""
+    return _sh(["bash", "-c", cmd], timeout=800)[1][-12000:]
+
+
+@app.local_entrypoint()
+def cpu_cmd(cmd: str):
+    print(cpu_cmd_run.remote(cmd))
 
 
 @app.function(image=build_image, cpu=4.0, memory=8192, timeout=900)
@@ -863,7 +1093,7 @@ def gpu_programs_run(src_tgz: bytes, names: list[str], flags: str = "") -> dict:
         img = work / f"img_{n}"
         img.mkdir()
         r = subprocess.run([str(work / f"{n}.bin")], cwd=img, capture_output=True, timeout=600,
-                           env={**os.environ, "SYCL_DUMP_IMAGES": "1"})
+                           env={**os.environ, "SYCL_DUMP_IMAGES": "1", "CU2SYCL_DEBUG_OCCUPANCY": "1"})
         sass = subprocess.run("for f in *.bin; do cuobjdump -sass $f; done", shell=True, cwd=img,
                               capture_output=True, text=True).stdout
         dirs = subprocess.run("for f in *.bin; do cuobjdump -ptx $f; done | grep -oE '[.](maxntid|minnctapersm|maxnreg|reqntid)[^;]*' | sort -u | tr '\n' ' '",
@@ -878,7 +1108,7 @@ def gpu_programs_run(src_tgz: bytes, names: list[str], flags: str = "") -> dict:
 
 
 @app.local_entrypoint()
-def gpu_programs(names: str = "fp16_half2_ops,fp16_basic,warp_grid3d_block1d,warp_2d_3d,cublas_gemm"):
+def gpu_programs(names: str = "fp16_half2_ops,fp16_basic,warp_grid3d_block1d,warp_2d_3d,cublas_gemm", flags: str = ""):
     import subprocess
     import tempfile
 
@@ -890,13 +1120,15 @@ def gpu_programs(names: str = "fp16_half2_ops,fp16_basic,warp_grid3d_block1d,war
                         "-o", str(tmp / n), "-q"], check=True, cwd=root,
                        env={**os.environ, "PYTHONPATH": str(root / "src")})
         items.append((tmp / n, n))
-    res = gpu_programs_run.remote(_tar(items), names.split(","))
+    res = gpu_programs_run.remote(_tar(items), names.split(","), flags)
     for n, r in res.items():
         ok = r.get("rc") == 0 and "OK" in r.get("out", "")
         print(f"{n:24s} {'OK' if ok else 'FAIL'}  build_rc={r['build_rc']} rc={r.get('rc')} "
-              f"LDG={r.get('ldg')} LDG.CONSTANT={r.get('ldg_constant')}")
+              f"LDG={r.get('ldg')} LDG.CONSTANT={r.get('ldg_constant')} SASS={r.get('sass_lines')}")
         if not ok:
             print(r.get("log") or r.get("out"))
+        else:
+            print("    ", r.get("out", "").strip()[-300:], "|", r.get("regs", ""))
 
 
 @app.local_entrypoint()
@@ -928,7 +1160,7 @@ def _json_obj(text: str):
 @app.function(image=profile_image, gpu=GPU, cpu=8.0, memory=32768, timeout=5400,
               volumes={VOL: vol})
 def perf_run(variants: list[str], reps: int, nsys: bool, ppl_chunks: int, ops: str,
-             checked: list[str] | None = None) -> dict:
+             checked: list[str] | None = None, model_name: str = "") -> dict:
     import re
     import shutil
     import time
@@ -937,8 +1169,9 @@ def perf_run(variants: list[str], reps: int, nsys: bool, ppl_chunks: int, ops: s
     vroot = pathlib.Path(VOL)
     run = pathlib.Path("/tmp/run")
     shutil.copytree(vroot / "host" / "bin", run / "bin", symlinks=True)
-    model = run / MODEL["name"]
-    shutil.copy2(vroot / "models" / MODEL["name"], model)
+    mname = f"{model_name}.gguf" if model_name else MODEL["name"]
+    model = run / mname
+    shutil.copy2(vroot / "models" / mname, model)
     binp = run / "bin"
     env = {**os.environ, "LD_LIBRARY_PATH": f"{binp}:{os.environ.get('LD_LIBRARY_PATH', '')}"}
     nsysb = shutil.which("nsys")
@@ -996,11 +1229,13 @@ def perf_run(variants: list[str], reps: int, nsys: bool, ppl_chunks: int, ops: s
 
 @app.local_entrypoint()
 def perf(variants: str = "cuda,cu2sycl", reps: int = 5, nsys: bool = True, ppl_chunks: int = 0, ops: str = "",
-         tag: str = "", checked: str = ""):
+         tag: str = "", checked: str = "", model: str = ""):
     """llama-bench pp512/tg128 per variant (same container), nsys kernel summaries,
     optional llama-perplexity on ppl_chunks WikiText-2 chunks and a test-backend-ops -o filter
-    (run on the `checked` variants, default all)."""
-    res = perf_run.remote(variants.split(","), reps, nsys, ppl_chunks, ops, [c for c in checked.split(",") if c])
+    (run on the `checked` variants, default all).  model: an EXTRA_MODELS key
+    (fetch_model first); default the Qwen2.5-0.5B Q4_0 model."""
+    res = perf_run.remote(variants.split(","), reps, nsys, ppl_chunks, ops, [c for c in checked.split(",") if c],
+                          model)
     WORK.mkdir(exist_ok=True)
     (WORK / f"perf{'_' + tag if tag else ''}.json").write_text(json.dumps(res, indent=1), encoding="utf-8")
     print(res["gpu"], res["nsys"])
