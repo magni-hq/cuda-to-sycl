@@ -4303,6 +4303,14 @@ def c_as_cpp(text: str, void_fns: set[str] = frozenset()) -> str:
     a typed pointer gets the cast C++ requires ('char *p = malloc(n)')."""
     text = re.sub(r"\b_Bool\b", "bool", text)
     text = re.sub(r"\brestrict\b", "__restrict", text)
+    # '= {0}' zero-initializes any aggregate in C; C++ needs '{}' when the first
+    # member is not arithmetic (an enum, a struct)
+    text = re.sub(r"=\s*\{\s*0\s*\}", "= {}", text)
+    # 'static enum { A, B } f(...)': C allows defining a type in a function's
+    # return type, C++ does not; the enum gets a name before the function
+    text = re.sub(r"^([ \t]*)((?:static\s+|inline\s+)*)enum\s*\{([^{}]*)\}\s*([A-Za-z_]\w*)\s*\(",
+                  lambda m: f"{m.group(1)}enum {m.group(4)}_result_t {{{m.group(3)}}};\n"
+                            f"{m.group(1)}{m.group(2)}enum {m.group(4)}_result_t {m.group(4)}(", text, flags=re.M)
     callees = set(_C_ALLOCS) | set(void_fns)
     if not any(c + "(" in text or c + " (" in text for c in callees):
         return text
