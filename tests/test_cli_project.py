@@ -159,3 +159,9 @@ def test_wrapper_macro_around_an_expanded_macro_is_expanded_too(tmp_path):
     assert main([str(src), "-o", str(out), "-q", "--no-runtime"]) == 0
     t = (out / "a.cpp").read_text(encoding="utf-8")
     assert "EXPAND(" not in t.split("expanded at its uses")[-1] and "k_ptr_<1, 2>" in t
+
+
+def test_c_source_void_pointer_into_a_member_and_volatile_shared_pointers():
+    from cu2sycl.translate import c_as_cpp
+    t = c_as_cpp("void f(struct s *c, int n) { c->buf = malloc(n); unsigned char *q = memchr(c->buf, 1, n); }")
+    assert "c->buf = cu2sycl::c_void_ptr{malloc(n)}" in t and "(unsigned char *)memchr" in t

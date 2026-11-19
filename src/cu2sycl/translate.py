@@ -1811,11 +1811,17 @@ class FileTranslator:
                     ref = f"(&{sd.name}){dims}" if dims else f"&{sd.name}"
                     out.append(f"{vol}{sd.type_text} {ref} = "
                                f"{EXT_LOCAL}<{st}>({ctx.item}.get_group())->v;")
-                elif dims:
-                    out.append(f"{vol}{sd.type_text} (&{sd.name}){dims} = "
-                               f"*{EXT_LOCAL}<{sd.type_text}{dims}>({ctx.item}.get_group());")
                 else:
-                    out.append(f"{vol}{sd.type_text}& {sd.name} = *{EXT_LOCAL}<{sd.type_text}>({ctx.item}.get_group());")
+                    # 'volatile T *p[8]': volatile qualifies the pointee, so the
+                    # allocation's element type carries it too (a reference to an
+                    # array of pointers to volatile T cannot bind to T *[8])
+                    avol = vol if "*" in sd.type_text else ""
+                    if dims:
+                        out.append(f"{vol}{sd.type_text} (&{sd.name}){dims} = "
+                                   f"*{EXT_LOCAL}<{avol}{sd.type_text}{dims}>({ctx.item}.get_group());")
+                    else:
+                        out.append(f"{vol}{sd.type_text}& {sd.name} = "
+                                   f"*{EXT_LOCAL}<{avol}{sd.type_text}>({ctx.item}.get_group());")
         indent = self.f.line_indent(a)
         text = ("\n" + indent).join(out)
         self.rw.replace(a, b, lead + text if out else ";" if lead else text)
@@ -4280,7 +4286,7 @@ def _translate_group(sources: dict[str, str], opts: Options, diags: Diagnostics,
     return results, diags
 
 
-_C_ALLOCS = ("malloc", "calloc", "realloc", "aligned_alloc")
+_C_ALLOCS = ("malloc", "calloc", "realloc", "aligned_alloc", "memchr", "memcpy", "memmove", "memset", "bsearch")
 _VOID_PTR_FN = re.compile(r"\bvoid\s*\*\s*([A-Za-z_]\w*)\s*\(")
 
 
@@ -4329,7 +4335,31 @@ def c_as_cpp(text: str, void_fns: set[str] = frozenset()) -> str:
     def cast(m):
         ty = types.get(m.group(1))
         return f"{m.group(1)} = ({ty})" if ty else m.group(0)
-    return assign.sub(cast, text)
+    text = assign.sub(cast, text)
+    # 'coder->data = malloc(n)': a member of unknown type here; the call is
+    # wrapped in cu2sycl::c_void_ptr, which converts to any object pointer as
+    # C's void * does
+    member = re.compile(r"(?:->|\.)\s*[A-Za-z_]\w*\s*=\s*(?!=)(?:" + alt + r")\s*\(")
+    out, pos = [], 0
+    for m in member.finditer(text):
+        call = text.index("(", m.end() - 1)
+        start = m.end() - 1
+        while start > m.start() and text[start - 1] not in "= \t":
+            start -= 1
+        depth, j = 0, call
+        while j < len(text):
+            if text[j] == "(":
+                depth += 1
+            elif text[j] == ")":
+                depth -= 1
+                if depth == 0:
+                    break
+            j += 1
+        if j >= len(text):
+            continue
+        out.append(text[pos:start] + "cu2sycl::c_void_ptr{" + text[start:j + 1] + "}")
+        pos = j + 1
+    return "".join(out) + text[pos:]
 
 
 def _prepare(proj: Project, sources: dict[str, str], expanded: set[str]) -> None:

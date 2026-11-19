@@ -118,6 +118,13 @@ namespace cu2sycl {
 /// T& spelled without a '(' after T's name (implicit array parameters whose
 /// element type is also a function-like macro of the program: 'float4(a,b,c,d)')
 template <class T> using lref = T &;
+/// C's 'void *' converts to any object pointer; C++'s does not.  A C source
+/// translated as C++ wraps such a value in this ('p->buf = c_void_ptr{malloc(n)}').
+struct c_void_ptr {
+  void *p;
+  template <class T>
+  operator T *() const { return static_cast<T *>(p); }
+};
 
 // ---------------------------------------------------------------------------
 // Devices and queues
