@@ -549,7 +549,7 @@ def _visible_macros(sources: dict[str, str], macros: dict[str, Macro]) -> dict[s
     bodies: dict[str, set] = {}
     for defs in own.values():
         for n, m in defs.items():
-            bodies.setdefault(n, set()).add((m.params and tuple(m.params), m.body))
+            bodies.setdefault(n, set()).add((None if m.params is None else tuple(m.params), m.body))
     clash = {n for n, b in bodies.items() if len(b) > 1}
     if not clash:
         return {}

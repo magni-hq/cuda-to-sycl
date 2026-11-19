@@ -207,7 +207,7 @@ _CUDA_MARK = __import__("re").compile(
     r"|\bmake_(?:u?char|u?short|u?int|u?long|float|double)[1-4]\b|\b(?:nvcuda|cooperative_groups|thrust|cub)::"
     r"|#\s*include\s*[<\"](?:cuda|cub/|thrust/|cublas|cufft|curand|cusparse|cusolver|cooperative_groups|mma\.h|nvtx"
     r"|nvrtc|cuComplex|vector_types|vector_functions|device_functions|device_launch|math_constants|helper_cuda"
-    r"|sm_\d\d_|crt/)")
+    r"|sm_\d\d_|crt/|omp\.h)")
 
 
 _DEFINE = __import__("re").compile(r"^[ \t]*#[ \t]*define[ \t]+([A-Za-z_]\w*)(.*(?:\\\n.*)*)", __import__("re").M)

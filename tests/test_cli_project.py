@@ -138,3 +138,12 @@ def test_static_overload_next_to_an_included_overload_keeps_its_name(tmp_path):
     assert main([str(src), "-o", str(out), "-q", "--no-runtime"]) == 0
     assert "FMA__" not in (out / "normal.h").read_text(encoding="utf-8")
     assert "FMA__other" in (out / "other.cpp").read_text(encoding="utf-8")
+
+
+def test_empty_parameter_macro_defined_in_two_files(tmp_path):
+    a = "#define TID() threadIdx.x\n__global__ void ka(int *o) { o[TID()] = 1; }\n"
+    b = "#define TID() (threadIdx.x + 1)\n__global__ void kb(int *o) { o[TID()] = 2; }\n"
+    src = _project(tmp_path, {"a.cu": a, "b.cu": b})
+    out = tmp_path / "out"
+    assert main([str(src), "-o", str(out), "-q", "--no-runtime"]) == 0
+    assert "+ 1" not in (out / "a.cpp").read_text(encoding="utf-8")
