@@ -34,12 +34,14 @@ Clang installation to run.
      functions that share an `nd_item` with several kernels are unified with
      union-find. 1-D kernels get `sycl::nd_item<1>` and `get_local_id(0)`
      rather than the 3-D form with reversed indices.
-   * **Shared-memory placement**: `__shared__` arrays are hoisted to
-     `sycl::local_accessor` at the launch site (portable SYCL 2020). That is
-     impossible when the size depends on template parameters that aren't explicit
-     at the launch, or when the kernel is launched from another translation unit.
-     In those cases the array falls back to `group_local_memory_for_overwrite`
-     and a note says why.
+   * **Shared-memory placement**: by default `__shared__` arrays become
+     `group_local_memory_for_overwrite` (DPC++'s static work-group memory, like
+     CUDA's), so launches need no command-group handler. With
+     `--shared accessor` they are instead hoisted to a portable SYCL 2020
+     `sycl::local_accessor` at the launch site. Hoisting is impossible when the
+     size depends on template parameters that aren't explicit at the launch, or
+     when the kernel is launched from another translation unit; those arrays
+     keep `group_local_memory_for_overwrite` and a note says why.
 4. **Rewriter** (`source.py`, `translate.py`): edits nest properly. An edit's
    replacement is produced by a callback that renders its sub-ranges with inner
    edits already applied (e.g. a kernel argument that contains a type rename and
@@ -115,14 +117,36 @@ Clang installation to run.
   `cudaEventElapsedTime` is a device-timestamp difference like CUDA's. Elsewhere
   a `host_task` records the completion time.
 
-## The runtime header
+## The runtime headers
 
-`runtime/cu2sycl/runtime.hpp` (~500 lines, header-only, depends only on
-`<sycl/sycl.hpp>`) provides what SYCL 2020 has no spelling for: CUDA-layout
-vector types and `dim3`, streams/events, device symbols, the type-generic
-atomics (`cu2sycl::atomic_add<local_space>(p, v)` deduces `T`), CUDA-exact
-shuffles, and cooperative-groups `thread_block`/`thread_block_tile`. Everything
-else in the output is plain SYCL.
+`runtime/cu2sycl/runtime.hpp` (header-only, depends only on `<sycl/sycl.hpp>`)
+provides what SYCL 2020 has no spelling for: CUDA-layout vector types and
+`dim3`, streams/events, device symbols, the type-generic atomics
+(`cu2sycl::atomic_add<local_space>(p, v)` deduces `T`), CUDA-exact shuffles,
+and cooperative-groups `thread_block`/`thread_block_tile`. Device code
+otherwise stays plain SYCL.
+
+The other headers in `runtime/cu2sycl/` replace CUDA libraries and headers.
+The translator maps each CUDA include to its replacement, and they are copied
+next to the output:
+
+| CUDA | cu2sycl header | notes |
+|---|---|---|
+| cuBLAS, cuBLASLt, legacy `cublas.h` | `cublas.hpp`, `cublas_level12.hpp`, `cublas_legacy.hpp` | GEMMs run cu2sycl's SYCL kernels (tensor cores through `joint_matrix` on NVIDIA sm_70+). Define `CU2SYCL_USE_ONEMKL` (or `CU2SYCL_USE_ONEMATH`) and link the library to send supported GEMMs to oneMKL / oneMath |
+| cuFFT | `cufft.hpp` | plain SYCL, no oneMKL |
+| cuRAND (host and device API) | `curand.hpp` | |
+| cuSPARSE | `cusparse.hpp` | subset |
+| cuSOLVER dense (`cusolverDn*`) | `cusolver.hpp` and helpers | subset, plain SYCL |
+| Thrust | `thrust.hpp` | plain SYCL |
+| CUB | `cub.hpp` | block and warp primitives; device-wide reduce, scan, radix sort, segmented sort/reduce, select, run-length encode. Other device-wide algorithms (histogram, merge sort, partition, ...) are reported as errors |
+| libcu++ / CCCL (`cuda/std/...`, barrier, pipeline) | `cccl.hpp`, `cuda_std.hpp`, `cuda_barrier.hpp`, `cuda_pipeline_lib.hpp` | |
+| texture objects, CUDA arrays | `texture.hpp` | in software: ordinary global loads, no texture cache |
+| `cuda_fp16.h`, `cuda_bf16.h` | `fp16.hpp` | |
+| `cuda_fp8.h` | `fp8.hpp` | E4M3/E5M2 conversions |
+| `mma.h` (WMMA) | `wmma.hpp` | |
+| `cuComplex.h` | `cucomplex.hpp` | |
+| inline PTX helpers | `ptx.hpp` | NVPTX fast paths |
+| NVTX | `nvtx.hpp` | no-ops |
 
 Two backend workarounds live there too. On the CUDA backend, DPC++ 7.2 lowers
 `float` atomic add to a compare-exchange loop and has no 64-bit
@@ -131,9 +155,8 @@ compare-exchange, so `cu2sycl::atomic_add<float>` and 64-bit `atomic_cas` emit
 NVPTX. Every other target uses `sycl::atomic_ref`. On HeCBench this is the
 difference between 0.07× and 0.95× of CUDA for `jacobi` (one contended float
 atomic per block).
-`cuComplex.h` maps to `cu2sycl/cucomplex.hpp`, which has the same arithmetic as
-the CUDA header, and `cuda_fp8.h` maps to `cu2sycl/fp8.hpp` (E4M3/E5M2
-conversions, checked against nvcc). `cooperative_groups::coalesced_threads()` is
+`cu2sycl/cucomplex.hpp` has the same arithmetic as the CUDA header, and the
+fp8 conversions are checked against nvcc. `cooperative_groups::coalesced_threads()` is
 built on the opportunistic group from `sycl_ext_oneapi_non_uniform_groups`.
 
 Some translation steps exist only for performance, because nvcc does them
@@ -149,9 +172,24 @@ implicitly:
 
 ## Known limitations
 
-* Not supported: textures/surfaces, dynamic parallelism, `grid_group`,
-  CUDA libraries (cuBLAS, cuFFT, thrust, CUB), inline PTX, the driver API,
-  `__half`, fp8 arithmetic (only the conversions are supported).
+* Not supported:
+  * dynamic parallelism (kernel launches from device code; an error at
+    translation time);
+  * grid-wide `cooperative_groups` synchronization (`this_grid().sync()`
+    has no SYCL 2020 equivalent: a warning, and it traps at run time);
+  * cooperative launches and CUDA graphs that edit or inspect graph nodes
+    (these calls return a CUDA error; plain stream-capture graphs work);
+  * the CUDA driver API and surfaces;
+  * these libraries, reported as errors at translation time: cuDNN, NCCL,
+    cuTENSOR, NVRTC, NPP, nvJPEG, cuFile, cuDLA, NVML, cuSOLVER sparse and
+    refactorization, libcu++ `annotated_ptr`, CUB's `cub/device/` and
+    `cub/agent/` headers included directly, and the CUB device-wide
+    algorithms `cub.hpp` lacks;
+  * fp8 arithmetic (only the conversions).
+* Library coverage is a subset of each CUDA library: a function the runtime
+  header lacks is a compile error in the SYCL build.
+* Inline PTX is kept as written and compiled only in the NVPTX device pass,
+  so it works only on NVIDIA GPUs.
 * There is no full C++ semantic analysis. Overloaded device functions share
   implicit parameters by name. A `__constant__`/`__device__` variable template
   named with a device function's own template parameters (`v<T>` inside
