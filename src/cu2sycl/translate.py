@@ -31,7 +31,7 @@ _LIBM_TOO = {"j0", "j0f", "j1", "j1f", "jn", "jnf", "y0", "y0f", "y1", "y1f", "y
 HOST_CUDA_MATH = {"rsqrtf", "rsqrt"} | {k for k in _NVMATH if not k.startswith("__") and k not in _LIBM_TOO}
 from .tables import unsupported_lib  # noqa: E402
 from .tables import RUNTIME_NAMED_APIS  # noqa: E402
-from .internal_names import rename_internal, reserve_names  # noqa: E402
+from .internal_names import rename_internal, reserve_names, unqualify_builtins  # noqa: E402
 from .tables import (ATOMIC_SCOPES, ATOMICS, COMPONENT, CUDA_INCLUDES, DEFAULT_STREAMS, FENCES,
                      FAST_MATH, INDEX_BUILTINS, INTRINSICS, LEGACY_SHUFFLES, NOOP_APIS, NV_ATOMICS, SHUFFLES, STATUS_APIS,
                      PDL_DEVICE_NOOPS, TYPE_MAP, shim_header)
@@ -1811,11 +1811,17 @@ class FileTranslator:
                     ref = f"(&{sd.name}){dims}" if dims else f"&{sd.name}"
                     out.append(f"{vol}{sd.type_text} {ref} = "
                                f"{EXT_LOCAL}<{st}>({ctx.item}.get_group())->v;")
-                elif dims:
-                    out.append(f"{vol}{sd.type_text} (&{sd.name}){dims} = "
-                               f"*{EXT_LOCAL}<{sd.type_text}{dims}>({ctx.item}.get_group());")
                 else:
-                    out.append(f"{vol}{sd.type_text}& {sd.name} = *{EXT_LOCAL}<{sd.type_text}>({ctx.item}.get_group());")
+                    # 'volatile T *p[8]': volatile qualifies the pointee, so the
+                    # allocation's element type carries it too (a reference to an
+                    # array of pointers to volatile T cannot bind to T *[8])
+                    avol = vol if "*" in sd.type_text else ""
+                    if dims:
+                        out.append(f"{vol}{sd.type_text} (&{sd.name}){dims} = "
+                                   f"*{EXT_LOCAL}<{avol}{sd.type_text}{dims}>({ctx.item}.get_group());")
+                    else:
+                        out.append(f"{vol}{sd.type_text}& {sd.name} = "
+                                   f"*{EXT_LOCAL}<{avol}{sd.type_text}>({ctx.item}.get_group());")
         indent = self.f.line_indent(a)
         text = ("\n" + indent).join(out)
         self.rw.replace(a, b, lead + text if out else ";" if lead else text)
@@ -4235,6 +4241,7 @@ def _translate_group(sources: dict[str, str], opts: Options, diags: Diagnostics,
     sources, expanded = expand_project(sources)
     sources = rename_internal(sources)
     sources = reserve_names(sources)
+    sources = unqualify_builtins(sources)
     set_qualifier_macros(sources)
     files = [SourceFile(p, t) for p, t in sources.items()]
     units = [parse(f) for f in files]
@@ -4271,7 +4278,88 @@ def _translate_group(sources: dict[str, str], opts: Options, diags: Diagnostics,
     for path, text in unlexable.items():
         results.append(Result(Path(path), Path(path), text))
     _propagate_preamble(results)
+    if any(Path(r.path).suffix.lower() == ".c" for r in results):
+        void_fns = _void_ptr_functions(sources)
+        for r in results:
+            if Path(r.path).suffix.lower() == ".c":
+                r.text = c_as_cpp(r.text, void_fns)
     return results, diags
+
+
+_C_ALLOCS = ("malloc", "calloc", "realloc", "aligned_alloc", "memchr", "memcpy", "memmove", "memset", "bsearch")
+_VOID_PTR_FN = re.compile(r"\bvoid\s*\*\s*([A-Za-z_]\w*)\s*\(")
+
+
+def _void_ptr_functions(sources: dict[str, str]) -> set[str]:
+    """Functions of the program declared to return 'void *'."""
+    out: set[str] = set()
+    for t in sources.values():
+        if "void" in t:
+            out.update(_VOID_PTR_FN.findall(t))
+    return out
+
+
+_C_TYPE = r"((?:(?:const|volatile|unsigned|signed|struct|enum|union)\s+)*[A-Za-z_]\w*(?:\s+(?:const|volatile))?\s*\*+)"
+
+
+def c_as_cpp(text: str, void_fns: set[str] = frozenset()) -> str:
+    """A C source translated as C++ (it calls the CUDA runtime): C's '_Bool' and
+    'restrict' become C++'s 'bool' and '__restrict', and a 'void *' result
+    (malloc and friends, or a program function returning 'void *') assigned to
+    a typed pointer gets the cast C++ requires ('char *p = malloc(n)')."""
+    text = re.sub(r"\b_Bool\b", "bool", text)
+    text = re.sub(r"\brestrict\b", "__restrict", text)
+    # '= {0}' zero-initializes any aggregate in C; C++ needs '{}' when the first
+    # member is not arithmetic (an enum, a struct)
+    text = re.sub(r"=\s*\{\s*0\s*\}", "= {}", text)
+    # 'static enum { A, B } f(...)': C allows defining a type in a function's
+    # return type, C++ does not; the enum gets a name before the function
+    text = re.sub(r"^([ \t]*)((?:static\s+|inline\s+)*)enum\s*\{([^{}]*)\}\s*([A-Za-z_]\w*)\s*\(",
+                  lambda m: f"{m.group(1)}enum {m.group(4)}_result_t {{{m.group(3)}}};\n"
+                            f"{m.group(1)}{m.group(2)}enum {m.group(4)}_result_t {m.group(4)}(", text, flags=re.M)
+    callees = set(_C_ALLOCS) | set(void_fns)
+    if not any(c + "(" in text or c + " (" in text for c in callees):
+        return text
+    alt = "|".join(sorted(map(re.escape, callees), key=len, reverse=True))
+    # 'T *name = f(' (declarations)
+    decl = re.compile(_C_TYPE + r"\s*([A-Za-z_]\w*)\s*=\s*(?=(?:" + alt + r")\s*\()")
+    text = decl.sub(lambda m: f"{m.group(1)}{m.group(2)} = ({m.group(1).strip()})", text)
+    # 'name = f(' with name declared as a typed pointer in this file
+    types: dict[str, str] = {}
+    for m in re.finditer(_C_TYPE + r"\s*([A-Za-z_]\w*)\s*(?=[;,=)\[])", text):
+        ty = m.group(1).strip()
+        if not ty.startswith("void") or ty.count("*") > 1:
+            types.setdefault(m.group(2), ty)
+    assign = re.compile(r"(?<![\w.>*])([A-Za-z_]\w*)\s*=\s*(?!=)(?=(?:" + alt + r")\s*\()")
+
+    def cast(m):
+        ty = types.get(m.group(1))
+        return f"{m.group(1)} = ({ty})" if ty else m.group(0)
+    text = assign.sub(cast, text)
+    # 'coder->data = malloc(n)': a member of unknown type here; the call is
+    # wrapped in cu2sycl::c_void_ptr, which converts to any object pointer as
+    # C's void * does
+    member = re.compile(r"(?:->|\.)\s*[A-Za-z_]\w*\s*=\s*(?!=)(?:" + alt + r")\s*\(")
+    out, pos = [], 0
+    for m in member.finditer(text):
+        call = text.index("(", m.end() - 1)
+        start = m.end() - 1
+        while start > m.start() and text[start - 1] not in "= \t":
+            start -= 1
+        depth, j = 0, call
+        while j < len(text):
+            if text[j] == "(":
+                depth += 1
+            elif text[j] == ")":
+                depth -= 1
+                if depth == 0:
+                    break
+            j += 1
+        if j >= len(text):
+            continue
+        out.append(text[pos:start] + "cu2sycl::c_void_ptr{" + text[start:j + 1] + "}")
+        pos = j + 1
+    return "".join(out) + text[pos:]
 
 
 def _prepare(proj: Project, sources: dict[str, str], expanded: set[str]) -> None:

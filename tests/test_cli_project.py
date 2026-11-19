@@ -88,3 +88,80 @@ def test_header_inside_root_but_outside_the_inputs_is_translated(tmp_path):
     assert main([str(base / "src"), str(base / "test"), "-o", str(out), "-q", "--no-runtime"]) == 0
     t = (out / "lib" / "api.h").read_text(encoding="utf-8")
     assert "cudaStream_t" not in t and "cu2sycl" in t
+
+
+def test_same_macro_name_in_two_files_expands_each_files_own(tmp_path):
+    a = ('template <int K> __global__ void ka(float *d) { d[0] += K; }\n'
+         '#define LAUNCH(k, d) ka<k><<<1, 1>>>(d)\nvoid ra(float *d) { LAUNCH(3, d); }\n')
+    b = a.replace("ka", "kb").replace("ra", "rb")
+    src = _project(tmp_path, {"a.cu": a, "b.cu": b})
+    out = tmp_path / "out"
+    assert main([str(src), "-o", str(out), "-q", "--no-runtime"]) == 0
+    ta, tb = (out / "a.cpp").read_text(encoding="utf-8"), (out / "b.cpp").read_text(encoding="utf-8")
+    assert "kb<" not in ta and "ka<3>" in ta
+    assert "ka<" not in tb and "kb<3>" in tb
+
+
+def test_angle_bracket_include_from_an_include_dir_is_translated(tmp_path):
+    inc = tmp_path / "inc"
+    inc.mkdir()
+    (inc / "helper.h").write_text('#pragma once\n#include <cuda_runtime.h>\n#include "detail.h"\n'
+                                  'inline void check(cudaError_t e) { if (e != cudaSuccess) {} }\n')
+    (inc / "detail.h").write_text("#pragma once\ntypedef cudaStream_t stream_handle;\n")
+    src = _project(tmp_path, {"main.cu": "#include <helper.h>\nint main() { check(cudaDeviceSynchronize()); }\n"})
+    out = tmp_path / "out"
+    assert main([str(src), "-I", str(inc), "-o", str(out), "-q", "--no-runtime"]) == 0
+    texts = {p.name: p.read_text(encoding="utf-8") for p in out.rglob("*.h")}
+    assert "helper.h" in texts and "detail.h" in texts
+    assert "cudaStream_t" not in texts["detail.h"]
+
+
+def test_c_source_translated_as_cpp_gets_cpp_spellings():
+    from cu2sycl.translate import c_as_cpp
+    t = c_as_cpp("void *my_alloc(int);\nstatic _Bool ok(int *restrict p) { char *b = my_alloc(4); int *q; "
+                 "q = malloc(8); return b != 0; }\n", {"my_alloc"})
+    assert "bool ok(int *__restrict p)" in t
+    assert "char *b = (char *)my_alloc(4)" in t and "q = (int *)malloc(8)" in t
+
+
+def test_static_overload_next_to_an_included_overload_keeps_its_name(tmp_path):
+    src = _project(tmp_path, {
+        "math.h": "#pragma once\ntemplate <typename T> __host__ __device__ T FMA(T a, T b, T c) { return a * b + c; }\n",
+        "normal.h": '#pragma once\n#include "math.h"\nstruct N3 { float x, y, z; };\n'
+                    "static inline __host__ __device__ N3 FMA(float a, const N3 &b, const N3 &c) "
+                    "{ return {FMA(a, b.x, c.x), FMA(a, b.y, c.y), FMA(a, b.z, c.z)}; }\n",
+        "other.cu": "static __device__ float FMA(float a, float b) { return a * b; }\n"
+                    "__global__ void ko(float *o) { o[0] = FMA(2.f, 3.f); }\n",
+        "main.cu": '#include "normal.h"\n__global__ void k(N3 *n) { n[1] = FMA(2.f, n[0], n[0]); }\n',
+    })
+    out = tmp_path / "out"
+    assert main([str(src), "-o", str(out), "-q", "--no-runtime"]) == 0
+    assert "FMA__" not in (out / "normal.h").read_text(encoding="utf-8")
+    assert "FMA__other" in (out / "other.cpp").read_text(encoding="utf-8")
+
+
+def test_empty_parameter_macro_defined_in_two_files(tmp_path):
+    a = "#define TID() threadIdx.x\n__global__ void ka(int *o) { o[TID()] = 1; }\n"
+    b = "#define TID() (threadIdx.x + 1)\n__global__ void kb(int *o) { o[TID()] = 2; }\n"
+    src = _project(tmp_path, {"a.cu": a, "b.cu": b})
+    out = tmp_path / "out"
+    assert main([str(src), "-o", str(out), "-q", "--no-runtime"]) == 0
+    assert "+ 1" not in (out / "a.cpp").read_text(encoding="utf-8")
+
+
+def test_wrapper_macro_around_an_expanded_macro_is_expanded_too(tmp_path):
+    src = _project(tmp_path, {"a.cu": (
+        "typedef void (*kf)(float *);\n"
+        "template <int A, int B> __global__ void k(float *d) { d[0] = A + B; }\n"
+        "#define EXPAND(x) x\n#define CASE(v, a, b) case v: return &k<a, b>;\n"
+        "kf pick(int m) { switch (m) { EXPAND(CASE(0, 1, 2)) EXPAND(CASE(1, 3, 4)) } return nullptr; }\n")})
+    out = tmp_path / "out"
+    assert main([str(src), "-o", str(out), "-q", "--no-runtime"]) == 0
+    t = (out / "a.cpp").read_text(encoding="utf-8")
+    assert "EXPAND(" not in t.split("expanded at its uses")[-1] and "k_ptr_<1, 2>" in t
+
+
+def test_c_source_void_pointer_into_a_member_and_volatile_shared_pointers():
+    from cu2sycl.translate import c_as_cpp
+    t = c_as_cpp("void f(struct s *c, int n) { c->buf = malloc(n); unsigned char *q = memchr(c->buf, 1, n); }")
+    assert "c->buf = cu2sycl::c_void_ptr{malloc(n)}" in t and "(unsigned char *)memchr" in t

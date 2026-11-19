@@ -514,12 +514,14 @@ def expand_project(sources: dict[str, str]) -> tuple[dict[str, str], set[str]]:
     sel |= set(quals)
     if not sel:
         return sources, set()
+    sel |= _wrappers(sources, macros, sel)
     # object-like expanded macros may also appear in the bodies of macros that
     # stay ('#define CUTE_BINARY_OP(OP) template <..> CUTE_HOST_DEVICE ...');
     # their definitions are removed, so they are spelled out there as well
     inner = {n: macros[n].body for n in sel if n in macros and macros[n].params is None}
     inner_re = re.compile(r"\b(" + "|".join(map(re.escape, sorted(inner, key=len, reverse=True))) + r")\b") \
         if inner else None
+    visible = _visible_macros(sources, macros)
     out = {}
     for path, text in sources.items():
         def drop(m: re.Match) -> str:
@@ -531,5 +533,70 @@ def expand_project(sources: dict[str, str]) -> tuple[dict[str, str], set[str]]:
                 return head + inner_re.sub(lambda w: inner[w.group(1)], m.group(3))
             return m.group(0)
         t = DEFINE.sub(drop, text)
-        out[path] = expand_text(t, macros, sel, in_defines=frozenset(al))
+        out[path] = expand_text(t, visible.get(path, macros), sel, in_defines=frozenset(al))
     return out, sel
+
+
+def _wrappers(sources: dict[str, str], macros: dict[str, Macro], sel: set[str]) -> set[str]:
+    """Function-like macros of the program invoked around an expanded one
+    ('EXPAND(PF_CASE(...))' with '#define EXPAND(x) x'): the preprocessor
+    fixes the outer macro's arguments before expanding inside them, so once the
+    inner one is spelled out (template arguments with commas) the outer one
+    must be expanded too, or its argument list would split."""
+    out: set[str] = set()
+    texts = list(sources.values()) + [m.body for m in macros.values()]
+    while True:
+        inner = sel | out
+        rx = re.compile(r"\b([A-Za-z_]\w*)\s*\(\s*(?:" + "|".join(map(re.escape, sorted(inner))) + r")\s*\(")
+        found = {m.group(1) for t in texts for m in rx.finditer(t)}
+        new = {n for n in found if n in macros and macros[n].params is not None and n not in inner}
+        if not new:
+            return out
+        out |= new
+
+
+_QUOTED_INCLUDE = re.compile(r'^[ \t]*#[ \t]*include[ \t]*"([^"]+)"', re.M)
+
+
+def _visible_macros(sources: dict[str, str], macros: dict[str, Macro]) -> dict[str, dict[str, Macro]]:
+    """Per file, the macro definitions it sees when a name is defined differently
+    in different files ('#define RETURN_KERNEL_SWITCH ...' in two .cu files, each
+    naming its own kernel): the file's own definition, else one from a file it
+    includes (transitively), else the project-wide one.  Files whose names are
+    all defined once share the project-wide table."""
+    own = {p: collect({p: t}) for p, t in sources.items()}
+    bodies: dict[str, set] = {}
+    for defs in own.values():
+        for n, m in defs.items():
+            bodies.setdefault(n, set()).add((None if m.params is None else tuple(m.params), m.body))
+    clash = {n for n, b in bodies.items() if len(b) > 1}
+    if not clash:
+        return {}
+    import os
+    norm = {os.path.normcase(os.path.abspath(p)): p for p in sources}
+
+    def includes(p: str) -> list[str]:
+        seen, todo, order = {p}, [p], []
+        while todo:
+            cur = todo.pop()
+            for inc in _QUOTED_INCLUDE.findall(sources[cur]):
+                q = norm.get(os.path.normcase(os.path.abspath(os.path.join(os.path.dirname(cur), inc))))
+                if q is not None and q not in seen:
+                    seen.add(q)
+                    order.append(q)
+                    todo.append(q)
+        return order
+
+    out: dict[str, dict[str, Macro]] = {}
+    for p in sources:
+        local = None
+        for q in reversed(includes(p)):
+            for n in clash & own[q].keys():
+                local = local if local is not None else dict(macros)
+                local[n] = own[q][n]
+        for n in clash & own[p].keys():
+            local = local if local is not None else dict(macros)
+            local[n] = own[p][n]
+        if local is not None:
+            out[p] = local
+    return out

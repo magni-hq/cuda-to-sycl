@@ -47,6 +47,7 @@ def _collect(inputs: list[str]) -> tuple[Path, list[Path]]:
 
 
 _INCLUDE = __import__("re").compile(r'^[ \t]*#[ \t]*include[ \t]*"([^"]+)"', __import__("re").M)
+_INCLUDE_ANY = __import__("re").compile(r'^[ \t]*#[ \t]*include[ \t]*(?:"([^"]+)"|<([^>]+)>)', __import__("re").M)
 
 
 EXT_DIR = "_cu2sycl_ext"
@@ -135,26 +136,36 @@ def _rewrite_ext_includes(text: str, src: Path, dst_rel: Path, ext: dict[Path, P
 
 def _with_include_dirs(files: list[Path], dirs: list[Path]) -> list[Path]:
     """Add the headers that the files include (transitively) from the -I
-    directories: they are part of the program and get translated too."""
-    seen = {f.resolve() for f in files}
+    directories, by quoted or angle-bracket paths ('#include <helper_cuda.h>'
+    with -I Common): they are part of the program and get translated too, as
+    are the headers those include next to themselves."""
+    first = {f.resolve() for f in files}
+    seen = set(first)
     out = list(files)
     todo = list(files)
+    exts = CUDA_EXTS | CXX_EXTS
     while todo:
         f = todo.pop()
         try:
             text = f.read_text(encoding="utf-8-sig", errors="surrogateescape")
         except OSError:
             continue
-        for inc in _INCLUDE.findall(text):
-            if (f.parent / inc).is_file():
-                continue
-            for d in dirs:
-                c = (d / inc)
-                if c.is_file() and c.suffix.lower() in CUDA_EXTS | CXX_EXTS and c.resolve() not in seen:
-                    seen.add(c.resolve())
-                    out.append(c)
-                    todo.append(c)
-                    break
+        for m in _INCLUDE_ANY.finditer(text):
+            quoted, inc = m.group(1) is not None, m.group(1) or m.group(2)
+            c = None
+            if quoted and (f.parent / inc).is_file():
+                if f.resolve() in first:
+                    continue                  # the inputs' own relative includes are handled elsewhere
+                c = f.parent / inc            # next to an -I header
+            else:
+                for d in dirs:
+                    if (d / inc).is_file():
+                        c = d / inc
+                        break
+            if c is not None and c.suffix.lower() in exts and c.resolve() not in seen:
+                seen.add(c.resolve())
+                out.append(c)
+                todo.append(c)
     return out
 
 
@@ -196,7 +207,7 @@ _CUDA_MARK = __import__("re").compile(
     r"|\bmake_(?:u?char|u?short|u?int|u?long|float|double)[1-4]\b|\b(?:nvcuda|cooperative_groups|thrust|cub)::"
     r"|#\s*include\s*[<\"](?:cuda|cub/|thrust/|cublas|cufft|curand|cusparse|cusolver|cooperative_groups|mma\.h|nvtx"
     r"|nvrtc|cuComplex|vector_types|vector_functions|device_functions|device_launch|math_constants|helper_cuda"
-    r"|sm_\d\d_|crt/)")
+    r"|sm_\d\d_|crt/|omp\.h)")
 
 
 _DEFINE = __import__("re").compile(r"^[ \t]*#[ \t]*define[ \t]+([A-Za-z_]\w*)(.*(?:\\\n.*)*)", __import__("re").M)

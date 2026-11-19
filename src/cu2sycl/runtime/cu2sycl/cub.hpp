@@ -89,6 +89,14 @@
 #endif
 
 namespace cub {
+// cache modifiers of loads and stores (cub/thread/thread_load.cuh): hints with
+// no SYCL spelling; ThreadLoad / ThreadStore are plain accesses
+enum CacheLoadModifier { LOAD_DEFAULT, LOAD_CA, LOAD_CG, LOAD_CS, LOAD_CV, LOAD_LDG, LOAD_VOLATILE };
+enum CacheStoreModifier { STORE_DEFAULT, STORE_WB, STORE_CG, STORE_CS, STORE_WT, STORE_VOLATILE };
+template <CacheLoadModifier M = LOAD_DEFAULT, class It>
+inline auto ThreadLoad(It it) -> std::remove_cv_t<std::remove_reference_t<decltype(*it)>> { return *it; }
+template <CacheStoreModifier M = STORE_DEFAULT, class It, class T>
+inline void ThreadStore(It it, T v) { *it = v; }
 
 // ---------------------------------------------------------------------------
 // operators
