@@ -52,10 +52,9 @@
  ],
  "sycl_flags": [
   "-ffast-math",
-  "-fno-finite-math-only",
-  "-fgpu-flush-denormals-to-zero"
+  "-fno-finite-math-only"
  ],
- "_note": "nvcc flags as in flash-attention setup.py:357-367 (--use_fast_math); the SYCL build gets DPC++'s -ffast-math, minus the finite-math assumption nvcc's flag does not make (the softmax tests max == -INFINITY for fully masked causal rows), plus the flush-to-zero that --use_fast_math implies (--ftz=true: ex2.approx.ftz, as nvcc emits)",
+ "_note": "nvcc flags as in flash-attention setup.py:357-367 (--use_fast_math); the SYCL build gets DPC++'s -ffast-math, minus the finite-math assumption nvcc's flag does not make (the softmax tests max == -INFINITY for fully masked causal rows). No -fgpu-flush-denormals-to-zero: nvcc's --ftz=true flushes only float denormals, while that clang flag also flushes fp16 arithmetic and f16->f32 conversions on NVPTX (it zeroed subnormal fp16 K-quant block scales in ggml; see bench/results/ggml_gap.md)",
  "units": [
   "flash_attn/src/flash_fwd_hdim128_fp16_causal_sm80.cu",
   "flash_attn/src/flash_fwd_hdim128_fp16_sm80.cu",
