@@ -555,6 +555,28 @@ class BlockReduce {
         const auto sg = it.get_sub_group();
         const auto op_ = detail::sycl_op<T, K>();
         const T v = (int)g.get_local_linear_id() < num_valid ? in : detail::identity<T, K>();
+#if defined(__SYCL_DEVICE_ONLY__) && defined(__NVPTX__)
+        if constexpr (cu2sycl::warp_detail::shfl_words<T>) {
+          if (sg.get_group_linear_range() == 1) {
+            // a block of one warp (vLLM's q/k norm: 16 threads): CUB's warp
+            // reduction (shfl.down steps clamped to the warp's last present
+            // lane, a source past it not combined) and lane 0's result
+            // broadcast -- no shared memory, no barrier.  SYCL's sub-group
+            // reduce does a partial warp as a scan plus a broadcast, and the
+            // barrier and the second reduction of the partials below then
+            // double the shuffles on the critical path of a short block.
+            const int lanes = (int)sg.get_local_linear_range();
+            const int lane = (int)sg.get_local_linear_id();
+            T w = v;
+#pragma unroll
+            for (int off = 1; off < 32; off <<= 1) {
+              const T o = cu2sycl::warp_detail::shfl<cu2sycl::warp_detail::down>(w, off, lanes - 1);
+              if (lane + off < lanes) w = detail::apply<T, K>(w, o);
+            }
+            return cu2sycl::warp_detail::shfl<cu2sycl::warp_detail::idx>(w, 0, 0x1f);
+          }
+        }
+#endif
         const T w = sycl::reduce_over_group(sg, v, op_);
         const int nw = (int)sg.get_group_linear_range();
         const int lane = (int)sg.get_local_linear_id();

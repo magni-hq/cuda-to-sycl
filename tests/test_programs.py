@@ -4,7 +4,10 @@ compile them with DPC++ and run them on the SYCL CPU device inside WSL.
 Every program prints OK (exit 0) or FAIL (exit 1).  All programs are
 compiled and run in parallel inside a single WSL invocation.
 
-Skipped automatically when WSL / tools/wsl_run.sh / the DPC++ toolchain is
+On the development laptop (Windows or WSL) these builds are OPT-IN: they run
+only with CU2SYCL_LOCAL_BUILD=1 (and then with at most 2 parallel compiles).
+The normal path is Modal: ``python -m modal run tools/modal_tests.py``.
+Also skipped when WSL / tools/wsl_run.sh / the DPC++ toolchain is
 unavailable, or when CU2SYCL_SKIP_WSL=1.  Deselect with ``-m "not wsl"``.
 Build products go to tests/_build/ (git-ignored).
 """
@@ -19,6 +22,8 @@ from pathlib import Path, PureWindowsPath
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools"))
+from localguard import local_build_problem, local_jobs  # noqa: E402
 PROG_DIR = ROOT / "tests" / "programs"
 BUILD = ROOT / "tests" / "_build"
 WSL_RUN = ROOT / "tools" / "wsl_run.sh"
@@ -80,6 +85,9 @@ def _in_toolchain(snippet: str, timeout: float) -> subprocess.CompletedProcess:
 def _toolchain_problem() -> str | None:
     if os.environ.get("CU2SYCL_SKIP_WSL") == "1":
         return "CU2SYCL_SKIP_WSL=1"
+    why = local_build_problem()
+    if why:
+        return why
     if not WSL_RUN.is_file() or not (ROOT / "tools" / "env.sh").is_file():
         return "tools/wsl_run.sh or tools/env.sh missing"
     if sys.platform == "win32":
@@ -134,7 +142,7 @@ def built():
         (BUILD / f"{name}.cpp").write_text(r.stdout, encoding="utf-8", newline="\n")
         info[name] = {"translate_rc": r.returncode, "translate_err": r.stderr}
     (BUILD / "build.sh").write_text(BUILD_SH, encoding="utf-8", newline="\n")
-    jobs = max(1, min(8, os.cpu_count() or 4))
+    jobs = local_jobs(max(1, min(8, os.cpu_count() or 4)))
     names = " ".join(PROGRAMS)
     snippet = (f"bash '{_to_wsl(BUILD / 'build.sh')}' '{_to_wsl(BUILD)}' "
                f"'{_to_wsl(ROOT / 'src' / 'cu2sycl' / 'runtime')}' {jobs} {names}")

@@ -172,6 +172,12 @@ def wsl_repo() -> str:
 
 
 def run_local(root: pathlib.Path, parallel: int) -> list[dict]:
+    sys.path.insert(0, str(ROOT / "tools"))
+    from localguard import local_build_problem, local_jobs
+    why = local_build_problem()
+    if why:
+        raise SystemExit(f"--backend local refused: {why}")
+    parallel = local_jobs(parallel)
     distro = os.environ.get("CU2SYCL_WSL_DISTRO", "Ubuntu-24.04")
     repo = wsl_repo()
     rel = root.relative_to(ROOT).as_posix()
@@ -401,7 +407,8 @@ def render_markdown(doc: dict) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--backend", choices=["local", "modal"], default="local")
+    ap.add_argument("--backend", choices=["local", "modal"], default="modal",
+                    help="modal (default) or local; local needs CU2SYCL_LOCAL_BUILD=1 on the laptop")
     ap.add_argument("--kernels", help="comma-separated subset of manifest names")
     ap.add_argument("--variants", help=f"comma-separated subset of {','.join(ALL_VARIANTS)}")
     ap.add_argument("--repeats", type=int, default=3, help="process runs per job (median taken)")
