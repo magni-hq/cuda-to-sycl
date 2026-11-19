@@ -648,6 +648,60 @@ def nvcc_census(src: str = "ggml-cuda/template-instances/mmq-instance-q4_0.cu",
                 print("   ", *r)
 
 
+@app.function(gpu=GPU, cpu=8.0, memory=32768, timeout=3600, volumes={VOL: vol})
+def mm_check_run(src_tgz: bytes, variants: list[str], cases: list[str]) -> dict:
+    """bench/ggml/mm_check.cpp (MUL_MAT on CUDA0 vs the CPU backend) against
+    staged backends; cases are 'ENV=VAL ... types ns' lines."""
+    import shutil
+    vol.reload()
+    vroot = pathlib.Path(VOL)
+    work = pathlib.Path("/tmp/mmc")
+    _untar(src_tgz, work)
+    shutil.copytree(vroot / "host" / "bin", work / "bin", symlinks=True)
+    rc, log = _sh(f"g++ -O2 -std=c++17 {work}/src/mm_check.cpp -I{work}/include -L{work}/bin -lggml -lggml-base "
+                  f"-Wl,-rpath,{work}/bin -o {work}/mm_check", timeout=600)
+    if rc:
+        return {"build": log[-3000:]}
+    out = {}
+    for v in variants:
+        d = work / f"be-{v}"
+        d.mkdir()
+        shutil.copy2(vroot / "backends" / v / "libggml-cuda.so", d)
+        for f in (work / "bin").glob("libggml-cpu*.so"):
+            shutil.copy2(f, d)
+        res = []
+        for c in cases:
+            parts = c.split()
+            env = dict(x.split("=", 1) for x in parts if "=" in x)
+            args = [x for x in parts if "=" not in x]
+            rc, txt = _sh([str(work / "mm_check"), *args], cwd=d, env={**os.environ, **env}, timeout=1800)
+            res.append({"case": c, "rc": rc,
+                        "lines": [ln for ln in txt.splitlines() if "MUL_MAT" in ln or "subnormal" in ln or "failing" in ln]})
+        out[v] = res
+    return out
+
+
+@app.local_entrypoint()
+def mm_check(variants: str = "cuda,cu2sycl",
+             cases: str = "q4_0,q4_K,q5_K,q6_K,q8_0 16,32,64;MM_TINY=1 q4_K,q5_K 16,32,64"):
+    """MUL_MAT regression check beyond test-backend-ops' shapes: model-sized K,
+    batches of 16-64 (MMQ with J>=32) and, with MM_TINY=1, K-quant weights whose
+    fp16 block scales are subnormal as in real models."""
+    llama = pathlib.Path(os.environ.get("LLAMA_CPP", "../llamacpp-src/llama.cpp"))
+    items = [(HERE / "mm_check.cpp", "src/mm_check.cpp"), (llama / "ggml/include", "include")]
+    res = mm_check_run.remote(_tar(items), variants.split(","), cases.split(";"))
+    (WORK / "mm_check.json").write_text(json.dumps(res, indent=1), encoding="utf-8")
+    if "build" in res:
+        print(res["build"])
+        return
+    for v, rs in res.items():
+        for r in rs:
+            fails = [ln for ln in r["lines"] if "FAIL" in ln and "MUL_MAT" in ln]
+            print(f"{v:8s} [{r['case']}] rc={r['rc']} {r['lines'][-1] if r['lines'] else ''}")
+            for ln in [x for x in r["lines"] if "subnormal" in x][:3] + fails[:6]:
+                print("     ", ln)
+
+
 @app.function(image=build_image, cpu=2.0, memory=4096, timeout=3600, volumes={VOL: vol})
 def fetch_model_run(names: list[str]) -> dict:
     """Download EXTRA_MODELS to the Volume's models/ (once); report sizes and sha256."""

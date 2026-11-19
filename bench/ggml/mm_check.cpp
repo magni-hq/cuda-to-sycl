@@ -175,9 +175,22 @@ int main(int argc, char **argv) {
         for (const auto &sh : shapes) {
             const int m = sh[0], k = sh[1];
             std::vector<float> fa((size_t)m * k);
-            for (float &x : fa) x = u(rng);
+            // MM_TINY=1: weights of magnitude ~2e-3, so K-quant fp16 block scales
+            // are subnormal (< 2^-14) as in real models; uniform +-1 data never
+            // produces them, which hid an fp16 flush-to-zero bug
+            const float wscale = std::getenv("MM_TINY") ? 2e-3f : 1.0f;
+            for (float &x : fa) x = u(rng) * wscale;
             std::vector<uint8_t> qa(ggml_row_size(type, k) * m);
             ggml_quantize_chunk(type, fa.data(), qa.data(), 0, m, k, nullptr);
+            if (std::getenv("MM_TINY") && (type == GGML_TYPE_Q4_K || type == GGML_TYPE_Q5_K)) {
+                size_t sub = 0, nb = 0;
+                for (size_t off = 0; off < qa.size(); off += ggml_type_size(type), ++nb) {
+                    uint16_t d;
+                    std::memcpy(&d, &qa[off], 2);
+                    sub += (d & 0x7C00) == 0 && (d & 0x03FF) != 0;
+                }
+                std::printf("  %s m=%d k=%d: %zu of %zu blocks with subnormal fp16 d\n", tn.c_str(), m, k, sub, nb);
+            }
             for (const std::string &nstr : split(ns)) {
                 const int n = std::atoi(nstr.c_str());
                 std::vector<float> fb((size_t)k * n);
