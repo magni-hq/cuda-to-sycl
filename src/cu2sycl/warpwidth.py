@@ -218,9 +218,12 @@ class _Planner:
                     if v is not None and v >= self.w:
                         out.append(f"line {line}: '{s}' with lane / offset {v}")
                 if len(args) > wi:
-                    v = _int(f.compact(*args[wi]))
+                    t = f.compact(*args[wi])
+                    v = _int(t)
                     if v is not None and v > self.w:
                         out.append(f"line {line}: '{s}' with width {v}")
+                    elif v is None and not (self._is_width_text(t) or t in self._wv.get(fn.name, ())):
+                        out.append(f"line {line}: '{s}' with width '{t}', which is not the warp width")
             elif s in MASKED and s not in SHUFFLE_ARGS and s.endswith("_sync") and f.t(p + 1) == "(":
                 args = f.split_args(p + 2, f.close_of(p + 1))
                 if args:
@@ -238,14 +241,97 @@ class _Planner:
             elif s in ("tiled_partition", "thread_block_tile") and f.t(p + 1) == "<" and \
                     _int(f.t(p + 2)) is not None and _int(f.t(p + 2)) > self.w:
                 out.append(f"line {line}: '{s}<{f.t(p + 2)}>'")
+            elif s in self.fns and s != fn.name and f.t(p + 1) == "(" and f.t(p - 1) not in (".", "->") and \
+                    any(self._width_fparams_of(d) for d in self.p.funcs.get(s, [])):
+                close = f.close_of(p + 1)
+                args = f.split_args(p + 2, close) if close > p + 2 else []
+                for d in self.p.funcs.get(s, []):
+                    for k in self._width_fparams_of(d):
+                        if k < len(args):
+                            t = f.compact(*args[k])
+                            v = _int(t)
+                            if not (v is not None and v <= self.w or self._is_width_text(t) or
+                                    t in self._wv.get(fn.name, ())):
+                                out.append(f"line {line}: '{s}(...)' passes a warp width '{t}' that is not the warp width")
             elif s in self.fns and f.t(p + 1) == "<" and s != fn.name:
                 close = f.skip_angles(p + 1)
                 if f.t(close) == "(" and self.p.sg_required.get(s):
-                    for a, b in f.split_commas(p + 2, close - 1):
-                        v = _int(f.compact(a, b))
+                    wpos = self._width_params(s)
+                    for i, (a, b) in enumerate(f.split_commas(p + 2, close - 1)):
+                        t = f.compact(a, b)
+                        v = _int(t)
                         if v is not None and v == 32:
                             out.append(f"line {line}: '{s}<{f.compact(p + 2, close - 1)}>' passes 32 to a warp function")
+                        elif i in wpos and not (v is not None and v <= self.w or self._is_width_text(t) or
+                                                t in self._wv.get(fn.name, ())):
+                            out.append(f"line {line}: '{s}<{t}>' passes a warp width that is not the warp width")
         return out
+
+    def _width_fparams_of(self, d: Function) -> set[int]:
+        """Function parameter positions of d whose default is the warp width."""
+        out = set()
+        for k, (a, b) in enumerate(d.param_ranges()):
+            eq = next((r for r in range(a, b) if d.file.t(r) == "="), None)
+            if eq is not None and self._is_width_text(d.file.compact(eq + 1, b)):
+                out.add(k)
+        return out
+
+    def _width_params(self, name: str) -> set[int]:
+        """Template parameter positions of `name` whose default is the warp width."""
+        out = set()
+        for d in self.p.funcs.get(name, []):
+            for i, (_, dv) in enumerate(self._tparam_defaults(d)):
+                if self._is_width_text(dv):
+                    out.add(i)
+        return out
+
+    def _width_valued(self, dev: set[str]) -> dict[str, set[str]]:
+        """Per device function: names that always hold the warp width itself.
+        Locals initialised with a width token, template parameters defaulted to
+        it, and template parameters every call binds to a width-valued
+        argument (to a fixpoint)."""
+        wv: dict[str, set[str]] = {}
+        tp_names: dict[str, list[str]] = {}
+        for n in dev:
+            names = set()
+            for fn in self.fns[n]:
+                f = fn.file
+                td = self._tparam_defaults(fn)
+                tp_names[n] = [nm for nm, _ in td]
+                names |= {nm for nm, dv in td if self._is_width_text(dv)}
+                names |= {fn.param_names()[k] for k in self._width_fparams_of(fn)}
+                lo, hi = fn.body
+                for q in range(lo + 1, hi):
+                    if f.t(q) == "=" and f.is_ident(q - 1):
+                        _, e = self._stmt(f, q, lo, hi)
+                        if self._is_width_text(f.compact(q + 1, e)):
+                            names.add(f.t(q - 1))
+            wv[n] = names
+        # template parameters bound to the width at every call
+        while True:
+            bound: dict[tuple[str, int], bool] = {}
+            for n in dev:
+                for fn in self.fns[n]:
+                    f = fn.file
+                    for q in self._body(fn):
+                        c = f.t(q)
+                        if c not in dev or c == n or f.t(q + 1) != "<" or f.t(q - 1) in (".", "->"):
+                            continue
+                        close = f.skip_angles(q + 1)
+                        if f.t(close) != "(":
+                            continue
+                        for i, (a, b) in enumerate(f.split_commas(q + 2, close - 1)):
+                            t = f.compact(a, b)
+                            ok = self._is_width_text(t) or t in wv[n]
+                            bound[(c, i)] = bound.get((c, i), True) and ok
+            changed = False
+            for (c, i), ok in bound.items():
+                names = tp_names.get(c, [])
+                if ok and i < len(names) and names[i] not in wv[c]:
+                    wv[c].add(names[i])
+                    changed = True
+            if not changed:
+                return wv
 
     def _derived(self, fn: Function) -> set[str]:
         """Locals and template parameters computed from the warp width."""
@@ -429,6 +515,7 @@ class _Planner:
             return seen
 
         dclos = {k: closure(k, dev) for k in kernels}
+        self._wv = self._width_valued(dev)
         direct = {n for n in dev if any(self._direct_width(fn) for fn in self.fns[n])}
         pins = {n: [self._pins(fn) for fn in self.fns[n]] for n in dev}
         pinning = {n for n, ps in pins.items() if any(ins for ins, _ in ps)}

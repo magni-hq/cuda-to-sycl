@@ -196,3 +196,32 @@ void h(float *y) { const dim3 b(WARP_SIZE, 1, 1); k<WARP_SIZE><<<1, b>>>(y); }
     assert "reqd_sub_group_size(16)" in t.text
     assert "k<16>" in t.text or "<16>" in t.text.split("void h")[1]
     assert "dim3 b(16, 1, 1)" in t.text.replace("sycl::range<3>", "dim3") or "(16, 1, 1)" in t.text
+
+
+def test_width_derived_from_the_warp_size_is_not_the_width():
+    # np = nwarps / ncols grows when the warp shrinks: warp_sum<np> may exceed it
+    t = T(PRELUDE + """
+template <int nthreads, int ncols>
+__global__ void k(float *y) {
+    constexpr int w = phys_warp();
+    constexpr int nwarps = nthreads / w;
+    constexpr int np = nwarps > ncols ? nwarps / ncols : 1;
+    y[threadIdx.x] = warp_sum<np>(y[threadIdx.x]);
+}
+void h(float *y) { k<256, 4><<<1, 256>>>(y); }
+""", **NARROW)
+    assert "reqd_sub_group_size(32)" in t.text
+    assert any("not the warp width" in n for n in _notes(t))
+
+
+def test_width_template_parameter_bound_to_the_width_at_every_call():
+    t = T(PRELUDE + """
+template <int ws>
+__device__ float twice(float v) { return warp_sum<ws>(v) * 2.0f; }
+__global__ void k(float *y) {
+    constexpr int w = phys_warp();
+    y[threadIdx.x] = twice<w>(y[threadIdx.x]);
+}
+void h(float *y) { k<<<1, 64>>>(y); }
+""", **NARROW)
+    assert "reqd_sub_group_size(16)" in t.text
