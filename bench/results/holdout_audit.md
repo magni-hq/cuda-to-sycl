@@ -13,7 +13,7 @@ git-ignored); this report gives aggregates only.
 |---|---|
 | translator (Tasks 1, 3) | cuda-to-sycl `main` `0001ee6` |
 | translator (Task 2, Phase C as published) | `70d015a` |
-| scoring rules (wild harness, D1–D8) | `test/corpus-sweep` `4e93c99` (read with `git show`, never edited) |
+| scoring rules (wild harness, D1–D8) | `4e93c99`, on the former `test/corpus-sweep` branch, now archived as tag `archive/agentport-phase-c` (read with `git show`, never edited) |
 | pre-registration of the held-out set | `59ad7f5` (`bench/holdout2/PREREG.md`), pushed before any translation |
 | held-out list | `bench/holdout2/_private/list.json`, sha256 `d21bb4929095cc3dc8b604866980dd3bff537da2643e74bc53d0222dab11dd6a` |
 | toolchains | CUDA 12.9.1, DPC++ 7.2.0 (`nvptx64`, `sm_89`), SYCLomatic 20260928 |

@@ -25,7 +25,7 @@ accepts only `GGML_SYCL_TARGET=INTEL`), so it is not in this table.
 The remaining prefill gap is MMQ (9.4 vs 8.5 ms per run) and MMA flash attention
 (1.8 vs 0.8 ms). Decode spends 6% more GPU time, mostly in `mul_mat_vec_q`.
 `bench/results/ggml_gap.md` has the per-kernel breakdown and what changed;
-`bench/results/ggml_prefill.md` the earlier sm_72 round.
+`bench/results/archive/ggml_prefill.md` the earlier sm_72 round.
 
 The original feasibility study follows.
 
@@ -310,7 +310,7 @@ the translated TUs; `run_backends --variants cuda,cu2sycl --ops core` limits
 `test-backend-ops` to the LLM-path ops (`CORE_OPS`), `--ops ''` runs every op.
 `build_host` only needs re-running when the llama.cpp commit or the CUDA
 options change. Outputs: `_work/backend_{host,cu2sycl,run}.json`; a summary
-is in `bench/results/ggml_backend.json`.
+is in `bench/results/archive/ggml_backend.json`.
 
 Model: `qwen2.5-0.5b-instruct-q4_0.gguf` from `Qwen/Qwen2.5-0.5B-Instruct-GGUF`
 at revision `9217f5db79`, sha256 `7671c0c3…edaf6ed` (checked after download).

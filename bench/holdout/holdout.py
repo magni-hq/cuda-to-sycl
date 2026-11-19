@@ -202,7 +202,8 @@ def cmd_report(a) -> None:
     lab = {"cuda": "CUDA (nvcc)", "sycl": "native SYCL (HeCBench port)", "cu2sycl": "cu2sycl (from the CUDA program)"}
     lines = [f"# Hold-out set: CUDA vs native SYCL vs cu2sycl ({data.get('gpu', '?')})", "",
              f"{n} HeCBench programs (commit `{data.get('hecbench_commit', '?')[:10]}`) that are **not** in the "
-             "tuning suite (`bench/hecbench/suite.json`). Sealed set: only aggregates are reported, the "
+             "tuning suite (`bench/hecbench/suite.json`). Sealed set: this report shows aggregates only (the raw per-program data is kept in "
+             "`holdout.json` for reproducibility, not as a debugging aid), and the "
              "translator is not changed in response to individual results (see `bench/holdout/README.md`). "
              f"Same method as the main suite: all three variants of a program run in the same GPU container, "
              f"best of {data.get('rounds', '?')} interleaved rounds.", ""]
