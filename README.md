@@ -101,6 +101,78 @@ faithful-vs-fast semantic switches (`--index-type`, `--warp`, `--shared`).
   applies); streams are in-order queues on the same device. Hand-written
   additions can use `cu2sycl::default_queue()`.
 
+## Build integration: cu2sycl-cc, CMake, Make
+
+`cu2sycl-cc` is a compiler driver that takes nvcc command lines and builds the
+SYCL translation; `cu2sycl-cxx` does the same for g++-style command lines (the
+C++ files of a CUDA project call the CUDA runtime too). A project's own build
+files stay unchanged.
+
+- A `.cu` file (or any file after `-x cu`) is translated and compiled by the
+  SYCL compiler. A `.cpp` file is translated only when it, or a project header
+  it includes, uses CUDA. A `.c` file goes to the C compiler.
+- The first compile translates the whole project once, so cross-file facts
+  (`SYCL_EXTERNAL` device functions, `extern __constant__`) are right under
+  `-rdc`/separable compilation. The translation is cached by content and
+  options, and every other compile reuses it. Dependency files point at the
+  original sources, so editing a header rebuilds the files that include it.
+- Links use the SYCL compiler, adding `-fsycl` when an input holds SYCL code.
+  CUDA libraries (`-lcudart`, `-lcublas`, `CUDA::cufft`, ...) are dropped,
+  because cu2sycl's runtime headers implement them. The device-link step
+  (`-dlink`) writes an empty object, since DPC++ links device code at the final
+  link.
+- Supported nvcc flags: `-c -o -I -isystem -D -U -include -std= -O* -g -G
+  -lineinfo -x -arch -code -gencode/--generate-code -rdc -dc -dlink -lib -shared
+  --use_fast_math --fmad -Xcompiler -Xlinker --expt-relaxed-constexpr
+  --expt-extended-lambda -ccbin -l -L -M -MM -MD -MMD -MF -MT -MP @file
+  --options-file`. Unknown flags produce one warning and are dropped.
+  `--version` prints nvcc's banner, release 12.4.
+
+| Setting (environment) | Meaning |
+|---|---|
+| `CU2SYCL_SYCLCXX` | SYCL compiler (default `clang++` on `PATH`) |
+| `CU2SYCL_TARGET` | `-fsycl-targets`: `nvptx64-nvidia-cuda`, `spir64`, ... (default: none) |
+| `CU2SYCL_OFFLOAD_ARCH` | `sm_XX` for the NVIDIA target (default: the lowest `sm` in `-arch`/`-gencode`) |
+| `CU2SYCL_CUDA_PATH` | `--cuda-path` for the NVIDIA target (default `$CUDA_PATH`, `/usr/local/cuda`) |
+| `CU2SYCL_CC` | C compiler (default `cc`) |
+| `CU2SYCL_CACHE` | translation cache (default `./.cu2sycl-cache`) |
+| `CU2SYCL_ROOT` | project translated as one program (default: the directory `make` runs in, the top CMake directory, or the git root) |
+| `CU2SYCL_FLAGS`, `CU2SYCL_SYCLFLAGS` | extra translator options / extra SYCL compiler flags |
+
+**CMake** (3.20+, `project(... LANGUAGES CXX CUDA)` or `enable_language(CUDA)`,
+`find_package(CUDAToolkit)`, `CUDA_SEPARABLE_COMPILATION`):
+
+```bash
+cmake -S . -B build -DCMAKE_TOOLCHAIN_FILE=$(cu2sycl-cc --cmake-toolchain) \
+      -DCU2SYCL_TARGET=nvptx64-nvidia-cuda -DCU2SYCL_OFFLOAD_ARCH=sm_89
+cmake --build build
+```
+
+The toolchain file makes `cu2sycl-cc` the CUDA compiler and `cu2sycl-cxx` the
+C++ compiler. It also records the settings in wrapper scripts in the build tree,
+so later builds need no environment. CMake's nvcc probes are answered by a stub
+CUDA toolkit: headers, empty library archives, and the layout CMake and
+FindCUDAToolkit check. No CUDA installation is needed, except for DPC++'s NVIDIA
+target. Without the toolchain file,
+`-DCMAKE_CUDA_COMPILER=$(which cu2sycl-cc) -DCMAKE_CXX_COMPILER=$(which cu2sycl-cxx)`
+does the same, configured by the environment.
+
+**Make**:
+
+```bash
+make NVCC=cu2sycl-cc CXX=cu2sycl-cxx CUDA_PATH=$(cu2sycl-cc --print-toolkit)
+```
+
+A Makefile that hard-codes `nvcc` or `g++` can be built through shims instead:
+`PATH=$(cu2sycl-cc --make-shims shims):$PATH make`.
+
+`python -m modal run tools/modal_build_integration.py` builds and runs the
+projects in `tests/build_integration/` (CMake: two `.cu` files with separable
+compilation, a `__constant__` and a `__device__` function shared across them,
+a C++ host file with cuBLAS, a C file; and a Makefile project). Each project is
+built with nvcc and with cu2sycl-cc, and run on an NVIDIA L4 (SYCL nvptx64)
+and on the SYCL CPU device.
+
 ## Benchmark
 
 There are 12 CUDA programs (reduction, tiled matmul, transpose, histogram, stencil,
