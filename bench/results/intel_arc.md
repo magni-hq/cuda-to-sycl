@@ -301,22 +301,26 @@ For ggml-cuda the symbol is `ggml_cuda_get_physical_warp_size` only. ggml's `WAR
 macro is not purely the warp width: `dequantize_block_q8_0_f16` sizes its shared buffer as
 `CUDA_Q8_0_NE_ALIGN/sizeof(int) + WARP_SIZE`, where the 32 is the number of ints of block
 scales, so declaring it made that kernel read short (q8_0 K/V and the q8_0 output projection
-went NaN). With the function alone, 11 of ggml's 51 width-dependent kernels switch,
-`mul_mat_vec_q`, `mul_mat_vec_f` and `mul_mat_vec_q_moe` among them; the norms and softmax
-keep 32 (`__shared__ float[32]` per-warp buffers), as do MMQ, MMF and the MMA FlashAttention
-kernel (lane arithmetic with literal 32 in the MMA tile code) and the FlashAttention tile
-kernel (`warp_reduce_max<np>`).
+went NaN). With the function alone, 7 of ggml's 51 width-dependent kernels switch:
+`mul_mat_vec_q`, `mul_mat_vec_f`, `mul_mat_vec_q_moe`, `cumsum_kernel`, `fwht_cuda`,
+`quantize_mmq_few_q8_1` and `topk_moe_cuda`. The rest keep 32 lanes with a note: the norms
+and softmax (`__shared__ float[32]` per-warp buffers), MMQ, MMF and the MMA FlashAttention
+kernel (lane arithmetic with literal 32 in the MMA tile code), the FlashAttention tile kernel
+(`warp_reduce_max<np>`), `quantize_q8_1` (`warp_reduce_max<QK8_1>`), and conv2d / conv3d,
+the FlashAttention sparse-index kernel and top-k gather, which branch on particular widths
+(`warp_size == 32 ? ... : ...`; at 16 lanes conv3d failed 138 of 292 test cases before that
+rule existed).
 
-Same runs as above (interleaved, 3 rounds, medians; native F16 is the baseline):
+A separate interleaved run of the three (3 rounds, medians; native F16 is the baseline):
 
 | | native ggml-sycl F16 | cu2sycl | cu2sycl + port options (`--sub-group-size 16 --warp-size-symbol ggml_cuda_get_physical_warp_size`) |
 |---|---:|---:|---:|
-| 0.5B pp512 (t/s) | 8,267 | 6,462 (0.78x) | 6,447 (0.78x) |
-| 0.5B tg128 (t/s) | 134.3 | 121.3 (0.90x) | 120.0 (0.89x) |
-| 7B pp512 (t/s) | 1,016 | 849 (0.84x) | 851 (0.84x) |
+| 0.5B pp512 (t/s) | 8,259 | 6,489 (0.79x) | 6,460 (0.78x) |
+| 0.5B tg128 (t/s) | 134.2 | 120.8 (0.90x) | 119.7 (0.89x) |
+| 7B pp512 (t/s) | 1,011 | 849 (0.84x) | 852 (0.84x) |
 | 7B tg128 (t/s) | 20.8 | 17.6 (0.85x) | **19.2 (0.92x)** |
 | perplexity 0.5B / 7B | 15.8755 / 6.9535 | 15.8754 / 6.9539 | 15.8754 / 6.9539 |
-| test-backend-ops | 18,194 / 18,203 | 16,066 / 16,066 | TBO_NARROW |
+| test-backend-ops | 18,194 / 18,203 | 16,066 / 16,066 | 16,066 / 16,066 |
 
 Checks: 17 unit tests of the planner (positive and negative cases), a warp-generic CUDA
 program (`tests/programs/warp_generic.cu`) run translated both ways on the SYCL CPU device
