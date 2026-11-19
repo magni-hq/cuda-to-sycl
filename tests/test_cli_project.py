@@ -64,6 +64,21 @@ def test_header_with_cuda_is_still_translated(tmp_path):
     assert "__device__" not in hdr.read_text(encoding="utf-8")
 
 
+def test_plain_header_including_cuda_headers_gets_renamed_includes(tmp_path):
+    # an umbrella '.h' with no CUDA of its own that includes '.cuh' files
+    src = _project(tmp_path, {
+        "types/all.h": '#pragma once\n#include "a.cuh"\n#include "b.cuh"\n',
+        "types/a.cuh": "#pragma once\n__device__ inline int one() { return 1; }\n",
+        "types/b.cuh": "#pragma once\n__device__ inline int two() { return 2; }\n",
+        "kern.cu": '#include "types/all.h"\n__global__ void k(int *x) { x[0] = one() + two(); }\n',
+    })
+    out = tmp_path / "out"
+    assert main([str(src), "-o", str(out), "-q", "--no-runtime"]) == 0
+    text = (out / "types" / "all.h").read_text(encoding="utf-8")
+    assert '"a.cuh"' not in text and '"b.cuh"' not in text
+    assert (out / "types" / "a.hpp").exists() and '"a.hpp"' in text
+
+
 def test_header_using_a_project_macro_for_cuda_is_translated(tmp_path):
     src = _project(tmp_path, {
         "defs.h": "#pragma once\n#define CPU_GPU __host__ __device__\n",
