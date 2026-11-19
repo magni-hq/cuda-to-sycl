@@ -1295,6 +1295,52 @@ _TEMPLATE_RE = re.compile(r"\btemplate\s*<[^;{}]*?>\s*(?:[^;{}()<>]|<[^;{}()]*>)
 
 
 _LAUNCH_CALLEE = re.compile(r"\b([A-Za-z_]\w*)\s*<<<")
+_TEMPLATE_KW = re.compile(r"\btemplate\s*<")
+_IDENT_END = re.compile(r"([A-Za-z_]\w*)\s*$")
+
+
+def _template_names(t: str) -> set[str]:
+    """Names of function templates: after 'template <...>' (brackets matched,
+    parentheses in default arguments skipped), the identifier before the first
+    '(' outside angle brackets, if no ';', '{' or '}' comes first.  A linear
+    scan: a backtracking regex for this took minutes on large header-only
+    template libraries."""
+    out: set[str] = set()
+    n = len(t)
+    for m in _TEMPLATE_KW.finditer(t):
+        j, angle, paren = m.end(), 1, 0
+        while j < n and angle:
+            c = t[j]
+            if c in ";{}":
+                break
+            if c == "(":
+                paren += 1
+            elif c == ")":
+                paren = max(0, paren - 1)
+            elif paren == 0:
+                if c == "<":
+                    angle += 1
+                elif c == ">":
+                    angle -= 1
+            j += 1
+        if angle:
+            continue
+        k, angle = j, 0
+        while k < n:
+            c = t[k]
+            if c in ";{}":
+                break
+            if c == "<":
+                angle += 1
+            elif c == ">":
+                angle = max(0, angle - 1)
+            elif c == "(" and angle == 0:
+                mm = _IDENT_END.search(t, max(j, k - 200), k)
+                if mm:
+                    out.add(mm.group(1))
+                break
+            k += 1
+    return out
 
 
 def _scan_names(sources: dict[str, str]) -> tuple[set[str], set[str]]:
@@ -1306,7 +1352,7 @@ def _scan_names(sources: dict[str, str]) -> tuple[set[str], set[str]]:
         if "__global__" in t:
             kernels.update(m.group(1) for m in _KERNEL_RE.finditer(t))
         if "template" in t:
-            templates.update(m.group(1) for m in _TEMPLATE_RE.finditer(t))
+            templates |= _template_names(t)
     kernels -= TYPE_KEYWORDS | {"__launch_bounds__", "__attribute__"}
     return kernels, templates
 
