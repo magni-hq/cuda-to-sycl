@@ -12,6 +12,28 @@ comparison with nvcc is in [ggml_gap.md](ggml_gap.md). On the L4, ggml-sycl coul
 built (its CMake accepts only Intel targets at this commit), which is why this comparison
 runs here.
 
+## Summary
+
+**Native ggml-sycl is faster than cu2sycl's translation on this GPU.** Its default
+(fp32) build, the one the official release ships, decodes faster on both models (0.5B
+tg128 132 vs 121 t/s, 7B 20.7 vs 17.5); its F16 build, the fastest native configuration
+and the baseline below, is also faster at prefill (cu2sycl reaches 0.79x / 0.86x of it at
+pp512 and 0.90x / 0.84x at tg128). Only against the default fp32 build is cu2sycl ahead,
+and only at prefill (6,491 vs 5,185 t/s on the 0.5B), because its cuBLAS GEMMs run in
+oneMKL in f16. Results are numerically equal (perplexity matches to the fourth decimal).
+
+Why native wins: it is written for Intel GPUs. Decode is dominated by the quantized
+matrix-vector products, and native runs them as ESIMD kernels over weights it reorders
+for Intel's memory layout. The translated `mul_mat_vec_q` is ggml's CUDA kernel, built for
+32-lane warps; at 32 lanes on Xe3 it needs 96-128 registers per thread, which halves
+occupancy (39% vs 79%) and multiplies L3 traffic (146 M requests against 7 M for the
+native kernel on the output projection). At prefill the gap is ggml-cuda's portable
+FlashAttention tile kernel (ggml's fast path is NVIDIA tensor-core code) against native's
+oneDNN attention, plus extra f16 conversions. cu2sycl is a general CUDA translator, not an
+Intel-tuned backend, and this gap is the cost of running unmodified CUDA code; it is not
+pursued further here. The opt-in `--sub-group-size 16` port option (below) closes part of
+the decode gap, to 0.92x on the 7B.
+
 ## Setup
 
 | | |
