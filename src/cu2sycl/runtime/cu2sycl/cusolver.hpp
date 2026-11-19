@@ -313,22 +313,28 @@ inline void potrf_large(sycl::queue &q, lview<T> L, int n, int *info) {
 // panel columns right of the leaf.  R > 0: each of the L items keeps R rows of
 // the leaf in registers (rows lid, lid + L, ...); R == 0: getrf_body in
 // global memory (tall panels).  ipiv / info: 1-based global indices; `g` is
-// the global info (first zero pivot).
+// the global info (first zero pivot).  W: the leaf's column capacity.
 constexpr int lu_w = 8;
 
-template <class T, class IP, int R>
+template <class T, class IP, int R, int W = lu_w>
 inline void lu_leaf(sycl::queue &q, T *A, i64 lda, int m, int c0, int w, int k, int kend, IP *ipiv, int *g, int L) {
-  constexpr int W = lu_w;
   const int mr = m - c0;
   cu2sycl::submit(q, [&](sycl::handler &h) {
-    sycl::local_accessor<T, 1> prow(sycl::range<1>(W), h), krow(sycl::range<1>(W), h), l11(sycl::range<1>(W * W), h);
-    sycl::local_accessor<int, 1> pv(sycl::range<1>(W + 1), h);
+    // per sub-group pivot candidates (value, row, the row itself), double buffered
+    const int ns = std::max(1, L / 8);
+    sycl::local_accessor<T, 1> cval(sycl::range<1>(2 * ns), h), crow(sycl::range<1>(2 * ns * W), h),
+        krow(sycl::range<1>(2 * W), h), l11(sycl::range<1>(W * W), h);
+    sycl::local_accessor<int, 1> cidx(sycl::range<1>(2 * ns), h), pv(sycl::range<1>(W + 1), h);
     cu2sycl::launch(h, sycl::nd_range<1>(sycl::range<1>((std::size_t)L), sycl::range<1>((std::size_t)L)),
                     [=](sycl::nd_item<1> it) {
       auto grp = it.get_group();
       const int lid = (int)it.get_local_id(0);
       auto at = [=](int r, int j) -> T & { return A[(c0 + r) + (i64)(c0 + j) * lda]; };
       if constexpr (R > 0) {
+        auto sg = it.get_sub_group();
+        const int sgl = (int)sg.get_local_linear_id(), sgn = (int)sg.get_local_linear_range();
+        const int sid = (int)sg.get_group_linear_id(), nsg = (int)sg.get_group_linear_range();
+        constexpr int none = std::numeric_limits<int>::max();
         T a[R][W];
 #pragma unroll
         for (int t = 0; t < R; ++t)
@@ -337,38 +343,65 @@ inline void lu_leaf(sycl::queue &q, T *A, i64 lda, int m, int c0, int w, int k, 
             const int r = lid + t * L;
             a[t][j] = (r < mr && j < w) ? at(r, j) : T(0);
           }
+        // one barrier per column: each sub-group publishes its best candidate
+        // row (butterfly argmax, first index on ties) and the owner of row jj
+        // publishes that row; everybody then picks the winner from the slots
 #pragma unroll
         for (int jj = 0; jj < W; ++jj) {
           if (jj >= w) break;
-          int p = jj;
+          const int bf = jj & 1;
+          T bv = T(-1);
+          int bi = none;
           if (ipiv) {
-            T lmax = T(-1);
-            int lidx = std::numeric_limits<int>::max();
 #pragma unroll
             for (int t = 0; t < R; ++t) {
               const int r = lid + t * L;
               const T v = sycl::fabs(a[t][jj]);
-              if (r >= jj && r < mr && v > lmax) {
-                lmax = v;
-                lidx = r;
+              if (r >= jj && r < mr && v > bv) {
+                bv = v;
+                bi = r;
               }
             }
-            const T amax = sycl::reduce_over_group(grp, lmax, sycl::maximum<T>());
-            p = sycl::reduce_over_group(grp, lmax == amax ? lidx : std::numeric_limits<int>::max(),
-                                        sycl::minimum<int>());
-            if (p >= mr) p = jj;  // NaN column
+            for (int off = 1; off < sgn; off <<= 1) {
+              const T ov = sycl::permute_group_by_xor(sg, bv, off);
+              const int oi = sycl::permute_group_by_xor(sg, bi, off);
+              if (ov > bv || (ov == bv && oi < bi)) {
+                bv = ov;
+                bi = oi;
+              }
+            }
+          }  // no pivoting: no candidates, the winner below falls back to row jj
+          if (sgl == 0) {
+            cval[bf * ns + sid] = bv;
+            cidx[bf * ns + sid] = bi;
           }
 #pragma unroll
           for (int t = 0; t < R; ++t) {
             const int r = lid + t * L;
-            if (r == p)
+            if (r == bi)
 #pragma unroll
-              for (int j = 0; j < W; ++j) prow[j] = a[t][j];
+              for (int j = 0; j < W; ++j) crow[(bf * ns + sid) * W + j] = a[t][j];
             if (r == jj)
 #pragma unroll
-              for (int j = 0; j < W; ++j) krow[j] = a[t][j];
+              for (int j = 0; j < W; ++j) krow[bf * W + j] = a[t][j];
           }
           bar(it);
+          T wv = T(-1);
+          int p = none, ws = 0;
+          for (int s2 = 0; s2 < nsg; ++s2) {
+            const T v = cval[bf * ns + s2];
+            const int i2 = cidx[bf * ns + s2];
+            if (v > wv || (v == wv && i2 < p)) {
+              wv = v;
+              p = i2;
+              ws = s2;
+            }
+          }
+          T prow[W];
+          const bool nan_col = p >= mr;  // no pivoting, or no comparable entry (NaN column): row jj
+          if (nan_col) p = jj;
+#pragma unroll
+          for (int j = 0; j < W; ++j) prow[j] = nan_col ? krow[bf * W + j] : crow[(bf * ns + ws) * W + j];
           const T piv = prow[jj];
           if (lid == 0) {
             pv[jj] = p;
@@ -376,6 +409,7 @@ inline void lu_leaf(sycl::queue &q, T *A, i64 lda, int m, int c0, int w, int k, 
             if (piv == T(0) && !*g) *g = c0 + jj + 1;
           }
           if (piv != T(0)) {
+            const T inv = T(1) / piv;
 #pragma unroll
             for (int t = 0; t < R; ++t) {
               const int r = lid + t * L;
@@ -384,16 +418,15 @@ inline void lu_leaf(sycl::queue &q, T *A, i64 lda, int m, int c0, int w, int k, 
                 for (int j = 0; j < W; ++j) a[t][j] = prow[j];
               else if (p != jj && r == p)
 #pragma unroll
-                for (int j = 0; j < W; ++j) a[t][j] = krow[j];
+                for (int j = 0; j < W; ++j) a[t][j] = krow[bf * W + j];
               if (r > jj && r < mr) {
-                const T l = a[t][jj] / piv;
+                const T l = a[t][jj] * inv;
                 a[t][jj] = l;
 #pragma unroll
                 for (int j = jj + 1; j < W; ++j) a[t][j] -= l * prow[j];
               }
             }
           }
-          bar(it);
         }
 #pragma unroll
         for (int t = 0; t < R; ++t) {
@@ -469,18 +502,13 @@ inline void getrf_large(sycl::queue &q, T *A, i64 lda, int m, int n, IP *ipiv, i
       else lu_leaf<T, IP, 0>(q, A, lda, m, c0, w, k, kend, ipiv, g, L);
       const int c1 = c0 + w, pw = kend - c1;
       if (pw <= 0) continue;
-      launch_n(q, m - c1, [=](i64 rr) {  // A(c1:, c1:kend) -= A(c1:, c0:c1) A(c0:c1, c1:kend)
-        const i64 r = c1 + rr;
-        T lv[lu_w];
+      launch_n(q, (i64)(m - c1) * pw, [=](i64 x) {  // A(c1:, c1:kend) -= A(c1:, c0:c1) A(c0:c1, c1:kend)
+        const i64 jj = x / (m - c1), r = c1 + (x - jj * (m - c1)), j = c1 + jj;
+        T s = T(0);
 #pragma unroll
-        for (int l = 0; l < lu_w; ++l) lv[l] = l < w ? A[r + (i64)(c0 + l) * lda] : T(0);
-        for (int j = c1; j < kend; ++j) {
-          T s = T(0);
-#pragma unroll
-          for (int l = 0; l < lu_w; ++l)
-            if (l < w) s += lv[l] * A[(c0 + l) + (i64)j * lda];
-          A[r + (i64)j * lda] -= s;
-        }
+        for (int l = 0; l < lu_w; ++l)
+          if (l < w) s += A[r + (i64)(c0 + l) * lda] * A[(c0 + l) + j * lda];
+        A[r + j * lda] -= s;
       });
     }
     // columns outside the panel: its row swaps, then A12 = L11^-1 A12 (unit lower);
@@ -527,8 +555,9 @@ inline void getrf_large(sycl::queue &q, T *A, i64 lda, int m, int n, IP *ipiv, i
       });
     }
     if (rest <= 0) continue;
+    const int rows = m - k - kb;
     tile_update<T>(
-        q, m - k - kb, rest, kb, [=](int i, int l) { return A[(k + kb + i) + (k + l) * lda]; },
+        q, rows, rest, kb, [=](int i, int l) { return A[(k + kb + i) + (k + l) * lda]; },
         [=](int l, int j) { return A[(k + l) + (k + kb + j) * lda]; },
         [=](int i, int j) -> T & { return A[(k + kb + i) + (k + kb + j) * lda]; }, false);
   }
@@ -832,7 +861,8 @@ inline cusolverStatus_t getrf(cusolverDnHandle_t h, int m, int n, T *A, int lda,
   if (m < 0 || n < 0 || lda < std::max(1, m)) return CUSOLVER_STATUS_INVALID_VALUE;
   return guarded([&] {
     sycl::queue &q = queue_of(h);
-    if (large_path(m, n)) return getrf_large(q, A, (i64)lda, m, n, ipiv, info);
+    if (std::min(m, n) >= 64)  // blocked: past ~64 columns the one-work-group getf2 is latency bound
+      return getrf_large(q, A, (i64)lda, m, n, ipiv, info);
     const int wg = wg_size(q, 512);
     launch(q, 1, wg, [=](sycl::nd_item<1> it, i64) { getrf_body(it, A, lda, m, n, ipiv, info); });
   });
