@@ -823,11 +823,22 @@ def _shared_decl(f: SourceFile, fn: Function, p: int) -> list[SharedDecl]:
         if r is None:
             continue
         name, type_text, dims, _init, dims_toks = r
+        vol = is_volatile
         type_text = type_text.replace("volatile ", "").replace("volatile", "").strip()
+        if "*" in type_text and is_volatile:
+            # 'volatile T *p' (the pointee is volatile: the flag) vs 'T *volatile p'
+            # (the pointer itself: part of the pointer type, kept after the '*')
+            raw = f.text_of(x, y)
+            before = raw.split(name, 1)[0]
+            if re.search(r"\*\s*volatile\s*$", before):
+                type_text = f"{type_text} volatile"
+                vol = re.search(r"\bvolatile\b[^*]*\*", f.text_of(a, x) + before) is not None
+            else:
+                vol = True
         align = _align_expr(f.text_of(a, b))
         type_text = _strip_align(type_text)
         out.append(SharedDecl(fn, name, type_text, dims, dims_toks, (a, b + 1), is_extern,
-                              is_volatile, multi=len(parts) > 1, align=align))
+                              vol, multi=len(parts) > 1, align=align))
     return out
 
 
