@@ -80,6 +80,7 @@
 // compute on the host and write host memory synchronously.  The output
 // ordering is documented at the host-API section below.
 #pragma once
+#include "cu2sycl/exceptions.hpp"
 
 #include <sycl/sycl.hpp>
 #include <cmath>
@@ -986,7 +987,7 @@ inline curandStatus_t generate(curandGenerator_st *g, O *out, size_t n, int kind
     return CURAND_STATUS_LENGTH_NOT_MULTIPLE;
   if (!n) return CURAND_STATUS_SUCCESS;
   if (!out) return CURAND_STATUS_OUT_OF_RANGE;
-  try {
+  CU2SYCL_TRY {
     switch (g->type) {
       case CURAND_RNG_PSEUDO_XORWOW: {
         const int w[7] = {1, 1, 2, 2, 2, 4, 4};
@@ -1014,7 +1015,7 @@ inline curandStatus_t generate(curandGenerator_st *g, O *out, size_t n, int kind
       }
       default: return CURAND_STATUS_TYPE_ERROR;
     }
-  } catch (...) {
+  } CU2SYCL_CATCH_ALL {
     return CURAND_STATUS_LAUNCH_FAILURE;
   }
   g->pos += n;
@@ -1047,9 +1048,9 @@ inline curandStatus_t curandCreateGeneratorHost(curandGenerator_t *gen, curandRn
 inline curandStatus_t curandDestroyGenerator(curandGenerator_t gen) {
   if (!gen) return CURAND_STATUS_NOT_INITIALIZED;
   if (!gen->host) {
-    try {
+    CU2SYCL_TRY {
       cu2sycl::stream(gen->stream).wait();
-    } catch (...) {
+    } CU2SYCL_CATCH_ALL {
     }
   }
   delete gen;

@@ -29,6 +29,7 @@
 // on the plan's stream (cudaStream_t is `sycl::queue *`, nullptr = default
 // stream) without blocking the host.
 #pragma once
+#include "cu2sycl/exceptions.hpp"
 
 #include <sycl/sycl.hpp>
 #include <cmath>
@@ -590,7 +591,7 @@ inline cufftResult exec(cufftHandle h, const void *idata, void *odata, int sign,
   if (p->type != t1 && p->type != t2) return CUFFT_INVALID_VALUE;
   if (!idata || !odata) return CUFFT_INVALID_VALUE;
   if (sign != CUFFT_FORWARD && sign != CUFFT_INVERSE) return CUFFT_INVALID_VALUE;
-  try {
+  CU2SYCL_TRY {
     sycl::queue &q = cu2sycl::stream(p->stream);
     const bool inplace = idata == (const void *)odata;
     const layout li = p->in_basic ? basic(p, true, inplace) : p->in;
@@ -606,7 +607,7 @@ inline cufftResult exec(cufftHandle h, const void *idata, void *odata, int sign,
       s *= p->n[d];
     }
     scatter<T>(q, p->kind, cur, (T *)odata, D, lo, p->batch, p->N);
-  } catch (sycl::exception const &) {
+  } CU2SYCL_CATCH(sycl::exception const & cu2sycl_unused_e_) {
     return CUFFT_EXEC_FAILED;
   }
   return CUFFT_SUCCESS;

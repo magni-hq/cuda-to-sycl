@@ -42,6 +42,7 @@
 // return after the factorization completes (the host checks convergence
 // once per sweep).  All work runs on the device.
 #pragma once
+#include "cu2sycl/exceptions.hpp"
 
 #include <sycl/sycl.hpp>
 #include <algorithm>
@@ -103,10 +104,10 @@ struct cusolverDnContext {
   cusolverDnContext &operator=(const cusolverDnContext &) = delete;
   ~cusolverDnContext() {
     if (!scratch) return;
-    try {
+    CU2SYCL_TRY {
       scratch_q->wait();
       sycl::free(scratch, *scratch_q);
-    } catch (...) {
+    } CU2SYCL_CATCH_ALL {
     }
   }
 };
@@ -126,9 +127,9 @@ inline int wg_size(sycl::queue &q, int want) {
 
 template <class F>
 inline cusolverStatus_t guarded(F &&f) {
-  try {
+  CU2SYCL_TRY {
     f();
-  } catch (sycl::exception const &) {
+  } CU2SYCL_CATCH(sycl::exception const & cu2sycl_unused_e_) {
     return CUSOLVER_STATUS_EXECUTION_FAILED;
   }
   return CUSOLVER_STATUS_SUCCESS;
@@ -278,7 +279,7 @@ struct info_slot {
   int *own = nullptr, *g = nullptr, *loc = nullptr;
   info_slot(sycl::queue &qq, int *info) : q(&qq) {
     own = sycl::malloc_device<int>(info ? 1 : 2, qq);
-    if (!own) throw sycl::exception(sycl::make_error_code(sycl::errc::memory_allocation));
+    if (!own) CU2SYCL_THROW(sycl::exception(sycl::make_error_code(sycl::errc::memory_allocation)));
     g = info ? info : own;
     loc = info ? own : own + 1;
     qq.fill(g, 0, 1);
@@ -286,9 +287,9 @@ struct info_slot {
   info_slot(const info_slot &) = delete;
   info_slot &operator=(const info_slot &) = delete;
   ~info_slot() {
-    try {
+    CU2SYCL_TRY {
       q->wait();
-    } catch (...) {
+    } CU2SYCL_CATCH_ALL {
     }
     sycl::free(own, *q);
   }
@@ -714,7 +715,7 @@ inline void *handle_scratch(cusolverDnHandle_t h, sycl::queue &q, std::size_t by
       h->scratch_bytes = 0;
     }
     h->scratch = sycl::malloc_device(bytes, q);
-    if (!h->scratch) throw sycl::exception(sycl::make_error_code(sycl::errc::memory_allocation));
+    if (!h->scratch) CU2SYCL_THROW(sycl::exception(sycl::make_error_code(sycl::errc::memory_allocation)));
     h->scratch_bytes = bytes;
   } else if (h->scratch_q && *h->scratch_q != q) {
     h->scratch_q->wait();

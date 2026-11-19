@@ -16,6 +16,7 @@ Build products go to tests/_build/ (git-ignored).
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -128,7 +129,7 @@ export INC
 one() {
   n="$1"
   rm -f "$n.bin" "$n.compile.rc" "$n.run.rc" "$n.compile.log" "$n.run.log"
-  "$CU2SYCL_SYCLCXX" -fsycl -O2 -std=c++17 -I "$INC" "$n.cpp" -o "$n.bin" >"$n.compile.log" 2>&1
+  "$CU2SYCL_SYCLCXX" -fsycl -O2 -std=c++17 $(cat "$n.flags" 2>/dev/null) -I "$INC" "$n.cpp" -o "$n.bin" >"$n.compile.log" 2>&1
   echo $? >"$n.compile.rc"
   if [ "$(cat "$n.compile.rc")" = 0 ]; then
     t=180
@@ -166,6 +167,9 @@ def built():
         r = subprocess.run([sys.executable, "-m", "cu2sycl", str(PROG_DIR / f"{src}.cu"), "--stdout", *extra],
                            cwd=ROOT, env=env, capture_output=True, text=True, encoding="utf-8")
         (BUILD / f"{name}.cpp").write_text(r.stdout, encoding="utf-8", newline="\n")
+        # host compiler flags a program asks for ('// cu2sycl-test: host-flags=-fno-exceptions')
+        m = re.search(r"cu2sycl-test: host-flags=(.*)", (PROG_DIR / f"{src}.cu").read_text(encoding="utf-8"))
+        (BUILD / f"{name}.flags").write_text(m.group(1).strip() if m else "", encoding="utf-8", newline="\n")
         info[name] = {"translate_rc": r.returncode, "translate_err": r.stderr}
     if (BUILD / "projects").exists():
         shutil.rmtree(BUILD / "projects")

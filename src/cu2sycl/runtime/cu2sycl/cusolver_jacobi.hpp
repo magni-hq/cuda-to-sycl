@@ -22,6 +22,7 @@
 // Full U (jobu = 'A' with m > n) and the left vectors of zero singular values
 // are completed to an orthonormal basis with Householder QR (geqrf + orgqr).
 #pragma once
+#include "cu2sycl/exceptions.hpp"
 
 namespace cu2sycl {
 namespace solver {
@@ -70,7 +71,7 @@ struct scratch {
       p = (char *)work;
     } else {
       own = sycl::malloc_device(need ? need : 1, qq);
-      if (!own) throw sycl::exception(sycl::make_error_code(sycl::errc::memory_allocation));
+      if (!own) CU2SYCL_THROW(sycl::exception(sycl::make_error_code(sycl::errc::memory_allocation)));
       p = (char *)own;
     }
   }
@@ -78,9 +79,9 @@ struct scratch {
   scratch &operator=(const scratch &) = delete;
   ~scratch() {
     if (own) {
-      try {
+      CU2SYCL_TRY {
         q->wait();
-      } catch (...) {
+      } CU2SYCL_CATCH_ALL {
       }
       sycl::free(own, *q);
     }
@@ -320,7 +321,7 @@ template <class T>
 inline void svd_complete(sycl::queue &q, svd_dest<T> L, int mm, int r, int full) {
   if (r >= full) return;
   T *Qb = sycl::malloc_device<T>((std::size_t)mm * full + full, q);
-  if (!Qb) throw sycl::exception(sycl::make_error_code(sycl::errc::memory_allocation));
+  if (!Qb) CU2SYCL_THROW(sycl::exception(sycl::make_error_code(sycl::errc::memory_allocation)));
   T *tau = Qb + (std::size_t)mm * full;
   if (large_path(mm, full)) {
     const i64 ld = mm;

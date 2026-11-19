@@ -65,6 +65,7 @@
 // the library off at run time.  The program links the library (e.g. oneMKL:
 // MKL::MKL_SYCL::BLAS).
 #pragma once
+#include "cu2sycl/exceptions.hpp"
 
 #include <sycl/sycl.hpp>
 #include <cstddef>
@@ -547,14 +548,14 @@ inline int tc_arch(sycl::queue &q) {
   int a = 0;
   const char *env = std::getenv("CU2SYCL_BLAS_TC");
   if (!(env && env[0] == '0') && q.get_device().get_backend() == sycl::backend::ext_oneapi_cuda) {
-    try {
+    CU2SYCL_TRY {
       int *d = sycl::malloc_device<int>(1, q);
       if (d) {
         q.single_task<tc_probe_kernel>([=]() { *d = CU2SYCL_BLAS_DEV_ARCH; }).wait();
         q.memcpy(&a, d, sizeof(int)).wait();
         sycl::free(d, q);
       }
-    } catch (const sycl::exception &) {
+    } CU2SYCL_CATCH(const sycl::exception & cu2sycl_unused_e_) {
       a = 0;
     }
   }
@@ -1016,7 +1017,7 @@ inline cublasStatus_t gemm(cublasContext *h, const gemm_args &g) {
   if (g.alpha.type == elem::bad) return CUBLAS_STATUS_NOT_SUPPORTED;
   if (g.tc != elem::f32 && g.tc != elem::f16 && g.tc != elem::bf16) return CUBLAS_STATUS_NOT_SUPPORTED;
   if (g.m == 0 || g.n == 0 || g.batch == 0) return CUBLAS_STATUS_SUCCESS;
-  try {
+  CU2SYCL_TRY {
     sycl::queue &q = cu2sycl::stream(h->stream);
 #ifdef CU2SYCL_BLAS_LIB_NS
     if (try_lib_gemm(q, g)) return CUBLAS_STATUS_SUCCESS;
@@ -1037,7 +1038,7 @@ inline cublasStatus_t gemm(cublasContext *h, const gemm_args &g) {
         return CUBLAS_STATUS_SUCCESS;
       default: return CUBLAS_STATUS_NOT_SUPPORTED;
     }
-  } catch (const std::exception &) {  // sycl::exception, or the BLAS library's
+  } CU2SYCL_CATCH(const std::exception & cu2sycl_unused_e_) {  // sycl::exception, or the BLAS library's
     return CUBLAS_STATUS_EXECUTION_FAILED;
   }
 }
@@ -1093,9 +1094,9 @@ inline cublasStatus_t cublasDestroy(cublasHandle_t handle) {
   if (!handle) return CUBLAS_STATUS_NOT_INITIALIZED;
   // Like cuBLAS, synchronize the device rather than the handle's stream: the
   // stream may already have been destroyed (ggml destroys its streams first).
-  try { cu2sycl::device_synchronize(); } catch (...) {}
+  CU2SYCL_TRY { cu2sycl::device_synchronize(); } CU2SYCL_CATCH_ALL {}
   if (handle->scratch && handle->scratch_q) {
-    try { sycl::free(handle->scratch, handle->scratch_q->get_context()); } catch (...) {}
+    CU2SYCL_TRY { sycl::free(handle->scratch, handle->scratch_q->get_context()); } CU2SYCL_CATCH_ALL {}
   }
   delete handle;
   return CUBLAS_STATUS_SUCCESS;
@@ -1286,7 +1287,7 @@ inline cublasStatus_t copy2d(sycl::queue &q, int rows, int cols, int elemSize, c
                              void *dst, int ldd, bool wait) {
   if (rows < 0 || cols < 0 || elemSize <= 0 || lds < rows || ldd < rows) return CUBLAS_STATUS_INVALID_VALUE;
   if (rows == 0 || cols == 0) return CUBLAS_STATUS_SUCCESS;
-  try {
+  CU2SYCL_TRY {
     const std::size_t w = (std::size_t)rows * elemSize;
     if (lds == rows && ldd == rows) {
       q.memcpy(dst, src, w * cols);
@@ -1296,7 +1297,7 @@ inline cublasStatus_t copy2d(sycl::queue &q, int rows, int cols, int elemSize, c
                  w);
     }
     if (wait) q.wait_and_throw();
-  } catch (const sycl::exception &) {
+  } CU2SYCL_CATCH(const sycl::exception & cu2sycl_unused_e_) {
     return CUBLAS_STATUS_MAPPING_ERROR;
   }
   return CUBLAS_STATUS_SUCCESS;
@@ -1355,7 +1356,7 @@ inline cublasStatus_t cublasStrsmBatched(cublasHandle_t h, cublasSideMode_t side
   const bool upper = (uplo == CUBLAS_FILL_MODE_UPPER) != tr;
   const bool unit = diag == CUBLAS_DIAG_UNIT;
   const int lines = left ? n : m;  // independent right-hand sides
-  try {
+  CU2SYCL_TRY {
     cu2sycl::stream(h->stream).parallel_for<trsm_kernel>(
         sycl::range<1>((std::size_t)batchCount * lines), [=](sycl::id<1> id) {
           const int b = (int)(id[0] / lines), line = (int)(id[0] % lines);
@@ -1383,7 +1384,7 @@ inline cublasStatus_t cublasStrsmBatched(cublasHandle_t h, cublasSideMode_t side
             }
           }
         });
-  } catch (const sycl::exception &) {
+  } CU2SYCL_CATCH(const sycl::exception & cu2sycl_unused_e_) {
     return CUBLAS_STATUS_EXECUTION_FAILED;
   }
   return CUBLAS_STATUS_SUCCESS;

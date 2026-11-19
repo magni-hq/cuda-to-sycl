@@ -20,6 +20,7 @@
 // extension (nd_launch: no event per launch) when the compiler provides it and
 // plain queue::parallel_for otherwise.
 #pragma once
+#include "cu2sycl/exceptions.hpp"
 
 #include <sycl/sycl.hpp>
 #include "ptx.hpp"
@@ -130,7 +131,7 @@ struct state {
   std::vector<std::size_t> allocated;
   std::unordered_map<const void *, std::pair<int, std::size_t>> allocs;
   state() {
-    try {
+    CU2SYCL_TRY {
       sycl::device d{sycl::default_selector_v};
       devices.push_back(d);
       // the other devices of the default device's type on its backend, as
@@ -142,7 +143,7 @@ struct state {
             x.get_info<sycl::info::device::device_type>() ==
                 d.get_info<sycl::info::device::device_type>())
           devices.push_back(x);
-    } catch (...) {
+    } CU2SYCL_CATCH_ALL {
       devices = sycl::device::get_devices();
     }
     queues.reset(new std::atomic<sycl::queue *>[devices.size() ? devices.size() : 1]);
@@ -167,9 +168,9 @@ inline int device_index(const sycl::device &d) {
 }
 inline void async_handler(sycl::exception_list el) {
   for (auto &e : el) {
-    try {
+    CU2SYCL_TRY {
       std::rethrow_exception(e);
-    } catch (sycl::exception const &ex) {
+    } CU2SYCL_CATCH(sycl::exception const &ex) {
       std::fprintf(stderr, "cu2sycl: asynchronous SYCL exception: %s\n", ex.what());
     }
   }
@@ -416,11 +417,11 @@ namespace detail {
 // backend reports one (Level Zero, and CUDA through cuDeviceGetPCIBusId).
 inline bool pci_address(const sycl::device &d, unsigned *dom, unsigned *bus, unsigned *dv, unsigned *fn) {
 #if defined(SYCL_EXT_INTEL_DEVICE_INFO) && SYCL_EXT_INTEL_DEVICE_INFO >= 2
-  try {
+  CU2SYCL_TRY {
     if (!d.has(sycl::aspect::ext_intel_pci_address)) return false;
     std::string a = d.get_info<sycl::ext::intel::info::device::pci_address>();
     return std::sscanf(a.c_str(), "%x:%x:%x.%x", dom, bus, dv, fn) == 4;
-  } catch (...) {
+  } CU2SYCL_CATCH_ALL {
   }
 #endif
   (void)d, (void)dom, (void)bus, (void)dv, (void)fn;
@@ -432,7 +433,7 @@ namespace detail {
 inline bool nvidia_cc(const sycl::device &d, int &major, int &minor) {
 #if defined(SYCL_EXT_ONEAPI_DEVICE_ARCHITECTURE)
   namespace ae = sycl::ext::oneapi::experimental;
-  try {
+  CU2SYCL_TRY {
     const auto a = d.get_info<ae::info::device::architecture>();
 #define CU2SYCL_SM(MA, MI) \
     if (a == ae::architecture::nvidia_gpu_sm_##MA##MI) { major = MA; minor = MI; return true; }
@@ -440,7 +441,7 @@ inline bool nvidia_cc(const sycl::device &d, int &major, int &minor) {
     CU2SYCL_SM(6, 2) CU2SYCL_SM(7, 0) CU2SYCL_SM(7, 2) CU2SYCL_SM(7, 5) CU2SYCL_SM(8, 0)
     CU2SYCL_SM(8, 6) CU2SYCL_SM(8, 7) CU2SYCL_SM(8, 9) CU2SYCL_SM(9, 0)
 #undef CU2SYCL_SM
-  } catch (...) {
+  } CU2SYCL_CATCH_ALL {
   }
 #endif
   (void)d, (void)major, (void)minor;
@@ -519,12 +520,12 @@ inline device_prop query_device_properties(const sycl::device &d) {
   p.streamPrioritiesSupported = 0;
   p.memoryPoolsSupported = 1;   // cudaMallocAsync / cudaFreeAsync / default-pool attributes are provided
 #if defined(SYCL_EXT_INTEL_DEVICE_INFO)
-  try {
+  CU2SYCL_TRY {
     if (d.has(sycl::aspect::ext_intel_memory_bus_width))
       p.memoryBusWidth = (int)d.get_info<sycl::ext::intel::info::device::memory_bus_width>();
     if (d.has(sycl::aspect::ext_intel_memory_clock_rate))   // MHz -> kHz
       p.memoryClockRate = (int)d.get_info<sycl::ext::intel::info::device::memory_clock_rate>() * 1000;
-  } catch (...) {
+  } CU2SYCL_CATCH_ALL {
   }
 #endif
   unsigned dom = 0, bus = 0, dv = 0, fn = 0;
@@ -612,10 +613,10 @@ inline int mem_get_info(std::size_t *free_b, std::size_t *total_b) {
   }
   std::size_t free = total > used ? total - used : 0;
 #if defined(SYCL_EXT_INTEL_DEVICE_INFO)
-  try {
+  CU2SYCL_TRY {
     if (d.has(sycl::aspect::ext_intel_free_memory))
       free = std::min<std::size_t>(d.get_info<sycl::ext::intel::info::device::free_memory>(), total);
-  } catch (...) {
+  } CU2SYCL_CATCH_ALL {
   }
 #endif
   if (total_b) *total_b = total;
@@ -757,9 +758,9 @@ inline int usm_alloc(T **p, std::size_t n, sycl::queue &q, sycl::usm::alloc kind
       n > q.get_device().get_info<sycl::info::device::global_mem_size>())
     return 2;
   void *r = nullptr;
-  try {
+  CU2SYCL_TRY {
     r = sycl::malloc(n, q, kind);
-  } catch (...) {
+  } CU2SYCL_CATCH_ALL {
     r = nullptr;
   }
   if (!r) return 2;
@@ -911,10 +912,10 @@ inline int host_register(void *p, std::size_t n, unsigned int /*flags*/) {
     pinned = dev != nullptr;
   }
 #if defined(SYCL_EXT_ONEAPI_COPY_OPTIMIZE)
-  if (!pinned) try {
+  if (!pinned) CU2SYCL_TRY {
     sycl::ext::oneapi::experimental::prepare_for_device_copy(p, n, default_queue().get_context());
     pinned = true;
-  } catch (...) {
+  } CU2SYCL_CATCH_ALL {
   }
 #endif
   std::lock_guard<std::mutex> g(s.mu);
@@ -946,9 +947,9 @@ inline int host_unregister(void *p) {
   }
 #if defined(SYCL_EXT_ONEAPI_COPY_OPTIMIZE)
   if (pinned) {
-    try {
+    CU2SYCL_TRY {
       sycl::ext::oneapi::experimental::release_from_device_copy(p, default_queue().get_context());
-    } catch (...) {
+    } CU2SYCL_CATCH_ALL {
     }
   }
 #endif
@@ -972,10 +973,10 @@ inline int device_can_access_peer(int *can, int dev, int peer) {
   if (dev < 0 || dev >= n || peer < 0 || peer >= n) return 101;
   if (dev == peer) return 0;
 #if defined(SYCL_EXT_ONEAPI_PEER_ACCESS)
-  try {
+  CU2SYCL_TRY {
     *can = s.devices[dev].ext_oneapi_can_access_peer(
         s.devices[peer], sycl::ext::oneapi::peer_access::access_supported);
-  } catch (...) {
+  } CU2SYCL_CATCH_ALL {
     *can = 0;
   }
 #endif
@@ -992,9 +993,9 @@ inline int device_enable_peer_access(int peer, unsigned int /*flags*/) {
     if (std::find(v.begin(), v.end(), std::make_pair(dev, peer)) != v.end()) return 704;
   }
 #if defined(SYCL_EXT_ONEAPI_PEER_ACCESS)
-  try {
+  CU2SYCL_TRY {
     s.devices[dev].ext_oneapi_enable_peer_access(s.devices[peer]);
-  } catch (...) {
+  } CU2SYCL_CATCH_ALL {
     return 1;
   }
 #else
@@ -1016,9 +1017,9 @@ inline int device_disable_peer_access(int peer) {
     v.erase(it);
   }
 #if defined(SYCL_EXT_ONEAPI_PEER_ACCESS)
-  try {
+  CU2SYCL_TRY {
     s.devices[dev].ext_oneapi_disable_peer_access(s.devices[peer]);
-  } catch (...) {
+  } CU2SYCL_CATCH_ALL {
   }
 #endif
   return 0;
@@ -1387,7 +1388,7 @@ inline bool answer_occupancy_query(const sycl::nd_range<D> &r) {
   if (oq.attrs) {
     // the compiled kernel's own limits: its largest work-group (__launch_bounds__,
     // registers), private memory per work-item and, on CUDA, registers per thread
-    try {
+    CU2SYCL_TRY {
       sycl::queue &q = *oq.q;
       const sycl::device dev = q.get_device();
       const sycl::kernel_id kid = sycl::get_kernel_id<K>();
@@ -1396,14 +1397,14 @@ inline bool answer_occupancy_query(const sycl::nd_range<D> &r) {
       oq.attrs->maxThreadsPerBlock = (int)k.get_info<sycl::info::kernel_device_specific::work_group_size>(dev);
       oq.attrs->localSizeBytes = (std::size_t)k.get_info<sycl::info::kernel_device_specific::private_mem_size>(dev);
 #ifdef SYCL_EXT_CODEPLAY_KERNEL_INFO
-      try {
+      CU2SYCL_TRY {
         if (dev.get_backend() == sycl::backend::ext_oneapi_cuda)
           oq.attrs->numRegs =
               (int)k.get_info<sycl::ext::codeplay::experimental::info::kernel_device_specific::num_regs>(dev);
-      } catch (const std::exception &) {
+      } CU2SYCL_CATCH(const std::exception & cu2sycl_unused_e_) {
       }
 #endif
-    } catch (const std::exception &e) {
+    } CU2SYCL_CATCH(const std::exception &e) {
       if (std::getenv("CU2SYCL_DEBUG_OCCUPANCY")) std::fprintf(stderr, "cu2sycl: kernel attributes: %s\n", e.what());
     }
     (void)r;
@@ -1411,7 +1412,7 @@ inline bool answer_occupancy_query(const sycl::nd_range<D> &r) {
   }
   if (!oq.out) return false;
 #if CU2SYCL_HAS_LAUNCH_QUERIES
-  try {
+  CU2SYCL_TRY {
     sycl::queue &q = *oq.q;
     const sycl::kernel_id kid = sycl::get_kernel_id<K>();
     auto kb = sycl::get_kernel_bundle<sycl::bundle_state::executable>(q.get_context(), {q.get_device()}, {kid});
@@ -1422,7 +1423,7 @@ inline bool answer_occupancy_query(const sycl::nd_range<D> &r) {
     // 0: the device cannot answer (OpenCL CPU) or the block does not fit;
     // the estimate decides (it is 0 too when the block cannot launch)
     *oq.out = cus && groups >= cus ? (int)(groups / cus) : -1;
-  } catch (const std::exception &e) {
+  } CU2SYCL_CATCH(const std::exception &e) {
     if (std::getenv("CU2SYCL_DEBUG_OCCUPANCY")) std::fprintf(stderr, "cu2sycl: occupancy query: %s\n", e.what());
     *oq.out = -1;
   }
@@ -1474,17 +1475,17 @@ namespace syclex_ = sycl::ext::oneapi::experimental;
 template <int D, class K>
 inline void launch(sycl::queue &q, const sycl::nd_range<D> &r, const K &k) {
   if (detail::answer_occupancy_query<K>(r)) return;
-  try {
+  CU2SYCL_TRY {
     syclex_::nd_launch(q, r, k);
-  } catch (const sycl::exception &ex) {
+  } CU2SYCL_CATCH(const sycl::exception &ex) {
     detail::launch_rejected(ex);
   }
 }
 template <class F>
 inline void submit(sycl::queue &q, F &&cgf) {
-  try {
+  CU2SYCL_TRY {
     syclex_::submit(q, std::forward<F>(cgf));
-  } catch (const sycl::exception &ex) {
+  } CU2SYCL_CATCH(const sycl::exception &ex) {
     detail::launch_rejected(ex);
   }
 }
@@ -3346,9 +3347,9 @@ inline int occupancy_max_active_blocks(int *n, const void *fn, int block_size, s
     const int saved_err = detail::last_error();
     oq = detail::occupancy_query_t{&r, dyn_smem, &default_queue()};
     pending_launch() = pending_launch_t{dim3(1), dim3(block_size), dyn_smem, nullptr};
-    try {
+    CU2SYCL_TRY {
       it->second(args);
-    } catch (...) {
+    } CU2SYCL_CATCH_ALL {
       r = -1;
     }
     oq = saved;
@@ -3398,9 +3399,9 @@ inline int func_get_attributes(func_attributes *a, const void *fn) {
   oq = detail::occupancy_query_t{nullptr, 0, &default_queue(), a};
   // a block size every kernel accepts, so the launch reaches the query
   pending_launch() = pending_launch_t{dim3(1), dim3(1), 0, nullptr};
-  try {
+  CU2SYCL_TRY {
     it->second(args);
-  } catch (...) {
+  } CU2SYCL_CATCH_ALL {
   }
   oq = saved;
   pending_launch() = saved_pl;
@@ -3409,14 +3410,21 @@ inline int func_get_attributes(func_attributes *a, const void *fn) {
   cache[fn] = *a;
   return 0;
 }
+/// ... with the kernel's __launch_bounds__ maxThreads (passed by the
+/// translator: the bound reaches only the device compile, and not every
+/// backend reports it through the kernel query)
 template <class F>
-inline int func_get_attributes(func_attributes *a, F fn) {
+inline int func_get_attributes(func_attributes *a, F fn, int max_threads = 0) {
+  int rc;
   if constexpr (std::is_pointer_v<F> && std::is_function_v<std::remove_pointer_t<F>>)
-    return func_get_attributes(a, reinterpret_cast<const void *>(fn));
+    rc = func_get_attributes(a, reinterpret_cast<const void *>(fn));
   else if constexpr (std::is_convertible_v<F, const void *>)
-    return func_get_attributes(a, static_cast<const void *>(fn));
+    rc = func_get_attributes(a, static_cast<const void *>(fn));
   else
-    return func_get_attributes(a);
+    rc = func_get_attributes(a);
+  if (rc == 0 && a && max_threads > 0 && (a->maxThreadsPerBlock <= 0 || a->maxThreadsPerBlock > max_threads))
+    a->maxThreadsPerBlock = max_threads;
+  return rc;
 }
 template <class F>
 inline int occupancy_max_active_blocks(int *n, F fn, int block_size, std::size_t dyn_smem) {
@@ -3434,7 +3442,8 @@ inline int occupancy_max_active_blocks(int *n, F fn, int block_size, std::size_t
 /// resident threads per multiprocessor (ties: the larger block); minGrid fills
 /// every multiprocessor at that occupancy.
 inline int occupancy_max_potential_block_size(int *min_grid, int *block, const void *fn, std::size_t dyn_smem,
-                                              int limit) {
+                                              int limit, int max_threads = 0) {
+  if (max_threads > 0 && (limit <= 0 || max_threads < limit)) limit = max_threads;
   if (!kernel_registry().count(fn)) return occupancy_max_potential_block_size(min_grid, block, limit);
   func_attributes fa;
   func_get_attributes(&fa, fn);
@@ -3459,13 +3468,17 @@ inline int occupancy_max_potential_block_size(int *min_grid, int *block, const v
   return 0;
 }
 template <class F>
-inline int occupancy_max_potential_block_size(int *min_grid, int *block, F fn, std::size_t dyn_smem, int limit) {
+inline int occupancy_max_potential_block_size(int *min_grid, int *block, F fn, std::size_t dyn_smem, int limit,
+                                              int max_threads = 0) {
   if constexpr (std::is_pointer_v<F> && std::is_function_v<std::remove_pointer_t<F>>)
-    return occupancy_max_potential_block_size(min_grid, block, reinterpret_cast<const void *>(fn), dyn_smem, limit);
+    return occupancy_max_potential_block_size(min_grid, block, reinterpret_cast<const void *>(fn), dyn_smem, limit,
+                                              max_threads);
   else if constexpr (std::is_convertible_v<F, const void *>)
-    return occupancy_max_potential_block_size(min_grid, block, static_cast<const void *>(fn), dyn_smem, limit);
+    return occupancy_max_potential_block_size(min_grid, block, static_cast<const void *>(fn), dyn_smem, limit,
+                                              max_threads);
   else
-    return occupancy_max_potential_block_size(min_grid, block, limit);
+    return occupancy_max_potential_block_size(min_grid, block, max_threads > 0 && (limit <= 0 || max_threads < limit)
+                                                                   ? max_threads : limit);
 }
 
 }  // namespace cu2sycl

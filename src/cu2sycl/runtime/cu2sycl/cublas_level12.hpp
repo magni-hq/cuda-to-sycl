@@ -21,6 +21,7 @@
 // The level-1/2/3 routines also have their _v2 and _64 names (the batched
 // LAPACK-style routines, DotEx and GemmGroupedBatchedEx only the plain ones).
 #pragma once
+#include "cu2sycl/exceptions.hpp"
 #include <atomic>
 #include <limits>
 
@@ -297,7 +298,7 @@ inline cublasStatus_t gemm(cublasContext *h, cublasOperation_t ta, cublasOperati
   g.Ba = Ba;
   g.Ca = Ca;
   g.batch = batch;
-  try {
+  CU2SYCL_TRY {
     const gemm_p<T> a = g;
     auto ga = [a](int bi) { return a.Aa ? a.Aa[bi] : a.A + (long long)bi * a.sA; };
     auto gb = [a](int bi) { return a.Ba ? a.Ba[bi] : a.B + (long long)bi * a.sB; };
@@ -312,7 +313,7 @@ inline cublasStatus_t gemm(cublasContext *h, cublasOperation_t ta, cublasOperati
     if (detail::skinny_gemm<T, T>(queue_of(h), ta, tb, m, n, k, lda, ldb, batch, ga, gb, st))
       return CUBLAS_STATUS_SUCCESS;
     launch_tiled(queue_of(h), g);
-  } catch (const sycl::exception &) {
+  } CU2SYCL_CATCH(const sycl::exception & cu2sycl_unused_e_) {
     return CUBLAS_STATUS_EXECUTION_FAILED;
   }
   return CUBLAS_STATUS_SUCCESS;
@@ -355,7 +356,7 @@ inline cublasStatus_t gemv(cublasContext *h, cublasOperation_t t, int m, int n, 
   const int red = tr ? m : n;     // reduction length
   auto al = scalar_arg(h, alpha), be = scalar_arg(h, beta);
   constexpr int RB = 32, CL = 8, WG = RB * CL;  // N: rows x column lanes; T: 8 columns per group
-  try {
+  CU2SYCL_TRY {
     sycl::queue &q = queue_of(h);
     const int base = ceil_div(len, tr ? CL : RB);
     const int target = 8 * compute_units(h, q);
@@ -447,7 +448,7 @@ inline cublasStatus_t gemv(cublasContext *h, cublasOperation_t t, int m, int n, 
       });
     }
     if (part) gemv_finish(q, (const T *)part, segs, len, al, be, y, incy);
-  } catch (const sycl::exception &) {
+  } CU2SYCL_CATCH(const sycl::exception & cu2sycl_unused_e_) {
     return CUBLAS_STATUS_EXECUTION_FAILED;
   }
   return CUBLAS_STATUS_SUCCESS;
@@ -470,9 +471,9 @@ inline cublasStatus_t syrk(cublasContext *h, cublasFillMode_t uplo, cublasOperat
   gemm_p<T> g = gemm_params(tr ? CUBLAS_OP_T : CUBLAS_OP_N, tr ? CUBLAS_OP_N : CUBLAS_OP_T, n, n, k,
                             scalar_arg(h, alpha), A, lda, A, lda, scalar_arg(h, beta), C, ldc);
   g.cmask = uplo == CUBLAS_FILL_MODE_LOWER ? 1 : 2;
-  try {
+  CU2SYCL_TRY {
     launch_tiled(queue_of(h), g);
-  } catch (const sycl::exception &) {
+  } CU2SYCL_CATCH(const sycl::exception & cu2sycl_unused_e_) {
     return CUBLAS_STATUS_EXECUTION_FAILED;
   }
   return CUBLAS_STATUS_SUCCESS;
@@ -550,7 +551,7 @@ inline cublasStatus_t trsm(cublasContext *h, cublasSideMode_t side, cublasFillMo
   const cublasOperation_t opA = tr ? CUBLAS_OP_T : CUBLAS_OP_N;
   // op(A)[i0.., j0..] as a GEMM operand with transpose opA
   auto sub = [&](int i0, int j0) { return tr ? A + j0 + (long long)i0 * lda : A + i0 + (long long)j0 * lda; };
-  try {
+  CU2SYCL_TRY {
     sycl::queue &q = queue_of(h);
     // B[t0:t1] = be B[t0:t1] - M[t0:t1, p0:p1] X[p0:p1] (positions along the solve)
     auto update = [&](int p0, int p1, int t0, int t1, sarg<T> be) {
@@ -580,7 +581,7 @@ inline cublasStatus_t trsm(cublasContext *h, cublasSideMode_t side, cublasFillMo
       }
       update(o0, o1, lower ? o1 : 0, lower ? na : o0, so == 0 ? al : sval(T(1)));
     }
-  } catch (const sycl::exception &) {
+  } CU2SYCL_CATCH(const sycl::exception & cu2sycl_unused_e_) {
     return CUBLAS_STATUS_EXECUTION_FAILED;
   }
   return CUBLAS_STATUS_SUCCESS;
@@ -608,7 +609,7 @@ inline cublasStatus_t trmm(cublasContext *h, cublasSideMode_t side, cublasFillMo
   const int tmask = ((uplo == CUBLAS_FILL_MODE_LOWER) != tr) ? 1 : 2;  // triangle of op(A)
   const bool unit = diag == CUBLAS_DIAG_UNIT;
   const cublasOperation_t opA = tr ? CUBLAS_OP_T : CUBLAS_OP_N;
-  try {
+  CU2SYCL_TRY {
     sycl::queue &q = queue_of(h);
     const T *bl = B, *bh = B + (long long)(n - 1) * ldb + m;
     T *cl = C, *ch = C + (long long)(n - 1) * ldc + m;
@@ -633,7 +634,7 @@ inline cublasStatus_t trmm(cublasContext *h, cublasSideMode_t side, cublasFillMo
         C[id[1] + (long long)id[0] * ldc] = src[id[1] + (long long)id[0] * m];
       });
     }
-  } catch (const sycl::exception &) {
+  } CU2SYCL_CATCH(const sycl::exception & cu2sycl_unused_e_) {
     return CUBLAS_STATUS_EXECUTION_FAILED;
   }
   return CUBLAS_STATUS_SUCCESS;
@@ -1352,7 +1353,7 @@ inline cublasStatus_t gels_batched(cublasContext *h, cublasOperation_t trans, in
   }
   using R = decltype(g_re(T{}));
   constexpr int WG = 256;
-  try {
+  CU2SYCL_TRY {
     queue_of(h).parallel_for(sycl::nd_range<1>((std::size_t)batch * WG, WG), [=](sycl::nd_item<1> it) {
       const int b = (int)it.get_group(0), lid = (int)it.get_local_id(0);
       const auto grp = it.get_group();
@@ -1421,7 +1422,7 @@ inline cublasStatus_t gels_batched(cublasContext *h, cublasOperation_t trans, in
         sycl::group_barrier(grp);
       }
     });
-  } catch (const sycl::exception &) {
+  } CU2SYCL_CATCH(const sycl::exception & cu2sycl_unused_e_) {
     return CUBLAS_STATUS_EXECUTION_FAILED;
   }
   return CUBLAS_STATUS_SUCCESS;

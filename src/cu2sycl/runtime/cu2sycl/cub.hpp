@@ -46,6 +46,7 @@
 // report CCCL 2.8, so ggml takes its pointer-offset path (no strided_iterator)
 // and does not use DeviceTopK.
 #pragma once
+#include "cu2sycl/exceptions.hpp"
 
 #include <sycl/sycl.hpp>
 #include <cstddef>
@@ -1277,10 +1278,10 @@ inline sycl::queue &q_of(sycl::queue *s) { return cu2sycl::stream(s); }
 
 template <class F>
 inline int guarded(F &&f) {
-  try {
+  CU2SYCL_TRY {
     f();
     return 0;
-  } catch (const sycl::exception &) {
+  } CU2SYCL_CATCH(const sycl::exception & cu2sycl_unused_e_) {
     return 1;  // cudaErrorInvalidValue
   }
 }

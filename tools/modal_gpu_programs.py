@@ -14,6 +14,7 @@ locally from the working tree.
 from __future__ import annotations
 
 import io
+import re
 import os
 import pathlib
 import shutil
@@ -56,8 +57,12 @@ def run(tgz: bytes, names: list[str], projects: dict | None = None) -> dict:
     projects = projects or {}
     jobs = {}   # key -> {variant: (cwd, build command, executable)}
     for n in names:
-        jobs[n] = {"sycl": (w, f"{sy} {n}.cpp -o {n}.sycl", f"./{n}.sycl"),
-                   "cuda": (w, f"nvcc -O2 -std=c++17 -w --extended-lambda -arch=sm_{SM} {n}.cu -o {n}.cuda -lcublas -lcublasLt -lcurand -lcusparse -lcufft -lcusolver", f"./{n}.cuda")}
+        # a program may ask for host compiler flags ('// cu2sycl-test: host-flags=-fno-exceptions')
+        m = re.search(r"cu2sycl-test: host-flags=(.*)", (w / f"{n}.cu").read_text(errors="replace"))
+        hf = m.group(1).strip() if m else ""
+        xc = " ".join(f"-Xcompiler {x}" for x in hf.split())
+        jobs[n] = {"sycl": (w, f"{sy} {hf} {n}.cpp -o {n}.sycl", f"./{n}.sycl"),
+                   "cuda": (w, f"nvcc -O2 -std=c++17 -w --extended-lambda -arch=sm_{SM} {xc} {n}.cu -o {n}.cuda -lcublas -lcublasLt -lcurand -lcusparse -lcufft -lcusolver", f"./{n}.cuda")}
     for n, c in projects.items():
         d = w / "projects" / n
         jobs[f"project:{n}"] = {"sycl": (d, c["sycl"], f"./{n}.bin"), "cuda": (d / "cuda", c["cuda"], f"./{n}.cuda")}

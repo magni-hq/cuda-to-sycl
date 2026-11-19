@@ -2,6 +2,7 @@
 // cudaPointerGetAttributes and cudaDeviceGetByPCIBusId.  Included at the end
 // of runtime.hpp.
 #pragma once
+#include "cu2sycl/exceptions.hpp"
 
 #include <cstdio>
 #include <cstring>
@@ -34,9 +35,9 @@ inline int cudaPointerGetAttributes(cudaPointerAttributes *a, const void *ptr) {
   const sycl::context ctx = q.get_context();
   void *p = const_cast<void *>(ptr);
   sycl::usm::alloc kind = sycl::usm::alloc::unknown;
-  try {
+  CU2SYCL_TRY {
     kind = sycl::get_pointer_type(ptr, ctx);
-  } catch (const sycl::exception &) {
+  } CU2SYCL_CATCH(const sycl::exception & cu2sycl_unused_e_) {
   }
   auto ordinal = [&](const sycl::device &d) {
     for (std::size_t i = 0; i < s.devices.size(); ++i)

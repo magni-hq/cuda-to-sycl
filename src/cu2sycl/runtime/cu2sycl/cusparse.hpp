@@ -35,6 +35,7 @@
 // right-hand side otherwise.  Floating-point results may differ from cuSPARSE
 // in the last bits (summation order).
 #pragma once
+#include "cu2sycl/exceptions.hpp"
 
 #include <sycl/sycl.hpp>
 #include <algorithm>
@@ -320,14 +321,14 @@ inline std::size_t dt_size(cudaDataType t) {
 
 template <class F>
 inline cusparseStatus_t guarded(F &&f) {
-  try {
+  CU2SYCL_TRY {
     return f();
-  } catch (std::bad_alloc &) {
+  } CU2SYCL_CATCH(std::bad_alloc & cu2sycl_unused_e_) {
     return CUSPARSE_STATUS_ALLOC_FAILED;
-  } catch (sycl::exception &e) {
+  } CU2SYCL_CATCH(sycl::exception &e) {
     std::fprintf(stderr, "cu2sycl cusparse: %s\n", e.what());
     return CUSPARSE_STATUS_EXECUTION_FAILED;
-  } catch (...) {
+  } CU2SYCL_CATCH_ALL {
     return CUSPARSE_STATUS_INTERNAL_ERROR;
   }
 }
@@ -377,7 +378,7 @@ inline void *scratch(cusparseHandle_t h, sycl::queue &q, std::size_t bytes) {
     h->scratch = nullptr;
     h->scratch_bytes = 0;
     h->scratch = sycl::malloc_device(bytes, q);
-    if (!h->scratch) throw std::bad_alloc();
+    if (!h->scratch) CU2SYCL_THROW(std::bad_alloc());
     h->scratch_bytes = bytes;
   }
   return h->scratch;
@@ -387,7 +388,7 @@ inline std::size_t align8(std::size_t b) { return (b + 255) & ~std::size_t(255);
 template <class T>
 inline T *dev_alloc(sycl::queue &q, i64 n) {
   T *p = sycl::malloc_device<T>((std::size_t)std::max<i64>(n, 1), q);
-  if (!p) throw std::bad_alloc();
+  if (!p) CU2SYCL_THROW(std::bad_alloc());
   return p;
 }
 inline void dev_free(void *p) {
@@ -887,7 +888,7 @@ inline cusparseStatus_t cusparseCreate(cusparseHandle_t *handle) {
 }
 inline cusparseStatus_t cusparseDestroy(cusparseHandle_t handle) {
   if (!handle) return CUSPARSE_STATUS_NOT_INITIALIZED;
-  try { cu2sycl::device_synchronize(); } catch (...) {}
+  CU2SYCL_TRY { cu2sycl::device_synchronize(); } CU2SYCL_CATCH_ALL {}
   cu2sycl::sparse::detail::dev_free(handle->scratch);
   delete handle;
   return CUSPARSE_STATUS_SUCCESS;
@@ -1357,7 +1358,7 @@ inline cusparseStatus_t cusparseSpGEMM_createDescr(cusparseSpGEMMDescr_t *d) {
 inline cusparseStatus_t cusparseSpGEMM_destroyDescr(cusparseSpGEMMDescr_t d) {
   if (!d) return CUSPARSE_STATUS_SUCCESS;
   if (d->seg || d->keys) {
-    try { cu2sycl::device_synchronize(); } catch (...) {}
+    CU2SYCL_TRY { cu2sycl::device_synchronize(); } CU2SYCL_CATCH_ALL {}
   }
   using cu2sycl::sparse::detail::dev_free;
   dev_free(d->seg); dev_free(d->cnt); dev_free(d->keys); dev_free(d->vals);
@@ -1519,7 +1520,7 @@ inline cusparseStatus_t cusparseSpSM_createDescr(cusparseSpSMDescr_t *d) {
 inline cusparseStatus_t cusparseSpSM_destroyDescr(cusparseSpSMDescr_t d) {
   if (!d) return CUSPARSE_STATUS_SUCCESS;
   if (d->order) {
-    try { cu2sycl::device_synchronize(); } catch (...) {}
+    CU2SYCL_TRY { cu2sycl::device_synchronize(); } CU2SYCL_CATCH_ALL {}
     cu2sycl::sparse::detail::dev_free(d->order);
   }
   delete d;
@@ -1971,9 +1972,9 @@ struct csrilu02Info {
   std::vector<int> level_start;   // host: offsets of the levels in `order`
   void release() {
     if (q) {
-      try {
+      CU2SYCL_TRY {
         q->wait();
-      } catch (...) {
+      } CU2SYCL_CATCH_ALL {
       }
       for (int *p : {diag, order, zero})
         if (p) sycl::free(p, *q);
