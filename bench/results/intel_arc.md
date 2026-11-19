@@ -205,12 +205,31 @@ that launch. The FlashAttention count in the test table therefore leaves those c
 
 ## Where the remaining gaps are
 
-- **Decode (tg128, 0.90x on 0.5B, 0.84x on 7B).** Token generation is mostly matrix-vector
-  work (`mul_mat_vec_q`) plus small kernels. Not profiled here; the two likely causes are
-  that the translated kernels keep CUDA's 32-wide warps (they are warp-synchronous, so
-  cu2sycl requires sub-group size 32) where ggml-sycl uses 16 on Intel, and that ggml-sycl
-  reorders q4_0 weights for its own matrix-vector kernel. Neither follows from the CUDA
-  source.
+- **Decode (tg128, 0.90x on 0.5B, 0.84x on 7B against native F16).** Profiled with Intel's
+  `unitrace` (device timing, per-call timeline and hardware counters) on the 7B decode:
+  the q4_0 matrix-vector kernels of all 28 layers take the same time in both backends
+  (cu2sycl 40.3 ms per token, native 39.5 ms). The whole gap is the output projection
+  (152,064 x 3,584, q6_K): 14.7 ms per token in ggml-cuda's `mul_mat_vec_q` vs 4.7 ms in
+  ggml-sycl's ESIMD kernel. Its counters show why: 146 M L3 requests per call vs 7 M,
+  39% thread occupancy vs 79%. ggml-cuda's kernel loads 8- and 16-bit pieces of 2-byte-aligned
+  quant blocks per lane, which NVIDIA coalesces across a warp, and on this GPU most of those
+  loads miss L1. On the 0.5B it is the same kernel on the q8_0 output projection (4.6 vs
+  2.8 ms per token). ggml-sycl avoids it with weight layouts reordered for Intel and ESIMD
+  kernels, neither of which is in the CUDA source. With them off (`GGML_SYCL_ENABLE_OPT=0`,
+  `GGML_SYCL_ENABLE_ESIMD=0`), native ggml-sycl's own portable SYCL kernels decode at
+  104.3 t/s (0.5B) and 14.4 t/s (7B), so cu2sycl's translation is 1.16x and 1.22x faster
+  than that path:
+
+  | t/s, interleaved medians | native F16 | native F16, portable kernels only | cu2sycl |
+  |---|---:|---:|---:|
+  | 0.5B tg128 | 134.3 | 104.3 | 120.8 |
+  | 7B tg128 | 20.8 | 14.4 | 17.6 |
+  | 0.5B pp512 | 8,283 | 7,878 | 6,489 |
+  | 7B pp512 | 952 | 963 | 849 |
+
+  Tried without effect: IGC large register file (slower), 4 warps per row instead of
+  ggml's Turing-table 2 for q6_K, IGC default load-cache policies, and a 4-byte `memcpy` in
+  place of ggml's two 16-bit loads (much slower: the compiler splits it into byte loads).
 - **Prefill (pp512, 0.79x on 0.5B, 0.86x on 7B against native F16).** Both run the large
   matmuls as f16 GEMMs on XMX (cu2sycl through oneMKL, ggml-sycl through oneDNN); the rest
   is ggml-cuda's dequantize/convert kernels around the GEMM and its generic (no-MMA)
