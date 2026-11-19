@@ -6,6 +6,7 @@ import json
 import shutil
 import sys
 import time
+from dataclasses import dataclass
 from pathlib import Path
 
 from . import __version__
@@ -129,7 +130,7 @@ def _with_include_dirs(files: list[Path], dirs: list[Path]) -> list[Path]:
     return out
 
 
-def main(argv: list[str] | None = None) -> int:
+def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="cu2sycl", description="Translate CUDA sources to SYCL 2020.")
     ap.add_argument("inputs", nargs="+", help=".cu/.cuh files or directories")
     ap.add_argument("-o", "--out", default="sycl_out", help="output directory (default: sycl_out)")
@@ -176,18 +177,34 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--no-runtime", action="store_true", help="do not copy cu2sycl/runtime.hpp to the output")
     ap.add_argument("-q", "--quiet", action="store_true")
     ap.add_argument("--version", action="version", version=f"cu2sycl {__version__}")
-    a = ap.parse_args(argv)
+    return ap
 
-    opts = Options(index_type=a.index_type, warp=a.warp, shared=a.shared,
+
+def options_from_args(a: argparse.Namespace) -> Options:
+    return Options(index_type=a.index_type, warp=a.warp, shared=a.shared,
                    peephole=not a.no_peephole, nd1=not a.no_nd_inference, comments=not a.no_comments,
                    eventless=not a.plain_launch, unroll=not a.no_unroll, ldg=not a.no_ldg, inline=not a.no_inline, fmad=not a.no_fmad,
                    cuda_arch=a.cuda_arch, fast_math=a.use_fast_math,
                    narrow_width=a.sub_group_size, warp_size_symbols=tuple(a.warp_size_symbol))
-    root, files = _collect(a.inputs)
-    if a.include_dir:
-        files = _with_include_dirs(files, [Path(d) for d in a.include_dir])
-    outside = _outside_headers(files, root)
+
+
+@dataclass
+class Written:
+    """One translated file: its source, its path relative to the output
+    directory, and whether translation changed its text."""
+    src: Path
+    rel: Path
+    changed: bool
+
+
+def translate_files(files: list[Path], root: Path, opts: Options, include_dirs: list[Path] | None = None):
+    """Translate 'files' (plus the headers they include from 'include_dirs' and
+    the headers outside 'root' they include by a relative path).
+    -> (list of (Written, text), Diagnostics, seconds)"""
     import os
+    if include_dirs:
+        files = _with_include_dirs(files, include_dirs)
+    outside = _outside_headers(files, root)
     ext_base = Path(os.path.commonpath([str(root.resolve())] + [str(p) for p in outside])) if outside else None
     ext = {p: _ext_rel(p, ext_base) for p in outside}
     files = files + outside
@@ -195,20 +212,34 @@ def main(argv: list[str] | None = None) -> int:
     sources = {str(p): p.read_text(encoding="utf-8-sig", errors="surrogateescape") for p in files}
     results, diags = translate_sources(sources, opts)
     dt = time.perf_counter() - t0
+    out = []
+    for r in results:
+        src = Path(r.path).resolve()
+        if src in ext:
+            rel = ext[src]
+        else:
+            rel = r.out_path.resolve().relative_to(root) if r.out_path.resolve().is_relative_to(root) else Path(r.out_path.name)
+        text = _rewrite_ext_includes(r.text, src, rel, ext) if ext and src not in ext else r.text
+        orig = sources.get(str(r.path))
+        out.append((Written(src, rel, orig is None or orig != text or Path(r.path).name != rel.name), text))
+    return out, diags, dt
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = build_parser()
+    a = ap.parse_args(argv)
+
+    opts = options_from_args(a)
+    root, files = _collect(a.inputs)
+    written, diags, dt = translate_files(files, root, opts, [Path(d) for d in a.include_dir])
 
     if a.stdout:
-        for r in results:
-            sys.stdout.write(r.text)
+        for _, text in written:
+            sys.stdout.write(text)
     else:
         out = Path(a.out)
-        for r in results:
-            src = Path(r.path).resolve()
-            if src in ext:
-                rel = ext[src]
-            else:
-                rel = r.out_path.resolve().relative_to(root) if r.out_path.resolve().is_relative_to(root) else Path(r.out_path.name)
-            text = _rewrite_ext_includes(r.text, src, rel, ext) if ext and src not in ext else r.text
-            dst = out / rel
+        for w, text in written:
+            dst = out / w.rel
             dst.parent.mkdir(parents=True, exist_ok=True)
             dst.write_text(text, encoding="utf-8", errors="surrogateescape", newline="")
         if not a.no_runtime:
@@ -217,12 +248,12 @@ def main(argv: list[str] | None = None) -> int:
         for d in diags.items:
             if d.level != "note":
                 print(d, file=sys.stderr)
-        print(f"cu2sycl: {len(results)} file(s) in {dt * 1000:.1f} ms, "
+        print(f"cu2sycl: {len(written)} file(s) in {dt * 1000:.1f} ms, "
               f"{diags.count('error')} error(s), {diags.count('warning')} warning(s), "
               f"{diags.count('note')} note(s)", file=sys.stderr)
     if a.report:
         Path(a.report).write_text(json.dumps({
-            "files": [str(r.path) for r in results],
+            "files": [str(w.src) for w, _ in written],
             "seconds": dt,
             "diagnostics": [d.__dict__ for d in diags.items],
         }, indent=2))
