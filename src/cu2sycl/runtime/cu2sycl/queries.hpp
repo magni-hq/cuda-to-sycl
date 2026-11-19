@@ -323,3 +323,19 @@ inline int device_attribute_by_id(int *v, int attr, int dev) {
   }
 }
 }  // namespace cu2sycl
+
+// Cache and shared-memory bank configuration: the calls are no-ops in SYCL
+// (cudaFuncSetCacheConfig etc. translate to 0), but programs also keep these
+// values in variables and template parameters ('template <enum cudaFuncCache C
+// = cudaFuncCachePreferNone>').  CUDA 12.9's values.
+enum cudaFuncCache {
+  cudaFuncCachePreferNone = 0,
+  cudaFuncCachePreferShared = 1,
+  cudaFuncCachePreferL1 = 2,
+  cudaFuncCachePreferEqual = 3,
+};
+enum cudaSharedMemConfig {
+  cudaSharedMemBankSizeDefault = 0,
+  cudaSharedMemBankSizeFourByte = 1,
+  cudaSharedMemBankSizeEightByte = 2,
+};

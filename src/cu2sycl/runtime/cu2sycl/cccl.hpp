@@ -18,12 +18,35 @@
 #include <tuple>
 #include <type_traits>
 #include <utility>
+#include <variant>
 
 #include "cuda_std.hpp"
 
 namespace cuda {
 namespace std {
 using namespace ::std;
+
+// cuda::std::visit on one variant without exceptions: SYCL kernels cannot
+// throw, and std::visit throws bad_variant_access for a valueless variant.
+// The alternative is chosen by index().  (Qualified lookup of cuda::std::visit
+// finds this declaration before the using-directive's std::visit.)
+namespace visit_detail {
+template <class... T> ::std::variant<T...> &as_variant(::std::variant<T...> &v) { return v; }
+template <class... T> const ::std::variant<T...> &as_variant(const ::std::variant<T...> &v) { return v; }
+template <::std::size_t I, class R, class F, class V>
+inline R at(F &f, V &v, ::std::size_t idx) {
+  if constexpr (I + 1 < ::std::variant_size_v<::std::remove_cv_t<V>>) {
+    if (idx != I) return at<I + 1, R>(f, v, idx);
+  }
+  return f(*::std::get_if<I>(&v));
+}
+}  // namespace visit_detail
+template <class F, class V>
+inline decltype(auto) visit(F &&f, V &&v) {
+  auto &var = visit_detail::as_variant(v);   // also a class derived from a variant
+  using R = decltype(f(*::std::get_if<0>(&var)));
+  return visit_detail::at<0, R>(f, var, var.index());
+}
 }  // namespace std
 
 template <class T = void>

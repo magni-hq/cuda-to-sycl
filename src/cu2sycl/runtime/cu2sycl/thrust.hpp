@@ -330,6 +330,35 @@ void device_free(device_ptr<T> p) {
   }
 }
 
+/// thrust::device_malloc_allocator<T>: device_malloc / device_free as an
+/// allocator (the base of user allocators: 'struct A : device_malloc_allocator<T>')
+template <class T>
+struct device_malloc_allocator {
+  using value_type = T;
+  using pointer = device_ptr<T>;
+  using const_pointer = device_ptr<const T>;
+  using reference = device_reference<T>;
+  using const_reference = device_reference<const T>;
+  using size_type = std::size_t;
+  using difference_type = std::ptrdiff_t;
+  template <class U> struct rebind { using other = device_malloc_allocator<U>; };
+  device_malloc_allocator() = default;
+  template <class U> device_malloc_allocator(const device_malloc_allocator<U> &) {}
+  pointer allocate(size_type n) { return device_malloc<T>(n); }
+  void deallocate(pointer p, size_type) { device_free(p); }
+  size_type max_size() const { return std::size_t(-1) / sizeof(T); }
+  bool operator==(const device_malloc_allocator &) const { return true; }
+  bool operator!=(const device_malloc_allocator &) const { return false; }
+};
+
+/// thrust::cuda::pointer<T> / malloc / free (thrust/system/cuda/memory.h)
+namespace cuda {
+template <class T> using pointer = device_ptr<T>;
+template <class T = char> device_ptr<T> malloc(std::size_t n) { return device_malloc<T>(n); }
+template <class T> void free(device_ptr<T> p) { device_free(p); }
+inline void free(void *p) { device_free(device_ptr<char>(static_cast<char *>(p))); }
+}  // namespace cuda
+
 // ---------------------------------------------------------------------------
 // fancy iterators
 // ---------------------------------------------------------------------------
