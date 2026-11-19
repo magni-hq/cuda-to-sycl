@@ -354,10 +354,19 @@ struct device_malloc_allocator {
 /// thrust::cuda::pointer<T> / malloc / free (thrust/system/cuda/memory.h)
 namespace cuda {
 template <class T> using pointer = device_ptr<T>;
+template <class T> using reference = device_reference<T>;
 template <class T = char> device_ptr<T> malloc(std::size_t n) { return device_malloc<T>(n); }
 template <class T> void free(device_ptr<T> p) { device_free(p); }
 inline void free(void *p) { device_free(device_ptr<char>(static_cast<char *>(p))); }
 }  // namespace cuda
+namespace system {
+namespace cuda {
+using thrust::cuda::pointer;
+using thrust::cuda::reference;
+using thrust::cuda::malloc;
+using thrust::cuda::free;
+}  // namespace cuda
+}  // namespace system
 
 // ---------------------------------------------------------------------------
 // fancy iterators
@@ -790,6 +799,12 @@ class device_vector {
   using const_reference = device_reference<const T>;
   using pointer = device_ptr<T>;
   using const_pointer = device_ptr<const T>;
+  // an allocator argument: a class type that is not a value, iterator or container
+  template <class A, class = void> struct has_value_type : std::false_type {};
+  template <class A> struct has_value_type<A, std::void_t<typename A::value_type>> : std::true_type {};
+  template <class A>
+  static constexpr bool is_alloc_arg = std::is_class_v<A> && !std::is_convertible_v<const A &, T> &&
+                                       !std::is_same_v<A, device_vector> && has_value_type<A>::value;
 
   device_vector() = default;
   explicit device_vector(size_type n) { alloc(n); fill_with(T()); }
@@ -803,6 +818,16 @@ class device_vector {
   device_vector(std::initializer_list<T> il) { alloc(il.size()); assign_host(il.begin(), il.size()); }
   template <class It, class = std::enable_if_t<!std::is_integral_v<It>>>
   device_vector(It first, It last) { assign(first, last); }
+  // with an allocator object ('device_vector<int, MyAlloc<int>> v(n, alloc)'): the
+  // storage is the runtime's device memory; the allocator is kept for get_allocator
+  template <class A, class = std::enable_if_t<is_alloc_arg<A>>>
+  explicit device_vector(const A &a) : alloc_(a) {}
+  template <class A, class = std::enable_if_t<is_alloc_arg<A>>>
+  device_vector(size_type n, const A &a) : alloc_(a) { alloc(n); fill_with(T()); }
+  template <class A, class = std::enable_if_t<is_alloc_arg<A>>>
+  device_vector(size_type n, const T &v, const A &a) : alloc_(a) { alloc(n); fill_with(v); }
+  using allocator_type = std::conditional_t<std::is_void_v<Alloc>, device_malloc_allocator<T>, Alloc>;
+  allocator_type get_allocator() const { return alloc_; }
   ~device_vector() { release(); }
 
   device_vector &operator=(const device_vector &o) {
@@ -951,6 +976,7 @@ class device_vector {
 
   T *d_ = nullptr;
   size_type n_ = 0, cap_ = 0;
+  std::conditional_t<std::is_void_v<Alloc>, device_malloc_allocator<T>, Alloc> alloc_{};
 };
 
 template <class T, class Alloc>
