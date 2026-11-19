@@ -152,8 +152,9 @@ NVIDIA check of this branch's translator (`--cuda-arch 890`, DPC++ 7.2, one L4 c
 `test-backend-ops -o CONCAT,TOP_K_MASK,SOFT_MAX,ROPE,RMS_NORM,FLASH_ATTN_EXT` passes
 5,510 / 5,510, and llama-bench gives pp512 32,615 vs nvcc's 36,205 t/s (0.90x) and tg128
 374.5 vs 388.3 t/s (0.96x), in line with [ggml_gap.md](ggml_gap.md). The cu2sycl test
-suite passes (690 tests, 98 of them semantic programs built with DPC++ and run on the SYCL
-CPU device in a Modal container).
+suite passes: the 600 translator unit tests, and the 112 semantic test programs built with DPC++
+and run on the SYCL CPU device in a Modal container (1 skipped). `cublas_gemm` passes on the
+B390 both with the GEMM kernels and through oneMKL.
 
 ## Open issue: the FlashAttention vector kernel on Windows / oneAPI 2026.2
 
