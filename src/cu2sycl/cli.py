@@ -162,8 +162,9 @@ def main(argv: list[str] | None = None) -> int:
                          "it stays undefined on the host (default: 800)")
     ap.add_argument("--use-fast-math", action="store_true",
                     help="like nvcc -use_fast_math: expf, logf, powf, sinf, ... and sqrtf become their fast "
-                         "intrinsic versions (sycl::native::*); build with -ffp-contract=fast and flush-to-zero "
-                         "to match the rest of nvcc's fast-math settings")
+                         "intrinsic versions (sycl::native::*); build with -ffp-contract=fast to match nvcc's "
+                         "fast-math contraction. Do not add -fgpu-flush-denormals-to-zero: unlike nvcc's "
+                         "--ftz (f32 only) it also flushes fp16 subnormals on NVPTX")
     ap.add_argument("--report", help="write a JSON migration report to this file")
     ap.add_argument("--no-runtime", action="store_true", help="do not copy cu2sycl/runtime.hpp to the output")
     ap.add_argument("-q", "--quiet", action="store_true")
