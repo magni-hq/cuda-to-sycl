@@ -501,8 +501,7 @@ def compile_remarks_run(tgz: bytes, src: str, flags: list[str], grep: str) -> di
             f"--offload-arch=sm_{SM}", "-fsycl-device-only", "-fno-sycl-rdc", "-fsycl-id-queries-range=size_t",
             "-O3", "-std=gnu++17", "-w", "-c", "-o", "/tmp/o.bc",
             f"-I{work}/out/ggml-cuda", f"-I{work}/out", f"-I{work}/out/include", f"-I{work}/llama/ggml/src",
-            f"-I{work}/llama/ggml/include", f"-I{work}/stubs", "-Xsycl-target-frontend", "-ffp-contract=fast",
-            "-Xsycl-target-frontend", "-fgpu-flush-denormals-to-zero"]
+            f"-I{work}/llama/ggml/include", f"-I{work}/stubs", "-Xsycl-target-frontend", "-ffp-contract=fast"]
            + [f"-D{d}" for d in defines] + flags + [str(work / "out" / src)])
     rc, out = _sh(cmd, timeout=1500)
     lines = [ln for ln in out.splitlines() if re.search(grep, ln)]
@@ -538,7 +537,7 @@ def load_census_run(tgz: bytes, src: str, fn_re: str, flags: list[str]) -> dict:
             "-O3", "-std=gnu++17", "-w", "-S", "-emit-llvm", "-gline-tables-only", "-o", "/tmp/o.ll",
             f"-I{work}/out/ggml-cuda", f"-I{work}/out", f"-I{work}/out/include", f"-I{work}/llama/ggml/src",
             f"-I{work}/llama/ggml/include", f"-I{work}/stubs", "-Xsycl-target-frontend", "-ffp-contract=fast",
-            "-Xsycl-target-frontend", "-fgpu-flush-denormals-to-zero", "-mllvm", "-unroll-partial-threshold=300"]
+            "-mllvm", "-unroll-partial-threshold=300"]
            + [f"-D{d}" for d in defines] + flags + [str(work / "out" / src)])
     rc, out = _sh(cmd, timeout=1500)
     if rc:

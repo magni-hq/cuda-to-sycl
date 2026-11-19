@@ -103,11 +103,14 @@ list(APPEND SYCL_FLAGS -fno-sycl-rdc)
 # DPC++ otherwise assumes id/range queries fit in an int and throws at launch.
 list(APPEND SYCL_FLAGS -fsycl-id-queries-range=size_t)
 # the rest of nvcc -use_fast_math (ggml-cuda's flag): --fmad=true contracts
-# a*b+c across statements, --ftz=true flushes float denormals (device code only)
+# a*b+c across statements (device code only).  Its --ftz=true is left out:
+# nvcc flushes only float denormals, but clang's -fgpu-flush-denormals-to-zero
+# also puts .ftz on NVPTX f16 arithmetic and f16->f32 conversions, which zeroes
+# the subnormal fp16 block scales of real K-quant weights (Llama-3.1-8B Q4_K_M:
+# 3,064 of 65,536 blocks in one layer; perplexity 1.2e6 instead of 7.3).
 option(CU2SYCL_FAST_MATH "match nvcc -use_fast_math codegen" ON)
 if (CU2SYCL_FAST_MATH)
-    list(APPEND SYCL_FLAGS "SHELL:-Xsycl-target-frontend -ffp-contract=fast"
-                           "SHELL:-Xsycl-target-frontend -fgpu-flush-denormals-to-zero")
+    list(APPEND SYCL_FLAGS "SHELL:-Xsycl-target-frontend -ffp-contract=fast")
 endif()
 
 add_library(ggml-base SHARED IMPORTED)
