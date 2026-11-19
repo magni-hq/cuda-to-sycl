@@ -22,7 +22,7 @@ project(ggml_cuda_cu2sycl CXX)
 
 set(CU2SYCL_OUT    ""                      CACHE PATH     "cu2sycl output: ggml-cuda/, include/cu2sycl/, ggml-common.h")
 set(LLAMA_SRC      ""                      CACHE PATH     "llama.cpp tree (only ggml/include and ggml/src/*.h are used)")
-set(GGML_BASE_LIB  ""                      CACHE FILEPATH "libggml-base.so of the host build")
+set(GGML_BASE_LIB  ""                      CACHE FILEPATH "libggml-base.so of the host build (Windows: ggml-base.lib)")
 set(CU2SYCL_STUBS  ""                      CACHE PATH     "optional stand-in headers (cublas_v2.h, cub/, ...), searched last")
 set(SYCL_TARGET    "nvptx64-nvidia-cuda"   CACHE STRING   "-fsycl-targets value")
 set(SYCL_ARCH      "sm_89"                 CACHE STRING   "--offload-arch for the SYCL target (empty: compiler default)")
@@ -93,29 +93,69 @@ set(SYCL_FLAGS -fsycl -fsycl-targets=${SYCL_TARGET})
 if (SYCL_ARCH)
     list(APPEND SYCL_FLAGS -Xsycl-target-backend=${SYCL_TARGET} --offload-arch=${SYCL_ARCH})
 endif()
-if (SYCL_CUDA_PATH)
+if (SYCL_CUDA_PATH AND SYCL_TARGET MATCHES "nvptx|nvidia")
     list(APPEND SYCL_FLAGS --cuda-path=${SYCL_CUDA_PATH})
 endif()
 # ggml-cuda is compiled by nvcc without -rdc (no cross-TU device calls), so
 # skip SYCL's whole-program device link as well
-list(APPEND SYCL_FLAGS -fno-sycl-rdc)
+option(CU2SYCL_SYCL_RDC "link device code of all translation units together (-fsycl-rdc)" OFF)
+if (NOT CU2SYCL_SYCL_RDC)
+    list(APPEND SYCL_FLAGS -fno-sycl-rdc)
+endif()
 # CUDA grids can exceed INT_MAX work-items (e.g. pad_reflect_1d in test-backend-ops);
 # DPC++ otherwise assumes id/range queries fit in an int and throws at launch.
 list(APPEND SYCL_FLAGS -fsycl-id-queries-range=size_t)
 # the rest of nvcc -use_fast_math (ggml-cuda's flag): --fmad=true contracts
 # a*b+c across statements, --ftz=true flushes float denormals (device code only)
+# oneAPI's icx/icpx default to -fp-model=fast, which also assumes no NaNs or
+# infinities (ggml's -INFINITY masks then fold away: TOP_K_MASK fails) and
+# reassociates; nvcc -use_fast_math does neither, so start from IEEE semantics
+# and add back only nvcc's fast-math pieces below
+if (CMAKE_CXX_COMPILER_ID STREQUAL "IntelLLVM")
+    if (CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
+        list(APPEND SYCL_FLAGS /fp:precise)
+    else()
+        list(APPEND SYCL_FLAGS -fp-model=precise)
+    endif()
+endif()
+# CUDA code type-puns freely (ggml top-k-mask: a 'half fill[8]' read as one
+# int4).  Under type-based alias analysis the int load does not alias the half
+# stores, and Intel's device compiler folds it to undef: the -inf fill is never
+# written (TOP_K_MASK fails on an Arc B390).  Device code for non-NVPTX targets
+# is compiled without it; the NVPTX build keeps clang's default.
+if (SYCL_TARGET MATCHES "nvptx|nvidia")
+    set(CU2SYCL_NO_STRICT_ALIASING_DEFAULT OFF)
+else()
+    set(CU2SYCL_NO_STRICT_ALIASING_DEFAULT ON)
+endif()
+option(CU2SYCL_NO_STRICT_ALIASING "compile device code with -fno-strict-aliasing" ${CU2SYCL_NO_STRICT_ALIASING_DEFAULT})
+if (CU2SYCL_NO_STRICT_ALIASING)
+    list(APPEND SYCL_FLAGS "SHELL:-Xsycl-target-frontend -fno-strict-aliasing")
+endif()
 option(CU2SYCL_FAST_MATH "match nvcc -use_fast_math codegen" ON)
 if (CU2SYCL_FAST_MATH)
     list(APPEND SYCL_FLAGS "SHELL:-Xsycl-target-frontend -ffp-contract=fast"
                            "SHELL:-Xsycl-target-frontend -fgpu-flush-denormals-to-zero")
 endif()
 
+# the vendor BLAS for the cuBLAS shim's GEMMs, as ggml-sycl links it
+option(CU2SYCL_ONEMKL "run cuBLAS GEMMs through Intel oneMKL" OFF)
+if (CU2SYCL_ONEMKL)
+    find_package(MKL REQUIRED)
+endif()
+
 add_library(ggml-base SHARED IMPORTED)
 set_target_properties(ggml-base PROPERTIES IMPORTED_LOCATION ${GGML_BASE_LIB})
+if (WIN32)
+    # Windows links against the import library (ggml-base.lib) of ggml-base.dll
+    set_target_properties(ggml-base PROPERTIES IMPORTED_IMPLIB ${GGML_BASE_LIB})
+    # as ggml/CMakeLists.txt does for MSVC-compatible compilers
+    set(WIN_DEFINES _CRT_SECURE_NO_WARNINGS NOMINMAX)
+endif()
 
 function(cu2sycl_ggml_module target)
     add_library(${target} MODULE ${ARGN})
-    target_compile_definitions(${target} PRIVATE ${GGML_CUDA_DEFINES})
+    target_compile_definitions(${target} PRIVATE ${GGML_CUDA_DEFINES} ${WIN_DEFINES})
     separate_arguments(EXTRA UNIX_COMMAND "${SYCL_EXTRA_FLAGS}")
     target_compile_options(${target} PRIVATE ${SYCL_FLAGS} ${EXTRA})
     target_link_options(${target} PRIVATE ${SYCL_FLAGS})
@@ -126,6 +166,11 @@ function(cu2sycl_ggml_module target)
         target_include_directories(${target} PRIVATE ${CU2SYCL_STUBS})
     endif()
     target_link_libraries(${target} PRIVATE ggml-base)
+    if (CU2SYCL_ONEMKL)
+        # cuBLAS GEMMs -> oneMKL (cu2sycl/cublas.hpp, CU2SYCL_USE_ONEMKL)
+        target_compile_definitions(${target} PRIVATE CU2SYCL_USE_ONEMKL)
+        target_link_libraries(${target} PRIVATE MKL::MKL_SYCL::BLAS)
+    endif()
     set_target_properties(${target} PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
 endfunction()
 
