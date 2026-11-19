@@ -201,9 +201,10 @@ inline void potrs_body(sycl::nd_item<1> &it, lview<T> L, int n, int nrhs, T *B, 
 
 // ---------------------------------------------------------------------------
 // Large matrices.  Cholesky and LU are blocked right-looking: one work-group
-// factors a 32-column panel, then device-wide kernels apply it (row swaps,
-// the triangular solve against the panel, and a rank-32 update of the
-// trailing matrix in 32 x 32 tiles).  Householder QR and the Q routines take
+// factors a 32-column panel (LU: in leaves of 8 columns held in registers,
+// each followed by a device-wide update of the rest of the panel), then
+// device-wide kernels apply it (row swaps, the triangular solve against the
+// panel, and a rank-32 update of the trailing matrix in 32 x 32 tiles).  Householder QR and the Q routines take
 // one column (reflector) at a time: one small launch forms the reflector and
 // one device-wide launch applies it.  The host only enqueues; nothing waits.
 // ---------------------------------------------------------------------------
@@ -306,44 +307,226 @@ inline void potrf_large(sycl::queue &q, lview<T> L, int n, int *info) {
   }
 }
 
+// LU leaf: one work-group factors columns [c0, c0+w) (w <= lu_w) of rows
+// [c0, m) with partial pivoting (getf2 order), then applies its row swaps to
+// the other columns of the panel [k, kend) and the unit-lower solve to the
+// panel columns right of the leaf.  R > 0: each of the L items keeps R rows of
+// the leaf in registers (rows lid, lid + L, ...); R == 0: getrf_body in
+// global memory (tall panels).  ipiv / info: 1-based global indices; `g` is
+// the global info (first zero pivot).
+constexpr int lu_w = 8;
+
+template <class T, class IP, int R>
+inline void lu_leaf(sycl::queue &q, T *A, i64 lda, int m, int c0, int w, int k, int kend, IP *ipiv, int *g, int L) {
+  constexpr int W = lu_w;
+  const int mr = m - c0;
+  cu2sycl::submit(q, [&](sycl::handler &h) {
+    sycl::local_accessor<T, 1> prow(sycl::range<1>(W), h), krow(sycl::range<1>(W), h), l11(sycl::range<1>(W * W), h);
+    sycl::local_accessor<int, 1> pv(sycl::range<1>(W + 1), h);
+    cu2sycl::launch(h, sycl::nd_range<1>(sycl::range<1>((std::size_t)L), sycl::range<1>((std::size_t)L)),
+                    [=](sycl::nd_item<1> it) {
+      auto grp = it.get_group();
+      const int lid = (int)it.get_local_id(0);
+      auto at = [=](int r, int j) -> T & { return A[(c0 + r) + (i64)(c0 + j) * lda]; };
+      if constexpr (R > 0) {
+        T a[R][W];
+#pragma unroll
+        for (int t = 0; t < R; ++t)
+#pragma unroll
+          for (int j = 0; j < W; ++j) {
+            const int r = lid + t * L;
+            a[t][j] = (r < mr && j < w) ? at(r, j) : T(0);
+          }
+#pragma unroll
+        for (int jj = 0; jj < W; ++jj) {
+          if (jj >= w) break;
+          int p = jj;
+          if (ipiv) {
+            T lmax = T(-1);
+            int lidx = std::numeric_limits<int>::max();
+#pragma unroll
+            for (int t = 0; t < R; ++t) {
+              const int r = lid + t * L;
+              const T v = sycl::fabs(a[t][jj]);
+              if (r >= jj && r < mr && v > lmax) {
+                lmax = v;
+                lidx = r;
+              }
+            }
+            const T amax = sycl::reduce_over_group(grp, lmax, sycl::maximum<T>());
+            p = sycl::reduce_over_group(grp, lmax == amax ? lidx : std::numeric_limits<int>::max(),
+                                        sycl::minimum<int>());
+            if (p >= mr) p = jj;  // NaN column
+          }
+#pragma unroll
+          for (int t = 0; t < R; ++t) {
+            const int r = lid + t * L;
+            if (r == p)
+#pragma unroll
+              for (int j = 0; j < W; ++j) prow[j] = a[t][j];
+            if (r == jj)
+#pragma unroll
+              for (int j = 0; j < W; ++j) krow[j] = a[t][j];
+          }
+          bar(it);
+          const T piv = prow[jj];
+          if (lid == 0) {
+            pv[jj] = p;
+            if (ipiv) ipiv[c0 + jj] = (IP)(c0 + p + 1);
+            if (piv == T(0) && !*g) *g = c0 + jj + 1;
+          }
+          if (piv != T(0)) {
+#pragma unroll
+            for (int t = 0; t < R; ++t) {
+              const int r = lid + t * L;
+              if (p != jj && r == jj)
+#pragma unroll
+                for (int j = 0; j < W; ++j) a[t][j] = prow[j];
+              else if (p != jj && r == p)
+#pragma unroll
+                for (int j = 0; j < W; ++j) a[t][j] = krow[j];
+              if (r > jj && r < mr) {
+                const T l = a[t][jj] / piv;
+                a[t][jj] = l;
+#pragma unroll
+                for (int j = jj + 1; j < W; ++j) a[t][j] -= l * prow[j];
+              }
+            }
+          }
+          bar(it);
+        }
+#pragma unroll
+        for (int t = 0; t < R; ++t) {
+          const int r = lid + t * L;
+          if (r < mr)
+#pragma unroll
+            for (int j = 0; j < W; ++j)
+              if (j < w) at(r, j) = a[t][j];
+          if (r < w)
+#pragma unroll
+            for (int j = 0; j < W; ++j) l11[r * W + j] = a[t][j];
+        }
+      } else {
+        getrf_body(it, &at(0, 0), lda, mr, w, ipiv ? ipiv + c0 : (IP *)nullptr, &pv[W]);
+        bar(it);
+        if (lid == 0) {
+          for (int i = 0; i < w; ++i) {
+            pv[i] = ipiv ? (int)ipiv[c0 + i] - 1 : i;
+            if (ipiv) ipiv[c0 + i] += (IP)c0;
+          }
+          if (pv[W] && !*g) *g = c0 + pv[W];
+        }
+        for (int e = lid; e < w * w; e += L) l11[(e % w) * W + e / w] = at(e % w, e / w);
+      }
+      bar(it);
+      // the other panel columns: the leaf's row swaps, then L11^-1 on the right ones
+      const int nleft = c0 - k, ncols = kend - k - w;
+      for (int cc = lid; cc < ncols; cc += L) {
+        const int j = cc < nleft ? cc - nleft : cc - nleft + w;  // relative to c0
+        if (ipiv)
+          for (int i = 0; i < w; ++i) {
+            const int p = pv[i];
+            if (p != i) {
+              const T t = at(i, j);
+              at(i, j) = at(p, j);
+              at(p, j) = t;
+            }
+          }
+        if (j > 0) {
+          T x[W];
+#pragma unroll
+          for (int i = 0; i < W; ++i) x[i] = i < w ? at(i, j) : T(0);
+#pragma unroll
+          for (int r = 0; r < W; ++r)
+#pragma unroll
+            for (int i = r + 1; i < W; ++i) x[i] -= l11[i * W + r] * x[r];
+#pragma unroll
+          for (int i = 0; i < W; ++i)
+            if (i < w) at(i, j) = x[i];
+        }
+      }
+    });
+  });
+}
+
 template <class T, class IP>
 inline void getrf_large(sycl::queue &q, T *A, i64 lda, int m, int n, IP *ipiv, int *info) {
   info_slot is(q, info);
-  int *g = is.g, *loc = is.loc;
-  const int wg = wg_size(q, 512), mn = std::min(m, n);
+  int *g = is.g;
+  // 256 items per leaf: the register-resident rows need up to ~200 registers per item
+  const int mn = std::min(m, n), Lmax = wg_size(q, 256);
   for (int k = 0; k < mn; k += panel_nb) {
-    const int kb = std::min(panel_nb, mn - k), rest = n - k - kb;
+    const int kb = std::min(panel_nb, mn - k), rest = n - k - kb, kend = k + kb;
     IP *pk = ipiv ? ipiv + k : nullptr;
-    T *P = A + k + k * lda;
-    launch(q, 1, wg, [=](sycl::nd_item<1> it, i64) {
-      getrf_body(it, P, lda, m - k, kb, pk, loc);
-      bar(it);
-      if (it.get_local_id(0) == 0) {
-        if (pk)
-          for (int i = 0; i < kb; ++i) pk[i] += (IP)k;
-        if (*loc && !*g) *g = k + *loc;
-      }
-    });
-    if (ipiv && n > kb)
-      launch_n(q, n - kb, [=](i64 ix0_) {  // row swaps outside the panel
-        const i64 j = ix0_ < k ? ix0_ : ix0_ + kb;
-        for (int i = 0; i < kb; ++i) {
-          const i64 p = (i64)pk[i] - 1;
-          if (p != k + i) {
-            const T t = A[k + i + j * lda];
-            A[k + i + j * lda] = A[p + j * lda];
-            A[p + j * lda] = t;
-          }
+    // panel: leaves of lu_w columns, each followed by its update of the panel's remaining columns
+    for (int c0 = k; c0 < kend; c0 += lu_w) {
+      const int w = std::min(lu_w, kend - c0), mr = m - c0;
+      const int L = std::min(Lmax, std::max(32, (std::min(mr, Lmax) + 31) / 32 * 32));
+      if (mr <= L) lu_leaf<T, IP, 1>(q, A, lda, m, c0, w, k, kend, ipiv, g, L);
+      else if (mr <= 2 * L) lu_leaf<T, IP, 2>(q, A, lda, m, c0, w, k, kend, ipiv, g, L);
+      else if (mr <= 4 * L) lu_leaf<T, IP, 4>(q, A, lda, m, c0, w, k, kend, ipiv, g, L);
+      else if (mr <= 8 * L && L >= 256) lu_leaf<T, IP, 8>(q, A, lda, m, c0, w, k, kend, ipiv, g, L);
+      else lu_leaf<T, IP, 0>(q, A, lda, m, c0, w, k, kend, ipiv, g, L);
+      const int c1 = c0 + w, pw = kend - c1;
+      if (pw <= 0) continue;
+      launch_n(q, m - c1, [=](i64 rr) {  // A(c1:, c1:kend) -= A(c1:, c0:c1) A(c0:c1, c1:kend)
+        const i64 r = c1 + rr;
+        T lv[lu_w];
+#pragma unroll
+        for (int l = 0; l < lu_w; ++l) lv[l] = l < w ? A[r + (i64)(c0 + l) * lda] : T(0);
+        for (int j = c1; j < kend; ++j) {
+          T s = T(0);
+#pragma unroll
+          for (int l = 0; l < lu_w; ++l)
+            if (l < w) s += lv[l] * A[(c0 + l) + (i64)j * lda];
+          A[r + (i64)j * lda] -= s;
         }
       });
+    }
+    // columns outside the panel: its row swaps, then A12 = L11^-1 A12 (unit lower);
+    // 8 columns per work-group, L11 and the column tops in local memory
+    if (n > kb && (ipiv || rest > 0)) {
+      const int cols = n - kb, nl = k;
+      const std::size_t groups = (std::size_t)(cols + 7) / 8;
+      cu2sycl::submit(q, [&](sycl::handler &h) {
+        sycl::local_accessor<T, 1> l11(sycl::range<1>(panel_nb * panel_nb), h), xb(sycl::range<1>(8 * panel_nb), h);
+        cu2sycl::launch(h, sycl::nd_range<1>(sycl::range<1>(groups * 256), sycl::range<1>(256)),
+                        [=](sycl::nd_item<1> it) {
+          const int lid = (int)it.get_local_id(0), cl = lid / panel_nb, l = lid % panel_nb;
+          const int cc = (int)it.get_group(0) * 8 + cl;
+          const bool right = cc >= nl && cc < cols;
+          bool any_right = false;
+          for (int e = 0; e < 8; ++e) any_right |= ((int)it.get_group(0) * 8 + e >= nl);
+          if (any_right)
+            for (int e = lid; e < kb * kb; e += 256) l11[(e % kb) * panel_nb + e / kb] = A[(k + e % kb) + (i64)(k + e / kb) * lda];
+          const i64 j = cc < nl ? cc : cc + kb;
+          T *col = A + j * lda;
+          if (cc < cols && l < kb) xb[cl * panel_nb + l] = col[k + l];
+          bar(it);
+          if (cc < cols && l == 0 && pk)
+            for (int i = 0; i < kb; ++i) {  // sequential swaps (a row may be chosen twice)
+              const i64 p = (i64)pk[i] - 1 - k;
+              if (p == i) continue;
+              const T t = xb[cl * panel_nb + i];
+              if (p < kb) {
+                xb[cl * panel_nb + i] = xb[cl * panel_nb + p];
+                xb[cl * panel_nb + p] = t;
+              } else {
+                xb[cl * panel_nb + i] = col[k + p];
+                col[k + p] = t;
+              }
+            }
+          bar(it);
+          if (any_right)  // uniform over the work-group
+            for (int r = 0; r < kb - 1; ++r) {
+              if (right && l > r && l < kb) xb[cl * panel_nb + l] -= l11[l * panel_nb + r] * xb[cl * panel_nb + r];
+              bar(it);
+            }
+          if (cc < cols && l < kb) col[k + l] = xb[cl * panel_nb + l];
+        });
+      });
+    }
     if (rest <= 0) continue;
-    launch_n(q, rest, [=](i64 ix0_) {  // A12 = L11^-1 A12 (unit lower)
-      T *col = A + (k + kb + ix0_) * lda;
-      for (int r = 0; r < kb; ++r) {
-        const T x = col[k + r];
-        for (int i = r + 1; i < kb; ++i) col[k + i] -= A[k + i + (k + r) * lda] * x;
-      }
-    });
     tile_update<T>(
         q, m - k - kb, rest, kb, [=](int i, int l) { return A[(k + kb + i) + (k + l) * lda]; },
         [=](int l, int j) { return A[(k + l) + (k + kb + j) * lda]; },
