@@ -1,0 +1,1879 @@
+{
+ "machine": "Intel Arc B390 (Xe3, intel_gpu_ptl_h), Core Ultra X7 358H, 32 GB, Windows 11",
+ "driver": "32.0.101.8356",
+ "oneapi": "2026.2.0 (icx 20261001), oneMKL 2026.2, oneDNN 2026.1",
+ "llama_cpp": "c7518dbec59281c430ca5278ab4e60eadbc88b13",
+ "translation": "cu2sycl --cuda-arch 720 --use-fast-math; backend built with icx -fsycl spir64 (JIT), CU2SYCL_ONEMKL=ON",
+ "bench_0p5b_final": {
+  "final": {
+   "pp": {
+    "samples_ts": [
+     6481.14,
+     6486.14,
+     6520.57,
+     6513.59,
+     6531.95,
+     6453.2,
+     6551.85,
+     6594,
+     6603.35,
+     6545.79,
+     6431.33,
+     6504.17,
+     6508.2,
+     6493.62,
+     6508.85
+    ],
+    "runs": [
+     {
+      "avg_ts": 6506.67915,
+      "stddev_ts": 22.096963,
+      "n_prompt": 512,
+      "n_gen": 0,
+      "backends": "CUDA",
+      "model_type": "qwen2 1B Q4_0",
+      "build_commit": "unknown",
+      "test_time": "2026-11-18T22:11:53Z"
+     },
+     {
+      "avg_ts": 6549.63649,
+      "stddev_ts": 59.524819,
+      "n_prompt": 512,
+      "n_gen": 0,
+      "backends": "CUDA",
+      "model_type": "qwen2 1B Q4_0",
+      "build_commit": "unknown",
+      "test_time": "2026-11-18T22:12:48Z"
+     },
+     {
+      "avg_ts": 6489.234816,
+      "stddev_ts": 32.939302,
+      "n_prompt": 512,
+      "n_gen": 0,
+      "backends": "CUDA",
+      "model_type": "qwen2 1B Q4_0",
+      "build_commit": "unknown",
+      "test_time": "2026-11-18T22:13:41Z"
+     }
+    ],
+    "median_ts": 6508.85
+   },
+   "tg": {
+    "samples_ts": [
+     120.932,
+     120.548,
+     120.779,
+     121.032,
+     120.932,
+     119.677,
+     120.207,
+     120.952,
+     121.059,
+     121.013,
+     119.585,
+     120.507,
+     121.133,
+     121.019,
+     121.048
+    ],
+    "runs": [
+     {
+      "avg_ts": 120.844488,
+      "stddev_ts": 0.189056,
+      "n_prompt": 0,
+      "n_gen": 128,
+      "backends": "CUDA",
+      "model_type": "qwen2 1B Q4_0",
+      "build_commit": "unknown",
+      "test_time": "2026-11-18T22:12:16Z"
+     },
+     {
+      "avg_ts": 120.581542,
+      "stddev_ts": 0.614291,
+      "n_prompt": 0,
+      "n_gen": 128,
+      "backends": "CUDA",
+      "model_type": "qwen2 1B Q4_0",
+      "build_commit": "unknown",
+      "test_time": "2026-11-18T22:13:05Z"
+     },
+     {
+      "avg_ts": 120.658365,
+      "stddev_ts": 0.648439,
+      "n_prompt": 0,
+      "n_gen": 128,
+      "backends": "CUDA",
+      "model_type": "qwen2 1B Q4_0",
+      "build_commit": "unknown",
+      "test_time": "2026-11-18T22:13:58Z"
+     }
+    ],
+    "median_ts": 120.93
+   }
+  },
+  "native": {
+   "pp": {
+    "samples_ts": [
+     4330.98,
+     4336.36,
+     4352.98,
+     4363.28,
+     4385.28,
+     5177.75,
+     5177.98,
+     5186.95,
+     5221.36,
+     5242.83,
+     5179.16,
+     5130.28,
+     5182.93,
+     5201.85,
+     5216.16
+    ],
+    "runs": [
+     {
+      "avg_ts": 4353.77338,
+      "stddev_ts": 21.830829,
+      "n_prompt": 512,
+      "n_gen": 0,
+      "backends": "SYCL",
+      "model_type": "qwen2 1B Q4_0",
+      "build_commit": "unknown",
+      "test_time": "2026-11-18T22:11:33Z"
+     },
+     {
+      "avg_ts": 5201.376067,
+      "stddev_ts": 29.290798,
+      "n_prompt": 512,
+      "n_gen": 0,
+      "backends": "SYCL",
+      "model_type": "qwen2 1B Q4_0",
+      "build_commit": "unknown",
+      "test_time": "2026-11-18T22:12:35Z"
+     },
+     {
+      "avg_ts": 5182.076966,
+      "stddev_ts": 32.575708,
+      "n_prompt": 512,
+      "n_gen": 0,
+      "backends": "SYCL",
+      "model_type": "qwen2 1B Q4_0",
+      "build_commit": "unknown",
+      "test_time": "2026-11-18T22:13:27Z"
+     }
+    ],
+    "median_ts": 5177.98
+   },
+   "tg": {
+    "samples_ts": [
+     132.649,
+     132.575,
+     132.495,
+     132.127,
+     132.197,
+     131.379,
+     131.287,
+     132.136,
+     132.403,
+     132.589,
+     131.527,
+     131.954,
+     132.441,
+     132.118,
+     132.261
+    ],
+    "runs": [
+     {
+      "avg_ts": 132.408669,
+      "stddev_ts": 0.233299,
+      "n_prompt": 0,
+      "n_gen": 128,
+      "backends": "SYCL",
+      "model_type": "qwen2 1B Q4_0",
+      "build_commit": "unknown",
+      "test_time": "2026-11-18T22:11:38Z"
+     },
+     {
+      "avg_ts": 131.958955,
+      "stddev_ts": 0.594267,
+      "n_prompt": 0,
+      "n_gen": 128,
+      "backends": "SYCL",
+      "model_type": "qwen2 1B Q4_0",
+      "build_commit": "unknown",
+      "test_time": "2026-11-18T22:12:40Z"
+     },
+     {
+      "avg_ts": 132.060329,
+      "stddev_ts": 0.348184,
+      "n_prompt": 0,
+      "n_gen": 128,
+      "backends": "SYCL",
+      "model_type": "qwen2 1B Q4_0",
+      "build_commit": "unknown",
+      "test_time": "2026-11-18T22:13:32Z"
+     }
+    ],
+    "median_ts": 132.2
+   }
+  }
+ },
+ "bench_7b_final": {
+  "final": {
+   "pp7b": {
+    "samples_ts": [
+     852.374,
+     848.732,
+     849.488,
+     832.978,
+     833.493,
+     834.482
+    ],
+    "runs": [
+     {
+      "avg_ts": 850.197874,
+      "stddev_ts": 1.922187,
+      "n_prompt": 512,
+      "n_gen": 0,
+      "backends": "CUDA",
+      "model_type": "qwen2 7B Q4_0",
+      "build_commit": "unknown",
+      "test_time": "2026-11-18T22:14:59Z"
+     },
+     {
+      "avg_ts": 833.650987,
+      "stddev_ts": 0.764331,
+      "n_prompt": 512,
+      "n_gen": 0,
+      "backends": "CUDA",
+      "model_type": "qwen2 7B Q4_0",
+      "build_commit": "unknown",
+      "test_time": "2026-11-18T22:16:36Z"
+     }
+    ],
+    "median_ts": 841.61
+   },
+   "tg7b": {
+    "samples_ts": [
+     17.5301,
+     17.5148,
+     16.6883,
+     17.528,
+     17.527,
+     16.8437
+    ],
+    "runs": [
+     {
+      "avg_ts": 17.244379,
+      "stddev_ts": 0.481608,
+      "n_prompt": 0,
+      "n_gen": 128,
+      "backends": "CUDA",
+      "model_type": "qwen2 7B Q4_0",
+      "build_commit": "unknown",
+      "test_time": "2026-11-18T22:15:21Z"
+     },
+     {
+      "avg_ts": 17.299553,
+      "stddev_ts": 0.394824,
+      "n_prompt": 0,
+      "n_gen": 128,
+      "backends": "CUDA",
+      "model_type": "qwen2 7B Q4_0",
+      "build_commit": "unknown",
+      "test_time": "2026-11-18T22:16:57Z"
+     }
+    ],
+    "median_ts": 17.52
+   }
+  },
+  "native": {
+   "pp7b": {
+    "samples_ts": [
+     380.643,
+     382.062,
+     382.179,
+     379.465,
+     378.457,
+     340.838
+    ],
+    "runs": [
+     {
+      "avg_ts": 381.627886,
+      "stddev_ts": 0.855243,
+      "n_prompt": 512,
+      "n_gen": 0,
+      "backends": "SYCL",
+      "model_type": "qwen2 7B Q4_0",
+      "build_commit": "unknown",
+      "test_time": "2026-11-18T22:14:21Z"
+     },
+     {
+      "avg_ts": 366.253475,
+      "stddev_ts": 22.015804,
+      "n_prompt": 512,
+      "n_gen": 0,
+      "backends": "SYCL",
+      "model_type": "qwen2 7B Q4_0",
+      "build_commit": "unknown",
+      "test_time": "2026-11-18T22:15:59Z"
+     }
+    ],
+    "median_ts": 380.05
+   },
+   "tg7b": {
+    "samples_ts": [
+     20.764,
+     20.7285,
+     20.7215,
+     20.741,
+     20.6762,
+     20.6725
+    ],
+    "runs": [
+     {
+      "avg_ts": 20.738013,
+      "stddev_ts": 0.022775,
+      "n_prompt": 0,
+      "n_gen": 128,
+      "backends": "SYCL",
+      "model_type": "qwen2 7B Q4_0",
+      "build_commit": "unknown",
+      "test_time": "2026-11-18T22:14:34Z"
+     },
+     {
+      "avg_ts": 20.696544,
+      "stddev_ts": 0.038538,
+      "n_prompt": 0,
+      "n_gen": 128,
+      "backends": "SYCL",
+      "model_type": "qwen2 7B Q4_0",
+      "build_commit": "unknown",
+      "test_time": "2026-11-18T22:16:11Z"
+     }
+    ],
+    "median_ts": 20.73
+   }
+  }
+ },
+ "bench_0p5b_premerge": {
+  "f_cu2sycl": {
+   "pp": {
+    "samples_ts": [
+     2034.68,
+     2035.38,
+     2048.26,
+     2044.26,
+     2040.49,
+     2030.18,
+     2034.75,
+     2035.38,
+     2021.09,
+     2034.34,
+     1935.52,
+     2042.19,
+     2044.26,
+     2048.06,
+     2049.41
+    ],
+    "runs": [
+     {
+      "avg_ts": 2040.61362,
+      "stddev_ts": 5.796043,
+      "n_prompt": 512,
+      "n_gen": 0,
+      "backends": "CUDA",
+      "model_type": "qwen2 1B Q4_0",
+      "build_commit": "unknown",
+      "test_time": "2026-11-18T21:17:45Z"
+     },
+     {
+      "avg_ts": 2031.148584,
+      "stddev_ts": 5.984844,
+      "n_prompt": 512,
+      "n_gen": 0,
+      "backends": "CUDA",
+      "model_type": "qwen2 1B Q4_0",
+      "build_commit": "unknown",
+      "test_time": "2026-11-18T21:19:24Z"
+     },
+     {
+      "avg_ts": 2023.891179,
+      "stddev_ts": 49.483487,
+      "n_prompt": 512,
+      "n_gen": 0,
+      "backends": "CUDA",
+      "model_type": "qwen2 1B Q4_0",
+      "build_commit": "unknown",
+      "test_time": "2026-11-18T21:20:54Z"
+     }
+    ],
+    "median_ts": 2035.38
+   },
+   "tg": {
+    "samples_ts": [
+     120.702,
+     120.725,
+     119.985,
+     120.471,
+     120.781,
+     120.424,
+     120.373,
+     120.992,
+     121,
+     120.823,
+     119.634,
+     119.009,
+     118.402,
+     119.298,
+     120.146
+    ],
+    "runs": [
+     {
+      "avg_ts": 120.532723,
+      "stddev_ts": 0.328318,
+      "n_prompt": 0,
+      "n_gen": 128,
+      "backends": "CUDA",
+      "model_type": "qwen2 1B Q4_0",
+      "build_commit": "unknown",
+      "test_time": "2026-11-18T21:18:08Z"
+     },
+     {
+      "avg_ts": 120.72223,
+      "stddev_ts": 0.304756,
+      "n_prompt": 0,
+      "n_gen": 128,
+      "backends": "CUDA",
+      "model_type": "qwen2 1B Q4_0",
+      "build_commit": "unknown",
+      "test_time": "2026-11-18T21:19:47Z"
+     },
+     {
+      "avg_ts": 119.297741,
+      "stddev_ts": 0.655468,
+      "n_prompt": 0,
+      "n_gen": 128,
+      "backends": "CUDA",
+      "model_type": "qwen2 1B Q4_0",
+      "build_commit": "unknown",
+      "test_time": "2026-11-18T21:21:13Z"
+     }
+    ],
+    "median_ts": 120.42
+   }
+  },
+  "f_mkl": {
+   "pp": {
+    "samples_ts": [
+     6581.36,
+     6575.8,
+     6589.96,
+     6574.9,
+     6638.44,
+     6469.22,
+     6533.7,
+     6548.68,
+     6589.36,
+     6573.36,
+     6474.49,
+     6523.79,
+     6532.51,
+     6460.54,
+     6532.69
+    ],
+    "runs": [
+     {
+      "avg_ts": 6592.090777,
+      "stddev_ts": 26.596407,
+      "n_prompt": 512,
+      "n_gen": 0,
+      "backends": "CUDA",
+      "model_type": "qwen2 1B Q4_0",
+      "build_commit": "unknown",
+      "test_time": "2026-11-18T21:18:36Z"
+     },
+     {
+      "avg_ts": 6542.864389,
+      "stddev_ts": 46.456598,
+      "n_prompt": 512,
+      "n_gen": 0,
+      "backends": "CUDA",
+      "model_type": "qwen2 1B Q4_0",
+      "build_commit": "unknown",
+      "test_time": "2026-11-18T21:20:05Z"
+     },
+     {
+      "avg_ts": 6504.804061,
+      "stddev_ts": 34.581884,
+      "n_prompt": 512,
+      "n_gen": 0,
+      "backends": "CUDA",
+      "model_type": "qwen2 1B Q4_0",
+      "build_commit": "unknown",
+      "test_time": "2026-11-18T21:21:34Z"
+     }
+    ],
+    "median_ts": 6548.68
+   },
+   "tg": {
+    "samples_ts": [
+     120.46,
+     120.418,
+     120.654,
+     120.91,
+     120.957,
+     120.674,
+     120.446,
+     120.862,
+     120.909,
+     120.953,
+     120.838,
+     120.33,
+     120.705,
+     120.934,
+     120.726
+    ],
+    "runs": [
+     {
+      "avg_ts": 120.679811,
+      "stddev_ts": 0.248522,
+      "n_prompt": 0,
+      "n_gen": 128,
+      "backends": "CUDA",
+      "model_type": "qwen2 1B Q4_0",
+      "build_commit": "unknown",
+      "test_time": "2026-11-18T21:18:53Z"
+     },
+     {
+      "avg_ts": 120.768983,
+      "stddev_ts": 0.20941,
+      "n_prompt": 0,
+      "n_gen": 128,
+      "backends": "CUDA",
+      "model_type": "qwen2 1B Q4_0",
+      "build_commit": "unknown",
+      "test_time": "2026-11-18T21:20:23Z"
+     },
+     {
+      "avg_ts": 120.706776,
+      "stddev_ts": 0.229772,
+      "n_prompt": 0,
+      "n_gen": 128,
+      "backends": "CUDA",
+      "model_type": "qwen2 1B Q4_0",
+      "build_commit": "unknown",
+      "test_time": "2026-11-18T21:21:51Z"
+     }
+    ],
+    "median_ts": 120.73
+   }
+  },
+  "native": {
+   "pp": {
+    "samples_ts": [
+     5148,
+     5164.25,
+     5177.9,
+     5213.69,
+     5202.5,
+     5179.45,
+     5196.86,
+     5207.19,
+     5224.88,
+     5183.55,
+     5158.3,
+     5176.02,
+     5200.52,
+     5198.94,
+     5210.53
+    ],
+    "runs": [
+     {
+      "avg_ts": 5181.267557,
+      "stddev_ts": 26.971529,
+      "n_prompt": 512,
+      "n_gen": 0,
+      "backends": "SYCL",
+      "model_type": "qwen2 1B Q4_0",
+      "build_commit": "unknown",
+      "test_time": "2026-11-18T21:17:24Z"
+     },
+     {
+      "avg_ts": 5198.384923,
+      "stddev_ts": 18.444733,
+      "n_prompt": 512,
+      "n_gen": 0,
+      "backends": "SYCL",
+      "model_type": "qwen2 1B Q4_0",
+      "build_commit": "unknown",
+      "test_time": "2026-11-18T21:19:12Z"
+     },
+     {
+      "avg_ts": 5188.861704,
+      "stddev_ts": 21.247522,
+      "n_prompt": 512,
+      "n_gen": 0,
+      "backends": "SYCL",
+      "model_type": "qwen2 1B Q4_0",
+      "build_commit": "unknown",
+      "test_time": "2026-11-18T21:20:41Z"
+     }
+    ],
+    "median_ts": 5196.86
+   },
+   "tg": {
+    "samples_ts": [
+     132.533,
+     132.126,
+     132.179,
+     131.914,
+     131.341,
+     132.239,
+     132.547,
+     131.226,
+     131.775,
+     132.459,
+     132.176,
+     131.81,
+     132.492,
+     132.233,
+     131.8
+    ],
+    "runs": [
+     {
+      "avg_ts": 132.018871,
+      "stddev_ts": 0.439211,
+      "n_prompt": 0,
+      "n_gen": 128,
+      "backends": "SYCL",
+      "model_type": "qwen2 1B Q4_0",
+      "build_commit": "unknown",
+      "test_time": "2026-11-18T21:17:29Z"
+     },
+     {
+      "avg_ts": 132.04946,
+      "stddev_ts": 0.548597,
+      "n_prompt": 0,
+      "n_gen": 128,
+      "backends": "SYCL",
+      "model_type": "qwen2 1B Q4_0",
+      "build_commit": "unknown",
+      "test_time": "2026-11-18T21:19:16Z"
+     },
+     {
+      "avg_ts": 132.102177,
+      "stddev_ts": 0.296341,
+      "n_prompt": 0,
+      "n_gen": 128,
+      "backends": "SYCL",
+      "model_type": "qwen2 1B Q4_0",
+      "build_commit": "unknown",
+      "test_time": "2026-11-18T21:20:46Z"
+     }
+    ],
+    "median_ts": 132.18
+   }
+  }
+ },
+ "perplexity_wikitext2_40x512": {
+  "native_0p5b": {
+   "ppl": 15.8747,
+   "err": 0.46563
+  },
+  "cu2sycl_kernel_gemm_0p5b": {
+   "ppl": 15.8744,
+   "err": 0.46559
+  },
+  "cu2sycl_onemkl_0p5b_final": {
+   "ppl": 15.8754,
+   "err": 0.46565
+  },
+  "native_7b": {
+   "ppl": 6.9541,
+   "err": 0.18519
+  },
+  "cu2sycl_onemkl_7b_final": {
+   "ppl": 6.9539,
+   "err": 0.18516
+  }
+ },
+ "test_backend_ops": {
+  "native_per_op": {
+   "DUP": {
+    "passed": 10,
+    "total": 10,
+    "aborted": false
+   },
+   "ADD": {
+    "passed": 149,
+    "total": 149,
+    "aborted": true,
+    "abort_tail": [
+     "  ADD(type=bf16,ne=[128,1,8,1],nr=[1,4,1,1],nf=1,perm1=0,src_overlap=0): OK",
+     "ggml_sycl_op_bin_bcast: unsupported types: dst: f8_e4m3, src0: f8_e4m3, src1: f32",
+     "<work>\\src\\llama.cpp\\ggml\\src\\ggml-sycl\\binbcast.cpp:306: fatal error"
+    ]
+   },
+   "ADD_ID": {
+    "passed": 72,
+    "total": 72,
+    "aborted": false
+   },
+   "ACC": {
+    "passed": 6,
+    "total": 6,
+    "aborted": false
+   },
+   "SUB": {
+    "passed": 142,
+    "total": 142,
+    "aborted": false
+   },
+   "MUL": {
+    "passed": 143,
+    "total": 143,
+    "aborted": false
+   },
+   "DIV": {
+    "passed": 142,
+    "total": 142,
+    "aborted": false
+   },
+   "SQR": {
+    "passed": 6,
+    "total": 6,
+    "aborted": false
+   },
+   "SQRT": {
+    "passed": 6,
+    "total": 6,
+    "aborted": false
+   },
+   "LOG": {
+    "passed": 6,
+    "total": 6,
+    "aborted": false
+   },
+   "SIN": {
+    "passed": 6,
+    "total": 6,
+    "aborted": false
+   },
+   "COS": {
+    "passed": 6,
+    "total": 6,
+    "aborted": false
+   },
+   "SUM": {
+    "passed": 4,
+    "total": 4,
+    "aborted": false
+   },
+   "SUM_ROWS": {
+    "passed": 5,
+    "total": 5,
+    "aborted": false
+   },
+   "CUMSUM": {
+    "passed": 15,
+    "total": 15,
+    "aborted": false
+   },
+   "MEAN": {
+    "passed": 14,
+    "total": 14,
+    "aborted": false
+   },
+   "ARGMAX": {
+    "passed": 7,
+    "total": 7,
+    "aborted": false
+   },
+   "COUNT_EQUAL": {
+    "passed": 4,
+    "total": 4,
+    "aborted": false
+   },
+   "REPEAT": {
+    "passed": 18,
+    "total": 18,
+    "aborted": false
+   },
+   "REPEAT_BACK": {
+    "passed": 10,
+    "total": 10,
+    "aborted": false
+   },
+   "CONCAT": {
+    "passed": 236,
+    "total": 236,
+    "aborted": false
+   },
+   "SILU_BACK": {
+    "passed": 0,
+    "total": 0,
+    "aborted": false
+   },
+   "NORM": {
+    "passed": 61,
+    "total": 61,
+    "aborted": false
+   },
+   "RMS_NORM": {
+    "passed": 61,
+    "total": 61,
+    "aborted": false
+   },
+   "RMS_NORM_BACK": {
+    "passed": 10,
+    "total": 10,
+    "aborted": false
+   },
+   "GROUP_NORM": {
+    "passed": 2,
+    "total": 3,
+    "aborted": false
+   },
+   "L2_NORM": {
+    "passed": 31,
+    "total": 31,
+    "aborted": false
+   },
+   "MUL_MAT": {
+    "passed": 159,
+    "total": 159,
+    "aborted": true,
+    "abort_tail": [
+     "  MUL_MAT(type_a=nvfp4,type_b=f32,m=16,n=1,k=4096,bs=[1,1],nr=[1,1],per=[0,1,2,3],k_v=0,o=1,src_overlap=0,m_v=0,pad=0,offset_a=0): OK",
+     "  MUL_MAT(type_a=nvfp4,type_b=f32,m=16,n=8,k=4096,bs=[1,1],nr=[1,1],per=[0,1,2,3],k_v=0,o=1,src_overlap=0,m_v=0,pad=0,offset_a=0): OK",
+     "<work>\\src\\llama.cpp\\ggml\\src\\ggml-sycl\\convert.cpp:773: fatal error: unsupport data type=f8_e4m3"
+    ]
+   },
+   "MUL_MAT_ID": {
+    "passed": 132,
+    "total": 132,
+    "aborted": true,
+    "abort_tail": [
+     "  MUL_MAT_ID(type_a=mxfp4,type_b=f32,n_mats=4,n_used=2,b=0,m=64,n=16,k=96,m_v=0,ids_offset=0,skip=0): OK",
+     "  MUL_MAT_ID(type_a=nvfp4,type_b=f32,n_mats=4,n_used=2,b=0,m=64,n=16,k=192,m_v=0,ids_offset=0,skip=0): OK",
+     "<work>\\src\\llama.cpp\\ggml\\src\\ggml-sycl\\convert.cpp:773: fatal error: unsupport data type=f8_e4m3"
+    ]
+   },
+   "OUT_PROD": {
+    "passed": 87,
+    "total": 87,
+    "aborted": false
+   },
+   "SCALE": {
+    "passed": 4,
+    "total": 4,
+    "aborted": false
+   },
+   "SET": {
+    "passed": 6,
+    "total": 6,
+    "aborted": false
+   },
+   "CPY": {
+    "passed": 109,
+    "total": 109,
+    "aborted": true,
+    "abort_tail": [
+     "  CPY(type_src=f8_e4m3,type_dst=f8_e4m3,ne_src=[1,2,3,4],permute_src=[0,0,0,0],permute_dst=[0,0,0,0],_src_transpose=0): OK",
+     "ggml_sycl_cpy: unsupported type combination (f8_e4m3 to f8_e4m3)",
+     "<work>\\src\\llama.cpp\\ggml\\src\\ggml-sycl\\cpy.cpp:1425: fatal error"
+    ]
+   },
+   "CONT": {
+    "passed": 91,
+    "total": 91,
+    "aborted": false
+   },
+   "GET_ROWS": {
+    "passed": 216,
+    "total": 216,
+    "aborted": false
+   },
+   "GET_ROWS_BACK": {
+    "passed": 6,
+    "total": 6,
+    "aborted": false
+   },
+   "SET_ROWS": {
+    "passed": 171,
+    "total": 171,
+    "aborted": true,
+    "abort_tail": [
+     "  SET_ROWS(type_src=f16,type_dst=nvfp4,type_idx=i64,ne=[256,11,1,7],nr23=[2,3],r=7,v=1): OK",
+     "  SET_ROWS(type_src=f16,type_dst=nvfp4,type_idx=i64,ne=[192,3,7,1],nr23=[2,3],r=2,v=1): OK",
+     "<work>\\src\\llama.cpp\\ggml\\src\\ggml-sycl\\set_rows.cpp:550: Unsupported tensor type: src0 f16 src1 i64 dst f8_e4m3"
+    ]
+   },
+   "DIAG": {
+    "passed": 3,
+    "total": 3,
+    "aborted": false
+   },
+   "SOFT_MAX": {
+    "passed": 214,
+    "total": 214,
+    "aborted": false
+   },
+   "SOFT_MAX_BACK": {
+    "passed": 24,
+    "total": 24,
+    "aborted": false
+   },
+   "ROPE": {
+    "passed": 510,
+    "total": 510,
+    "aborted": false
+   },
+   "ROPE_BACK": {
+    "passed": 424,
+    "total": 424,
+    "aborted": false
+   },
+   "CLAMP": {
+    "passed": 8,
+    "total": 8,
+    "aborted": false
+   },
+   "CONV_TRANSPOSE_1D": {
+    "passed": 116,
+    "total": 116,
+    "aborted": false
+   },
+   "IM2COL": {
+    "passed": 113,
+    "total": 113,
+    "aborted": false
+   },
+   "IM2COL_3D": {
+    "passed": 2051,
+    "total": 2051,
+    "aborted": false
+   },
+   "COL2IM_1D": {
+    "passed": 33,
+    "total": 33,
+    "aborted": false
+   },
+   "CONV_2D": {
+    "passed": 2030,
+    "total": 2030,
+    "aborted": false
+   },
+   "CONV_3D": {
+    "passed": 286,
+    "total": 286,
+    "aborted": false
+   },
+   "CONV_2D_DW": {
+    "passed": 8,
+    "total": 8,
+    "aborted": false
+   },
+   "CONV_TRANSPOSE_2D": {
+    "passed": 8,
+    "total": 8,
+    "aborted": false
+   },
+   "POOL_1D": {
+    "passed": 216,
+    "total": 216,
+    "aborted": false
+   },
+   "POOL_2D": {
+    "passed": 144,
+    "total": 144,
+    "aborted": false
+   },
+   "UPSCALE": {
+    "passed": 24,
+    "total": 24,
+    "aborted": false
+   },
+   "PAD": {
+    "passed": 26,
+    "total": 26,
+    "aborted": false
+   },
+   "PAD_REFLECT_1D": {
+    "passed": 6,
+    "total": 7,
+    "aborted": false
+   },
+   "ROLL": {
+    "passed": 1,
+    "total": 2,
+    "aborted": false
+   },
+   "ARANGE": {
+    "passed": 10,
+    "total": 10,
+    "aborted": false
+   },
+   "TIMESTEP_EMBEDDING": {
+    "passed": 4,
+    "total": 4,
+    "aborted": false
+   },
+   "ARGSORT": {
+    "passed": 98,
+    "total": 98,
+    "aborted": false
+   },
+   "TOP_K": {
+    "passed": 534,
+    "total": 534,
+    "aborted": false
+   },
+   "LEAKY_RELU": {
+    "passed": 7,
+    "total": 7,
+    "aborted": false
+   },
+   "TRI": {
+    "passed": 8,
+    "total": 8,
+    "aborted": false
+   },
+   "FILL": {
+    "passed": 7,
+    "total": 7,
+    "aborted": false
+   },
+   "FLASH_ATTN_EXT": {
+    "passed": 4309,
+    "total": 4309,
+    "aborted": true,
+    "abort_tail": [
+     " #9 0x00007ff738e63580 (<work>\\run\\native\\test-backend-ops.exe+0x183580)",
+     "#10 0x00007ffc2b3fe8d7 (C:\\Windows\\System32\\KERNEL32.DLL+0x2e8d7)",
+     "#11 0x00007ffc2c5ec53c (C:\\Windows\\SYSTEM32\\ntdll.dll+0x8c53c)"
+    ]
+   },
+   "SSM_CONV": {
+    "passed": 60,
+    "total": 60,
+    "aborted": false
+   },
+   "SSM_SCAN": {
+    "passed": 12,
+    "total": 12,
+    "aborted": false
+   },
+   "RWKV_WKV6": {
+    "passed": 4,
+    "total": 4,
+    "aborted": false
+   },
+   "GATED_LINEAR_ATTN": {
+    "passed": 4,
+    "total": 4,
+    "aborted": false
+   },
+   "RWKV_WKV7": {
+    "passed": 5,
+    "total": 5,
+    "aborted": false
+   },
+   "SOLVE_TRI": {
+    "passed": 7,
+    "total": 7,
+    "aborted": false
+   },
+   "GATED_DELTA_NET": {
+    "passed": 43,
+    "total": 43,
+    "aborted": false
+   },
+   "LIGHTNING_INDEXER": {
+    "passed": 210,
+    "total": 210,
+    "aborted": false
+   },
+   "DSV4_HC_COMB": {
+    "passed": 11,
+    "total": 11,
+    "aborted": false
+   },
+   "DSV4_HC_PRE": {
+    "passed": 18,
+    "total": 18,
+    "aborted": false
+   },
+   "DSV4_HC_POST": {
+    "passed": 11,
+    "total": 11,
+    "aborted": false
+   },
+   "TOP_K_MASK": {
+    "passed": 0,
+    "total": 0,
+    "aborted": false
+   },
+   "CROSS_ENTROPY_LOSS": {
+    "passed": 2,
+    "total": 2,
+    "aborted": false
+   },
+   "CROSS_ENTROPY_LOSS_BACK": {
+    "passed": 2,
+    "total": 2,
+    "aborted": false
+   },
+   "OPT_STEP_ADAMW": {
+    "passed": 1,
+    "total": 1,
+    "aborted": false
+   },
+   "OPT_STEP_SGD": {
+    "passed": 1,
+    "total": 1,
+    "aborted": false
+   },
+   "ABS": {
+    "passed": 12,
+    "total": 12,
+    "aborted": false
+   },
+   "SGN": {
+    "passed": 12,
+    "total": 12,
+    "aborted": false
+   },
+   "NEG": {
+    "passed": 12,
+    "total": 12,
+    "aborted": false
+   },
+   "STEP": {
+    "passed": 12,
+    "total": 12,
+    "aborted": false
+   },
+   "TANH": {
+    "passed": 12,
+    "total": 12,
+    "aborted": false
+   },
+   "ELU": {
+    "passed": 12,
+    "total": 12,
+    "aborted": false
+   },
+   "RELU": {
+    "passed": 12,
+    "total": 12,
+    "aborted": false
+   },
+   "SIGMOID": {
+    "passed": 8,
+    "total": 12,
+    "aborted": false
+   },
+   "GELU": {
+    "passed": 12,
+    "total": 12,
+    "aborted": false
+   },
+   "GELU_QUICK": {
+    "passed": 12,
+    "total": 12,
+    "aborted": false
+   },
+   "SILU": {
+    "passed": 12,
+    "total": 12,
+    "aborted": false
+   },
+   "HARDSWISH": {
+    "passed": 12,
+    "total": 12,
+    "aborted": false
+   },
+   "HARDSIGMOID": {
+    "passed": 11,
+    "total": 12,
+    "aborted": false
+   },
+   "EXP": {
+    "passed": 12,
+    "total": 12,
+    "aborted": false
+   },
+   "EXPM1": {
+    "passed": 12,
+    "total": 12,
+    "aborted": false
+   },
+   "SOFTPLUS": {
+    "passed": 12,
+    "total": 12,
+    "aborted": false
+   },
+   "GELU_ERF": {
+    "passed": 12,
+    "total": 12,
+    "aborted": false
+   },
+   "XIELU": {
+    "passed": 6,
+    "total": 6,
+    "aborted": false
+   },
+   "FLOOR": {
+    "passed": 18,
+    "total": 18,
+    "aborted": false
+   },
+   "CEIL": {
+    "passed": 18,
+    "total": 18,
+    "aborted": false
+   },
+   "ROUND": {
+    "passed": 18,
+    "total": 18,
+    "aborted": false
+   },
+   "TRUNC": {
+    "passed": 18,
+    "total": 18,
+    "aborted": false
+   },
+   "REGLU": {
+    "passed": 24,
+    "total": 24,
+    "aborted": false
+   },
+   "GEGLU": {
+    "passed": 24,
+    "total": 24,
+    "aborted": false
+   },
+   "SWIGLU": {
+    "passed": 24,
+    "total": 24,
+    "aborted": false
+   },
+   "SWIGLU_OAI": {
+    "passed": 16,
+    "total": 16,
+    "aborted": false
+   },
+   "GEGLU_ERF": {
+    "passed": 24,
+    "total": 24,
+    "aborted": false
+   },
+   "GEGLU_QUICK": {
+    "passed": 24,
+    "total": 24,
+    "aborted": false
+   },
+   "SWIGLU_CLAMP": {
+    "passed": 8,
+    "total": 8,
+    "aborted": false
+   }
+  },
+  "native_rerun_without_f8_e4m3": {
+   "ADD": {
+    "passed": 167,
+    "total": 167,
+    "aborted": false
+   },
+   "MUL_MAT": {
+    "passed": 2427,
+    "total": 2427,
+    "aborted": false
+   },
+   "MUL_MAT_ID": {
+    "passed": 1154,
+    "total": 1154,
+    "aborted": false
+   },
+   "CPY": {
+    "passed": 391,
+    "total": 391,
+    "aborted": false
+   },
+   "SET_ROWS": {
+    "passed": 511,
+    "total": 511,
+    "aborted": false
+   },
+   "FLASH_ATTN_EXT": {
+    "passed": 4387,
+    "total": 4387,
+    "aborted": false
+   }
+  },
+  "cu2sycl_final_per_op": {
+   "DUP": {
+    "passed": 10,
+    "total": 10,
+    "aborted": false
+   },
+   "ADD": {
+    "passed": 167,
+    "total": 167,
+    "aborted": false
+   },
+   "ADD_ID": {
+    "passed": 36,
+    "total": 36,
+    "aborted": false
+   },
+   "ACC": {
+    "passed": 4,
+    "total": 4,
+    "aborted": false
+   },
+   "SUB": {
+    "passed": 142,
+    "total": 142,
+    "aborted": false
+   },
+   "MUL": {
+    "passed": 143,
+    "total": 143,
+    "aborted": false
+   },
+   "DIV": {
+    "passed": 142,
+    "total": 142,
+    "aborted": false
+   },
+   "SQR": {
+    "passed": 6,
+    "total": 6,
+    "aborted": false
+   },
+   "SQRT": {
+    "passed": 6,
+    "total": 6,
+    "aborted": false
+   },
+   "LOG": {
+    "passed": 6,
+    "total": 6,
+    "aborted": false
+   },
+   "SIN": {
+    "passed": 6,
+    "total": 6,
+    "aborted": false
+   },
+   "COS": {
+    "passed": 6,
+    "total": 6,
+    "aborted": false
+   },
+   "SUM": {
+    "passed": 10,
+    "total": 10,
+    "aborted": false
+   },
+   "SUM_ROWS": {
+    "passed": 11,
+    "total": 11,
+    "aborted": false
+   },
+   "CUMSUM": {
+    "passed": 15,
+    "total": 15,
+    "aborted": false
+   },
+   "MEAN": {
+    "passed": 17,
+    "total": 17,
+    "aborted": false
+   },
+   "ARGMAX": {
+    "passed": 7,
+    "total": 7,
+    "aborted": false
+   },
+   "COUNT_EQUAL": {
+    "passed": 4,
+    "total": 4,
+    "aborted": false
+   },
+   "REPEAT": {
+    "passed": 12,
+    "total": 12,
+    "aborted": false
+   },
+   "REPEAT_BACK": {
+    "passed": 10,
+    "total": 10,
+    "aborted": false
+   },
+   "CONCAT": {
+    "passed": 221,
+    "total": 221,
+    "aborted": false
+   },
+   "SILU_BACK": {
+    "passed": 1,
+    "total": 1,
+    "aborted": false
+   },
+   "NORM": {
+    "passed": 51,
+    "total": 51,
+    "aborted": false
+   },
+   "RMS_NORM": {
+    "passed": 121,
+    "total": 121,
+    "aborted": false
+   },
+   "RMS_NORM_BACK": {
+    "passed": 10,
+    "total": 10,
+    "aborted": false
+   },
+   "GROUP_NORM": {
+    "passed": 3,
+    "total": 3,
+    "aborted": false
+   },
+   "L2_NORM": {
+    "passed": 21,
+    "total": 21,
+    "aborted": false
+   },
+   "MUL_MAT": {
+    "passed": 2688,
+    "total": 2688,
+    "aborted": false
+   },
+   "MUL_MAT_ID": {
+    "passed": 1042,
+    "total": 1042,
+    "aborted": false
+   },
+   "OUT_PROD": {
+    "passed": 71,
+    "total": 71,
+    "aborted": false
+   },
+   "SCALE": {
+    "passed": 11,
+    "total": 11,
+    "aborted": false
+   },
+   "SET": {
+    "passed": 12,
+    "total": 12,
+    "aborted": false
+   },
+   "CPY": {
+    "passed": 285,
+    "total": 285,
+    "aborted": false
+   },
+   "CONT": {
+    "passed": 91,
+    "total": 91,
+    "aborted": false
+   },
+   "GET_ROWS": {
+    "passed": 227,
+    "total": 227,
+    "aborted": false
+   },
+   "GET_ROWS_BACK": {
+    "passed": 4,
+    "total": 4,
+    "aborted": false
+   },
+   "SET_ROWS": {
+    "passed": 179,
+    "total": 179,
+    "aborted": false
+   },
+   "DIAG": {
+    "passed": 3,
+    "total": 3,
+    "aborted": false
+   },
+   "SOFT_MAX": {
+    "passed": 214,
+    "total": 214,
+    "aborted": false
+   },
+   "SOFT_MAX_BACK": {
+    "passed": 24,
+    "total": 24,
+    "aborted": false
+   },
+   "ROPE": {
+    "passed": 490,
+    "total": 490,
+    "aborted": false
+   },
+   "ROPE_BACK": {
+    "passed": 424,
+    "total": 424,
+    "aborted": false
+   },
+   "CLAMP": {
+    "passed": 8,
+    "total": 8,
+    "aborted": false
+   },
+   "CONV_TRANSPOSE_1D": {
+    "passed": 116,
+    "total": 116,
+    "aborted": false
+   },
+   "IM2COL": {
+    "passed": 113,
+    "total": 113,
+    "aborted": false
+   },
+   "IM2COL_3D": {
+    "passed": 1027,
+    "total": 1027,
+    "aborted": false
+   },
+   "COL2IM_1D": {
+    "passed": 33,
+    "total": 33,
+    "aborted": false
+   },
+   "CONV_2D": {
+    "passed": 2006,
+    "total": 2006,
+    "aborted": false
+   },
+   "CONV_3D": {
+    "passed": 292,
+    "total": 292,
+    "aborted": false
+   },
+   "CONV_2D_DW": {
+    "passed": 8,
+    "total": 8,
+    "aborted": false
+   },
+   "CONV_TRANSPOSE_2D": {
+    "passed": 8,
+    "total": 8,
+    "aborted": false
+   },
+   "POOL_1D": {
+    "passed": 216,
+    "total": 216,
+    "aborted": false
+   },
+   "POOL_2D": {
+    "passed": 144,
+    "total": 144,
+    "aborted": false
+   },
+   "UPSCALE": {
+    "passed": 24,
+    "total": 24,
+    "aborted": false
+   },
+   "PAD": {
+    "passed": 37,
+    "total": 37,
+    "aborted": false
+   },
+   "PAD_REFLECT_1D": {
+    "passed": 7,
+    "total": 7,
+    "aborted": false
+   },
+   "ROLL": {
+    "passed": 2,
+    "total": 2,
+    "aborted": false
+   },
+   "ARANGE": {
+    "passed": 10,
+    "total": 10,
+    "aborted": false
+   },
+   "TIMESTEP_EMBEDDING": {
+    "passed": 4,
+    "total": 4,
+    "aborted": false
+   },
+   "ARGSORT": {
+    "passed": 98,
+    "total": 98,
+    "aborted": false
+   },
+   "TOP_K": {
+    "passed": 534,
+    "total": 534,
+    "aborted": false
+   },
+   "LEAKY_RELU": {
+    "passed": 7,
+    "total": 7,
+    "aborted": false
+   },
+   "TRI": {
+    "passed": 8,
+    "total": 8,
+    "aborted": false
+   },
+   "FILL": {
+    "passed": 7,
+    "total": 7,
+    "aborted": false
+   },
+   "FLASH_ATTN_EXT": {
+    "passed": 328,
+    "total": 328,
+    "aborted": true,
+    "abort_tail": [
+     "  current device: 0, in function ggml_cuda_flash_attn_ext_vec_case_impl at <work>\\srcm\\out\\ggml-cuda\\template-instances\\../fattn-vec.hpp:939",
+     "  cu2sycl::get_last_error()",
+     "<work>\\srcm\\out\\ggml-cuda\\ggml-cuda.cpp:144: CUDA error"
+    ]
+   },
+   "SSM_CONV": {
+    "passed": 60,
+    "total": 60,
+    "aborted": false
+   },
+   "SSM_SCAN": {
+    "passed": 17,
+    "total": 17,
+    "aborted": false
+   },
+   "RWKV_WKV6": {
+    "passed": 4,
+    "total": 4,
+    "aborted": false
+   },
+   "GATED_LINEAR_ATTN": {
+    "passed": 4,
+    "total": 4,
+    "aborted": false
+   },
+   "RWKV_WKV7": {
+    "passed": 5,
+    "total": 5,
+    "aborted": false
+   },
+   "SOLVE_TRI": {
+    "passed": 26,
+    "total": 26,
+    "aborted": false
+   },
+   "GATED_DELTA_NET": {
+    "passed": 43,
+    "total": 43,
+    "aborted": false
+   },
+   "LIGHTNING_INDEXER": {
+    "passed": 192,
+    "total": 192,
+    "aborted": false
+   },
+   "DSV4_HC_COMB": {
+    "passed": 11,
+    "total": 11,
+    "aborted": false
+   },
+   "DSV4_HC_PRE": {
+    "passed": 18,
+    "total": 18,
+    "aborted": false
+   },
+   "DSV4_HC_POST": {
+    "passed": 11,
+    "total": 11,
+    "aborted": false
+   },
+   "TOP_K_MASK": {
+    "passed": 38,
+    "total": 38,
+    "aborted": false
+   },
+   "CROSS_ENTROPY_LOSS": {
+    "passed": 2,
+    "total": 2,
+    "aborted": false
+   },
+   "CROSS_ENTROPY_LOSS_BACK": {
+    "passed": 2,
+    "total": 2,
+    "aborted": false
+   },
+   "OPT_STEP_ADAMW": {
+    "passed": 1,
+    "total": 1,
+    "aborted": false
+   },
+   "OPT_STEP_SGD": {
+    "passed": 1,
+    "total": 1,
+    "aborted": false
+   },
+   "ABS": {
+    "passed": 12,
+    "total": 12,
+    "aborted": false
+   },
+   "SGN": {
+    "passed": 12,
+    "total": 12,
+    "aborted": false
+   },
+   "NEG": {
+    "passed": 12,
+    "total": 12,
+    "aborted": false
+   },
+   "STEP": {
+    "passed": 12,
+    "total": 12,
+    "aborted": false
+   },
+   "TANH": {
+    "passed": 12,
+    "total": 12,
+    "aborted": false
+   },
+   "ELU": {
+    "passed": 12,
+    "total": 12,
+    "aborted": false
+   },
+   "RELU": {
+    "passed": 12,
+    "total": 12,
+    "aborted": false
+   },
+   "SIGMOID": {
+    "passed": 12,
+    "total": 12,
+    "aborted": false
+   },
+   "GELU": {
+    "passed": 12,
+    "total": 12,
+    "aborted": false
+   },
+   "GELU_QUICK": {
+    "passed": 12,
+    "total": 12,
+    "aborted": false
+   },
+   "SILU": {
+    "passed": 12,
+    "total": 12,
+    "aborted": false
+   },
+   "HARDSWISH": {
+    "passed": 12,
+    "total": 12,
+    "aborted": false
+   },
+   "HARDSIGMOID": {
+    "passed": 12,
+    "total": 12,
+    "aborted": false
+   },
+   "EXP": {
+    "passed": 12,
+    "total": 12,
+    "aborted": false
+   },
+   "EXPM1": {
+    "passed": 12,
+    "total": 12,
+    "aborted": false
+   },
+   "SOFTPLUS": {
+    "passed": 12,
+    "total": 12,
+    "aborted": false
+   },
+   "GELU_ERF": {
+    "passed": 12,
+    "total": 12,
+    "aborted": false
+   },
+   "XIELU": {
+    "passed": 4,
+    "total": 4,
+    "aborted": false
+   },
+   "FLOOR": {
+    "passed": 18,
+    "total": 18,
+    "aborted": false
+   },
+   "CEIL": {
+    "passed": 18,
+    "total": 18,
+    "aborted": false
+   },
+   "ROUND": {
+    "passed": 18,
+    "total": 18,
+    "aborted": false
+   },
+   "TRUNC": {
+    "passed": 18,
+    "total": 18,
+    "aborted": false
+   },
+   "REGLU": {
+    "passed": 36,
+    "total": 36,
+    "aborted": false
+   },
+   "GEGLU": {
+    "passed": 36,
+    "total": 36,
+    "aborted": false
+   },
+   "SWIGLU": {
+    "passed": 36,
+    "total": 36,
+    "aborted": false
+   },
+   "SWIGLU_OAI": {
+    "passed": 8,
+    "total": 8,
+    "aborted": false
+   },
+   "GEGLU_ERF": {
+    "passed": 36,
+    "total": 36,
+    "aborted": false
+   },
+   "GEGLU_QUICK": {
+    "passed": 36,
+    "total": 36,
+    "aborted": false
+   },
+   "SWIGLU_CLAMP": {
+    "passed": 8,
+    "total": 8,
+    "aborted": false
+   }
+  },
+  "cu2sycl_final_flash_attn_without_vec_cases": {
+   "filter": "^(?!.*kv=(256|512|768|1024|1280|2048|4096|8192|16384|32768),nb=[12],)",
+   "passed": 3493,
+   "total": 3493
+  }
+ }
+}
