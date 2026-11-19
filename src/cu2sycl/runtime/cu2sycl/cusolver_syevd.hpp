@@ -6,16 +6,19 @@
 //              work-group forms the reflector and finishes the previous
 //              column of W, one device-wide launch computes A22 v (and the
 //              panel corrections V^T v, W^T v); per 32-column panel one tile
-//              GEMM applies A22 -= V W^T + W V^T.
-//   2. values only: multisection (Sturm counts) per eigenvalue, one
+//              GEMM applies A22 -= V W^T + W V^T.  In double the panel
+//              corrections of each column also run device-wide.
+//   2. float values only: multisection (Sturm counts) per eigenvalue, one
 //              sub-group each.
-//      vectors: divide and conquer (Cuppen; LAPACK dlaed0-3 logic).  Leaves of
-//              32 are solved by the single-work-group Jacobi; each merge
+//      otherwise: divide and conquer (Cuppen; LAPACK dlaed0-3 logic).  Leaves
+//              of 16 are solved by the single-work-group Jacobi; each merge
 //              deflates (one work-group per merge), solves the secular
 //              equation (one sub-group per root, rational interpolation of
 //              both poles safeguarded by bisection), recomputes z
 //              (Gu-Eisenstat, so the vectors are orthogonal) and multiplies
-//              the merged eigenvector matrix in with a batched tile GEMM.
+//              the merged eigenvector matrix in with a batched tile GEMM
+//              (top-only / mixed / bottom-only columns, so each half of the
+//              rows multiplies only the columns that are nonzero there).
 //   3. ormtr   blocked back-transformation Z <- Q Z with compact WY blocks of
 //              32 reflectors (V^T Z by a split-K GEMM).
 // Everything runs on the device; the host only enqueues.
@@ -25,7 +28,8 @@ namespace cu2sycl {
 namespace solver {
 namespace evd {
 
-constexpr int nb = 32;  // panel width (sytrd, ormtr) and D&C leaf size
+constexpr int nb = 32;  // panel width (sytrd, ormtr)
+constexpr int lf = 16;  // D&C leaf size
 
 struct gdims {
   int rows, cols, inner;
@@ -117,26 +121,65 @@ inline void atomic_add(T *p, T v) {
 // ---------------------------------------------------------------------------
 // tridiagonalization: Aw (n x n, ld n, both triangles) -> d, e, reflectors in
 // the strict lower part (v_c(c+1) = 1 stored explicitly), tau.
-// Wp: n x nb (ld n), y: n, t: 2 nb.
+// Wp: n x nb (ld n), y: n, t: 2 nb, sacc: n (zeroed here).
+// `split` (double): the panel corrections of each column run device-wide (one
+// item per row) instead of in the single work-group, whose one SM is slow in
+// fp64; the work-group then only does O(m) work.
 // ---------------------------------------------------------------------------
 template <class T>
-inline void sytrd(sycl::queue &q, int n, T *Aw, T *Wp, T *y, T *t, T *d, T *e, T *tau) {
-  const int L = wg_size(q, 1024);
+inline void sytrd(sycl::queue &q, int n, T *Aw, T *Wp, T *y, T *t, T *d, T *e, T *tau, T *sacc) {
+  const int Lmax = wg_size(q, 1024);
   const i64 ld = n;
   const int per = sg_per_wg(q);
+  const bool split = sizeof(T) > 4;
+  if (split) q.fill(sacc, T(0), (std::size_t)n);
   for (int k = 0; k < n; k += nb) {
     const int pb = std::min(nb, n - k);
     for (int i = 0; i <= pb; ++i) {
       const int c = k + i;
       const bool fin = i == pb;
       if (fin && c >= n) break;
+      if (split && i > 0) {
+        // device-wide: w = tau (y - V t1 - W t2) into W(:, i-1), sacc[c] = w.v;
+        // A(:, c) -= the panel terms j < i-1
+        const int rows = n - c;
+        launch(q, (rows + 255) / 256, 256, [=](sycl::nd_item<1> it, i64 grp) {
+          const int r = c + (int)grp * 256 + (int)it.get_local_id(0);
+          const int ip = i - 1, pc = c - 1;
+          T part = T(0);
+          if (r < n) {
+            T w = y[r], x = fin ? T(0) : Aw[r + c * ld];
+            for (int j = 0; j < ip; ++j) {
+              const T vr = Aw[r + (k + j) * ld], wr = Wp[r + j * ld];
+              w -= vr * t[j] + wr * t[nb + j];
+              if (!fin) x -= vr * Wp[c + j * ld] + wr * Aw[c + (k + j) * ld];
+            }
+            w *= tau[pc];
+            Wp[r + ip * ld] = w;
+            if (!fin) Aw[r + c * ld] = x;
+            part = w * Aw[r + pc * ld];
+          }
+          part = sycl::reduce_over_group(it.get_group(), part, sycl::plus<T>());
+          if (it.get_local_id(0) == 0) atomic_add(sacc + c, part);
+        });
+      }
       // one work-group: finish column i-1 of W, update column c, form H(c)
+      const int L = std::min(Lmax, std::max(64, (n - c + 63) / 64 * 64));
       launch(q, 1, L, [=](sycl::nd_item<1> it, i64) {
         auto g = it.get_group();
         const int lid = (int)it.get_local_id(0), ls = (int)it.get_local_range(0);
         auto A = [=](i64 r, i64 s) -> T & { return Aw[r + s * ld]; };
         auto Wm = [=](i64 r, i64 j) -> T & { return Wp[r + j * ld]; };
-        if (i > 0) {  // w = tau (A22 v - V (W^T v) - W (V^T v)); w += -tau/2 (w.v) v
+        if (i > 0 && split) {
+          const int ip = i - 1, pc = c - 1;
+          const T a2 = T(-0.5) * tau[pc] * sacc[c];
+          for (int r = c + lid; r < n; r += ls) Wm(r, ip) += a2 * A(r, pc);
+          bar(it);
+          if (fin) return;
+          const T wc = Wm(c, ip);  // V(c, ip) = 1
+          for (int r = c + lid; r < n; r += ls) A(r, c) -= A(r, pc) * wc + Wm(r, ip);
+          bar(it);
+        } else if (i > 0) {  // w = tau (A22 v - V (W^T v) - W (V^T v)); w += -tau/2 (w.v) v
           const int ip = i - 1, pc = c - 1;
           const T tp = tau[pc];
           T part = T(0);
@@ -151,9 +194,8 @@ inline void sytrd(sycl::queue &q, int n, T *Aw, T *Wp, T *y, T *t, T *d, T *e, T
           const T a2 = T(-0.5) * tp * s;
           for (int r = c + lid; r < n; r += ls) Wm(r, ip) += a2 * A(r, pc);
           bar(it);
-        }
-        if (fin) return;
-        if (i > 0) {  // A(c:n, c) -= V W(c, :)^T + W V(c, :)^T
+          if (fin) return;
+          // A(c:n, c) -= V W(c, :)^T + W V(c, :)^T
           for (int r = c + lid; r < n; r += ls) {
             T x = A(r, c);
             for (int j = 0; j < i; ++j) x -= A(r, k + j) * Wm(c, j) + Wm(r, j) * A(c, k + j);
@@ -161,6 +203,7 @@ inline void sytrd(sycl::queue &q, int n, T *Aw, T *Wp, T *y, T *t, T *d, T *e, T
           }
           bar(it);
         }
+        if (fin) return;
         if (lid == 0) d[c] = A(c, c);
         if (c == n - 1) {
           if (lid == 0) tau[c] = T(0);
@@ -283,18 +326,19 @@ template <class T>
 struct dc_ws {
   T *Q, *Qp, *Sm, *Lw;
   T *lam, *lamt, *sd, *sz, *dl, *zz, *tv, *zh, *rc, *rs, *rh, *scal;
-  int *so, *col, *org, *rk, *ra, *rb, *kc, *nr;
+  int *so, *col, *org, *rk, *ra, *rb, *kc, *nr, *ip, *cn;  // cn: 2 per merge
 };
 
-inline int dc_merges_max(int n) { return n / (2 * nb) + 2; }
+inline int dc_merges_max(int n) { return n / (2 * lf) + 2; }
 
 template <class T>
 inline void stedc(sycl::queue &q, int n, T *d, const T *e, const dc_ws<T> &w) {
   const i64 ld = n;
   T *Q = w.Q, *Qp = w.Qp, *Sm = w.Sm, *Lw = w.Lw, *lam = w.lam, *lamt = w.lamt, *sd = w.sd, *szv = w.sz, *dl = w.dl,
     *zz = w.zz, *tv = w.tv, *zh = w.zh, *rc = w.rc, *rs = w.rs, *rh = w.rh, *scal = w.scal;
-  int *so = w.so, *col = w.col, *org = w.org, *rk = w.rk, *ra = w.ra, *rb = w.rb, *kc = w.kc, *nr = w.nr;
-  // scale to max norm 1; subtract |beta| at every split (multiples of nb)
+  int *so = w.so, *col = w.col, *org = w.org, *rk = w.rk, *ra = w.ra, *rb = w.rb, *kc = w.kc, *nr = w.nr, *ip = w.ip,
+      *cn = w.cn;
+  // scale to max norm 1; subtract |beta| at every split (multiples of lf)
   const int L = wg_size(q, 1024);
   launch(q, 1, L, [=](sycl::nd_item<1> it, i64) {
     const int lid = (int)it.get_local_id(0), ls = (int)it.get_local_range(0);
@@ -309,23 +353,24 @@ inline void stedc(sycl::queue &q, int n, T *d, const T *e, const dc_ws<T> &w) {
     for (int j = lid; j < n; j += ls) d[j] /= s;
     if (lid == 0) scal[0] = s;
     bar(it);
-    for (int sp = 1 + lid; sp * nb < n; sp += ls) {
-      const int i = sp * nb;
+    for (int sp = 1 + lid; sp * lf < n; sp += ls) {
+      const int i = sp * lf;
       const T b = sycl::fabs(e[i - 1]) / s;
       d[i - 1] -= b;
       d[i] -= b;
     }
   });
   q.fill(Q, T(0), (std::size_t)n * n);
-  // leaves: single-work-group Jacobi on each nb x nb tridiagonal block
-  const int nleaves = (n + nb - 1) / nb;
-  const T ltol = std::numeric_limits<T>::epsilon() * T(nb);
+  // leaves: single-work-group Jacobi on each lf x lf tridiagonal block
+  const int nleaves = (n + lf - 1) / lf;
+  // off(A) at a few times the rounding level of the rotations themselves
+  const T ltol = std::numeric_limits<T>::epsilon() * T(4 * lf);
   const int lsweeps = sizeof(T) == 4 ? 20 : 30;
   q.submit([&](sycl::handler &h) {
-    sycl::local_accessor<T, 1> cs(sycl::range<1>(nb), h);
-    h.parallel_for(sycl::nd_range<1>(sycl::range<1>((std::size_t)nleaves * 128), sycl::range<1>(128)),
+    sycl::local_accessor<T, 1> cs(sycl::range<1>(lf), h);
+    h.parallel_for(sycl::nd_range<1>(sycl::range<1>((std::size_t)nleaves * 64), sycl::range<1>(64)),
                    [=](sycl::nd_item<1> it) {
-      const int b = (int)it.get_group(0), lo = b * nb, sz = sycl::min(nb, n - lo);
+      const int b = (int)it.get_group(0), lo = b * lf, sz = sycl::min(lf, n - lo);
       const int lid = (int)it.get_local_id(0), ls = (int)it.get_local_range(0);
       const T s = scal[0];
       T *Ab = Q + lo + lo * ld;
@@ -334,13 +379,13 @@ inline void stedc(sycl::queue &q, int n, T *d, const T *e, const dc_ws<T> &w) {
         if (j + 1 < sz) Ab[(j + 1) + j * ld] = e[lo + j] / s;
       }
       bar(it);
-      T *lw = Lw + (std::size_t)b * 2 * nb * nb;
-      eig_group(it, cs, Ab, ld, sz, true, true, lam + lo, lw, lw + nb * nb, ltol, lsweeps, true, (int *)nullptr,
+      T *lw = Lw + (std::size_t)b * 2 * lf * lf;
+      eig_group(it, cs, Ab, ld, sz, true, true, lam + lo, lw, lw + lf * lf, ltol, lsweeps, true, (int *)nullptr,
                 (int *)nullptr, (T *)nullptr);
     });
   });
   const T eps = std::numeric_limits<T>::epsilon();
-  for (int S = 2 * nb; S / 2 < n; S *= 2) {
+  for (int S = 2 * lf; S / 2 < n; S *= 2) {
     const int nm = (n - S / 2 + S - 1) / S;  // merges with a split point inside the matrix
     // 1. z, sorted order, deflation (one work-group per merge; the scan is serial)
     launch(q, nm, 256, [=](sycl::nd_item<1> it, i64 bb) {
@@ -372,6 +417,7 @@ inline void stedc(sycl::queue &q, int n, T *d, const T *e, const dc_ws<T> &w) {
         }
         const T zv = j < n1 ? Q[(m - 1) + (lo + j) * ld] * r2 : sgn * Q[m + (lo + j) * ld] * r2;
         so[lo + pos] = lo + j;
+        org[lo + pos] = j < n1 ? 1 : 3;  // column type: top only / bottom only (2: mixed)
         sd[lo + pos] = v;
         szv[lo + pos] = zv;
         dmx = sycl::fmax(dmx, sycl::fabs(v));
@@ -402,6 +448,7 @@ inline void stedc(sycl::queue &q, int n, T *d, const T *e, const dc_ws<T> &w) {
         if (sycl::fabs(tg * cn * sn) <= tol) {  // rotate z(pj) into z(j); pj deflates
           szv[lo + j] = tz;
           szv[lo + pj] = T(0);
+          if (org[lo + pj] != org[lo + j]) org[lo + j] = 2;
           ra[lo + nrot] = so[lo + pj];
           rb[lo + nrot] = so[lo + j];
           rc[lo + nrot] = cn;
@@ -417,6 +464,7 @@ inline void stedc(sycl::queue &q, int n, T *d, const T *e, const dc_ws<T> &w) {
           col[lo + k] = so[lo + pj];
           dl[lo + k] = sd[lo + pj];
           zz[lo + k] = szv[lo + pj];
+          rk[lo + k] = org[lo + pj];
           ++k;
         }
         pj = j;
@@ -425,8 +473,22 @@ inline void stedc(sycl::queue &q, int n, T *d, const T *e, const dc_ws<T> &w) {
         col[lo + k] = so[lo + pj];
         dl[lo + k] = sd[lo + pj];
         zz[lo + k] = szv[lo + pj];
+        rk[lo + k] = org[lo + pj];
         ++k;
       }
+      // inner GEMM order of the non-deflated columns: top-only, mixed, bottom-only
+      int c1 = 0, c2 = 0;
+      for (int p = 0; p < k; ++p) {
+        c1 += rk[lo + p] == 1;
+        c2 += rk[lo + p] == 2;
+      }
+      int a1 = 0, a2 = c1, a3 = c1 + c2;
+      for (int p = 0; p < k; ++p) {
+        const int ty = rk[lo + p];
+        ip[lo + p] = ty == 1 ? a1++ : (ty == 2 ? a2++ : a3++);
+      }
+      cn[2 * b] = c1;
+      cn[2 * b + 1] = c2;
       kc[b] = k;
       nr[b] = nrot;
       rh[b] = rho;
@@ -443,11 +505,12 @@ inline void stedc(sycl::queue &q, int n, T *d, const T *e, const dc_ws<T> &w) {
         yv = cn * b0 - sn * a0;
       }
     });
-    // 3. permuted copy: non-deflated columns first (sorted), then deflated
+    // 3. permuted copy: non-deflated columns first (grouped by type), then deflated
     q.parallel_for(sycl::range<2>((std::size_t)std::min(n, nm * S), (std::size_t)S), [=](sycl::item<2> ix) {
-      const int gp = (int)ix[0], rr = (int)ix[1], lo = gp / S * S, hi = sycl::min(lo + S, n);
+      const int gp = (int)ix[0], rr = (int)ix[1], b = gp / S, lo = b * S, hi = sycl::min(lo + S, n);
       if (lo + rr >= hi) return;
-      Qp[(lo + rr) + (i64)gp * ld] = Q[(lo + rr) + (i64)col[gp] * ld];
+      const int dst = gp - lo < kc[b] ? lo + ip[gp] : gp;
+      Qp[(lo + rr) + (i64)dst * ld] = Q[(lo + rr) + (i64)col[gp] * ld];
     });
     // 4. secular equation, one sub-group per root: lambda_i = dl[org] + tau
     per_column(q, nm * S, [=](auto sg, int l, int Ls, int gi) {
@@ -579,12 +642,12 @@ inline void stedc(sycl::queue &q, int n, T *d, const T *e, const dc_ws<T> &w) {
       T nrm = T(0);
       for (int j = l; j < k; j += Ls) {
         const T s = zh[lo + j] / ((D[j] - dor) - ta);
-        sc[j] = s;
+        sc[ip[lo + j]] = s;
         nrm += s * s;
       }
       nrm = sycl::reduce_over_group(sg, nrm, sycl::plus<T>());
       const T inv = T(1) / sycl::sqrt(nrm);
-      for (int j = l; j < k; j += Ls) sc[j] *= inv;
+      for (int j = l; j < k; j += Ls) sc[ip[lo + j]] *= inv;
       if (l == 0) lamt[lo + i] = dor + ta;
     });
     // 7. ascending rank of every eigenvalue of the merge
@@ -600,16 +663,21 @@ inline void stedc(sycl::queue &q, int n, T *d, const T *e, const dc_ws<T> &w) {
       cnt = sycl::reduce_over_group(sg, cnt, sycl::plus<int>());
       if (l == 0) rk[lo + p] = lo + cnt;
     });
-    // 8. Q(:, non-deflated) = Qp(:, 0:k) * S, written in rank order
+    // 8. Q(:, non-deflated) = Qp(:, 0:k) * S, written in rank order.  The top
+    // half of the rows sees only the top-only and mixed columns, the bottom
+    // half only the mixed and bottom-only ones.
+    const int h = S / 2;
     gemm<T, 4, false, true>(
-        q, nm, S, S, S, 0,
-        [=](int b) {
-          const int lo = b * S, K = sycl::min(lo + S, n) - lo, k = kc[b];
-          return gdims{K, k, k};
-        },
+        q, nm, h, S, S, 0, [=](int b) { return gdims{h, kc[b], cn[2 * b] + cn[2 * b + 1]}; },
         [=](int b, int ii, int l) { return Qp[(b * S + ii) + (i64)(b * S + l) * ld]; },
         [=](int b, int l, int j) { return Sm[(b * S + l) + (i64)(b * S + j) * ld]; },
         [=](int b, int ii, int j, T acc) { Q[(b * S + ii) + (i64)rk[b * S + j] * ld] = acc; });
+    gemm<T, 4, false, true>(
+        q, nm, h, S, S, 0,
+        [=](int b) { return gdims{sycl::min(b * S + S, n) - b * S - h, kc[b], kc[b] - cn[2 * b]}; },
+        [=](int b, int ii, int l) { return Qp[(b * S + h + ii) + (i64)(b * S + cn[2 * b] + l) * ld]; },
+        [=](int b, int l, int j) { return Sm[(b * S + cn[2 * b] + l) + (i64)(b * S + j) * ld]; },
+        [=](int b, int ii, int j, T acc) { Q[(b * S + h + ii) + (i64)rk[b * S + j] * ld] = acc; });
     // 9. deflated columns and the eigenvalues, in rank order
     q.parallel_for(sycl::range<2>((std::size_t)std::min(n, nm * S), (std::size_t)S), [=](sycl::item<2> ix) {
       const int gp = (int)ix[0], rr = (int)ix[1], b = gp / S, lo = b * S, hi = sycl::min(lo + S, n);
@@ -680,16 +748,24 @@ inline void ormtr(sycl::queue &q, int n, const T *Aw, const T *tau, T *Z, T *Y, 
 
 }  // namespace evd
 
+/// whether syevd_dev runs divide and conquer: always with vectors; without,
+/// float uses multisection (cheap in fp32), double the D&C (Sturm counts are
+/// fp64-division latency bound)
+template <class T>
+inline bool evd_dc(bool vec) {
+  return vec || sizeof(T) > 4;
+}
+
 /// device workspace of syevd_dev in bytes
 template <class T>
 inline std::size_t evd_bytes(int n, bool vec) {
   const std::size_t N = (std::size_t)n, nn = N * N, tb = sizeof(T);
   std::size_t b = carve(nn * tb) + carve(N * evd::nb * tb) + carve(N * tb) + carve(2 * evd::nb * tb) +
-                  3 * carve(N * tb);
-  if (vec) {
+                  4 * carve(N * tb);
+  if (evd_dc<T>(vec)) {
     const std::size_t nl = (N + evd::nb - 1) / evd::nb, mm = (std::size_t)evd::dc_merges_max(n);
     b += 3 * carve(nn * tb) + carve(nl * 2 * evd::nb * evd::nb * tb) + 12 * carve(N * tb) + carve(mm * tb) +
-         carve(tb) + 6 * carve(N * sizeof(int)) + 2 * carve(mm * sizeof(int)) +
+         carve(tb) + 7 * carve(N * sizeof(int)) + 4 * carve(mm * sizeof(int)) +
          carve((std::size_t)evd::nb * (evd::nb + N) * tb) + carve((std::size_t)evd::nb * N * tb);
   }
   return b;
@@ -704,15 +780,15 @@ inline void syevd_dev(sycl::queue &q, bool vec, bool lower, int n, T *A, i64 lda
   scratch sc(q, work, wbytes, evd_bytes<T>(n, vec));
   const std::size_t N = (std::size_t)n, nn = N * N;
   T *Aw = sc.take<T>(nn), *Wp = sc.take<T>(N * evd::nb), *y = sc.take<T>(N), *t = sc.take<T>(2 * evd::nb);
-  T *d = sc.take<T>(N), *e = sc.take<T>(N), *tau = sc.take<T>(N);
+  T *d = sc.take<T>(N), *e = sc.take<T>(N), *tau = sc.take<T>(N), *sacc = sc.take<T>(N);
   const i64 ld = n;
   q.parallel_for(sycl::range<2>(N, N), [=](sycl::item<2> ix) {
     const i64 j = (i64)ix[0], i = (i64)ix[1];
     const bool mine = lower ? i >= j : i <= j;
     Aw[i + j * ld] = mine ? A[i + j * lda] : A[j + i * lda];
   });
-  evd::sytrd(q, n, Aw, Wp, y, t, d, e, tau);
-  if (!vec) {
+  evd::sytrd(q, n, Aw, Wp, y, t, d, e, tau, sacc);
+  if (!evd_dc<T>(vec)) {
     evd::tri_eigvals(q, n, d, e, W);
     if (info) q.fill(info, 0, 1);
     if (sc.own) q.wait();
@@ -731,19 +807,22 @@ inline void syevd_dev(sycl::queue &q, bool vec, bool lower, int n, T *A, i64 lda
   (void)spare2;
   w.rh = sc.take<T>(mm);
   w.scal = sc.take<T>(1);
-  int **ivecs[] = {&w.so, &w.col, &w.org, &w.rk, &w.ra, &w.rb};
+  int **ivecs[] = {&w.so, &w.col, &w.org, &w.rk, &w.ra, &w.rb, &w.ip};
   for (int **p : ivecs) *p = sc.take<int>(N);
   w.kc = sc.take<int>(mm);
+  w.cn = sc.take<int>(2 * mm);
   w.nr = sc.take<int>(mm);
   T *Y = sc.take<T>((std::size_t)evd::nb * (evd::nb + N)), *Y2 = sc.take<T>((std::size_t)evd::nb * N);
   evd::stedc(q, n, d, e, w);
   T *lam = w.lam, *scal = w.scal, *Q = w.Q;
   q.parallel_for(sycl::range<1>(N), [=](sycl::item<1> ix) { W[ix[0]] = lam[ix[0]] * scal[0]; });
-  evd::ormtr(q, n, Aw, tau, Q, Y, Y2);
-  q.parallel_for(sycl::range<2>(N, N), [=](sycl::item<2> ix) {
-    const i64 j = (i64)ix[0], i = (i64)ix[1];
-    A[i + j * lda] = Q[i + j * ld];
-  });
+  if (vec) {
+    evd::ormtr(q, n, Aw, tau, Q, Y, Y2);
+    q.parallel_for(sycl::range<2>(N, N), [=](sycl::item<2> ix) {
+      const i64 j = (i64)ix[0], i = (i64)ix[1];
+      A[i + j * lda] = Q[i + j * ld];
+    });
+  }
   if (info) q.fill(info, 0, 1);
   if (sc.own) q.wait();
 }
