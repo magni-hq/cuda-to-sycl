@@ -27,7 +27,11 @@ from localguard import local_build_problem, local_jobs  # noqa: E402
 PROG_DIR = ROOT / "tests" / "programs"
 BUILD = ROOT / "tests" / "_build"
 WSL_RUN = ROOT / "tools" / "wsl_run.sh"
-PROGRAMS = sorted(p.stem for p in PROG_DIR.glob("*.cu"))
+# extra runs of a program translated with more cu2sycl arguments: name -> (program, args)
+VARIANTS: dict[str, tuple[str, list[str]]] = {
+    "warp_generic_sg16": ("warp_generic", ["--sub-group-size", "16", "--warp-size-symbol", "WARP_SIZE"]),
+}
+PROGRAMS = sorted([p.stem for p in PROG_DIR.glob("*.cu")] + list(VARIANTS))
 
 pytestmark = pytest.mark.wsl
 
@@ -137,7 +141,8 @@ def built():
     env = dict(os.environ, PYTHONPATH=str(ROOT / "src") + os.pathsep + os.environ.get("PYTHONPATH", ""))
     info: dict[str, dict] = {}
     for name in PROGRAMS:
-        r = subprocess.run([sys.executable, "-m", "cu2sycl", str(PROG_DIR / f"{name}.cu"), "--stdout"],
+        src, extra = VARIANTS.get(name, (name, []))
+        r = subprocess.run([sys.executable, "-m", "cu2sycl", str(PROG_DIR / f"{src}.cu"), "--stdout", *extra],
                            cwd=ROOT, env=env, capture_output=True, text=True, encoding="utf-8")
         (BUILD / f"{name}.cpp").write_text(r.stdout, encoding="utf-8", newline="\n")
         info[name] = {"translate_rc": r.returncode, "translate_err": r.stderr}

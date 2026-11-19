@@ -164,6 +164,13 @@ def main(argv: list[str] | None = None) -> int:
                     help="like nvcc -use_fast_math: expf, logf, powf, sinf, ... and sqrtf become their fast "
                          "intrinsic versions (sycl::native::*); build with -ffp-contract=fast and flush-to-zero "
                          "to match the rest of nvcc's fast-math settings")
+    ap.add_argument("--sub-group-size", type=int, choices=[8, 16], metavar="N",
+                    help="run kernels written generically in the warp size (they use warpSize or a "
+                         "--warp-size-symbol for every lane-width-dependent construct) with N-lane "
+                         "sub-groups instead of 32; other kernels keep 32 (a note says why)")
+    ap.add_argument("--warp-size-symbol", action="append", default=[], metavar="NAME",
+                    help="a macro or constexpr function of the project that names the warp size "
+                         "(repeatable); with --sub-group-size it becomes N in the kernels that switch")
     ap.add_argument("--report", help="write a JSON migration report to this file")
     ap.add_argument("--no-runtime", action="store_true", help="do not copy cu2sycl/runtime.hpp to the output")
     ap.add_argument("-q", "--quiet", action="store_true")
@@ -173,7 +180,8 @@ def main(argv: list[str] | None = None) -> int:
     opts = Options(index_type=a.index_type, warp=a.warp, shared=a.shared,
                    peephole=not a.no_peephole, nd1=not a.no_nd_inference, comments=not a.no_comments,
                    eventless=not a.plain_launch, unroll=not a.no_unroll, ldg=not a.no_ldg, inline=not a.no_inline, fmad=not a.no_fmad,
-                   cuda_arch=a.cuda_arch, fast_math=a.use_fast_math)
+                   cuda_arch=a.cuda_arch, fast_math=a.use_fast_math,
+                   narrow_width=a.sub_group_size, warp_size_symbols=tuple(a.warp_size_symbol))
     root, files = _collect(a.inputs)
     if a.include_dir:
         files = _with_include_dirs(files, [Path(d) for d in a.include_dir])
