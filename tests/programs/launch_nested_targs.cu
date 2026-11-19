@@ -25,7 +25,7 @@ int main() {
   apply<8, Add<5>><<<1, 32>>>(d, Add<5>());
   apply<8, Mul<3> ><<<1, 32>>>(d + 32, Mul<3>());
   apply2<Add<1>, Mul<2>><<<1, 32>>>(d + 64, Add<1>(), Mul<2>());
-  apply2<Mul<4>, Add<Mul<2>::operator()(1) == 0 ? 0 : 7>><<<1, 32>>>(d + 96, Mul<4>(), Add<7>());
+  apply2<Mul<4>, Add<(3 > 2) ? 7 : 0>><<<1, 32>>>(d + 96, Mul<4>(), Add<7>());
   int h[128];
   cudaMemcpy(h, d, sizeof h, cudaMemcpyDeviceToHost);
   int fails = 0;

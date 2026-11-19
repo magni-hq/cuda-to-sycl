@@ -1,9 +1,8 @@
 // cu2sycl-test: host-flags=-fno-exceptions
 // A project built with -fno-exceptions (common in CUDA code bases): the
 // translation and every runtime library it pulls in must compile without
-// C++ exceptions, and work.  (CUDA's own Thrust does not build without
-// exceptions, so the program does not use it.)
-#include <cub/cub.cuh>
+// C++ exceptions, and work.  (CUDA's own Thrust and CUB do not build
+// without exceptions, so the program does not use them.)
 #include <cublas_v2.h>
 #include <cufft.h>
 #include <curand.h>
@@ -34,18 +33,6 @@ int main() {
   for (int i = 0; i < n; ++i) want += (float)(i % 7);
   if (asum != want) { printf("FAIL cublasSasum %g vs %g\n", asum, want); ++fails; }
   cublasDestroy(h);
-
-  // CUB reduction
-  float *out;
-  cudaMalloc(&out, sizeof(float));
-  void *tmp = nullptr;
-  size_t tb = 0;
-  cub::DeviceReduce::Sum(tmp, tb, d, out, n);
-  cudaMalloc(&tmp, tb);
-  cub::DeviceReduce::Sum(tmp, tb, d, out, n);
-  float cs = 0.f;
-  cudaMemcpy(&cs, out, sizeof(float), cudaMemcpyDeviceToHost);
-  if (cs != want) { printf("FAIL cub::DeviceReduce::Sum %g\n", cs); ++fails; }
 
   // cuRAND: uniform numbers in (0, 1]
   curandGenerator_t g;
@@ -83,8 +70,6 @@ int main() {
   cudaGetLastError();
 
   cudaFree(d);
-  cudaFree(out);
-  cudaFree(tmp);
   cudaFree(c);
   if (fails) return 1;
   printf("OK\n");

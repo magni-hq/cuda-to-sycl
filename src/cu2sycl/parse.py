@@ -904,6 +904,9 @@ def _launch(f: SourceFile, fn: Function, p: int) -> Launch | None:
         depth = 0
         r = q
         while r > fn.body[0]:
+            if f.t(r) == ")" and r in f.match and f.match[r] > fn.body[0]:
+                r = f.match[r] - 1        # '(3 > 2)' inside the arguments
+                continue
             if f.t(r) == ">":
                 depth += 1
             elif f.t(r) == ">>":
