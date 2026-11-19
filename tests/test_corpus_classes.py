@@ -714,7 +714,7 @@ def test_bc3_large_constant_blocks_get_launch_bounds():
           "__global__ void s(float *o) { o[threadIdx.x] = 2; }\n"
           "void h(float *o) { dim3 t(32, 32, 1); dim3 b(1, 1, 1); k<<<b, t>>>(o); s<<<1, 256>>>(o); }\n")
     code = code_only(t.text)
-    assert "CU2SYCL_DEVICE_VALUE((1024), 1024)" in code and code.count("cu2sycl::bounded<") == 1
+    assert "CU2SYCL_DEVICE_VALUE((1024), 1024)" in code and code.count("cu2sycl::bounds<") == 1
 
 
 def test_bc3_host_only_min_under_not_cudacc_keeps_the_global_overloads():
@@ -795,7 +795,7 @@ def test_bc4_block_size_from_a_template_parameter_bounds_the_kernel():
           "template <int BT> void test(int *o) { k<BT><<<4, BT>>>(o); }\n"
           "void h(int *o) { test<1024>(o); test<64>(o); }\n")
     code = code_only(t.text)
-    assert "CU2SYCL_DEVICE_VALUE((BT), 1024)" in code and "cu2sycl::bounded<" in code
+    assert "CU2SYCL_DEVICE_VALUE((BT), 1024)" in code and "cu2sycl::bounds<" in code
 
 
 def test_bc4_fast_math_float_overloads_of_sin_and_cos():

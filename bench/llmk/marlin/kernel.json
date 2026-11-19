@@ -5,5 +5,6 @@
  "includes": ["."],
  "nvcc_flags": ["--expt-relaxed-constexpr", "-D__CUDA_NO_HALF_OPERATORS__", "-D__CUDA_NO_HALF_CONVERSIONS__",
                 "-D__CUDA_NO_BFLOAT16_CONVERSIONS__", "-D__CUDA_NO_HALF2_OPERATORS__"],
- "_note": "marlin is built with torch.utils.cpp_extension, which always adds these nvcc flags (COMMON_NVCC_FLAGS)"
+ "_note": "marlin is built with torch.utils.cpp_extension, which always adds these nvcc flags (COMMON_NVCC_FLAGS)",
+ "baseline_note": "M > 64 makes marlin_cuda split the batch (par > 1), and every par = 1 case passes in both builds"
 }

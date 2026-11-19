@@ -1264,11 +1264,17 @@ inline int peek_at_last_error() { return detail::last_error(); }
 // __launch_bounds__(maxThreads, minBlocks): ptxas fits registers to it, so a
 // kernel whose bounds are dropped can use far more registers than nvcc's
 // build (ggml's MMA flash attention: 255 vs 144-180) and run fewer blocks per
-// SM.  The kernel lambda is wrapped in bounded<Tag, D, SG>: Tag::c2s_threads()
-// becomes .maxntid (max_linear_work_group_size) and Tag::c2s_blocks()
-// .minnctapersm ([[intel::min_work_groups_per_cu]], NVPTX only).  Tag is a
-// local struct at the launch whose values are the bounds in the device pass
-// and placeholders on the host, so the kernel's type is the same in both.
+// SM.  The translator keeps the kernel a plain lambda and puts the bounds on
+// it directly: Tag::c2s_blocks() becomes .minnctapersm through
+// CU2SYCL_MIN_BLOCKS ([[intel::min_work_groups_per_cu]], NVPTX only) on the
+// lambda's call operator, and Tag::c2s_threads() becomes .maxntid through the
+// max_linear_work_group_size property that bounds<Tag>() passes with the
+// launch.  Tag is a local struct at the launch whose values are the bounds in
+// the device pass and placeholders on the host, so the kernel's type is the
+// same in both.  (A wrapper functor holding the lambda would do the same, but
+// DPC++ passes such a functor as one by-value parameter: its unused captures
+// can no longer be dropped and short kernels pay for the larger parameter
+// block, vLLM's MoE top-k gating 3-6%.)
 #if defined(SYCL_EXT_ONEAPI_KERNEL_PROPERTIES)
 #define CU2SYCL_LAUNCH_BOUNDS 1
 #endif
@@ -1286,37 +1292,35 @@ inline int peek_at_last_error() { return detail::last_error(); }
 #else
 #define CU2SYCL_MIN_BLOCKS(n)
 #endif
+struct no_props {};
+// bounds<Tag>(): the launch's kernel properties, built where the launch is
+// submitted (detail::kernel_props) together with its dynamic shared memory size
+template <class Tag> struct bounds_t {
+  using tag_type = Tag;
+};
 #ifdef CU2SYCL_LAUNCH_BOUNDS
-#define CU2SYCL_BOUNDS_PROPS                                                                 \
-  auto get(sycl::ext::oneapi::experimental::properties_tag) const {                          \
-    return sycl::ext::oneapi::experimental::properties{                                      \
-        sycl::ext::oneapi::experimental::max_linear_work_group_size<Tag::c2s_threads()>};        \
-  }
+template <class Tag>
+inline bounds_t<Tag> bounds() { return {}; }
 #else
-#define CU2SYCL_BOUNDS_PROPS
+template <class Tag>
+inline no_props bounds() { return {}; }
 #endif
-// operator() is always_inline: DPC++'s kernel entry calls it, and out of line
-// the kernel body's captures and arrays go to the stack (ggml MMQ: 368 B)
-template <class Tag, int D, int SG, class F>
-struct bounded_kernel {            // SG > 0: the launch required that sub-group size
-  F f;
-  CU2SYCL_MIN_BLOCKS(Tag::c2s_blocks()) [[sycl::reqd_sub_group_size(SG)]] __attribute__((always_inline)) void operator()(
-      sycl::nd_item<D> it) const {
-    f(it);
-  }
-  CU2SYCL_BOUNDS_PROPS
-};
-template <class Tag, int D, class F>
-struct bounded_kernel<Tag, D, 0, F> {
-  F f;
-  CU2SYCL_MIN_BLOCKS(Tag::c2s_blocks()) __attribute__((always_inline)) void operator()(sycl::nd_item<D> it) const {
-    f(it);
-  }
-  CU2SYCL_BOUNDS_PROPS
-};
-#undef CU2SYCL_BOUNDS_PROPS
-template <class Tag, int D, int SG = 0, class F>
-inline bounded_kernel<Tag, D, SG, F> bounded(F f) { return {f}; }
+namespace detail {
+template <int D, class P, class K>
+inline void launch_h(sycl::handler &h, const sycl::nd_range<D> &r, const P &p, const K &k);
+template <class K, int D>
+inline bool answer_occupancy_query(const sycl::nd_range<D> &r);
+}  // namespace detail
+// queue / handler parallel_for with the kernel properties of bounds<Tag>()
+template <int D, class P, class K>
+inline sycl::event parallel_for(sycl::queue &q, const sycl::nd_range<D> &r, const P &p, const K &k) {
+  if (detail::answer_occupancy_query<K>(r)) return {};
+  return q.submit([&](sycl::handler &h) { detail::launch_h(h, r, p, k); });
+}
+template <int D, class P, class K>
+inline void parallel_for(sycl::handler &h, const sycl::nd_range<D> &r, const P &p, const K &k) {
+  detail::launch_h(h, r, p, k);
+}
 // A kernel's __launch_bounds__(nt, mb), from the translator's <kernel>_lb_()
 // helper next to the kernel's declaration (evaluated in the kernel's scope);
 // the launch's Tag reads it.
@@ -1394,6 +1398,40 @@ inline bool answer_occupancy_query(const sycl::nd_range<D> &r) {
 #endif
   return true;
 }
+// The properties of one launch: bounds<Tag>()'s max_linear_work_group_size
+// and the dynamic shared memory size.  Every handler launch of a kernel goes
+// through here with the same property list type (a kernel lambda launched in
+// two forms would be two definitions of one kernel name), so the scratch size
+// is passed even when it is 0.
+template <class P>
+inline auto kernel_props(const P &, std::size_t scratch) {
+  namespace sx = sycl::ext::oneapi::experimental;
+  (void)scratch;
+  if constexpr (std::is_same_v<P, no_props>) {
+#if CU2SYCL_SCRATCH_SMEM
+    return sx::properties{sx::work_group_scratch_size(scratch)};
+#else
+    return no_props{};
+#endif
+  } else {
+#if CU2SYCL_SCRATCH_SMEM
+    return sx::properties{sx::max_linear_work_group_size<P::tag_type::c2s_threads()>,
+                          sx::work_group_scratch_size(scratch)};
+#else
+    return sx::properties{sx::max_linear_work_group_size<P::tag_type::c2s_threads()>};
+#endif
+  }
+}
+template <int D, class P, class K>
+inline void launch_h(sycl::handler &h, const sycl::nd_range<D> &r, const P &p, const K &k) {
+  const std::size_t scratch = std::exchange(pending_scratch_bytes(), 0);
+  if (answer_occupancy_query<K>(r)) return;
+  const auto props = kernel_props(p, scratch);
+  if constexpr (std::is_same_v<std::decay_t<decltype(props)>, no_props>)
+    h.parallel_for(r, k);
+  else
+    h.parallel_for(r, props, k);
+}
 }  // namespace detail
 
 #if defined(SYCL_EXT_ONEAPI_ENQUEUE_FUNCTIONS)
@@ -1406,19 +1444,6 @@ inline void launch(sycl::queue &q, const sycl::nd_range<D> &r, const K &k) {
   } catch (const sycl::exception &ex) {
     detail::launch_rejected(ex);
   }
-}
-template <int D, class K>
-inline void launch(sycl::handler &h, const sycl::nd_range<D> &r, const K &k) {
-  const std::size_t scratch = std::exchange(detail::pending_scratch_bytes(), 0);
-  if (detail::answer_occupancy_query<K>(r)) return;
-#if CU2SYCL_SCRATCH_SMEM
-  // one launch form per kernel (a kernel lambda instantiated twice is a
-  // duplicate definition), so the property is passed even when it is 0
-  syclex_::nd_launch(h, syclex_::launch_config(r, syclex_::properties{syclex_::work_group_scratch_size(scratch)}), k);
-#else
-  (void)scratch;
-  syclex_::nd_launch(h, r, k);
-#endif
 }
 template <class F>
 inline void submit(sycl::queue &q, F &&cgf) {
@@ -1435,23 +1460,26 @@ template <int D, class K>
 inline void launch(sycl::queue &q, const sycl::nd_range<D> &r, const K &k) {
   if (!detail::answer_occupancy_query<K>(r)) q.parallel_for(r, k);
 }
-template <int D, class K>
-inline void launch(sycl::handler &h, const sycl::nd_range<D> &r, const K &k) {
-  const std::size_t scratch = std::exchange(detail::pending_scratch_bytes(), 0);
-  if (detail::answer_occupancy_query<K>(r)) return;
-#if CU2SYCL_SCRATCH_SMEM
-  namespace sx = sycl::ext::oneapi::experimental;
-  h.parallel_for(r, sx::properties{sx::work_group_scratch_size(scratch)}, k);
-#else
-  (void)scratch;
-  h.parallel_for(r, k);
-#endif
-}
 template <class F>
 inline void submit(sycl::queue &q, F &&cgf) { q.submit(std::forward<F>(cgf)); }
 inline void memcpy(sycl::queue &q, void *dst, const void *src, std::size_t n) { q.memcpy(dst, src, n); }
 inline void memset(sycl::queue &q, void *p, int v, std::size_t n) { q.memset(p, v, n); }
 #endif
+template <int D, class K>
+inline void launch(sycl::handler &h, const sycl::nd_range<D> &r, const K &k) { detail::launch_h(h, r, no_props{}, k); }
+template <int D, class P, class K>
+inline void launch(sycl::handler &h, const sycl::nd_range<D> &r, const P &p, const K &k) { detail::launch_h(h, r, p, k); }
+// with bounds<Tag>(): the handler's parallel_for in a submit (nd_launch's
+// launch_config takes no compile-time properties)
+template <int D, class P, class K>
+inline void launch(sycl::queue &q, const sycl::nd_range<D> &r, const P &p, const K &k) {
+  if constexpr (std::is_same_v<P, no_props>) {
+    launch(q, r, k);
+  } else {
+    if (detail::answer_occupancy_query<K>(r)) return;
+    submit(q, [&](sycl::handler &h) { detail::launch_h(h, r, p, k); });
+  }
+}
 // A queue captured by copy in a non-mutable lambda (`auto run = [=] { kernel<<<g, b, 0, s>>>(); }`)
 // is const there; sycl::queue is a shared handle, so submit through a copy.
 template <int D, class K>
