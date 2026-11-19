@@ -19,7 +19,7 @@ def pytest_configure(config):
     config.addinivalue_line(
         "markers",
         "wsl: compiles and runs translated programs with DPC++ inside WSL "
-        "(skipped automatically when WSL or the toolchain is unavailable)",
+        "(opt-in on the laptop via CU2SYCL_LOCAL_BUILD=1; normally run on Modal)",
     )
 
 

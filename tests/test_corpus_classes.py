@@ -627,3 +627,193 @@ def test_lib_wmma_kernels_require_warp_sized_sub_groups():
           "  wmma::store_matrix_sync(c, acc, 16, wmma::mem_row_major); }\n"
           "void h(const half *a, float *c) { k<<<1, 32>>>(a, c); }\n")
     assert '#include "cu2sycl/wmma.hpp"' in t.text and "[[sycl::reqd_sub_group_size(32)]]" in t.text
+
+
+def test_bc3_nvcc_identity_macros_resolve_as_under_nvcc():
+    t = T("#if !defined(__CUDACC_VER_MAJOR__) || !defined(__CUDACC_VER_MINOR__)\n#error need nvcc\n#endif\n"
+          "#ifdef __CUDACC__\n#define HD __host__ __device__\n#else\n#define HD\n#endif\n"
+          "#ifndef __CUDACC_RTC__\n#include <cstdio>\n#endif\n"
+          "HD float sq(float x) { return x * x; }\n__global__ void k(float *o) { o[0] = sq(o[1]); }\n")
+    assert "#if !1 || !1" in t.text
+    assert "#if 1 /* cu2sycl: ifdef __CUDACC__ (defined under nvcc) */" in t.text
+    assert "#if 1 /* cu2sycl: ifndef __CUDACC_RTC__ (undefined under nvcc) */" in t.text
+
+
+def test_bc3_stream_capture_graphs_unless_the_program_edits_graph_nodes():
+    src = ("__global__ void k(float *x) { x[threadIdx.x] += 1; }\n"
+           "void run(float *x, cudaStream_t s) { cudaGraph_t g; cudaGraphExec_t e;\n"
+           "  cudaStreamBeginCapture(s, cudaStreamCaptureModeGlobal); k<<<1, 32, 0, s>>>(x);\n"
+           "  cudaStreamEndCapture(s, &g); cudaGraphInstantiate(&e, g, 0); cudaGraphLaunch(e, s);\n"
+           "  cudaGraphExecDestroy(e); cudaGraphDestroy(g); }\n")
+    code = code_only(T(src).text)
+    assert "cu2sycl::stream_begin_capture(s)" in code and "cu2sycl::graph_launch(e, s)" in code
+    assert "cu2sycl::graph_t g;" in code
+    t2 = T(src + "void upd(cudaGraphExec_t e, cudaGraph_t g) { cudaGraphExecUpdate(e, g, nullptr); }\n")
+    assert "cu2sycl::unsupported_api(900)" in t2.text and "stream_begin_capture" not in code_only(t2.text)
+
+
+def test_bc3_device_array_symbols_used_as_pointers_in_host_code():
+    t = T("__constant__ float cc[16];\n__device__ unsigned derr[1];\n__device__ int sc;\n"
+          "float *centers() { return cc; }\n"
+          "__global__ void k(float *o) { o[0] = cc[1] + derr[0] + sc; }\n"
+          "void h(float *src) { cudaMemcpyToSymbol(cc, src, 64); cudaMemset(derr, 0, 4); }\n")
+    code = code_only(t.text)
+    assert "return (*cc.ptr());" in code and "(*derr.ptr())" in code
+    assert "cu2sycl::memcpy_to_symbol(cc, src, 64)" in code and "(*sc.ptr())" not in code
+
+
+def test_bc3_inline_ptx_is_kept_to_the_device_pass():
+    t = T('__device__ float f(float a) { float r; asm("mov.f32 %0, %1;" : "=f"(r) : "f"(a)); return r; }\n'
+          "__global__ void k(float *o) { if (o) asm volatile(\"membar.gl;\"); o[0] = f(o[1]); }\n")
+    assert t.text.count("CU2SYCL_DEVICE_ASM(") == 2
+
+
+def test_bc3_kernel_file_symbol_next_to_a_host_variable_of_the_same_name_is_local():
+    from cu2sycl import translate_sources
+    res, _ = translate_sources({
+        "p/kernel.cu": "__constant__ float gaus[3][3] = {{1,2,1},{2,4,2},{1,2,1}};\n"
+                       "__global__ void g(float *o) { o[0] = gaus[1][1]; }\nvoid call_g(float *o) { g<<<1,1>>>(o); }\n",
+        "p/kernel.cpp": "float gaus[3][3] = {{1,2,1},{2,4,2},{1,2,1}};\nfloat cpu() { return gaus[1][1]; }\n",
+        "p/main.cpp": "void call_g(float *); float cpu();\nint main() { return (int)cpu(); }\n"})
+    kern = next(r.text for r in res if r.path.name == "kernel.cu")
+    assert "static cu2sycl::symbol<float[3][3]> gaus" in kern
+
+
+def test_bc3_namespace_shared_used_by_several_functions_is_passed_down_from_the_kernel():
+    t = T("#define N 64\n__device__ __shared__ unsigned state[N];\n"
+          "__device__ void seed(unsigned s) { state[threadIdx.x] = s; }\n"
+          "__device__ unsigned next(int i) { return state[(threadIdx.x + i) % N]; }\n"
+          "__global__ void k(unsigned *o) { seed(blockIdx.x); __syncthreads(); o[threadIdx.x] = next(1); }\n")
+    code = code_only(t.text)
+    assert "moved into its users" in t.text and "cu2sycl::symbol" not in code
+    assert "void seed(unsigned (&state)[N], unsigned s" in code and "seed(state, " in code
+    assert "group_local_memory_for_overwrite<unsigned[N]>" in code
+
+
+def test_bc3_renamed_static_function_of_a_header_is_renamed_in_its_includers():
+    from cu2sycl import translate_sources
+    res, _ = translate_sources({
+        "p/down.cuh": "__global__ void dk(float *o) { o[0] = 1; }\n"
+                      "static void Downscale(float *o) { dk<<<1, 1>>>(o); }\n",
+        "p/flow.cu": '#include "down.cuh"\nvoid flow(float *o) { Downscale(o); }\n',
+        "p/gold.cu": "static void Downscale(float *o) { o[0] = 2; }\nvoid gold(float *o) { Downscale(o); }\n",
+        "p/main.cu": "void flow(float *); void gold(float *);\nint main() { float *o = nullptr; flow(o); gold(o); }\n"})
+    t = {r.path.name: r.text for r in res}
+    assert "static void Downscale__down(" in t["down.cuh"] and "Downscale__down(o);" in t["flow.cu"]
+    assert "Downscale__gold(o);" in t["gold.cu"]
+
+
+def test_bc3_statement_macros_with_device_math_are_translated_in_place():
+    t = T("#define TW() { float s, c; sincosf(a * k, &s, &c); o[k] = s + c + __expf(a); }\n"
+          "__global__ void kern(float *o, float a) { int k = threadIdx.x; TW(); }\n")
+    assert "cu2sycl::sincos(a * k, &s, &c)" in t.text and "sycl::native::exp(a)" in t.text
+
+
+def test_bc3_large_constant_blocks_get_launch_bounds():
+    t = T("__global__ void k(float *o) { o[threadIdx.y * 32 + threadIdx.x] = 1; }\n"
+          "__global__ void s(float *o) { o[threadIdx.x] = 2; }\n"
+          "void h(float *o) { dim3 t(32, 32, 1); dim3 b(1, 1, 1); k<<<b, t>>>(o); s<<<1, 256>>>(o); }\n")
+    code = code_only(t.text)
+    assert "CU2SYCL_DEVICE_VALUE((1024), 1024)" in code and code.count("cu2sycl::bounds<") == 1
+
+
+def test_bc3_host_only_min_under_not_cudacc_keeps_the_global_overloads():
+    # helper_math.h: scalar min/max for host compilers only, vector ones always
+    t = T("#ifndef __CUDACC__\ninline int min(int a, int b) { return a < b ? a : b; }\n#endif\n"
+          "struct u2 { unsigned x, y; };\n"
+          "inline __host__ __device__ u2 min(u2 a, u2 b) { return u2{min(a.x, b.x), min(a.y, b.y)}; }\n"
+          "__global__ void k(u2 *o) { o[0] = min(o[1], o[2]); }\n")
+    assert "CU2SYCL_NO_GLOBAL_MINMAX" not in t.text
+
+
+def test_bc3_program_scalar_min_still_hides_the_global_overloads():
+    t = T("inline int min(int a, int b) { return a < b ? a : b; }\n"
+          "__global__ void k(int *o) { o[0] = min(o[1], o[2]); }\n")
+    assert "#define CU2SYCL_NO_GLOBAL_MINMAX" in t.text
+
+
+def test_bc3_multi_backend_header_leaves_cudacc_alone():
+    # its own SYCL port stands in for the __CUDACC__ branch (c10::Half)
+    t = T("struct H { unsigned short x;\n"
+          "#if defined(__CUDACC__) || defined(__HIPCC__)\n  int cuda_only() const;\n#endif\n"
+          "#ifdef SYCL_LANGUAGE_VERSION\n  int sycl_port() const;\n#endif\n};\n"
+          "__global__ void k() {}\nvoid h() { k<<<1, 1>>>(); }\n")
+    assert "#if defined(__CUDACC__) || defined(__HIPCC__)" in t.text
+
+
+def test_bc3_define_with_a_comment_running_past_its_line_translates():
+    # rodinia heartwall: '#define fp float /* the type,\n   documented */'
+    t = T("#define fp float /* the type used,\n   documented here */\n#define fp float\n"
+          "__global__ void k(fp *o) { o[0] = 1; }\nvoid h(fp *o) { k<<<1, 1>>>(o); }\n")
+    assert "void k(fp *o" in t.text
+
+
+def test_bc4_line_continuation_before_the_first_macro_parameter():
+    # channelSum: a backslash-newline right after '(' of a macro whose body launches
+    bs = "\\"
+    t = T("template <int B> __global__ void k(int *o) { o[0] = B; }\n"
+          f"#define DISPATCH(            {bs}\n    size, Func, ...)               {bs}\n"
+          f"  do {{ if (size >= 128) Func<128><<<1, 128>>>(__VA_ARGS__);    {bs}\n"
+          "       else Func<64><<<1, 64>>>(__VA_ARGS__); } while (0)\n"
+          "void h(int *o, int n) { DISPATCH(n, k, o); }\n")
+    code = code_only(t.text)
+    assert "if (n >= 128)" in code and "size >= 128" not in code
+
+
+def test_bc4_launch_with_hoisted_args_in_a_macro_argument_ends_its_statement():
+    # d3q19-bgk: 'HANDLE_KERNEL_ERROR(k<<<g, b>>>(p->x, ...));' with '__VA_ARGS__;' in the body
+    t = T("#define CHECK(...) __VA_ARGS__; cudaPeekAtLastError();\n"
+          "struct V { int *x; };\n__global__ void k(int *o, int n) { o[0] = n; }\n"
+          "void h(V *p, int n) { CHECK(k<<<1, n>>>(p->x, n)); }\n")
+    code = code_only(t.text)
+    block = code[code.index("CHECK({"):]
+    assert block.split("\n")[-2].strip().endswith("});") or "        });\n}" in block
+
+
+def test_bc4_constexpr_device_object_of_a_struct_defined_in_place():
+    # ssim gdt: 'constexpr struct ZeroTy { __both__ operator float() const; } __device__ zero;'
+    t = T("constexpr struct ZeroTy {\n  __host__ __device__ operator float() const { return 0; }\n} __device__ zero;\n"
+          "__global__ void k(float *o) { o[0] = (float)zero; }\nvoid h(float *o) { k<<<1, 1>>>(o); }\n")
+    code = code_only(t.text)
+    assert "symbol<struct>" not in code and "} zero;" in code
+
+
+def test_bc4_device_get_limit():
+    t = T("void h() { size_t v; cudaDeviceGetLimit(&v, cudaLimitMallocHeapSize); }\n")
+    assert "cu2sycl::device_get_limit(&v, cudaLimitMallocHeapSize)" in code_only(t.text)
+
+
+def test_bc4_omp_header_falls_back_to_the_serial_api():
+    t = T("#include <omp.h>\n__global__ void k(int *o) { o[0] = 1; }\n"
+          "void h(int *o) { double t = omp_get_wtime(); k<<<1, 1>>>(o); (void)t; }\n")
+    assert "#if __has_include(<omp.h>)\n#include <omp.h>\n#else\n#include \"cu2sycl/omp_serial.hpp\"\n#endif" in t.text
+
+
+def test_bc4_block_size_from_a_template_parameter_bounds_the_kernel():
+    # cub blockScan: Test<1024, ...>() launches k<BT><<<g, BT>>>; DPC++'s code needs the bound
+    t = T("template <int BT> __global__ void k(int *o) { o[threadIdx.x] = BT; }\n"
+          "template <int BT> void test(int *o) { k<BT><<<4, BT>>>(o); }\n"
+          "void h(int *o) { test<1024>(o); test<64>(o); }\n")
+    code = code_only(t.text)
+    assert "CU2SYCL_DEVICE_VALUE((BT), 1024)" in code and "cu2sycl::bounds<" in code
+
+
+def test_bc4_fast_math_float_overloads_of_sin_and_cos():
+    # parboil mri-q: 'cos(expArg)' on a float with nvcc -use_fast_math
+    t = T("__global__ void k(float *o, double *d, float x) { o[0] = sin(x) + cos(o[1]); d[0] = sin(d[1]); }\n"
+          "void h(float *o, double *d) { k<<<1, 1>>>(o, d, 1.f); }\n", fast_math=True)
+    code = code_only(t.text)
+    assert "sycl::native::sin(x)" in code and "sycl::native::cos(o[1])" in code
+    assert "sycl::native::sin(d[1])" not in code
+
+
+def test_bc4_kernel_after_a_declaration_macro_without_semicolon():
+    # ssim (gdt vec.h): '_define_binary_functor(min)' expands to whole function
+    # definitions and has no ';', so the kernel after it is its own declaration
+    t = T("#define DEF_OP(op, f) inline int op(int a, int b) { return f(a, b); }\n"
+          "__device__ int lo(int a, int b) { return a < b ? a : b; }\n"
+          "DEF_OP(mn, lo)\n"
+          "__global__ void k(int *o) { o[threadIdx.x] = 1; }\n"
+          "void h(int *o) { k<<<1, 32>>>(o); }\n")
+    assert "UNKNOWN-KERNEL" not in t.codes
+    assert "void k(int *o, const sycl::nd_item<" in code_only(t.text)

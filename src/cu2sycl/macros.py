@@ -12,12 +12,18 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-from .lexer import K, tokenize
+from .lexer import K, LexError, tokenize
 
 TRIGGER = re.compile(r"<<<")
 KERNEL_DECL = re.compile(r"\b__global__\b")
 _LINE = r"(?:[^\n\\]|\\(?!\r?\n))*"
 DEFINE = re.compile(rf"^[ \t]*#[ \t]*define[ \t]+([A-Za-z_]\w*)(\([^)]*\))?({_LINE}(?:\\\r?\n{_LINE})*)", re.M)
+
+
+def macro_params(ps: str) -> list[str]:
+    """Parameter names of a function-like macro from its '(...)' text; a
+    backslash-newline may sit anywhere in the list."""
+    return [x.strip() for x in re.sub(r"\\\r?\n", " ", ps[1:-1]).split(",") if x.strip()]
 
 
 @dataclass
@@ -37,7 +43,7 @@ def collect(sources: dict[str, str]) -> dict[str, Macro]:
             params = None
             variadic = False
             if ps is not None:
-                params = [x.strip() for x in ps[1:-1].split(",") if x.strip()]
+                params = macro_params(ps)
                 if params and params[-1].endswith("..."):
                     variadic = True
                     params[-1] = params[-1][:-3].strip() or "__VA_ARGS__"
@@ -440,7 +446,10 @@ _QUAL_WORDS = {"inline", "static", "constexpr", "extern", "__forceinline__", "__
 
 def _qualifier_only(body: str) -> bool:
     """Body made of declaration specifiers / attributes only."""
-    toks = [t for t in tokenize(body) if t.kind not in (K.WS, K.NEWLINE, K.COMMENT, K.EOF)]
+    try:
+        toks = [t for t in tokenize(body) if t.kind not in (K.WS, K.NEWLINE, K.COMMENT, K.EOF)]
+    except LexError:                     # '#define X /* ...' whose comment runs on
+        return False
     depth = 0
     for t in toks:
         if t.text == "(":
@@ -477,7 +486,7 @@ def qualifier_macros(sources: dict[str, str]) -> dict[str, Macro]:
         ps = ds[0][0]
         params = None
         if ps is not None:
-            params = [x.strip() for x in ps[1:-1].split(",") if x.strip()]
+            params = macro_params(ps)
             if any(x.endswith("...") for x in params):
                 continue
         out[name] = Macro(name, params, cuda[0])

@@ -8,6 +8,7 @@ renders them back to text, preserving all trivia (whitespace, comments) and
 preprocessor lines that are not touched.
 """
 from __future__ import annotations
+import re
 
 from bisect import bisect_left, bisect_right
 from dataclasses import dataclass, field
@@ -329,11 +330,71 @@ def _pp_events(toks: list[Token]) -> list[tuple[int, str]]:
     return out
 
 
-def _dead_regions(toks: list[Token]) -> set[int]:
-    """Token indices inside '#if 0' (or '#elif 0') branches."""
-    dead: set[int] = set()
-    stack: list[bool] = []          # per #if level: currently dead?
+# nvcc's compiler-identity macros, as the translated (CUDA) code saw them:
+# '#ifdef __CUDACC__' branches are the ones that were translated, so they stay
+# live; nvcc's version is the one the runtime declares (CUDART_VERSION 12000)
+CUDACC_VALUES = {"__CUDACC__": "1", "__NVCC__": "1", "__CUDACC_VER_MAJOR__": "12", "__CUDACC_VER_MINOR__": "0",
+                 "__CUDACC_VER_BUILD__": "0"}
+CUDACC_UNDEF = {"__CUDACC_RTC__", "__CUDACC_DEBUG__"}
+
+
+def _cudacc_cond(d: str, arg: str):
+    """True/False for a branch condition that only tests whether nvcc's
+    identity macros are defined ('#ifndef __CUDACC__', '#if !defined(__NVCC__)'),
+    None for anything else."""
+    names = CUDACC_VALUES.keys() | CUDACC_UNDEF
+    if d in ("ifdef", "ifndef"):
+        if arg in names:
+            return (arg in CUDACC_VALUES) == (d == "ifdef")
+        return None
+    m = re.fullmatch(r"(!\s*)?(?:defined\s*\(\s*(\w+)\s*\)|defined\s+(\w+))", arg.strip())
+    if m:
+        n = m.group(2) or m.group(3)
+        if n in names:
+            return (n in CUDACC_VALUES) != bool(m.group(1))
+    return None
+
+
+SYCL_GUARD_NAMES = {"SYCL_LANGUAGE_VERSION", "CL_SYCL_LANGUAGE_VERSION", "__SYCL_DEVICE_ONLY__", "SYCL_EXTERNAL"}
+_BACKEND_NAMES = {"__CUDACC__", "__HIPCC__"}
+
+
+def own_sycl_port_toks(toks: list[Token]) -> bool:
+    """Conditional directives test both a SYCL macro and __CUDACC__ / __HIPCC__."""
+    seen_sycl = seen_backend = False
     i, n = 0, len(toks)
+    while i < n:
+        if toks[i].kind is K.PP_BEGIN:
+            j = i + 1
+            words = []
+            while j < n and toks[j].kind is not K.PP_END:
+                if not toks[j].trivia:
+                    words.append(toks[j].text)
+                j += 1
+            if words and words[0] in ("if", "ifdef", "ifndef", "elif"):
+                ws = set(words[1:])
+                seen_sycl = seen_sycl or bool(ws & SYCL_GUARD_NAMES)
+                seen_backend = seen_backend or bool(ws & _BACKEND_NAMES)
+                if seen_sycl and seen_backend:
+                    return True
+            i = j
+        i += 1
+    return False
+
+
+def own_sycl_port(text: str) -> bool:
+    return own_sycl_port_toks(tokenize(text))
+
+
+def _dead_regions(toks: list[Token]) -> set[int]:
+    """Token indices inside '#if 0' (or '#elif 0') branches, and inside the
+    branches nvcc's identity macros rule out ('#ifndef __CUDACC__')."""
+    dead: set[int] = set()
+    stack: list[tuple[bool, bool]] = []   # per #if level: (outer dead, a branch surely taken)
+    i, n = 0, len(toks)
+    # a multi-backend library (it tests the SYCL compiler as well as CUDA / HIP)
+    # keeps its own SYCL port: there nvcc's identity macros are left alone
+    cudacc = not own_sycl_port_toks(toks)
     cur_dead = False
     while i < n:
         t = toks[i]
@@ -347,14 +408,17 @@ def _dead_regions(toks: list[Token]) -> set[int]:
             d = words[0] if words else ""
             arg = " ".join(words[1:])
             if d in ("if", "ifdef", "ifndef"):
-                stack.append(cur_dead)
-                cur_dead = cur_dead or (d == "if" and arg in ("0", "(0)"))
+                c = False if d == "if" and arg in ("0", "(0)") else (_cudacc_cond(d, arg) if cudacc else None)
+                stack.append((cur_dead, c is True))
+                cur_dead = cur_dead or c is False
             elif d in ("else", "elif") and stack:
-                outer = stack[-1]
-                # once a '#if 0' branch ends, the alternative is live
-                cur_dead = outer or (d == "elif" and arg in ("0", "(0)"))
+                outer, taken = stack[-1]
+                c = None if d == "else" else (False if arg in ("0", "(0)") else
+                                              _cudacc_cond("if", arg) if cudacc else None)
+                cur_dead = outer or taken or c is False
+                stack[-1] = (outer, taken or (d == "else") or c is True)
             elif d == "endif" and stack:
-                cur_dead = stack.pop()
+                cur_dead = stack.pop()[0]
             i = j
             continue
         if cur_dead:

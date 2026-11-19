@@ -56,6 +56,22 @@
 
 #include "cu2sycl/runtime.hpp"
 #include "cu2sycl/algo.hpp"
+#include <cstdio>
+#include <cstdlib>
+// CUB's error-check helpers
+#ifndef CubDebug
+#define CubDebug(e) (e)
+#endif
+#ifndef CubDebugExit
+#define CubDebugExit(e)                                              \
+  do {                                                               \
+    if (int cub_err_ = (int)(e)) {                                   \
+      std::fprintf(stderr, "CUB error %d at %s:%d\n", cub_err_, __FILE__, __LINE__); \
+      std::exit(1);                                                  \
+    }                                                                \
+  } while (0)
+#endif
+
 
 #ifndef CCCL_MAJOR_VERSION
 #define CCCL_MAJOR_VERSION 2
@@ -539,6 +555,28 @@ class BlockReduce {
         const auto sg = it.get_sub_group();
         const auto op_ = detail::sycl_op<T, K>();
         const T v = (int)g.get_local_linear_id() < num_valid ? in : detail::identity<T, K>();
+#if defined(__SYCL_DEVICE_ONLY__) && defined(__NVPTX__)
+        if constexpr (cu2sycl::warp_detail::shfl_words<T>) {
+          if (sg.get_group_linear_range() == 1) {
+            // a block of one warp (vLLM's q/k norm: 16 threads): CUB's warp
+            // reduction (shfl.down steps clamped to the warp's last present
+            // lane, a source past it not combined) and lane 0's result
+            // broadcast -- no shared memory, no barrier.  SYCL's sub-group
+            // reduce does a partial warp as a scan plus a broadcast, and the
+            // barrier and the second reduction of the partials below then
+            // double the shuffles on the critical path of a short block.
+            const int lanes = (int)sg.get_local_linear_range();
+            const int lane = (int)sg.get_local_linear_id();
+            T w = v;
+#pragma unroll
+            for (int off = 1; off < 32; off <<= 1) {
+              const T o = cu2sycl::warp_detail::shfl<cu2sycl::warp_detail::down>(w, off, lanes - 1);
+              if (lane + off < lanes) w = detail::apply<T, K>(w, o);
+            }
+            return cu2sycl::warp_detail::shfl<cu2sycl::warp_detail::idx>(w, 0, 0x1f);
+          }
+        }
+#endif
         const T w = sycl::reduce_over_group(sg, v, op_);
         const int nw = (int)sg.get_group_linear_range();
         const int lane = (int)sg.get_local_linear_id();
@@ -687,6 +725,9 @@ CU2SYCL_CUB_INLINE void vcopy(T &dst, const typename ident<T>::type &src) {  // 
     dst = src;
   }
 }
+// a volatile source (BlockLoad from a 'volatile int *') is read as such
+template <class T>
+CU2SYCL_CUB_INLINE void vcopy(T &dst, const volatile T &src) { dst = src; }
 /// out[e] = v, vectorized when the output is a plain T pointer
 template <class T, class OutIt>
 CU2SYCL_CUB_INLINE void put(OutIt out, int e, const T &v) {
@@ -891,6 +932,9 @@ class BlockAdjacentDifference {
 
   template <class Item>
   BlockAdjacentDifference(TempStorage &ts, const Item &it) : ts_(&ts), g_(it) {}
+  template <class Item>
+  explicit BlockAdjacentDifference(const Item &it)
+      : ts_((TempStorage *)sycl::ext::oneapi::group_local_memory_for_overwrite<TempStorage>(it.get_group()).get()), g_(it) {}
 
   // output[i] = op(input[i], input[i - 1]); thread 0's first item is copied
   // (or differenced against tile_predecessor_item)
@@ -944,7 +988,7 @@ class BlockAdjacentDifference {
     const int tid = (int)g_.tid();
     ts_->items[tid] = input[N - 1];
     g_.barrier();
-    const T prev = tid > 0 ? ts_->items[tid - 1] : (pred ? *pred : input[0]);
+    T prev = tid > 0 ? ts_->items[tid - 1] : (pred ? *pred : input[0]);
     // back to front: input and output may be the same array
 #pragma unroll
     for (int i = N - 1; i > 0; --i) {
@@ -962,7 +1006,7 @@ class BlockAdjacentDifference {
     ts_->items[tid] = input[0];
     g_.barrier();
     const bool last = tid == BLOCK_THREADS - 1;
-    const T next = !last ? ts_->items[tid + 1] : (succ ? *succ : input[N - 1]);
+    T next = !last ? ts_->items[tid + 1] : (succ ? *succ : input[N - 1]);
 #pragma unroll
     for (int i = 0; i < N - 1; ++i) {
       const int idx = tid * N + i;
@@ -1218,6 +1262,8 @@ struct DoubleBuffer {
   T *Current() const { return d_buffers[selector]; }
   T *Alternate() const { return d_buffers[selector ^ 1]; }
 };
+
+
 
 // ---------------------------------------------------------------------------
 // device-wide algorithms
@@ -1742,6 +1788,89 @@ struct DeviceSegmentedReduce {
     using V = detail::value_t<InIt>;
     return Reduce(t, b, in, out, ns, begin, end, cub::Max(), std::numeric_limits<V>::lowest(), stream);
   }
+};
+
+// DeviceRunLengthEncode: Encode (one entry per run of equal items: the item and
+// the run length) and NonTrivialRuns (offset and length of each run longer
+// than one), through the compaction of the run heads.
+struct DeviceRunLengthEncode {
+  template <class InIt, class UniqueOutIt, class LengthsOutIt, class NumRunsOutIt, class NumItemsT>
+  static int Encode(void *t, std::size_t &b, InIt in, UniqueOutIt unique_out, LengthsOutIt lengths_out,
+                    NumRunsOutIt num_runs_out, NumItemsT num_items, sycl::queue *stream = nullptr) {
+    if (!t) { b = 1; return 0; }
+    const long long n = (long long)num_items;
+    return detail::guarded([&] {
+      sycl::queue &q = detail::q_of(stream);
+      using L = detail::value_t<LengthsOutIt>;
+      if (n <= 0) {
+        q.single_task([=]() { NumRunsOutIt r = num_runs_out; r[0] = 0; }).wait();
+        return;
+      }
+      long long *heads = cu2sycl::algo::tmp<long long>(q, n);
+      const long long c = cu2sycl::algo::compact_n(
+          q, n, [=](long long i) mutable { return i == 0 || !(in[i] == in[i - 1]); },
+          [=](long long i, long long k) { heads[k] = i; });
+      cu2sycl::algo::for_n(q, c, [=](long long k) {
+        UniqueOutIt u = unique_out;
+        LengthsOutIt l = lengths_out;
+        u[k] = in[heads[k]];
+        l[k] = (L)((k + 1 < c ? heads[k + 1] : n) - heads[k]);
+      });
+      q.single_task([=]() { NumRunsOutIt r = num_runs_out; r[0] = c; }).wait();
+      cu2sycl::algo::tmp_free(q, heads);
+    });
+  }
+  template <class InIt, class OffsetsOutIt, class LengthsOutIt, class NumRunsOutIt, class NumItemsT>
+  static int NonTrivialRuns(void *t, std::size_t &b, InIt in, OffsetsOutIt offsets_out, LengthsOutIt lengths_out,
+                            NumRunsOutIt num_runs_out, NumItemsT num_items, sycl::queue *stream = nullptr) {
+    if (!t) { b = 1; return 0; }
+    const long long n = (long long)num_items;
+    return detail::guarded([&] {
+      sycl::queue &q = detail::q_of(stream);
+      using O = detail::value_t<OffsetsOutIt>;
+      using L = detail::value_t<LengthsOutIt>;
+      if (n <= 0) {
+        q.single_task([=]() { NumRunsOutIt r = num_runs_out; r[0] = 0; }).wait();
+        return;
+      }
+      long long *heads = cu2sycl::algo::tmp<long long>(q, n);
+      const long long c = cu2sycl::algo::compact_n(
+          q, n, [=](long long i) mutable { return i == 0 || !(in[i] == in[i - 1]); },
+          [=](long long i, long long k) { heads[k] = i; });
+      // runs longer than one, in order
+      const long long m = cu2sycl::algo::compact_n(
+          q, c, [=](long long k) mutable { return (k + 1 < c ? heads[k + 1] : n) - heads[k] > 1; },
+          [=](long long k, long long j) {
+            OffsetsOutIt o = offsets_out;
+            LengthsOutIt l = lengths_out;
+            o[j] = (O)heads[k];
+            l[j] = (L)((k + 1 < c ? heads[k + 1] : n) - heads[k]);
+          });
+      q.single_task([=]() { NumRunsOutIt r = num_runs_out; r[0] = m; }).wait();
+      cu2sycl::algo::tmp_free(q, heads);
+    });
+  }
+};
+
+// CachingDeviceAllocator: device allocations on the default queue (the CUB
+// allocator's caching is an optimization; blocks are freed directly)
+struct CachingDeviceAllocator {
+  explicit CachingDeviceAllocator(bool = false) {}
+  CachingDeviceAllocator(unsigned, unsigned = 1, unsigned = 0, std::size_t = 0, bool = false, bool = false) {}
+  int DeviceAllocate(void **p, std::size_t bytes, sycl::queue *stream = nullptr) {
+    *p = sycl::malloc_device(bytes ? bytes : 1, detail::q_of(stream));
+    return *p ? 0 : 2;
+  }
+  int DeviceAllocate(int /*device*/, void **p, std::size_t bytes, sycl::queue *stream = nullptr) {
+    return DeviceAllocate(p, bytes, stream);
+  }
+  int DeviceFree(void *p) {
+    if (p) { cu2sycl::default_queue().wait(); sycl::free(p, cu2sycl::default_queue()); }
+    return 0;
+  }
+  int DeviceFree(int /*device*/, void *p) { return DeviceFree(p); }
+  int FreeAllCached() { return 0; }
+  int SetMaxCachedBytes(std::size_t) { return 0; }
 };
 
 struct DeviceScan {

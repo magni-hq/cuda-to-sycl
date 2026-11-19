@@ -8,6 +8,12 @@ set -euo pipefail
 DISTRO="${CU2SYCL_WSL_DISTRO:-Ubuntu-24.04}"
 REPO="${CU2SYCL_WSL_REPO:-/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl}"
 
+if [[ "${CU2SYCL_LOCAL_BUILD:-}" != "1" ]]; then
+  echo "wsl_run.sh: local WSL builds are opt-in on this laptop (set CU2SYCL_LOCAL_BUILD=1, then use at most -j2)." >&2
+  echo "  NVIDIA/CPU: python -m modal run tools/modal_tests.py   Intel GPU: the Intel Developer Cloud machine" >&2
+  exit 3
+fi
+
 if [[ $# -eq 0 ]]; then
   echo "usage: $0 <command...>" >&2
   exit 2
