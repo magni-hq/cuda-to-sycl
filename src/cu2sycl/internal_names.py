@@ -96,13 +96,22 @@ def rename_internal(sources: dict[str, str]) -> dict[str, str]:
 def _includes(sources: dict[str, str]) -> dict[str, set[str]]:
     """Quoted includes resolved to the given sources (relative to the includer)."""
     keys = {str(Path(p).resolve()).lower(): p for p in sources}
+    posix = {p: Path(p).resolve().as_posix().lower() for p in sources}
     out = {}
     for p, text in sources.items():
         got = set()
-        for m in re.finditer(r'^[ \t]*#[ \t]*include[ \t]*"([^"]+)"', text, re.M):
-            k = str((Path(p).parent / m.group(1)).resolve()).lower()
+        for m in re.finditer(r'^[ \t]*#[ \t]*include[ \t]*(?:"([^"]+)"|<([^>]+)>)', text, re.M):
+            inc = m.group(1) or m.group(2)
+            k = str((Path(p).parent / inc).resolve()).lower() if m.group(1) else None
             if k in keys:
                 got.add(keys[k])
+                continue
+            # through an include directory ('#include "pbrt/util/math.h"' from
+            # src/pbrt/euclidean_space/): the one project file ending in that path
+            tail = "/" + inc.replace("\\", "/").lstrip("./").lower()
+            hits = [q for q, pp in posix.items() if pp.endswith(tail)]
+            if len(hits) == 1:
+                got.add(hits[0])
         out[p] = got
     return out
 
@@ -121,6 +130,25 @@ def _closure(inc: dict[str, set[str]], p: str) -> set[str]:
 # that name is renamed; '__grid_constant__' (a CUDA-only parameter attribute)
 # is dropped
 _RESERVED = {"dyn_smem": "dyn_smem_user", "dyn_smem_acc": "dyn_smem_acc_user"}
+
+
+_GLOBAL_BUILTIN = None
+
+
+def unqualify_builtins(sources: dict[str, str]) -> dict[str, str]:
+    """'::atomicAdd(p, v)', '::__shfl_sync(...)': CUDA builtins called with the
+    global-namespace qualifier get it dropped, so the translation maps them like
+    unqualified calls (the SYCL spellings live in namespaces)."""
+    global _GLOBAL_BUILTIN
+    if _GLOBAL_BUILTIN is None:
+        from .tables import ATOMICS, ATOMIC_SCOPES, INTRINSICS, SHUFFLES
+        names = set(INTRINSICS) | set(SHUFFLES) | {a + s for a in ATOMICS for s in ATOMIC_SCOPES}
+        _GLOBAL_BUILTIN = re.compile(r"(?<![\w>)\]])::\s*(" + "|".join(sorted(map(re.escape, names), key=len,
+                                                                                   reverse=True)) + r")\s*(?=\()")
+    out = {}
+    for path, text in sources.items():
+        out[path] = _GLOBAL_BUILTIN.sub(lambda m: m.group(1), text) if "::" in text else text
+    return out
 
 
 def reserve_names(sources: dict[str, str]) -> dict[str, str]:

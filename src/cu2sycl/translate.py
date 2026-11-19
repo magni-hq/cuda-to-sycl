@@ -31,7 +31,7 @@ _LIBM_TOO = {"j0", "j0f", "j1", "j1f", "jn", "jnf", "y0", "y0f", "y1", "y1f", "y
 HOST_CUDA_MATH = {"rsqrtf", "rsqrt"} | {k for k in _NVMATH if not k.startswith("__") and k not in _LIBM_TOO}
 from .tables import unsupported_lib  # noqa: E402
 from .tables import RUNTIME_NAMED_APIS  # noqa: E402
-from .internal_names import rename_internal, reserve_names  # noqa: E402
+from .internal_names import rename_internal, reserve_names, unqualify_builtins  # noqa: E402
 from .tables import (ATOMIC_SCOPES, ATOMICS, COMPONENT, CUDA_INCLUDES, DEFAULT_STREAMS, FENCES,
                      FAST_MATH, INDEX_BUILTINS, INTRINSICS, LEGACY_SHUFFLES, NOOP_APIS, NV_ATOMICS, SHUFFLES, STATUS_APIS,
                      PDL_DEVICE_NOOPS, TYPE_MAP, shim_header)
@@ -4235,6 +4235,7 @@ def _translate_group(sources: dict[str, str], opts: Options, diags: Diagnostics,
     sources, expanded = expand_project(sources)
     sources = rename_internal(sources)
     sources = reserve_names(sources)
+    sources = unqualify_builtins(sources)
     set_qualifier_macros(sources)
     files = [SourceFile(p, t) for p, t in sources.items()]
     units = [parse(f) for f in files]
