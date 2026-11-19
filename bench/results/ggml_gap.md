@@ -2,9 +2,9 @@
 
 Qwen2.5-0.5B-Instruct q4_0, `llama-bench -ngl 99`, nvcc CUDA backend vs cu2sycl's
 translation built with DPC++ 7.2 for sm_89. All variants ran in one L4 container.
-Raw numbers: `ggml_gap_final.json` (final), `ggml_gap_sm89{e,g,h,i}.json` (steps).
+Raw numbers: `ggml_gap_final.json` (final), `archive/ggml_gap_sm89{e,g,h,i}.json` (steps).
 `perf-final` is the first translation (sm_72 policy, cuBLAS shim on tensor cores,
-`ggml_prefill.md`).
+[`archive/ggml_prefill.md`](archive/ggml_prefill.md)).
 
 | | CUDA | first translation (sm_72) | now (sm_89) |
 |---|---:|---:|---:|

@@ -74,5 +74,5 @@ pbrt-minus, libSGM) were translator errors and are unchanged.
 
 Not done:
 - **No keep-going build:** a `make -k` build to count every compiling translation unit would have
-  overrun the spend stop.
+  overrun the compute limit.
 - **No SYCLomatic comparison:** it was not part of this suite.

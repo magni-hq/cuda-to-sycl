@@ -1,6 +1,6 @@
 # Hold-out set: CUDA vs native SYCL vs cu2sycl (NVIDIA L4, 610.57.04)
 
-47 HeCBench programs (commit `4426c9fbdb`) that are **not** in the tuning suite (`bench/hecbench/suite.json`). Sealed set: only aggregates are reported, the translator is not changed in response to individual results (see `bench/holdout/README.md`). Same method as the main suite: all three variants of a program run in the same GPU container, best of 2 interleaved rounds.
+47 HeCBench programs (commit `4426c9fbdb`) that are **not** in the tuning suite (`bench/hecbench/suite.json`). Sealed set: this report shows aggregates only (the raw per-program data is kept in `holdout.json` for reproducibility, not as a debugging aid), and the translator is not changed in response to individual results (see `bench/holdout/README.md`). Same method as the main suite: all three variants of a program run in the same GPU container, best of 2 interleaved rounds.
 
 3 program(s) are **burned** (`bench/holdout/burned.json`): defects they exposed led to translator changes, so the clean set leaves them out.
 

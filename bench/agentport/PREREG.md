@@ -425,7 +425,7 @@ another.
 No suitable post-cutoff public project in the 15–30k band passed the rules. That gap is stated, not filled.
 
 **Seal.** Names, repositories, commits (a tree hash for the synthetic
-projects), CUDA build commands, test commands, pass checks and budgets are
+projects), CUDA build commands, test commands, pass checks and limits are
 recorded in `_private/large/set.json`.
 - `sha256` of the sorted `repo@commit` lines, each followed by a newline:
   `1cbfdc0231f20d4fcb688ad26d2f010425a54c0223ad31659126b283e880183a`.
@@ -437,11 +437,11 @@ These projects are kept out of the bug-hunting tracks and out of everything sent
 `build_sycl.sh`, which builds every tested program at the CUDA build's paths
 using `$SYCLCXX`, `$SYCL_TARGET_FLAGS` and `$JOBS`. The build environment has
 no CUDA toolkit, CUDA libraries or oneMKL, so library calls must be ported too.
-Two remote helpers share the compiler budget:
+Two remote helpers share the compiler-call limit:
 - `modal_build.sh`, which runs `build_sycl.sh` for the CPU target on 8 cores;
 - `modal_compile.sh`, for single files.
 
-**Budgets.** These scale with L, the project's non-blank CUDA/C++ lines:
+**Limits.** These scale with L, the project's non-blank CUDA/C++ lines:
 - compiler/build calls `= min(25, 3 + ceil(L/2000))`;
 - wall time `= min(480, 60 + floor(L/100))` minutes;
 - tokens `= min(15M, 4M + 200·L)`.
@@ -572,7 +572,7 @@ recorded CUDA build command, so ports see it too.
 
 **Seal.** Names, repositories, commits (the synthetic projects' local commit
 hashes), CUDA build commands, test commands, machine-readable checks,
-environment, input generators and budgets are recorded in
+environment, input generators and limits are recorded in
 `_private/large3/set.json`.
 - `sha256` of the sorted `repo@commit` lines, each followed by a newline:
   `b324949e7c910dc04d648f09afb4ebb23f5987af544f233db82ac5b482fce2e2`.
@@ -581,7 +581,7 @@ environment, input generators and budgets are recorded in
 These projects are kept out of the bug-hunting tracks and out of everything
 sent to the compiler work until the run is reported.
 
-### Prompt and budgets
+### Prompt and limits
 
 Both sets use `PROMPT_LARGE.md`, so small programs are now ported as projects,
 with `build_sycl.sh`. One sentence is added after "neither is oneMKL": "Host
@@ -590,7 +590,7 @@ GoogleTest, GMP, PETSc (with OpenMPI) and NumPy."
 - The agents' remote build helper is a separate deployment of
   `compile_modal.py` with those host libraries. It matches the scoring image
   apart from the CUDA toolkit.
-- The budget formulas are unchanged and apply to both sets, with L the
+- The limit formulas are unchanged and apply to both sets, with L the
   project's non-blank CUDA/C++ lines:
   - compiler/build calls `= min(25, 3 + ceil(L/2000))`;
   - wall time `= min(480, 60 + floor(L/100))` minutes;
@@ -731,7 +731,7 @@ the other the four small programs.
 
 **Seal.** Names, repositories, commits (the synthetic projects' local commit
 hashes), CUDA build commands, test commands, machine-readable checks,
-environment, input generators and budgets are recorded in
+environment, input generators and limits are recorded in
 `_private/large4/set.json`.
 - `sha256` of the sorted `repo@commit` lines, each followed by a newline:
   `05ece9790148002d5e7be44c525558eddb79e6f133eefd8439d84d66dc14e09e`.
@@ -740,14 +740,14 @@ environment, input generators and budgets are recorded in
 These projects are kept out of the bug-hunting tracks and out of everything
 sent to the compiler work until the run is reported.
 
-### Prompt and budgets
+### Prompt and limits
 
 Both sets use `PROMPT_LARGE.md` as in Amendment 7. The host-library sentence
 lists the libraries of this set's CUDA builds: GoogleTest, GMP, primesieve, OpenSSL, zlib, zstd, OpenMP, NumPy and the coincurve Python package.
 - The agents' remote build helper is a separate deployment of
   `compile_modal.py` with those host libraries. It matches the scoring image
   apart from the CUDA toolkit.
-- Budget formulas are unchanged, with L the project's non-blank CUDA/C++
+- Limit formulas are unchanged, with L the project's non-blank CUDA/C++
   lines:
   - compiler/build calls `= min(25, 3 + ceil(L/2000))`;
   - wall time `= min(480, 60 + floor(L/100))` minutes;
