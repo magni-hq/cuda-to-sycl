@@ -73,11 +73,42 @@ def _local_decl(f: SourceFile, a: int, e: int) -> str:
     return keep
 
 
+def _call_paren(f: SourceFile, x: int) -> int | None:
+    """The '(' of a call starting at token x: 'name(' or 'name<args>('."""
+    if f.t(x + 1) == "(":
+        return x + 1
+    if f.t(x + 1) != "<":
+        return None
+    depth, y = 0, x + 1
+    while y < len(f.sig):
+        t = f.t(y)
+        if t == "<":
+            depth += 1
+        elif t == ">":
+            depth -= 1
+        elif t == ">>":
+            depth -= 2
+        elif t in (";", "{", "}"):
+            return None
+        elif t == "(" and y in f.match:
+            y = f.match[y]
+        if depth <= 0:
+            return y + 1 if f.t(y + 1) == "(" else None
+        y += 1
+    return None
+
+
 def _calls(f: SourceFile, fn, names: set[str]) -> list[int]:
-    """Token indices of calls 'name(' to the given functions in fn's body."""
+    """For each call 'name(' / 'name<args>(' to the given functions in fn's body,
+    the token index just before its '('."""
     lb, rb = fn.body
-    return [x for x in range(lb + 1, rb)
-            if f.t(x) in names and f.t(x + 1) == "(" and f.t(x - 1) not in (".", "->", "::")]
+    out = []
+    for x in range(lb + 1, rb):
+        if f.t(x) in names and f.t(x - 1) not in (".", "->", "::"):
+            q = _call_paren(f, x)
+            if q is not None:
+                out.append(q - 1)
+    return out
 
 
 def lift_shared_globals(sources: dict[str, str]) -> dict[str, str]:
@@ -202,7 +233,7 @@ def _plan_passing(files, units, users, decl_at, names):
                         changed = True
         # safety: one definition each, no template, never called from host code or used as a value
         for fname in need:
-            if len(defs.get(fname, [])) != 1 or defs[fname][0][1].tparams or fname in hostfns:
+            if len(defs.get(fname, [])) != 1 or fname in hostfns:
                 ok = False
         for p, u in units.items():
             f = files[p]
@@ -212,7 +243,7 @@ def _plan_passing(files, units, users, decl_at, names):
                     if not any(fn.body and fn.body[0] < x < fn.body[1] and (fn.is_kernel or fn.name in need)
                                for fn in u.functions) and not (p == path0 and a <= x < e):
                         ok = False            # used outside the functions that will see it
-                if t in need and f.t(x + 1) != "(":
+                if t in need and _call_paren(f, x) is None:
                     ok = False                # a function used as a value
             for fn in u.functions:
                 if fn.body and not (fn.is_kernel or fn.name in need) and _calls(f, fn, need):
