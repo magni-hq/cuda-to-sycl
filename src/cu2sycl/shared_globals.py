@@ -10,8 +10,10 @@ that names it:
 * ``extern __shared__ T x[];`` -- dynamic shared memory: every declaration
   aliases the same work-group buffer, so any number of copies keeps CUDA's
   meaning;
-* ``__shared__ T x[N];`` -- copied only when exactly one function uses it
-  (several users would each get their own storage).
+* ``__shared__ T x[N];`` -- copied when exactly one function uses it; with
+  several users it is declared in each kernel that reaches them and passed to
+  every device function on the way as a reference parameter (first, so that
+  default arguments stay last), when that is clearly safe.
 
 Functions that declare their own ``x`` (a parameter or local of that name)
 are left alone.  A declaration that cannot be moved is kept, and the
@@ -26,8 +28,11 @@ from .parse import parse
 from .source import SourceFile
 
 
-def _decls(f: SourceFile) -> list[tuple[int, int, str, bool]]:
-    """[(first, last token, name, extern)] of namespace-scope __shared__ declarations."""
+_QUALS = ("extern", "static", "volatile", "inline", "__device__", "__shared__")
+
+
+def _decls(f: SourceFile) -> list[tuple[int, int, str, bool, int]]:
+    """[(first, last token, name, extern, name token)] of namespace-scope __shared__ declarations."""
     out, depth = [], 0
     p, n = 0, len(f.sig)
     while p < n:
@@ -38,7 +43,7 @@ def _decls(f: SourceFile) -> list[tuple[int, int, str, bool]]:
             depth -= 1
         elif t == "__shared__" and depth == 0:
             a = p
-            while a > 0 and f.t(a - 1) in ("extern", "static", "volatile", "inline"):
+            while a > 0 and f.t(a - 1) in _QUALS:
                 a -= 1
             e = p
             while e < n and f.t(e) not in (";", "{", "("):
@@ -51,10 +56,28 @@ def _decls(f: SourceFile) -> list[tuple[int, int, str, bool]]:
                 q = f.match[q] - 1
             if f.is_ident(q):
                 ext = any(f.t(x) == "extern" for x in range(a, e))
-                out.append((a, e, f.t(q), ext))
+                out.append((a, e, f.t(q), ext, q))
             p = e
         p += 1
     return out
+
+
+def _local_decl(f: SourceFile, a: int, e: int) -> str:
+    """The declaration as a block-scope one: no __device__ / static / inline."""
+    toks = [x for x in range(a, e) if f.t(x) not in ("__device__", "static", "inline")]
+    first = toks[0] if toks else a
+    keep = f.text[f.tok(first).start:f.tok(e).end]
+    for x in range(first, e):
+        if f.t(x) in ("__device__", "static", "inline"):
+            keep = keep.replace(f.t(x) + " ", "", 1)
+    return keep
+
+
+def _calls(f: SourceFile, fn, names: set[str]) -> list[int]:
+    """Token indices of calls 'name(' to the given functions in fn's body."""
+    lb, rb = fn.body
+    return [x for x in range(lb + 1, rb)
+            if f.t(x) in names and f.t(x + 1) == "(" and f.t(x - 1) not in (".", "->", "::")]
 
 
 def lift_shared_globals(sources: dict[str, str]) -> dict[str, str]:
@@ -71,7 +94,7 @@ def lift_shared_globals(sources: dict[str, str]) -> dict[str, str]:
     if not decls:
         return sources
     # every device function (any file) that names one of them, unshadowed
-    want = {name for d in decls.values() for _, _, name, _ in d}
+    want = {d[2] for ds in decls.values() for d in ds}
     users: dict[str, list[tuple[str, object]]] = {}
     units = {}
     for path, f in files.items():
@@ -91,28 +114,35 @@ def lift_shared_globals(sources: dict[str, str]) -> dict[str, str]:
                      if f.t(x) in want and f.t(x - 1) not in (".", "->", "::")} - own
             for nm in names:
                 users.setdefault(nm, []).append((path, fn))
-    decl_text = {}
-    movable = set()
+    decl_text, decl_at = {}, {}
+    movable, passed = set(), {}
     for path, d in decls.items():
         f = files[path]
-        for a, e, name, ext in d:
-            decl_text[name] = f.text[f.tok(a).start:f.tok(e).end]
+        for a, e, name, ext, q in d:
+            decl_text[name] = _local_decl(f, a, e)
+            decl_at[name] = (path, a, e, q)
             if users.get(name) and (ext or len(users[name]) == 1):
                 movable.add(name)
-    if not movable:
+    # sized variables used by several device functions: declared in the kernels that
+    # reach them and passed down by reference
+    multi = [nm for nm in decl_at if nm not in movable and users.get(nm) and nm not in passed]
+    plans = _plan_passing(files, units, users, decl_at, multi) if multi else {}
+    if not movable and not plans:
         return sources
     edits: dict[str, list[tuple[int, int, str]]] = {}
-    for path, d in decls.items():
-        f = files[path]
-        for a, e, name, _ in d:
-            if name in movable:
-                edits.setdefault(path, []).append(
-                    (f.tok(a).start, f.tok(e).end, f"/* cu2sycl: __shared__ '{name}' moved into its users */"))
+    for name, (path, a, e, _) in decl_at.items():
+        if name in movable or name in plans:
+            f = files[path]
+            edits.setdefault(path, []).append(
+                (f.tok(a).start, f.tok(e).end, f"/* cu2sycl: __shared__ '{name}' moved into its users */"))
     for name in movable:
         for path, fn in users[name]:
             f = files[path]
             pos = f.tok(fn.body[0]).end
             edits.setdefault(path, []).append((pos, pos, " " + decl_text[name]))
+    for name, plan in plans.items():
+        for path, pos, text in plan:
+            edits.setdefault(path, []).append((pos, pos, text))
     out = dict(sources)
     for path, es in edits.items():
         text = sources[path]
@@ -120,3 +150,94 @@ def lift_shared_globals(sources: dict[str, str]) -> dict[str, str]:
             text = text[:s] + rep + text[e:]
         out[path] = text
     return out
+
+
+def _plan_passing(files, units, users, decl_at, names):
+    """For each variable: insertions that declare it in the kernels reaching its
+    users and pass it to every device function on the way, or nothing when that
+    is not clearly safe (overloads, calls from host code, a function used as a
+    value, a variable used outside device functions)."""
+    for path, f in files.items():           # every file: callers can be anywhere
+        if path not in units:
+            units[path] = parse(f)
+    defs: dict[str, list[tuple[str, object]]] = {}
+    protos: dict[str, list[tuple[str, object]]] = {}
+    hostfns: dict[str, list[tuple[str, object]]] = {}
+    for path, u in units.items():
+        for fn in u.functions:
+            if fn.body and fn.is_device_code:
+                defs.setdefault(fn.name, []).append((path, fn))
+            elif fn.body:
+                hostfns.setdefault(fn.name, []).append((path, fn))
+            else:
+                protos.setdefault(fn.name, []).append((path, fn))
+    plans = {}
+    for name in names:
+        path0, a, e, q = decl_at[name]
+        f0 = files[path0]
+        if any(f0.t(x) == "extern" for x in range(a, e)):
+            continue
+        type_toks = [x for x in range(a, q) if f0.t(x) not in _QUALS]
+        if not type_toks:
+            continue
+        typ = f0.text_of(type_toks[0], type_toks[-1] + 1)
+        dims = f0.text_of(q + 1, e)
+        param = f"{typ} (&{name}){dims}" if dims.strip() else f"{typ} &{name}"
+        need = {fn.name for _, fn in users[name] if not fn.is_kernel}
+        kernels = {(p, fn.name) for p, fn in users[name] if fn.is_kernel}
+        changed = True
+        ok = True
+        while changed and ok:
+            changed = False
+            for fname, lst in defs.items():
+                for p, fn in lst:
+                    if not _calls(files[p], fn, need):
+                        continue
+                    if fn.is_kernel:
+                        if (p, fname) not in kernels:
+                            kernels.add((p, fname))
+                            changed = True
+                    elif fname not in need:
+                        need.add(fname)
+                        changed = True
+        # safety: one definition each, no template, never called from host code or used as a value
+        for fname in need:
+            if len(defs.get(fname, [])) != 1 or defs[fname][0][1].tparams or fname in hostfns:
+                ok = False
+        for p, u in units.items():
+            f = files[p]
+            for x in range(len(f.sig)):
+                t = f.t(x)
+                if t == name and f.t(x - 1) not in (".", "->", "::"):
+                    if not any(fn.body and fn.body[0] < x < fn.body[1] and (fn.is_kernel or fn.name in need)
+                               for fn in u.functions) and not (p == path0 and a <= x < e):
+                        ok = False            # used outside the functions that will see it
+                if t in need and f.t(x + 1) != "(":
+                    ok = False                # a function used as a value
+            for fn in u.functions:
+                if fn.body and not (fn.is_kernel or fn.name in need) and _calls(f, fn, need):
+                    ok = False                # a caller that would not have the variable
+        if not ok or not kernels:
+            continue
+        ins = []
+        for fname in need:
+            for p, fn in defs[fname] + protos.get(fname, []):
+                f = files[p]
+                empty = fn.rparen == fn.lparen + 1 or (fn.rparen == fn.lparen + 2 and f.t(fn.lparen + 1) == "void")
+                if empty and fn.rparen == fn.lparen + 2:
+                    ins.append((p, f.tok(fn.lparen + 1).start, f"{param} /* cu2sycl: was "))
+                    ins.append((p, f.tok(fn.lparen + 1).end, " */"))
+                else:
+                    ins.append((p, f.tok(fn.lparen).end, param + ("" if empty else ", ")))
+        for p, fn in [x for lst in defs.values() for x in lst]:
+            if not (fn.is_kernel and (p, fn.name) in kernels) and fn.name not in need:
+                continue
+            f = files[p]
+            if fn.is_kernel:
+                ins.append((p, f.tok(fn.body[0]).end, " __shared__ " + param.replace(f"(&{name})", name, 1)
+                            .replace(f"&{name}", name, 1) + ";"))
+            for x in _calls(f, fn, need):
+                close = f.close_of(x + 1)
+                ins.append((p, f.tok(x + 1).end, name + ("" if close == x + 2 else ", ")))
+        plans[name] = ins
+    return plans

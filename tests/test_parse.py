@@ -343,3 +343,29 @@ def test_brace_opened_in_each_conditional_branch():
            "__global__ void k(int *x) { a(x); b(x); }\n")
     f, u = P(src)
     assert [g.name for g in u.functions] == ["a", "b", "k"]
+
+
+def test_branches_nvcc_rules_out_are_dead():
+    # nvcc defines __CUDACC__: '#ifndef __CUDACC__' code is host-compiler only,
+    # and the '#else' of '#ifdef __CUDACC__' / '#if defined(__NVCC__)' too
+    _, u = P("""
+#ifndef __CUDACC__
+int host_min(int a, int b) { return a; }
+#endif
+#ifdef __CUDACC__
+__device__ int dev_a(int a) { return a; }
+#else
+int host_b(int a) { return a; }
+#endif
+#if !defined(__CUDACC__)
+int host_c(int a) { return a; }
+#elif defined(__NVCC__)
+__device__ int dev_c(int a) { return a; }
+#endif
+#if defined(__CUDACC_RTC__)
+int rtc_d(int a) { return a; }
+#else
+int live_d(int a) { return a; }
+#endif
+""")
+    assert [x.name for x in u.functions] == ["dev_a", "dev_c", "live_d"]

@@ -139,7 +139,8 @@ static void test_gemm_ex(cublasHandle_t h) {
     std::vector<__half> g = from_dev(dCh, want.size());
     std::vector<float> gf(g.size());
     for (size_t i = 0; i < g.size(); ++i) gf[i] = __half2float(g[i]);
-    CHECK(close_all(gf.data(), want.data(), m, n, ldc, 4e-3f, "gemmex f16->f16"));
+    // cuBLAS accumulates CUBLAS_COMPUTE_16F in fp16: allow its rounding
+    CHECK(close_all(gf.data(), want.data(), m, n, ldc, 2e-2f, "gemmex f16->f16"));
   }
   // compute 16F needs f16 output
   CHECK(cublasGemmEx(h, CUBLAS_OP_T, CUBLAS_OP_N, m, n, k, &hone, dAh, CUDA_R_16F, lda, dBh, CUDA_R_16F, ldb, &hzero,

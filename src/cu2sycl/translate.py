@@ -13,7 +13,7 @@ from .lexer import K, LexError, tokenize
 from .macros import DEFINE, defined_names, expand_project
 from .parse import Function, GlobalVar, Launch, SharedDecl, TYPE_KEYWORDS, Unit, parse, set_qualifier_macros
 from .parse import _stmt_start as parse_stmt_start
-from .source import Rewriter, SourceFile
+from .source import CUDACC_UNDEF, CUDACC_VALUES, Rewriter, SourceFile, own_sycl_port_toks
 from . import inline_asm
 from .inline_asm import ASM_KEYWORDS
 from .launch_ex import lower_launch_ex
@@ -51,6 +51,14 @@ UNSUPPORTED_STATUS = {
     "cudaGraphNodeGetType": 801,
     "cudaGraphKernelNodeGetAttribute": 801,
 }
+
+# stream-capture graphs are supported (sycl_ext_oneapi_graph) when a program uses
+# nothing beyond them; one that also edits or inspects graph nodes (ggml) keeps
+# the whole family unsupported, so its fallback path stays consistent
+CAPTURE_GRAPH_APIS = {"cudaStreamBeginCapture", "cudaStreamEndCapture", "cudaGraphInstantiate",
+                      "cudaGraphLaunch", "cudaGraphExecDestroy", "cudaGraphDestroy"}
+_GRAPH_NODE_API = re.compile(r"\bcuda(Graph(ExecUpdate|GetNodes|NodeGetType|KernelNode\w*|Add\w*|Clone|"
+                             r"Exec\w*NodeSetParams|Node\w*|Upload|DebugDotPrint)|StreamGetCaptureInfo\w*)\b")
 
 FULL_MASKS = {"0xffffffff", "0xFFFFFFFF", "0xffffffffu", "0xFFFFFFFFu", "0xffffffffU",
               "0xFFFFFFFFU", "~0", "~0u", "-1", "0xffffffffUL", "FULL_MASK", "__activemask()",
@@ -203,6 +211,48 @@ def _dead_sycl_guard(line: str) -> str:
     line = re.sub(r"defined\s+(SYCL_LANGUAGE_VERSION|CL_SYCL_LANGUAGE_VERSION|__SYCL_DEVICE_ONLY__|SYCL_EXTERNAL)\b",
                   "0", line)
     return _SYCL_GUARD.sub("0", line)
+
+
+_CUDACC_VALUES, _CUDACC_UNDEF = CUDACC_VALUES, CUDACC_UNDEF
+_CUDACC_GUARD = re.compile(r"\b(" + "|".join(sorted(_CUDACC_VALUES) + sorted(_CUDACC_UNDEF)) + r")\b")
+
+
+_SCALAR_WORDS = {"int", "unsigned", "signed", "long", "short", "char", "float", "double", "bool", "const",
+                 "size_t", "int32_t", "uint32_t", "int64_t", "uint64_t", "register"}
+
+
+def _scalar_params(fn) -> bool:
+    """Every parameter of fn has a built-in arithmetic type."""
+    f = fn.file
+    words = [f.t(x) for x in range(fn.lparen + 1, fn.rparen)]
+    if not words:
+        return False
+    params, cur = [], []
+    for w in words + [","]:
+        if w == ",":
+            params.append(cur)
+            cur = []
+        else:
+            cur.append(w)
+    for q in params:
+        if len(q) > 1 and q[-1] not in _SCALAR_WORDS:
+            q = q[:-1]                      # the parameter's name
+        if not q or any(w not in _SCALAR_WORDS for w in q):
+            return False
+    return True
+
+
+def _cudacc_guard(line: str) -> str:
+    m = re.match(r"(\s*#\s*)(ifdef|ifndef)(\s+)(\w+)(.*)", line, re.S)
+    if m and _CUDACC_GUARD.fullmatch(m.group(4)):
+        defined = m.group(4) in _CUDACC_VALUES
+        val = "1" if defined == (m.group(2) == "ifdef") else "0"
+        state = "defined" if defined else "undefined"
+        return f"{m.group(1)}if{m.group(3)}{val} /* cu2sycl: {m.group(2)} {m.group(4)} ({state} under nvcc) */{m.group(5)}"
+    names = "|".join(sorted(_CUDACC_VALUES) + sorted(_CUDACC_UNDEF))
+    line = re.sub(rf"defined\s*\(\s*({names})\s*\)", lambda x: "1" if x.group(1) in _CUDACC_VALUES else "0", line)
+    line = re.sub(rf"defined\s+({names})\b", lambda x: "1" if x.group(1) in _CUDACC_VALUES else "0", line)
+    return _CUDACC_GUARD.sub(lambda x: _CUDACC_VALUES.get(x.group(1), "0"), line)
 
 
 _SPACED_LAUNCH = re.compile(r"<<\s+<(?!<)([^;<>]*?)>>\s+>(\s*\()")
@@ -904,7 +954,10 @@ class FileTranslator:
                 for imp in self.proj.implicit_of(ln.callee):
                     if imp.kind == "sym" and imp.sym.name in defs and not defs[imp.sym.name] & seen:
                         cross.add(imp.sym.name)
-            cache = {n for n, fs in defs.items() if len(fs) > 1 and n not in ext and n not in cross}
+            # also when a plain host variable elsewhere has the name (Chai CEDD: the
+            # CPU path's 'float gaus[3][3]' next to the kernel file's '__constant__ gaus')
+            hostg = _host_globals(self.proj)
+            cache = {n for n, fs in defs.items() if (len(fs) > 1 or n in hostg) and n not in ext and n not in cross}
             self.proj._tu_local_syms_cache = cache
         return cache
 
@@ -2035,6 +2088,14 @@ class FileTranslator:
         if s in FENCES:
             rw.replace(p, rp + 1, FENCES[s])
             return rp + 1
+        if self.opts.fast_math and s + "f" in FAST_MATH and ctx.device and ctx.env is not None and args \
+                and f.t(p - 1) not in (".", "->") and (f.t(p - 1) != "::" or f.t(p - 2) == "std") \
+                and s not in proj.device_names and s not in proj.user_macros \
+                and all((lambda t: t is not None and not t.ptr and t.scalar_kind == "float")(ctx.env.infer(a, b))
+                        for a, b in args):
+            # nvcc -use_fast_math also turns the float overloads 'sin(x)', 'exp(x)'
+            # (CUDA's math_functions.hpp forwards them to sinf, expf) into intrinsics
+            s = s + "f"
         if self.opts.fast_math and s in FAST_MATH and f.t(p - 1) not in (".", "->") and \
                 (f.t(p - 1) != "::" or f.t(p - 2) == "std"):
             # nvcc -use_fast_math: these become their intrinsic versions
@@ -2210,6 +2271,48 @@ class FileTranslator:
                 return "cu2sycl::stream_t"
             q += 1
         return t
+
+    def _capture_graphs(self) -> bool:
+        v = self.__dict__.get("_capture_graphs_ok")
+        if v is None:
+            v = not any(_GRAPH_NODE_API.search(u.file.text) for u in self.proj.units)
+            self._capture_graphs_ok = v
+        return v
+
+    def _const_block_threads(self, ctx: Ctx, ln) -> int | None:
+        """Threads per block of a launch when its block argument is a constant: a
+        literal, 'dim3(32, 32)', or a local 'dim3 b(32, 32, 1);' / 'const int b = 256;'
+        declared earlier in the launching function (and not reassigned)."""
+        f = self.f
+        a, b = ln.cfg[1]
+        text = f.compact(a, b).replace(" ", "")
+        def prod(args: str) -> int | None:
+            vals = [x for x in args.split(",") if x]
+            if not vals or not all(re.fullmatch(r"\d+[uUlL]*", v) for v in vals):
+                return None
+            n = 1
+            for v in vals:
+                n *= int(re.match(r"\d+", v).group(0))
+            return n
+        if re.fullmatch(r"\d+[uUlL]*", text):
+            return int(re.match(r"\d+", text).group(0))
+        m = re.fullmatch(r"dim3\((.*)\)", text)
+        if m:
+            return prod(m.group(1))
+        if not re.fullmatch(r"[A-Za-z_]\w*", text) or ctx.fn is None or not ctx.fn.body:
+            return None
+        lb = ctx.fn.body[0]
+        body = f.compact(lb + 1, ln.stmt[0]).replace(" ", "")
+        if re.search(rf"(?<![\w.]){text}(=|\.[xyz]=|\+=|\*=)", body):
+            if not re.search(rf"dim3{text}=dim3\(|(int|unsigned|size_t){text}=", body):
+                return None                  # assigned after its declaration
+        hits = re.findall(rf"dim3{text}(?:\((.*?)\)|=dim3\((.*?)\)|\{{(.*?)\}});", body)
+        if len(hits) == 1:
+            return prod(next(x for x in hits[0] if x))
+        hits = re.findall(rf"(?:const|constexpr)(?:int|unsigned|size_t){text}=(\d+)[uUlL]*;", body)
+        if len(hits) == 1:
+            return int(hits[0])
+        return None
 
     def _in_call_parens(self, p: int, lb: int) -> bool:
         """Is token p inside an unclosed '(' of its statement (a call argument)?"""
@@ -2521,12 +2624,18 @@ class FileTranslator:
             rw.replace(p - 1, p, "cu2sycl::vload(")
             rw.insert_after(c, ")")
     def _managed_ref(self, ctx: Ctx, p: int) -> bool:
-        """Host access of a __managed__ variable: through its shared-USM storage."""
+        """Host access of a __managed__ variable: through its shared-USM storage.
+        A __device__ / __constant__ array used as a pointer in host code (decayed,
+        not indexed: 'return d_centers;', 'cudaMemset(d_err, 0, n)') names its
+        device storage likewise."""
         f = self.f
         s = f.t(p)
         g = self.proj.globals.get(s) if f.is_ident(p) else None
-        if g is None or g.space != "managed" or g.tparams or f.t(p - 1) in (".", "->", "::")                 or self._symbol_api_arg(p) or self._shadowed_host(ctx, s):
+        if g is None or g.tparams or f.t(p - 1) in (".", "->", "::")                 or self._symbol_api_arg(p) or self._shadowed_host(ctx, s):
             return False
+        if g.space != "managed":
+            if g.space not in ("device", "constant") or not g.dims or g.is_const_value                     or f.t(p + 1) in ("[", ".", "->", "=") or f.t(p - 1) == "sizeof":
+                return False
         if f.is_ident(p - 1) and f.t(p - 1) not in ("return", "case", "else", "throw", "sizeof", "delete")                 and f.t(p + 1) in ("=", ";", ",", ")", "[", "{", "("):
             return False                             # a declaration of that name ('int f(int m)')
         self.rw.replace(p, p + 1, f"(*{s}.ptr())")
@@ -2649,7 +2758,8 @@ class FileTranslator:
             return (lambda r: "0"), False
         if name in STATUS_APIS:
             return (lambda r: STATUS_APIS[name]), False
-        if name in UNSUPPORTED_STATUS:                      # compiles, fails at run time like CUDA
+        if name in UNSUPPORTED_STATUS and not (name in CAPTURE_GRAPH_APIS and self._capture_graphs()):
+            # compiles, fails at run time like CUDA
             code = UNSUPPORTED_STATUS[name]
             self.diags.warn(f, p, "UNSUPPORTED-API", f"'{name}' is not supported; it returns error {code}")
             return (lambda r: f"cu2sycl::unsupported_api({code})"), False
@@ -2815,6 +2925,20 @@ class FileTranslator:
             return (lambda r: f"cu2sycl::stream_destroy({A(r, 0)})"), True
         if name == "cudaStreamWaitEvent" and n >= 2:
             return (lambda r: f"cu2sycl::stream_wait_event({A(r, 0)}, {A(r, 1)})"), True
+        if name == "cudaStreamBeginCapture" and n >= 1:
+            return (lambda r: f"cu2sycl::stream_begin_capture({A(r, 0)})"), True
+        if name == "cudaStreamEndCapture" and n >= 2:
+            return (lambda r: f"cu2sycl::stream_end_capture({A(r, 0)}, {A(r, 1)})"), True
+        if name == "cudaStreamIsCapturing" and n >= 2:
+            return (lambda r: f"cu2sycl::stream_is_capturing({A(r, 0)}, reinterpret_cast<int *>({A(r, 1)}))"), True
+        if name in ("cudaGraphInstantiate", "cudaGraphInstantiateWithFlags") and n >= 2:
+            return (lambda r: f"cu2sycl::graph_instantiate({A(r, 0)}, {A(r, 1)})"), True
+        if name == "cudaGraphLaunch" and n >= 1:
+            return (lambda r: f"cu2sycl::graph_launch({A(r, 0)}, {A(r, 1) if n > 1 else 'nullptr'})"), True
+        if name == "cudaGraphDestroy" and n >= 1:
+            return (lambda r: f"cu2sycl::graph_destroy({A(r, 0)})"), True
+        if name == "cudaGraphExecDestroy" and n >= 1:
+            return (lambda r: f"cu2sycl::graph_exec_destroy({A(r, 0)})"), True
         if name == "cudaStreamQuery" and n >= 1:
             return (lambda r: "0"), False
         if name in ("cudaEventCreate", "cudaEventCreateWithFlags") and n >= 1:
@@ -2851,6 +2975,8 @@ class FileTranslator:
             return (lambda r: f"cu2sycl::set_device({A(r, 0)})"), False
         if name == "cudaGetDeviceProperties" and n >= 2:
             return (lambda r: f"{_deref(A(r, 0))} = cu2sycl::device_properties({A(r, 1)})"), True
+        if name == "cudaDeviceGetLimit" and n >= 2:
+            return (lambda r: f"cu2sycl::device_get_limit({A(r, 0)}, {A(r, 1)})"), False
         if name == "cudaMemGetInfo" and n >= 2:
             return (lambda r: f"cu2sycl::mem_get_info({A(r, 0)}, {A(r, 1)})"), False
         if name == "cudaDeviceGetStreamPriorityRange" and n >= 2:
@@ -3272,22 +3398,40 @@ class FileTranslator:
                 # evaluated in the kernel's own scope (names of its namespace,
                 # its class's members): the helper next to its declaration
                 lbs = (f"{lb_ref}.nt", f"{lb_ref}.mb")
+            if lbs is None and len(ln.cfg) > 1:
+                # a large constant block without __launch_bounds__: nvcc's code fits it
+                # (registers), the SYCL compiler does not know it -- give it the bound
+                nb = self._const_block_threads(ctx, ln)
+                if nb is not None and nb > 512:
+                    lbs = (str(nb), "1")
+                elif nb is None and ctx.fn is not None:
+                    # 'k<BT><<<g, BT>>>' in a function template: the block is a
+                    # compile-time value of each instantiation (cub's tests launch
+                    # 1024 threads that way); bound the kernel by it
+                    bt = f.compact(*ln.cfg[1]).replace(" ", "")
+                    if any(tp.kind == "value" and tp.name == bt for tp in ctx.fn.tparams):
+                        lbs = (bt, "1")
             wrap_open = wrap_close = ""
             if lbs is not None:
                 # __launch_bounds__ -> .maxntid / .minnctapersm (cu2sycl::bounded)
                 k = self.__dict__.setdefault("_lb_count", [0])
                 tag = f"c2s_lb{k[0]}_"
                 k[0] += 1
-                if lb_ref is not None and "<" in lb_ref:
-                    # the helper's template arguments may name locals of an enclosing
-                    # (generic) lambda, which a local struct cannot refer to: its
-                    # address goes through a local alias (same type in both passes)
-                    hoist.append(f"using {tag}f = cu2sycl::lb_fn<&{lb_ref[:-2]}>;")
-                    lbs = (f"{tag}f::get().nt", f"{tag}f::get().mb")
-                # the bounds are evaluated in the device pass only (host: placeholders)
-                hoist.append(f"struct {tag} {{ "
-                             f"static constexpr int c2s_threads() {{ return CU2SYCL_DEVICE_VALUE(({lbs[0]}), 1024); }} "
-                             f"static constexpr int c2s_blocks() {{ return CU2SYCL_DEVICE_VALUE(({lbs[1]}), 1); }} }};")
+                if lb_ref is not None:
+                    # the helper is called in the launch's scope (its template
+                    # arguments may name the enclosing lambda's parameters, e.g.
+                    # ggml's [&](auto dim) launchers, which a local class cannot
+                    # use); the tag reads the constexpr result.  The helper itself
+                    # gives the host pass placeholders.
+                    hoist.append(f"constexpr cu2sycl::launch_bounds_t {tag}v_ = {lb_ref};")
+                    hoist.append(f"struct {tag} {{ "
+                                 f"static constexpr int c2s_threads() {{ return {tag}v_.nt; }} "
+                                 f"static constexpr int c2s_blocks() {{ return {tag}v_.mb; }} }};")
+                else:
+                    # the bounds are evaluated in the device pass only (host: placeholders)
+                    hoist.append(f"struct {tag} {{ "
+                                 f"static constexpr int c2s_threads() {{ return CU2SYCL_DEVICE_VALUE(({lbs[0]}), 1024); }} "
+                                 f"static constexpr int c2s_blocks() {{ return CU2SYCL_DEVICE_VALUE(({lbs[1]}), 1); }} }};")
                 wrap_open = f"cu2sycl::bounded<{tag}, {D}{', ' + str(sg) if sg else ''}>("
                 wrap_close = ")"
                 attr = attr.replace(f" [[sycl::reqd_sub_group_size({sg})]]", "")
@@ -3329,7 +3473,8 @@ class FileTranslator:
             if hoist:
                 hs = "".join(f"\n{ind2}{h}" for h in hoist)
                 body2 = body.replace("\n", "\n    ")
-                return "{" + hs + f"\n{ind2}" + body2 + (";" if has_semi else "") + f"\n{indent}}}"
+                # a statement inside the block even when the launch had no ';' (a macro argument)
+                return "{" + hs + f"\n{ind2}" + body2 + ";" + f"\n{indent}}}"
             return body + (";" if has_semi else "")
 
         return gen
@@ -3397,6 +3542,8 @@ class FileTranslator:
         # compiler (c10::Half's sycl::half conversions stand in for the
         # __half ones it declares under __CUDACC__), so they keep their meaning
         own_sycl_port = _PORTABLE_GUARD.search(self.f.text) is not None
+        # ... and there nvcc's identity macros keep their SYCL-compiler meaning
+        cudacc = not own_sycl_port_toks(self.f.toks)
         i = 0
         while i < len(lines):
             line = lines[i]
@@ -3407,7 +3554,10 @@ class FileTranslator:
                 j += 1
                 full += "\n" + lines[j]
             st = full.lstrip()
-            if re.match(r"#\s*(if|ifdef|ifndef|elif)\b", st) and "__NVCC__" in st:
+            if cudacc and re.match(r"#\s*(if|ifdef|ifndef|elif)\b", st) and _CUDACC_GUARD.search(st):
+                full = _cudacc_guard(full)
+                st = full.lstrip()
+            elif re.match(r"#\s*(if|ifdef|ifndef|elif)\b", st) and "__NVCC__" in st:
                 full = _nvcc_directive(full)
                 st = full.lstrip()
             if st.startswith("#"):
@@ -3422,6 +3572,14 @@ class FileTranslator:
                         self.diags.error(self.f, -1, "UNSUPPORTED-LIB",
                                          f"<{hdr}>: {lib} has no SYCL mapping in cu2sycl; calls into it are "
                                          "left untranslated and need a SYCL library (oneMKL, oneDPL, ...) or a port")
+                    if hdr == "omp.h" and not local:
+                        # DPC++'s open-source clang ships no OpenMP runtime: without
+                        # <omp.h>, the serial OpenMP API (the pragmas are ignored)
+                        ind_ = full[:len(full) - len(full.lstrip())]
+                        out.append(f"{ind_}#if __has_include(<omp.h>)\n{full.rstrip()}\n{ind_}#else\n"
+                                   f'{ind_}#include "cu2sycl/omp_serial.hpp"\n{ind_}#endif')
+                        i = j + 1
+                        continue
                     shim_hdr = shim_header(hdr)
                     if shim_hdr and not local:
                         if not inserted:
@@ -3438,14 +3596,15 @@ class FileTranslator:
                             inserted = True
                         i = j + 1
                         continue
-                    if (hdr.endswith(".cuh") or hdr.endswith(".cu")) and \
+                    if (hdr.endswith(".cuh") or hdr.endswith(".cu") or (hdr.endswith(".c") and local)) and \
                             (m.group(1) == '"' or self._project_header(hdr)):
+                        # a '.c' file the project translates is written as .cpp
                         # '<ops.cuh>' found through an include directory is a project
                         # header too (it is translated to ops.hpp)
                         tgt = Path(hdr)
                         if _out_key(self.f.path.parent / hdr) in _KEEP_SUFFIX:
                             tgt = Path(hdr + (".hpp" if hdr.endswith(".cuh") else ".cpp"))
-                        new = str(out_name(tgt) if tgt.suffix in (".cu", ".cuh") else tgt).replace("\\", "/")
+                        new = str(out_name(tgt) if tgt.suffix in (".cu", ".cuh", ".c") else tgt).replace("\\", "/")
                         full = full.replace(hdr, new, 1)
                 elif re.match(r"#\s*(if|ifdef|ifndef|elif)\b", st) and _SYCL_GUARD.search(st) and not own_sycl_port:
                     # the CUDA source's own SYCL branches are dead under nvcc; keep them dead
@@ -3520,8 +3679,9 @@ class FileTranslator:
         # them in CUDA, where 'max(float, float)' still means fmaxf
         # the program's own non-template min/max would clash with the runtime's
         # global overloads; a template one coexists with them (as with CUDA's)
+        # (overloads for the program's own types, 'int2 min(int2, int2)', do not)
         own = {n for n in ("min", "max") if any(fn.qualname == n and not fn.in_class and not fn.tparams
-                                                for fn in p.funcs.get(n, ()))}
+                                                and _scalar_params(fn) for fn in p.funcs.get(n, ()))}
         if own or {"min", "max"} & p.user_macros or \
                 any(n in ("min", "max") for u in p.units for n, _ in u.plain_protos):
             lines.append("#define CU2SYCL_NO_GLOBAL_MINMAX")
@@ -3539,7 +3699,9 @@ class FileTranslator:
             return full
         head, body = m.group(1), m.group(2)
         if not re.search(r"\b(cuda\w+|CUDA_SUCCESS|CUresult|CUdevice|cuGetError\w+|threadIdx|blockIdx|blockDim|gridDim|__syncthreads|__shfl\w*|__ld\w+|__trap|__brkpt|atomic\w+|warpSize|__global__|__device__|__host__|__forceinline__|__align__|__launch_bounds__)\b", body):
-            return full
+            # device intrinsics and CUDA math with a device mapping ('sincosf(..)', '__expf(..)')
+            if not any(w in INTRINSICS for w in re.findall(r"\b([A-Za-z_]\w*)\s*\(", body)):
+                return full
         return head + translate_fragment(body, self.proj)
 
 
@@ -3737,7 +3899,8 @@ def translate_fragment(text: str, proj: Project) -> str:
     p = 0
     has_device = any(f.t(x) in INDEX_BUILTINS or f.t(x) in GROUP_FUNCS or f.t(x) in WARP_FUNCS
                      or f.t(x) in ATOMICS or f.t(x).startswith("__ld")
-                     or f.t(x) in ("__trap", "__brkpt") for x in range(len(f.sig)))
+                     or f.t(x) in ("__trap", "__brkpt") or (f.t(x) in INTRINSICS and f.t(x + 1) == "(")
+                     for x in range(len(f.sig)))
     while p < len(f.sig):
         s = f.t(p)
         if s in ("__device__", "__host__", "__global__", "__forceinline__", "__noinline__"):
@@ -3768,7 +3931,7 @@ class Result:
 
 
 # CUB device-wide algorithms cub.hpp does not implement
-CUB_DEVICE_MISSING = {"DevicePartition", "DeviceHistogram", "DeviceTopK", "DeviceRunLengthEncode",
+CUB_DEVICE_MISSING = {"DevicePartition", "DeviceHistogram", "DeviceTopK",
                       "DeviceSpmv", "DeviceAdjacentDifference", "DeviceMergeSort",
                       "DeviceFor", "DeviceCopy", "DeviceMemcpy", "DeviceTransform", "DeviceFind"}
 _MAIN_RE = re.compile(r"^[ 	]*(?:int|auto)\s+main\s*\(", re.M)
@@ -4149,7 +4312,7 @@ def _macro_syms(proj: Project, sources: dict[str, str]) -> dict[str, set[str]]:
     variable ('#define ID(i, j) ((i) * c[0] + (j))'): a function using the macro
     uses the variable, so it gets the variable's implicit parameter (named like
     the variable, which the macro text then finds)."""
-    from .macros import DEFINE
+    from .macros import DEFINE, macro_params
     syms = {n for n, g in proj.globals.items()
             if g.space in ("constant", "device") and not g.tparams and not g.is_const_value}
     if not syms:
@@ -4157,7 +4320,7 @@ def _macro_syms(proj: Project, sources: dict[str, str]) -> dict[str, set[str]]:
     bodies: dict[str, tuple[set[str], set[str]]] = {}
     for t in sources.values():
         for m in DEFINE.finditer(t):
-            ps = {x.strip() for x in (m.group(2) or "()")[1:-1].split(",")}
+            ps = set(macro_params(m.group(2) or "()"))
             body = re.sub(r'"(?:[^"\\]|\\.)*"', " ", m.group(3))
             words = set(re.findall(r"(?<![.\w])(?<!->)(?<!::)[A-Za-z_]\w*", body)) - ps
             old = bodies.get(m.group(1), (set(), set()))

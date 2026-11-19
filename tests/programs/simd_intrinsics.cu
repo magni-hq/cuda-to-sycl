@@ -5,7 +5,7 @@
 #include <cstdio>
 #include <cstdint>
 
-#define NOPS 45
+#define NOPS 48
 #define NIN 64
 
 __global__ void k(const unsigned *a, const unsigned *b, unsigned *o, int n) {
@@ -31,6 +31,7 @@ __global__ void k(const unsigned *a, const unsigned *b, unsigned *o, int n) {
   r[42] = __dp4a(x, y, 7u);
   r[43] = (unsigned)__dp2a_lo((int)x, (int)y, -3);
   r[44] = __dp2a_hi(x, y, 5u);
+  r[45] = __vnegss2(x);      r[46] = __vabsss2(x);      r[47] = __vsubss2(x, y);
   __nanosleep(10);
   if (n == 12345) __trap();   // never taken; must compile
 }
@@ -104,6 +105,10 @@ static unsigned ref(int op, unsigned x, unsigned y) {
     for (int i = 0; i < 4; ++i) c += (long long)lane(x, i, 8, op == 41) * lane(y, i, 8, op == 41);
     return (unsigned)c;
   }
+  if (op >= 45) {
+    static const int map3[] = {32, 30, 4};          // 2-lane ops 45..47
+    return ref_op(map3[op - 45], x, y, 16);
+  }
   long long c = op == 43 ? -3 : 5;
   for (int i = 0; i < 2; ++i)
     c += (long long)lane(x, i, 16, op == 43) * lane(y, i + (op == 44 ? 2 : 0), 8, op == 43);
@@ -124,11 +129,11 @@ __global__ void bp(unsigned *o) {
 
 int main() {
   unsigned ha[NIN], hb[NIN];
-  const unsigned edge[] = {0u, 0xffffffffu, 0x80808080u, 0x7f7f7f7fu, 0x01ff80feu, 0x80007fffu, 0x00ff00ffu, 0xfe017f80u};
+  const unsigned edge[] = {0u, 0xffffffffu, 0x80808080u, 0x7f7f7f7fu, 0x01ff80feu, 0x80007fffu, 0x00ff00ffu, 0xfe017f80u, 0x80008000u};
   unsigned s = 12345u;
   for (int i = 0; i < NIN; ++i) {
     s = s * 1664525u + 1013904223u;
-    ha[i] = i < 8 ? edge[i] : s;
+    ha[i] = i < 9 ? edge[i] : s;
     s = s * 1664525u + 1013904223u;
     hb[i] = i < 8 ? edge[(i * 3 + 1) % 8] : (i % 5 == 0 ? ha[i] : s);
   }

@@ -36,6 +36,7 @@ from dataclasses import dataclass, field
 
 from .diagnostics import Diagnostics
 from .lexer import K, Token, tokenize
+from .macros import macro_params
 from .parse import TYPE_KEYWORDS, Function, Unit, parse
 from .source import SourceFile
 
@@ -1137,7 +1138,7 @@ def _rewrite_file(idx: _Index, path: str, off: set[str], diags: Diagnostics, sta
             continue
         params = set()
         if m.group(2):
-            params = {x.strip().rstrip(".").strip() for x in m.group(2)[1:-1].split(",") if x.strip()}
+            params = {x.rstrip(".").strip() for x in macro_params(m.group(2))}
             params.add("__VA_ARGS__")
         off0 = m.start(3)
         flat = re.sub(r"\\(\r?\n)", lambda mm: " " + mm.group(1), body)

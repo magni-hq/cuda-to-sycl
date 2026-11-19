@@ -10,7 +10,7 @@
 //   iterators    counting_iterator, constant_iterator, transform_iterator,
 //                permutation_iterator, zip_iterator, discard_iterator (make_*)
 //   algorithms   for_each(_n), transform, fill(_n), sequence, tabulate, copy(_n),
-//                copy_if, remove(_if), remove_copy_if, unique(_by_key), gather,
+//                copy_if, remove(_if), remove_copy_if, unique(_by_key), (stable_)partition(_copy), gather,
 //                scatter, replace(_if), reduce, reduce_by_key, transform_reduce,
 //                inner_product, count(_if), find(_if), min/max/minmax_element,
 //                equal, is_sorted, inclusive/exclusive_scan,
@@ -1940,6 +1940,67 @@ template <class KIt, class VIt, class KOut, class VOut, class Pred, class Op, CU
 pair<KOut, VOut> reduce_by_key(KIt kfirst, KIt klast, VIt vfirst, KOut kout, VOut vout, Pred pred, Op op) {
   return reduce_by_key(detail::policy_for<KIt, VIt, KOut, VOut>(), kfirst, klast, vfirst, kout, vout, pred, op);
 }
+
+// -- partitioning (stable: both groups keep their order) ---------------------------------
+template <CU2SYCL_TP, class It, class StIt, class Pred>
+It stable_partition(const P &p, It first, It last, StIt st, Pred pred) {
+  const long long n = last - first;
+  if (n <= 0) return first;
+  using V = std::remove_cv_t<detail::it_value_t<It>>;
+  if constexpr (detail::is_dev<P>) {
+    auto a = detail::lower(first);
+    auto s = detail::lower(st);
+    sycl::queue &q = detail::Q(p);
+    V *t = detail::tmp<V>(q, n);
+    const long long c = detail::compact_n(q, n, [=](long long i) mutable { return (bool)pred(s[i]); },
+                                          [=](long long i, long long k) { t[k] = a[i]; });
+    detail::compact_n(q, n, [=](long long i) mutable { return !(bool)pred(s[i]); },
+                      [=](long long i, long long k) { t[c + k] = a[i]; });
+    detail::for_n(q, n, [=](long long i) { a[i] = t[i]; });
+    q.wait();
+    detail::tmp_free(q, t);
+    return first + c;
+  } else {
+    std::vector<V> yes, no;
+    for (long long i = 0; i < n; ++i) (pred(st[i]) ? yes : no).push_back(first[i]);
+    for (std::size_t i = 0; i < yes.size(); ++i) first[i] = yes[i];
+    for (std::size_t i = 0; i < no.size(); ++i) first[yes.size() + i] = no[i];
+    return first + (long long)yes.size();
+  }
+}
+template <CU2SYCL_TP, class It, class Pred>
+It stable_partition(const P &p, It first, It last, Pred pred) { return stable_partition(p, first, last, first, pred); }
+template <class It, class Pred, CU2SYCL_NP(It)>
+It stable_partition(It first, It last, Pred pred) { return stable_partition(detail::policy_for<It>(), first, last, pred); }
+template <class It, class StIt, class Pred, CU2SYCL_NP(It)>
+It stable_partition(It first, It last, StIt st, Pred pred) {
+  return stable_partition(detail::policy_for<It, StIt>(), first, last, st, pred);
+}
+template <class... A> auto partition(A &&...a) -> decltype(stable_partition(std::forward<A>(a)...)) {
+  return stable_partition(std::forward<A>(a)...);
+}
+
+template <CU2SYCL_TP, class It, class OutT, class OutF, class Pred>
+pair<OutT, OutF> partition_copy(const P &p, It first, It last, OutT ot, OutF of, Pred pred) {
+  const OutT et = copy_if(p, first, last, ot, pred);
+  const OutF ef = copy_if(p, first, last, of, [=](const auto &x) mutable { return !pred(x); });
+  return {et, ef};
+}
+template <class It, class OutT, class OutF, class Pred, CU2SYCL_NP(It)>
+pair<OutT, OutF> partition_copy(It first, It last, OutT ot, OutF of, Pred pred) {
+  return partition_copy(detail::policy_for<It, OutT, OutF>(), first, last, ot, of, pred);
+}
+template <CU2SYCL_TP, class It, class Pred>
+bool is_partitioned(const P &p, It first, It last, Pred pred) {
+  const It f = find_if_not(p, first, last, pred);
+  return find_if(p, f, last, pred) == last;
+}
+template <class It, class Pred, CU2SYCL_NP(It)>
+bool is_partitioned(It first, It last, Pred pred) { return is_partitioned(detail::policy_for<It>(), first, last, pred); }
+template <CU2SYCL_TP, class It, class Pred>
+It partition_point(const P &p, It first, It last, Pred pred) { return find_if_not(p, first, last, pred); }
+template <class It, class Pred, CU2SYCL_NP(It)>
+It partition_point(It first, It last, Pred pred) { return partition_point(detail::policy_for<It>(), first, last, pred); }
 
 // -- sorting --------------------------------------------------------------------------
 namespace detail {

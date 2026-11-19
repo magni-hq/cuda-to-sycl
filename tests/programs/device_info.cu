@@ -50,6 +50,15 @@ int main() {
   EXPECT(sscanf(pci, "%x:%x:%x.%x", &dom, &bus, &dev, &fn) == 4 && strlen(pci) == 12);
   printf("pci %s\n", pci);
   EXPECT(cudaDeviceGetPCIBusId(pci, sizeof(pci), count) == cudaErrorInvalidDevice);
+  // each GPU is listed once, as by CUDA (an Intel GPU is both a Level Zero and
+  // an OpenCL device): no two devices with the same PCI address
+  for (int i = 0; i < count; ++i)
+    for (int j = i + 1; j < count; ++j) {
+      char a[32] = {}, b[32] = {};
+      cudaDeviceGetPCIBusId(a, sizeof(a), i);
+      cudaDeviceGetPCIBusId(b, sizeof(b), j);
+      EXPECT(strcmp(a, b) != 0);
+    }
 
   int rt = 0, drv = 0;
   EXPECT(cudaRuntimeGetVersion(&rt) == cudaSuccess && rt >= 11000);
