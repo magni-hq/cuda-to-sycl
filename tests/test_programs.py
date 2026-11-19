@@ -39,6 +39,8 @@ XFAIL: dict[str, str] = {
 # backend by tools/modal_gpu_programs.py, not on the SYCL CPU device
 GPU_ONLY: dict[str, str] = {
     "inline_ptx": "inline PTX assembly runs only on the CUDA backend",
+    "cuda_barrier": "cuda::barrier waits by spinning, which needs work-items of a group to make independent "
+                    "progress (GPUs); the SYCL CPU device runs them in turn",
 }
 
 
