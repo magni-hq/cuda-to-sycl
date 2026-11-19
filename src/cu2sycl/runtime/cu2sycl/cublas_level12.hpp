@@ -298,6 +298,19 @@ inline cublasStatus_t gemm(cublasContext *h, cublasOperation_t ta, cublasOperati
   g.Ca = Ca;
   g.batch = batch;
   try {
+    const gemm_p<T> a = g;
+    auto ga = [a](int bi) { return a.Aa ? a.Aa[bi] : a.A + (long long)bi * a.sA; };
+    auto gb = [a](int bi) { return a.Ba ? a.Ba[bi] : a.B + (long long)bi * a.sB; };
+    auto st = [a](int bi, int i, int j, T acc) {
+      T *C = a.Ca ? a.Ca[bi] : a.C + (long long)bi * a.sC;
+      T &cij = C[i + (long long)j * a.ldc];
+      const T al = a.alpha.get(), be = a.beta.get();
+      T v = al == T(0) ? T(0) : al * acc;  // alpha == 0: A and B are not read (as in the tiled kernel)
+      if (be != T(0)) v = sycl::fma(be, cij, v);
+      cij = v;
+    };
+    if (detail::skinny_gemm<T, T>(queue_of(h), ta, tb, m, n, k, lda, ldb, batch, ga, gb, st))
+      return CUBLAS_STATUS_SUCCESS;
     launch_tiled(queue_of(h), g);
   } catch (const sycl::exception &) {
     return CUBLAS_STATUS_EXECUTION_FAILED;

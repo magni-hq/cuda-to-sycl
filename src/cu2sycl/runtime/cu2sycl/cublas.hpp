@@ -325,6 +325,98 @@ inline char *out_ptr(const gemm_args &a, char *C, int bi, long long csz, long lo
                   : static_cast<char *>(const_cast<void *>(a.d.base)) + (long long)bi * a.d.stride * csz;
 }
 
+/// Skinny GEMM (n <= 8, op(A) = A): one work-item per row of C computes all n
+/// outputs of the row, walking its row of A down the columns (consecutive
+/// work-items read consecutive addresses) against op(B) staged in local
+/// memory; work-groups of 32/64/128 items by m, one per row block and batch.
+/// A batch of small matrix-vector products otherwise fills a fraction of every
+/// 64x64 tile.  ga(bi) / gb(bi): A and B of batch entry bi; st(bi, i, j, acc)
+/// applies alpha / beta (and any epilogue) and stores C[i, j].
+template <int NB, class TA, class TACC, class GA, class GB, class ST>
+inline void launch_skinny(sycl::queue &q, int m, int n, int k, bool tb, long long lda, long long ldb, int batch,
+                          GA ga, GB gb, ST st) {
+  constexpr int KT = 64;
+  const int W = m <= 32 ? 32 : m <= 64 ? 64 : 128;
+  const int tiles = (m + W - 1) / W;
+  const std::size_t groups = (std::size_t)tiles * batch;
+  q.submit([&](sycl::handler &h) {
+    sycl::local_accessor<TACC, 1> Bs(sycl::range<1>(KT * NB), h);
+    h.parallel_for(sycl::nd_range<1>(groups * W, W), [=](sycl::nd_item<1> it) {
+      const std::size_t grp = it.get_group(0);
+      const int lid = (int)it.get_local_id(0);
+      const int bi = (int)(grp / tiles), i = (int)(grp % tiles) * W + lid;
+      const TA *A = ga(bi);
+      const TA *B = gb(bi);
+      TACC acc[NB];
+#pragma unroll
+      for (int c = 0; c < NB; ++c) acc[c] = TACC(0);
+      for (int k0 = 0; k0 < k; k0 += KT) {
+        for (int e = lid; e < KT * NB; e += W) {
+          int ll, jl;
+          if (!tb) { jl = e / KT; ll = e % KT; }
+          else { ll = e / NB; jl = e % NB; }
+          const int l = k0 + ll;
+          TACC v = TACC(0);
+          if (jl < n && l < k) v = static_cast<TACC>(tb ? B[jl + (long long)l * ldb] : B[l + (long long)jl * ldb]);
+          Bs[ll * NB + jl] = v;
+        }
+        sycl::group_barrier(it.get_group());
+        if (i < m) {
+          const int le = k - k0 < KT ? k - k0 : KT;
+          const TA *Ap = A + i + (long long)k0 * lda;
+          for (int ll = 0; ll < le; ++ll) {
+            const TACC av = static_cast<TACC>(Ap[(long long)ll * lda]);
+#pragma unroll
+            for (int c = 0; c < NB; ++c) acc[c] = sycl::fma(av, Bs[ll * NB + c], acc[c]);
+          }
+        }
+        sycl::group_barrier(it.get_group());
+      }
+      if (i < m)
+#pragma unroll
+        for (int c = 0; c < NB; ++c)
+          if (c < n) st(bi, i, c, acc[c]);
+    });
+  });
+}
+/// The skinny kernel for op(A) = A and n <= 8; false: not that shape.
+template <class TA, class TACC, class GA, class GB, class ST>
+inline bool skinny_gemm(sycl::queue &q, cublasOperation_t ta, cublasOperation_t tb, int m, int n, int k,
+                        long long lda, long long ldb, int batch, GA ga, GB gb, ST st) {
+  if (ta != CUBLAS_OP_N || n > 8) return false;
+  const bool t = tb != CUBLAS_OP_N;
+  if (n == 1) launch_skinny<1, TA, TACC>(q, m, n, k, t, lda, ldb, batch, ga, gb, st);
+  else if (n == 2) launch_skinny<2, TA, TACC>(q, m, n, k, t, lda, ldb, batch, ga, gb, st);
+  else if (n <= 4) launch_skinny<4, TA, TACC>(q, m, n, k, t, lda, ldb, batch, ga, gb, st);
+  else launch_skinny<8, TA, TACC>(q, m, n, k, t, lda, ldb, batch, ga, gb, st);
+  return true;
+}
+/// gemm_args (16/32-bit A and B, float accumulation) through the skinny kernel.
+template <class TAB>
+inline bool skinny_gemm_args(sycl::queue &q, const gemm_args &g) {
+  const gemm_args a = g;
+  auto ga = [a](int bi) {
+    return a.a.ptrs ? static_cast<const TAB *>(a.a.ptrs[bi]) : static_cast<const TAB *>(a.a.base) + (long long)bi * a.a.stride;
+  };
+  auto gb = [a](int bi) {
+    return a.b.ptrs ? static_cast<const TAB *>(a.b.ptrs[bi]) : static_cast<const TAB *>(a.b.base) + (long long)bi * a.b.stride;
+  };
+  auto st = [a](int bi, int i, int j, float acc) {
+    const elem tc = a.tc;
+    const long long csz = tc == elem::f32 ? 4 : 2;
+    char *C = a.c.ptrs ? static_cast<char *>(const_cast<void *>(a.c.ptrs[bi]))
+                       : static_cast<char *>(const_cast<void *>(a.c.base)) + (long long)bi * a.c.stride * csz;
+    long long ldd;
+    char *D = out_ptr(a, C, bi, csz, ldd);
+    float v = a.alpha.get() * acc;
+    const float beta = a.beta.get();
+    if (beta != 0.f) v = sycl::fma(beta, load_c(C + (i + (long long)j * a.ldc) * csz, tc), v);
+    if (a.epi) v = apply_epi(a, v, i, bi);
+    store_c(D + (i + (long long)j * ldd) * csz, tc, v);
+  };
+  return skinny_gemm<TAB, float>(q, a.ta, a.tb, a.m, a.n, a.k, a.lda, a.ldb, a.batch, ga, gb, st);
+}
+
 template <class TAB>
 struct gemm_kernel;
 
@@ -929,6 +1021,9 @@ inline cublasStatus_t gemm(cublasContext *h, const gemm_args &g) {
 #ifdef CU2SYCL_BLAS_LIB_NS
     if (try_lib_gemm(q, g)) return CUBLAS_STATUS_SUCCESS;
 #endif
+    if (g.tab == elem::f32 && skinny_gemm_args<float>(q, g)) return CUBLAS_STATUS_SUCCESS;
+    if (g.tab == elem::f16 && skinny_gemm_args<sycl::half>(q, g)) return CUBLAS_STATUS_SUCCESS;
+    if (g.tab == elem::bf16 && skinny_gemm_args<sycl::ext::oneapi::bfloat16>(q, g)) return CUBLAS_STATUS_SUCCESS;
     switch (g.tab) {
       case elem::f32: launch_sgemm(q, g); return CUBLAS_STATUS_SUCCESS;
       case elem::f16:
