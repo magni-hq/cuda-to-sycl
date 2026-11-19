@@ -115,6 +115,9 @@
 #pragma clang diagnostic ignored "-Wc++11-narrowing"
 
 namespace cu2sycl {
+/// T& spelled without a '(' after T's name (implicit array parameters whose
+/// element type is also a function-like macro of the program: 'float4(a,b,c,d)')
+template <class T> using lref = T &;
 
 // ---------------------------------------------------------------------------
 // Devices and queues
