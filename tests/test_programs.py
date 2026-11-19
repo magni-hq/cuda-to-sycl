@@ -37,6 +37,9 @@ XFAIL: dict[str, str] = {
 }
 # programs whose CUDA code is NVIDIA-only (inline PTX): checked on the CUDA
 # backend by tools/modal_gpu_programs.py, not on the SYCL CPU device
+# programs whose run on the SYCL CPU device can need more than the default
+# 180 s under the suite's parallel load (large dense factorizations): 600 s
+SLOW_RUN = ("cusolver_gesvd", "cusolver_dense", "cusolver_syevd", "cusolver_getrf")
 GPU_ONLY: dict[str, str] = {
     "inline_ptx": "inline PTX assembly runs only on the CUDA backend",
     "cuda_barrier": "cuda::barrier waits by spinning, which needs work-items of a group to make independent "
@@ -120,7 +123,11 @@ one() {
   "$CU2SYCL_SYCLCXX" -fsycl -O2 -std=c++17 -I "$INC" "$n.cpp" -o "$n.bin" >"$n.compile.log" 2>&1
   echo $? >"$n.compile.rc"
   if [ "$(cat "$n.compile.rc")" = 0 ]; then
-    timeout 180 "./$n.bin" >"$n.run.log" 2>&1
+    t=180
+    case "$n" in
+      @SLOW@) t=600 ;;
+    esac
+    timeout "$t" "./$n.bin" >"$n.run.log" 2>&1
     echo $? >"$n.run.rc"
   fi
 }
@@ -143,7 +150,7 @@ def built():
                            cwd=ROOT, env=env, capture_output=True, text=True, encoding="utf-8")
         (BUILD / f"{name}.cpp").write_text(r.stdout, encoding="utf-8", newline="\n")
         info[name] = {"translate_rc": r.returncode, "translate_err": r.stderr}
-    (BUILD / "build.sh").write_text(BUILD_SH, encoding="utf-8", newline="\n")
+    (BUILD / "build.sh").write_text(BUILD_SH.replace("@SLOW@", "|".join(SLOW_RUN)), encoding="utf-8", newline="\n")
     jobs = local_jobs(max(1, min(8, os.cpu_count() or 4)))
     names = " ".join(PROGRAMS)
     snippet = (f"bash '{_to_wsl(BUILD / 'build.sh')}' '{_to_wsl(BUILD)}' "
