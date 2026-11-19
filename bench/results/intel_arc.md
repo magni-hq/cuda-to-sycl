@@ -344,6 +344,13 @@ A separate interleaved run of the three (3 rounds, medians; native F16 is the ba
 | perplexity 0.5B / 7B | 15.8755 / 6.9535 | 15.8754 / 6.9539 | 15.8754 / 6.9539 |
 | test-backend-ops | 18,194 / 18,203 | 16,066 / 16,066 | 16,066 / 16,066 |
 
+Rechecked after merging main (2 interleaved rounds): zero-config 0.5B pp512 6,455 / tg128
+120.3, 7B tg64 17.6; with the port options 0.5B pp512 6,421 / tg128 112.7, 7B tg64 19.4.
+On the merged tree the options cost the 0.5B about 6% of decode while still gaining 10% on
+the 7B, so they are a per-model choice, not a default. Perplexity 15.8754 for both;
+SOFT_MAX, RMS_NORM, ROPE, CUMSUM, TOP_K, ARGSORT (1,472) and small-batch MUL_MAT (1,523)
+all pass for both.
+
 Checks: 17 unit tests of the planner (positive and negative cases), a warp-generic CUDA
 program (`tests/programs/warp_generic.cu`) run translated both ways on the SYCL CPU device
 in a Modal container (with the rest of the 114 test programs), and on the L4 the default
