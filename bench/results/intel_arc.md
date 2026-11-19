@@ -230,11 +230,28 @@ that launch. The FlashAttention count in the test table therefore leaves those c
   Tried without effect: IGC large register file (slower), 4 warps per row instead of
   ggml's Turing-table 2 for q6_K, IGC default load-cache policies, and a 4-byte `memcpy` in
   place of ggml's two 16-bit loads (much slower: the compiler splits it into byte loads).
-- **Prefill (pp512, 0.79x on 0.5B, 0.86x on 7B against native F16).** Both run the large
-  matmuls as f16 GEMMs on XMX (cu2sycl through oneMKL, ggml-sycl through oneDNN); the rest
-  is ggml-cuda's dequantize/convert kernels around the GEMM and its generic (no-MMA)
-  FlashAttention tile kernel at compute capability 7.2. Without the oneMKL mapping prefill
-  is 0.25x.
+  A ceiling probe for sub-group block loads was negative as well: using one 32-bit load per
+  lane whenever a block happens to be 4-byte aligned (every other q6_K / q8_0 block; the
+  check is uniform per warp) made decode slightly slower (0.5B 113 vs 121 t/s, 7B 17.3 vs
+  17.6). Load width is not the limit; ESIMD's advantage comes with the reordered layout, in
+  which each row's quants are contiguous, and that layout is not in the CUDA source.
+- **Prefill (pp512, 0.79x on 0.5B, 0.86x on 7B against native F16).** Per pp512 run on the
+  7B (device time, `unitrace`):
+
+  | | cu2sycl | native F16 |
+  |---|---:|---:|
+  | GEMM (oneMKL / oneDNN) | 199 ms | 216 ms |
+  | q4_0 -> f16 dequantize | 204 ms | 175 ms |
+  | f32 -> f16 / f16 -> f32 conversions | 77 ms (two kernels) | 33 ms (one) |
+  | FlashAttention | 80 ms (ggml-cuda tile kernel, no XMX) | 18 ms (oneDNN SDPA) |
+  | output projection mat-vec | 15 ms | 5 ms |
+
+  The GEMM is not the gap (oneMKL is slightly faster than native's oneDNN path). The shim
+  honours `CUBLAS_COMPUTE_16F`: f16 inputs, f16 output (`oneapi::mkl` hgemm), which is
+  ggml-cuda's choice at this compute capability, and ggml-cuda then converts the f16 result
+  back to f32 itself, the second conversion kernel. FlashAttention is ggml-cuda's
+  non-tensor-core tile kernel, the path it takes on GPUs without NVIDIA MMA; native calls
+  oneDNN's XMX attention.
 
 ## Reproducing
 
