@@ -898,7 +898,9 @@ def _launch(f: SourceFile, fn: Function, p: int) -> Launch | None:
     # callee: walk back from p
     q = p - 1
     targs = None
-    if f.t(q) == ">":
+    if f.t(q) in (">", ">>"):
+        # 'k<64, F<64>><<<g, b>>>': the last template argument's '>' and the
+        # list's own can come as one '>>' token
         depth = 0
         r = q
         while r > fn.body[0]:
@@ -913,7 +915,11 @@ def _launch(f: SourceFile, fn: Function, p: int) -> Launch | None:
             elif f.t(r) in (";", "{", "}"):
                 return None
             r -= 1
+        if depth != 0:
+            return None
         targs = [f.text_of(x, y) for x, y in f.split_commas(r + 1, q)]
+        if f.t(q) == ">>" and targs:
+            targs[-1] += ">"
         q = r - 1
     complex_ = False
     end_q = q
