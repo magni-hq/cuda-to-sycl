@@ -113,6 +113,14 @@ if (CU2SYCL_FAST_MATH)
     list(APPEND SYCL_FLAGS "SHELL:-Xsycl-target-frontend -ffp-contract=fast")
 endif()
 
+# nvcc addresses shared memory with 32-bit pointers; LLVM's NVPTX backend uses
+# 64-bit generic-width ones unless told otherwise (clang -fcuda-short-ptr),
+# which costs 64-bit address arithmetic in shared-memory-heavy kernels
+option(CU2SYCL_SHORT_PTR "32-bit shared/const/local pointers in device code" OFF)
+if (CU2SYCL_SHORT_PTR)
+    list(APPEND SYCL_FLAGS "SHELL:-Xsycl-target-frontend -fcuda-short-ptr")
+endif()
+
 add_library(ggml-base SHARED IMPORTED)
 set_target_properties(ggml-base PROPERTIES IMPORTED_LOCATION ${GGML_BASE_LIB})
 
