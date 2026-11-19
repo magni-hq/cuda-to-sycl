@@ -1323,6 +1323,19 @@ inline void submit(const sycl::queue &q, F &&cgf) {
 inline void memcpy(const sycl::queue &q, void *dst, const void *src, std::size_t n) { sycl::queue c = q; memcpy(c, dst, src, n); }
 inline void memset(const sycl::queue &q, void *p, int v, std::size_t n) { sycl::queue c = q; memset(c, p, v, n); }
 inline void memcpy(sycl::queue *q, void *dst, const void *src, std::size_t n) { memcpy(stream(q), dst, src, n); }
+/// k(sycl::id<1>(i)) for i in [0, r): the runtime's own element-wise kernels.
+/// An nd_range of 256-wide work-groups with a bounds guard, launched like a
+/// translated kernel: a plain range launch pays DPC++'s range-rounding device
+/// queries on every call (several microseconds), and there is no event.
+template <class K>
+inline void launch_range(sycl::queue &q, const sycl::range<1> &r, const K &k) {
+  const std::size_t n = r[0], g = (n + 255) / 256 * 256;
+  if (n == 0) return;
+  launch(q, sycl::nd_range<1>(sycl::range<1>(g), sycl::range<1>(256)), [=](sycl::nd_item<1> it) {
+    const std::size_t i = it.get_global_id(0);
+    if (i < n) k(sycl::id<1>(i));
+  });
+}
 // cudaMemcpy(..., cudaMemcpyDefault): device-to-device copies do not block the
 // host in CUDA; anything touching host memory does.
 inline void memcpy_auto(sycl::queue &q, void *dst, const void *src, std::size_t n) {

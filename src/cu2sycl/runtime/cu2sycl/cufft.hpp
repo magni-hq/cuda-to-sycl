@@ -413,7 +413,7 @@ struct dims {
 
 template <class T>
 inline void gather(sycl::queue &q, int kind, const T *in, T *w, dims D, layout L, i64 batch, i64 N) {
-  q.parallel_for(sycl::range<1>((std::size_t)(batch * N)), [=](sycl::id<1> id) {
+  cu2sycl::launch_range(q, sycl::range<1>((std::size_t)(batch * N)), [=](sycl::id<1> id) {
     const i64 g = (i64)id[0];
     const i64 b = g / N, lin = g - b * N;
     i64 idx[3] = {0, 0, 0};
@@ -446,7 +446,7 @@ inline void scatter(sycl::queue &q, int kind, const T *w, T *out, dims D, layout
   i64 NH = 1;
   for (int d = 0; d < D.rank; ++d) NH *= hn[d];
   const i64 E = kind == K_R2C ? NH : N;
-  q.parallel_for(sycl::range<1>((std::size_t)(batch * E)), [=](sycl::id<1> id) {
+  cu2sycl::launch_range(q, sycl::range<1>((std::size_t)(batch * E)), [=](sycl::id<1> id) {
     const i64 g = (i64)id[0];
     const i64 b = g / E, lin = g - b * E;
     i64 idx[3] = {0, 0, 0};
@@ -505,7 +505,7 @@ inline void dft(c2<T> *v, int sign, const T *tw, i64 rstep) {
 template <class T, int R>
 inline void stage(sycl::queue &q, const T *in, T *out, i64 n, i64 s, i64 count, i64 Ns, const T *tw, int sign) {
   const i64 nr = n / R, step = n / (Ns * R);
-  q.parallel_for(sycl::range<1>((std::size_t)(count * nr)), [=](sycl::id<1> id) {
+  cu2sycl::launch_range(q, sycl::range<1>((std::size_t)(count * nr)), [=](sycl::id<1> id) {
     const i64 g = (i64)id[0];
     const i64 t = g / nr, j = g - t * nr;
     const i64 base = (t / s) * n * s + (t % s);
@@ -554,7 +554,7 @@ inline T *axis_fft(sycl::queue &q, const axis &ax, T *cur, T *oth, i64 s, i64 co
   T *B0 = (T *)p->bb[0], *B1 = (T *)p->bb[1];
   const T *ch = (const T *)ax.chirp;
   const T *D = (const T *)(sign < 0 ? ax.Df : ax.Di);
-  q.parallel_for(sycl::range<1>((std::size_t)(count * M)), [=](sycl::id<1> id) {
+  cu2sycl::launch_range(q, sycl::range<1>((std::size_t)(count * M)), [=](sycl::id<1> id) {
     const i64 g = (i64)id[0];
     const i64 t = g / M, j = g - t * M;
     c2<T> v = {T(0), T(0)};
@@ -567,12 +567,12 @@ inline T *axis_fft(sycl::queue &q, const axis &ax, T *cur, T *oth, i64 s, i64 co
     st(B0, g, v);
   });
   T *r = stockham<T>(q, B0, B1, M, 1, count, ax.radM, (const T *)ax.twM, -1);
-  q.parallel_for(sycl::range<1>((std::size_t)(count * M)), [=](sycl::id<1> id) {
+  cu2sycl::launch_range(q, sycl::range<1>((std::size_t)(count * M)), [=](sycl::id<1> id) {
     const i64 g = (i64)id[0];
     st(r, g, cmul(ld(r, g), ld(D, g % M)));
   });
   T *r2 = stockham<T>(q, r, r == B0 ? B1 : B0, M, 1, count, ax.radM, (const T *)ax.twM, +1);
-  q.parallel_for(sycl::range<1>((std::size_t)(count * n)), [=](sycl::id<1> id) {
+  cu2sycl::launch_range(q, sycl::range<1>((std::size_t)(count * n)), [=](sycl::id<1> id) {
     const i64 g = (i64)id[0];
     const i64 t = g / n, k = g - t * n;
     const i64 base = (t / s) * n * s + (t % s);

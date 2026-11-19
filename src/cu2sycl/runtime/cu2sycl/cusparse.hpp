@@ -400,8 +400,8 @@ inline void pfor(sycl::queue &q, i64 n, F f) {
   if (n <= 0) return;
   const i64 cap = i64(1) << 22;
   const i64 t = n < cap ? n : cap;
-  q.parallel_for(sycl::range<1>((std::size_t)t), [=](sycl::item<1> it) {
-    for (i64 i = (i64)it.get_id(0); i < n; i += t) f(i);
+  cu2sycl::launch_range(q, sycl::range<1>((std::size_t)t), [=](sycl::id<1> it) {
+    for (i64 i = (i64)it[0]; i < n; i += t) f(i);
   });
 }
 
@@ -2057,7 +2057,7 @@ inline cusparseStatus_t ilu0(cusparseHandle_t h, int m, const cusparseMatDescr_t
     for (std::size_t l = 0; l + 1 < ls.size(); ++l) {
       const int a = ls[l], n = ls[l + 1] - ls[l];
       if (n <= 0) continue;
-      q.parallel_for(sycl::range<1>((std::size_t)n), [=](sycl::item<1> it) {
+      cu2sycl::launch_range(q, sycl::range<1>((std::size_t)n), [=](sycl::id<1> it) {
         const int i = ord[a + (int)it[0]];
         const int r0 = rowPtr[i] - base, r1 = rowPtr[i + 1] - base;
         for (int p = r0; p < r1; ++p) {

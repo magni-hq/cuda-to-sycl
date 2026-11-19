@@ -955,7 +955,7 @@ template <class J> inline void run_job(const curandGenerator_st *g, const J &job
     return;
   }
   sycl::queue &q = cu2sycl::stream(g->stream);
-  q.parallel_for(sycl::range<1>((size_t)items), [=](sycl::id<1> i) { job((unsigned long long)i[0]); });
+  cu2sycl::launch_range(q, sycl::range<1>((size_t)items), [=](sycl::id<1> i) { job((unsigned long long)i[0]); });
 }
 
 template <class St, class O>
