@@ -514,6 +514,7 @@ def expand_project(sources: dict[str, str]) -> tuple[dict[str, str], set[str]]:
     sel |= set(quals)
     if not sel:
         return sources, set()
+    sel |= _wrappers(sources, macros, sel)
     # object-like expanded macros may also appear in the bodies of macros that
     # stay ('#define CUTE_BINARY_OP(OP) template <..> CUTE_HOST_DEVICE ...');
     # their definitions are removed, so they are spelled out there as well
@@ -534,6 +535,24 @@ def expand_project(sources: dict[str, str]) -> tuple[dict[str, str], set[str]]:
         t = DEFINE.sub(drop, text)
         out[path] = expand_text(t, visible.get(path, macros), sel, in_defines=frozenset(al))
     return out, sel
+
+
+def _wrappers(sources: dict[str, str], macros: dict[str, Macro], sel: set[str]) -> set[str]:
+    """Function-like macros of the program invoked around an expanded one
+    ('EXPAND(PF_CASE(...))' with '#define EXPAND(x) x'): the preprocessor
+    fixes the outer macro's arguments before expanding inside them, so once the
+    inner one is spelled out (template arguments with commas) the outer one
+    must be expanded too, or its argument list would split."""
+    out: set[str] = set()
+    texts = list(sources.values()) + [m.body for m in macros.values()]
+    while True:
+        inner = sel | out
+        rx = re.compile(r"\b([A-Za-z_]\w*)\s*\(\s*(?:" + "|".join(map(re.escape, sorted(inner))) + r")\s*\(")
+        found = {m.group(1) for t in texts for m in rx.finditer(t)}
+        new = {n for n in found if n in macros and macros[n].params is not None and n not in inner}
+        if not new:
+            return out
+        out |= new
 
 
 _QUOTED_INCLUDE = re.compile(r'^[ \t]*#[ \t]*include[ \t]*"([^"]+)"', re.M)

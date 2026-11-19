@@ -147,3 +147,15 @@ def test_empty_parameter_macro_defined_in_two_files(tmp_path):
     out = tmp_path / "out"
     assert main([str(src), "-o", str(out), "-q", "--no-runtime"]) == 0
     assert "+ 1" not in (out / "a.cpp").read_text(encoding="utf-8")
+
+
+def test_wrapper_macro_around_an_expanded_macro_is_expanded_too(tmp_path):
+    src = _project(tmp_path, {"a.cu": (
+        "typedef void (*kf)(float *);\n"
+        "template <int A, int B> __global__ void k(float *d) { d[0] = A + B; }\n"
+        "#define EXPAND(x) x\n#define CASE(v, a, b) case v: return &k<a, b>;\n"
+        "kf pick(int m) { switch (m) { EXPAND(CASE(0, 1, 2)) EXPAND(CASE(1, 3, 4)) } return nullptr; }\n")})
+    out = tmp_path / "out"
+    assert main([str(src), "-o", str(out), "-q", "--no-runtime"]) == 0
+    t = (out / "a.cpp").read_text(encoding="utf-8")
+    assert "EXPAND(" not in t.split("expanded at its uses")[-1] and "k_ptr_<1, 2>" in t
