@@ -162,8 +162,9 @@ def main(argv: list[str] | None = None) -> int:
                          "it stays undefined on the host (default: 800)")
     ap.add_argument("--use-fast-math", action="store_true",
                     help="like nvcc -use_fast_math: expf, logf, powf, sinf, ... and sqrtf become their fast "
-                         "intrinsic versions (sycl::native::*); build with -ffp-contract=fast and flush-to-zero "
-                         "to match the rest of nvcc's fast-math settings")
+                         "intrinsic versions (sycl::native::*); build with -ffp-contract=fast to match nvcc's "
+                         "fast-math contraction. Do not add -fgpu-flush-denormals-to-zero: unlike nvcc's "
+                         "--ftz (f32 only) it also flushes fp16 subnormals on NVPTX")
     ap.add_argument("--sub-group-size", type=int, choices=[8, 16], metavar="N",
                     help="run kernels written generically in the warp size (they use warpSize or a "
                          "--warp-size-symbol for every lane-width-dependent construct) with N-lane "
