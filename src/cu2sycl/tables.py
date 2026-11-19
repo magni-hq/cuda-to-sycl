@@ -152,6 +152,8 @@ SHIM_HEADERS = {
     "cuda_fp16.hpp": "fp16.hpp", "cuda_bf16.hpp": "fp16.hpp", "cuda_fp8.hpp": "fp8.hpp",
     # CUDA's math constants (CUDART_PI_F, CUDART_INF, ...)
     "math_constants.h": "math_constants.hpp",
+    # the CUDA samples' vector operators (not part of the toolkit)
+    "helper_math.h": "helper_math.hpp",
     # the remaining cuRAND device headers
     "curand_discrete.h": "curand.hpp", "curand_discrete2.h": "curand.hpp", "curand_globals.h": "curand.hpp",
     "curand_lognormal.h": "curand.hpp", "curand_mrg32k3a.h": "curand.hpp", "curand_poisson.h": "curand.hpp",
@@ -213,7 +215,7 @@ CUDA_INCLUDES = {
     "cuda_runtime.h", "cuda.h", "cuda_runtime_api.h", "device_launch_parameters.h",
     "device_functions.h", "cuda_device_runtime_api.h", "vector_types.h", "vector_functions.h",
     "math_functions.h", "sm_20_atomic_functions.h", "sm_60_atomic_functions.h",
-    "driver_types.h", "cooperative_groups.h", "cuda_profiler_api.h", "helper_math.h",
+    "driver_types.h", "cooperative_groups.h", "cuda_profiler_api.h",
     # inline-PTX support and its companions live in the runtime (cu2sycl/ptx.hpp)
     "cuda_pipeline.h", "cuda_pipeline_primitives.h", "sm_32_intrinsics.h", "sm_61_intrinsics.h",
     # toolkit headers whose declarations the runtime provides (included directly by

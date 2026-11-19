@@ -1804,6 +1804,13 @@ struct dynamic_smem {
 };
 #endif
 
+}  // namespace cu2sycl
+
+// CUDA's vector types and make_* functions are declared in the global
+// namespace, as in CUDA: operators a program defines for them in the global
+// namespace ('float3 operator+(const float3 &, const float3 &)', helper_math)
+// are then found by argument-dependent lookup also from code in the program's
+// own namespaces.  cu2sycl::float3 etc. name the same types.
 #define CU2SYCL_VEC2(T, N, A)                                   \
   struct alignas(A) N##2 { T x, y; };                           \
   inline N##2 make_##N##2(T x, T y) { return N##2{x, y}; }
@@ -1836,6 +1843,24 @@ CU2SYCL_VECS(unsigned long, ulong, 2 * sizeof(long), 16)
 #undef CU2SYCL_VEC2
 #undef CU2SYCL_VEC3
 #undef CU2SYCL_VEC4
+
+namespace cu2sycl {
+#define CU2SYCL_USING_VEC(N) \
+  using ::N##1; using ::N##2; using ::N##3; using ::N##4; \
+  using ::make_##N##1; using ::make_##N##2; using ::make_##N##3; using ::make_##N##4;
+CU2SYCL_USING_VEC(float)
+CU2SYCL_USING_VEC(double)
+CU2SYCL_USING_VEC(int)
+CU2SYCL_USING_VEC(uint)
+CU2SYCL_USING_VEC(short)
+CU2SYCL_USING_VEC(ushort)
+CU2SYCL_USING_VEC(char)
+CU2SYCL_USING_VEC(uchar)
+CU2SYCL_USING_VEC(longlong)
+CU2SYCL_USING_VEC(ulonglong)
+CU2SYCL_USING_VEC(long)
+CU2SYCL_USING_VEC(ulong)
+#undef CU2SYCL_USING_VEC
 
 // Vector load of a 16- / 8-byte CUDA vector type ('reinterpret_cast<int4 *>(p)[i]'
 // in device code, rewritten by the translator).  nvcc always emits one
@@ -3518,25 +3543,9 @@ CU2SYCL_MINMAX2(unsigned long long, unsigned long long, long long)
 #undef CU2SYCL_MINMAX2
 #endif
 
-// CUDA spells these in the global namespace.
+// CUDA spells these in the global namespace (the vector types are declared
+// there).
 using cu2sycl::dim3;
-#define CU2SYCL_USING_VEC(N) \
-  using cu2sycl::N##1; using cu2sycl::N##2; using cu2sycl::N##3; using cu2sycl::N##4; \
-  using cu2sycl::make_##N##1; using cu2sycl::make_##N##2; using cu2sycl::make_##N##3; \
-  using cu2sycl::make_##N##4;
-CU2SYCL_USING_VEC(float)
-CU2SYCL_USING_VEC(double)
-CU2SYCL_USING_VEC(int)
-CU2SYCL_USING_VEC(uint)
-CU2SYCL_USING_VEC(short)
-CU2SYCL_USING_VEC(ushort)
-CU2SYCL_USING_VEC(char)
-CU2SYCL_USING_VEC(uchar)
-CU2SYCL_USING_VEC(longlong)
-CU2SYCL_USING_VEC(ulonglong)
-CU2SYCL_USING_VEC(long)
-CU2SYCL_USING_VEC(ulong)
-#undef CU2SYCL_USING_VEC
 
 // ---------------------------------------------------------------------------
 // Extended launches (cudaLaunchKernelEx).  The translator turns
