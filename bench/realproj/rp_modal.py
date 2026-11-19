@@ -96,7 +96,8 @@ def build_cmd(p: dict, tree: pathlib.Path, sycl: bool) -> str:
 def shim_env(tree: pathlib.Path, p: dict, logf: pathlib.Path) -> dict:
     return dict(os.environ, CXSHIM_TREE=str(tree), CXSHIM_LOG=str(logf),
                 CXSHIM_RUNTIME_INC=str(tree / "_cu2sycl_include"),
-                CXSHIM_FAST_MATH="1" if p.get("fast_math") else "0")
+                CXSHIM_FAST_MATH="1" if p.get("fast_math") else "0",
+                CXSHIM_CU2SYCL_PATH=str(tree.parent / "_translator" / "src"))
 
 
 def install_shim() -> None:
@@ -313,6 +314,12 @@ def main(stage: str = "build", only: str = ""):
     if stage == "run":
         rpath = OUT / "run.json"
         allres = json.loads(rpath.read_text()) if rpath.exists() else {}
+        built = json.loads((OUT / "build.json").read_text())
+        skip = [p for p in projects if built.get(p["name"], {}).get("sycl", {}).get("rc") != 0]
+        for p in skip:  # the SYCL build failed: nothing to test (the CUDA reference is in probe_run.json)
+            allres[p["name"]] = {"skipped": "SYCL build failed"}
+        projects = [p for p in projects if p not in skip]
+        rpath.write_text(json.dumps(allres, indent=1, default=str), encoding="utf-8")
         for p, r in zip(projects, run.map(projects, [["cuda", "sycl"]] * len(projects), return_exceptions=True)):
             allres[p["name"]] = r if not isinstance(r, Exception) else {"error": repr(r)[:800]}
             rpath.write_text(json.dumps(allres, indent=1, default=str), encoding="utf-8")

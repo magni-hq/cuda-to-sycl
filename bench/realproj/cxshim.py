@@ -265,6 +265,27 @@ def sycl_compile(src: str, out: str | None, keep_c: list[str], std: int) -> list
     return cmd
 
 
+def translate_now(src: str, keep_c: list[str]) -> str | None:
+    """cu2sycl on one CUDA source the build generated (configure-time templates): same options as the
+    repository-wide translation, the -I directories of this compile."""
+    import tempfile
+    d = Path(tempfile.mkdtemp(prefix="cxshim_tr_", dir=str(Path(src).parent)))
+    inc = []
+    for i, k in enumerate(keep_c):
+        if k == "-I" and i + 1 < len(keep_c):
+            inc += ["-I", keep_c[i + 1]]
+        elif k.startswith("-I") and len(k) > 2:
+            inc += ["-I", k[2:]]
+    cmd = [sys.executable, "-m", "cu2sycl", src, "-o", str(d), "--no-runtime", "-q", *inc]
+    if FAST:
+        cmd.append("--use-fast-math")
+    env = dict(os.environ, PYTHONPATH=os.environ.get("CXSHIM_CU2SYCL_PATH", ""))
+    r = subprocess.run(cmd, env=env)
+    log({"kind": "translate-now", "src": src, "cmd": cmd, "rc": r.returncode})
+    outs = [p for p in d.rglob("*") if p.is_file() and p.suffix == ".cpp" and p.stem == Path(src).stem]
+    return str(outs[0]) if outs else None
+
+
 def run(cmd: list[str], rec: dict) -> int:
     rec["cmd"] = cmd
     r = subprocess.run(cmd)
@@ -301,7 +322,20 @@ def main(argv: list[str]) -> int:
         return run(["ar", "rcs", out, *objs], dict(rec, kind="lib"))
     if fl["c"]:
         if len(srcs) == 1 and tree_srcs:
-            return run(sycl_compile(mapped(srcs[0]), out, keep_c, std), dict(rec, kind="compile", src=srcs[0]))
+            src = srcs[0]
+            m = mapped(src)
+            suf = Path(src).suffix.lower()
+            if m == src and suf == ".c":  # plain C that cu2sycl left alone: the real C compiler
+                return passthru(real if not is_nvcc else REAL["gcc"], args if not is_nvcc else
+                                [*[k for k in keep_c if not k.startswith("-std")], "-c", src, *(["-o", out] if out else [])],
+                                rec, "c-passthru")
+            if m == src and suf == ".cu":  # generated at build time: translate it now
+                m = translate_now(src, keep_c)
+                if m is None:
+                    rec.update(kind="translate-now", rc=1, src=src)
+                    log(rec)
+                    return 1
+            return run(sycl_compile(m, out, keep_c, std), dict(rec, kind="compile", src=src))
         if tree_srcs and is_nvcc and len(srcs) > 1 and not out:
             rc = 0
             for s in srcs:
