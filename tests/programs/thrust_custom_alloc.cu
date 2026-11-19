@@ -7,6 +7,8 @@
 #include <thrust/reduce.h>
 #include <thrust/sequence.h>
 #include <thrust/system/cuda/memory.h>
+#include <thrust/system_error.h>
+#include <thrust/system/cuda/error.h>
 #include <cstdio>
 
 static int g_allocs = 0;
@@ -47,6 +49,11 @@ int main() {
   float first = r;
   thrust::cuda::free(p);
   if (s != 24.f || first != 1.5f) { printf("FAIL cuda::pointer %g %g\n", s, first); ++fails; }
+  try {
+    throw thrust::system_error(cudaErrorInvalidValue, thrust::cuda_category(), "deliberate");
+  } catch (const thrust::system_error &e) {
+    if (e.code().value() != (int)cudaErrorInvalidValue) { printf("FAIL system_error code\n"); ++fails; }
+  }
   if (fails) return 1;
   printf("OK\n");
   return 0;

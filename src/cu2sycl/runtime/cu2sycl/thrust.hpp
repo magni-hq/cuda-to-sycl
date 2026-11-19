@@ -70,7 +70,26 @@
 #define THRUST_PATCH_NUMBER 0
 #endif
 
+#include <string>
+#include <system_error>
 namespace thrust {
+// thrust::system_error / cuda_category (thrust/system_error.h): error reports
+// built from a cudaError_t code, as std::system_error
+using std::system_error;
+namespace detail {
+struct cuda_error_category : std::error_category {
+  const char *name() const noexcept override { return "cuda"; }
+  std::string message(int ev) const override { return "CUDA error " + std::to_string(ev); }
+};
+}  // namespace detail
+inline const std::error_category &cuda_category() noexcept {
+  static const detail::cuda_error_category c;
+  return c;
+}
+namespace system {
+using std::system_error;
+using thrust::cuda_category;
+}  // namespace system
 
 // ---------------------------------------------------------------------------
 // tuple / pair

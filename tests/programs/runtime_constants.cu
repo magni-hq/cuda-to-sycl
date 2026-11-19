@@ -19,6 +19,9 @@ __global__ void consts(float *f, double *d) {
   d[2] = CUDART_LN2;
 }
 
+// CUDA builtins called with the global qualifier
+__global__ void count(int *c) { ::atomicAdd(c, 1); ::atomicMax(c + 1, (int)threadIdx.x); }
+
 int main() {
   int fails = 0;
 #define CHECK(c) do { if (!(c)) { printf("FAIL line %d: %s\n", __LINE__, #c); ++fails; } } while (0)
@@ -52,6 +55,15 @@ int main() {
   CHECK((int)ck == 5);
   CHECK(cudaHostAllocWriteCombined == 4 && cudaEventInterprocess == 4 && cudaArrayDefault == 0);
   CHECK(cudaInvalidDeviceId == -2 && cudaDeviceScheduleMask == 7);
+
+  int *c;
+  cudaMalloc(&c, 2 * sizeof(int));
+  cudaMemset(c, 0, 2 * sizeof(int));
+  count<<<2, 64>>>(c);
+  int hc[2];
+  cudaMemcpy(hc, c, sizeof hc, cudaMemcpyDeviceToHost);
+  CHECK(hc[0] == 128 && hc[1] == 63);
+  cudaFree(c);
 
   // a flag the runtime accepts
   float *hp;
