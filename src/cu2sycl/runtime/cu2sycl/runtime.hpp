@@ -3265,3 +3265,6 @@ inline int occupancy_max_potential_cluster_size(int *size, F, const cudaLaunchCo
 
 // CUDA rounding intrinsics and CUDA-only math functions
 #include "nvmath.hpp"
+
+// CUDA arrays and texture objects (cudaCreateTextureObject, tex2D<T>, ...)
+#include "cu2sycl/texture.hpp"

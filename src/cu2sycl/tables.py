@@ -392,6 +392,11 @@ NOOP_APIS = {
 # Device-side programmatic-dependent-launch calls: no-ops (in-order queues
 # already order a kernel after its predecessor).
 PDL_DEVICE_NOOPS = {"cudaGridDependencySynchronize", "cudaTriggerProgrammaticLaunchCompletion"}
+# CUDA runtime APIs the runtime defines under their CUDA names (texture.hpp):
+# calls to them stay as written
+RUNTIME_NAMED_APIS = {"cudaMallocArray", "cudaMalloc3DArray", "cudaFreeArray", "cudaMemcpyToArray",
+                      "cudaMemcpyFromArray", "cudaMemcpy2DToArray", "cudaMemcpy2DFromArray",
+                      "cudaCreateTextureObject", "cudaDestroyTextureObject", "cudaCreateChannelDesc"}
 STATUS_APIS = {"cudaGetLastError": "cu2sycl::get_last_error()", "cudaPeekAtLastError": "cu2sycl::peek_at_last_error()"}
 
 INTRINSICS.update({
