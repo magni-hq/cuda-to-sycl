@@ -1,0 +1,1 @@
+{"sources": ["src/kern.cu", "src/main.cpp"], "includes": ["include"]}
