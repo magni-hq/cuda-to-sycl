@@ -122,3 +122,19 @@ def test_c_source_translated_as_cpp_gets_cpp_spellings():
                  "q = malloc(8); return b != 0; }\n", {"my_alloc"})
     assert "bool ok(int *__restrict p)" in t
     assert "char *b = (char *)my_alloc(4)" in t and "q = (int *)malloc(8)" in t
+
+
+def test_static_overload_next_to_an_included_overload_keeps_its_name(tmp_path):
+    src = _project(tmp_path, {
+        "math.h": "#pragma once\ntemplate <typename T> __host__ __device__ T FMA(T a, T b, T c) { return a * b + c; }\n",
+        "normal.h": '#pragma once\n#include "math.h"\nstruct N3 { float x, y, z; };\n'
+                    "static inline __host__ __device__ N3 FMA(float a, const N3 &b, const N3 &c) "
+                    "{ return {FMA(a, b.x, c.x), FMA(a, b.y, c.y), FMA(a, b.z, c.z)}; }\n",
+        "other.cu": "static __device__ float FMA(float a, float b) { return a * b; }\n"
+                    "__global__ void ko(float *o) { o[0] = FMA(2.f, 3.f); }\n",
+        "main.cu": '#include "normal.h"\n__global__ void k(N3 *n) { n[1] = FMA(2.f, n[0], n[0]); }\n',
+    })
+    out = tmp_path / "out"
+    assert main([str(src), "-o", str(out), "-q", "--no-runtime"]) == 0
+    assert "FMA__" not in (out / "normal.h").read_text(encoding="utf-8")
+    assert "FMA__other" in (out / "other.cpp").read_text(encoding="utf-8")

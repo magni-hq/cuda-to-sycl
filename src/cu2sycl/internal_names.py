@@ -41,13 +41,19 @@ def rename_internal(sources: dict[str, str]) -> dict[str, str]:
                 continue
             seen.add(key)
             defs.setdefault(fn.name, []).append((path, key[1]))
+    inc = _includes(sources)
     rename: dict[str, set[str]] = {}                       # path -> names to rename
     for name, places in defs.items():
         files = {p for p, _ in places}
         if len(files) < 2:
             continue
+        external_in = {p for p, static in places if not static}
         for p, static in places:
-            if static:
+            # a non-static function of that name visible in this file (through its
+            # includes) makes the static one part of an overload set ('static
+            # Normal3f FMA(Real, ...)' next to the included 'template <T> T FMA(T,
+            # T, T)'): renaming would split the set, so the name stays
+            if static and not (external_in & _closure(inc, p)):
                 rename.setdefault(p, set()).add(name)
     if not rename:
         return sources
@@ -58,7 +64,6 @@ def rename_internal(sources: dict[str, str]) -> dict[str, str]:
     for name, places in defs.items():
         for p, _ in places:
             defined.setdefault(p, set()).add(name)
-    inc = _includes(sources)
     extra: dict[str, dict[str, str]] = {}                  # includer -> {name: renamed}
     for hdr, names in rename.items():
         if Path(hdr).suffix.lower() not in (".h", ".hpp", ".hh", ".cuh", ".inl"):
