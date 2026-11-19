@@ -63,20 +63,61 @@ run cu2sycl's portable SYCL GEMM kernel.
 
 ## Results
 
-Qwen2.5-0.5B-Instruct q4_0, `llama-bench -ngl 99` (flash attention auto), `-p 512 -n 0` and
-`-p 0 -n 128`, 5 repetitions per run and 3 runs per variant, interleaved; each figure is the
-median of the 15 samples. The oneMKL column is the final build (this branch merged with
-main); the kernel-GEMM column is the same translation before the merge, measured in the
-same session as a native run of 5,197 / 132.2 t/s.
+**Baseline.** The native backend was measured in four configurations at the same commit,
+and the fastest is the baseline: ggml-sycl with `GGML_SYCL_F16=ON` (Intel's option for
+prefill; ahead-of-time compilation for the GPU adds nothing). The official llama.cpp
+release for this commit (`b12453`, `llama-b12453-bin-win-sycl-x64.zip`) runs the default
+fp32 configuration and matches my fp32 build. F16 is also the like-for-like setting: at
+compute capability 7.2 ggml-cuda already runs its quantized-weight GEMMs in f16
+(`CUBLAS_COMPUTE_16F`).
 
-| | native ggml-sycl | cu2sycl, cuBLAS -> oneMKL | cu2sycl, cuBLAS -> SYCL GEMM kernel |
+**cu2sycl uses oneMKL for cuBLAS.** In the translated backend, the cuBLAS GEMMs ggml issues
+run in oneMKL (`CU2SYCL_ONEMKL=ON`, `oneapi::mkl::blas::column_major::gemm`/`gemm_batch`):
+cuBLAS calls mapped to the vendor BLAS, as cuBLAS is NVIDIA's. Every ggml kernel is
+translated CUDA code.
+
+`llama-bench -ngl 99` (flash attention auto), `-p 512 -n 0` and `-p 0 -n 128`; all six
+variants interleaved, 3 rounds; medians of 15 samples (0.5B, 5 repetitions per round) or 9
+(7B, 3 per round). Ratios are cu2sycl / native F16.
+
+| | native ggml-sycl F16 (baseline) | cu2sycl (cuBLAS -> oneMKL) | ratio |
 |---|---:|---:|---:|
-| pp512 (t/s) | 5,178 | **6,509 (1.26x)** | 2,035 (0.39x) |
-| tg128 (t/s) | 132.2 | **120.9 (0.91x)** | 120.4 (0.91x) |
-| Perplexity, WikiText-2, 40 x 512 | 15.8747 ± 0.4656 | 15.8754 ± 0.4657 | 15.8744 ± 0.4656 |
+| **Qwen2.5-0.5B q4_0** pp512 (t/s) | 8,239 | 6,491 | **0.79x** |
+| tg128 (t/s) | 133.6 | 120.7 | **0.90x** |
+| perplexity, WikiText-2, 40 x 512 | 15.8755 ± 0.4656 | 15.8754 ± 0.4657 | |
+| **Qwen2.5-7B q4_0** pp512 (t/s) | 985.7 | 844.9 | **0.86x** |
+| tg128 (t/s) | 20.8 | 17.5 | **0.84x** |
+| perplexity, WikiText-2, 40 x 512 | 6.9535 ± 0.1852 | 6.9539 ± 0.1852 | |
+| test-backend-ops, passed / supported | 18,194 / 18,203 | 16,066 / 16,066 | |
 
-The perplexities agree to the fourth digit. For reference, the nvcc CUDA build on the L4
-gave 15.919 ± 0.467 at the same settings (another GPU and other matmul paths).
+All variants (t/s, same runs):
+
+| | native fp32 | official release b12453 (fp32) | native F16 | native F16, AOT `ptl_h` | Vulkan, release b12453 | cu2sycl |
+|---|---:|---:|---:|---:|---:|---:|
+| 0.5B pp512 | 5,185 | 5,188 | 8,239 | 8,265 | 9,305 | 6,491 |
+| 0.5B tg128 | 132.2 | 132.1 | 133.6 | 133.1 | 216.4 | 120.7 |
+| 7B pp512 | 327 * | 383 | 986 | 984 | 853 | 845 |
+| 7B tg128 | 20.7 | 20.7 | 20.8 | 20.8 | 23.8 | 17.5 |
+| 0.5B perplexity | 15.8747 | | 15.8755 | | 15.8769 | 15.8754 |
+
+\* 384 in its first round, 324-327 in the later two; the release binary's 383 is the fp32 figure.
+
+Before the oneMKL mapping, the same translation ran its cuBLAS GEMMs in cu2sycl's portable
+SYCL kernel: 0.5B pp512 2,035 t/s (0.25x of native F16), tg128 120.4. Vulkan is the fastest
+backend on this GPU for small-model decode, by a wide margin.
+
+**Build flags.**
+
+| variant | configuration |
+|---|---|
+| host build (all SYCL variants share it) | `-G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=icx -DGGML_BACKEND_DL=ON -DGGML_NATIVE=OFF -DGGML_CPU=ON -DGGML_AVX=ON -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON -DLLAMA_BUILD_TESTS=ON -DLLAMA_BUILD_TOOLS=ON -DLLAMA_OPENSSL=OFF -DLLAMA_BUILD_BORINGSSL=OFF -DLLAMA_CURL=OFF` |
+| native fp32 | host build + `-DGGML_SYCL=ON -DGGML_SYCL_TARGET=INTEL` (oneDNN and oneMKL found and used: `GGML_SYCL_DNNL: yes`, XMX on) |
+| native F16 | + `-DGGML_SYCL_F16=ON` |
+| native F16 AOT | + `-DGGML_SYCL_DEVICE_ARCH=ptl_h` |
+| official release | `llama-b12453-bin-win-sycl-x64.zip` / `-vulkan-x64.zip` from the GitHub release, run as shipped |
+| cu2sycl | `python -m cu2sycl ggml/src/ggml-cuda ggml/src/ggml-common.h --cuda-arch 720 --use-fast-math`; `bench/ggml/backend` with `-DCMAKE_CXX_COMPILER=icx -DSYCL_TARGET=spir64 -DSYCL_ARCH= -DSYCL_CUDA_PATH= -DCU2SYCL_ONEMKL=ON`, which adds `-fsycl -fsycl-targets=spir64 -fno-sycl-rdc -fsycl-id-queries-range=size_t /fp:precise -Xsycl-target-frontend -fno-strict-aliasing -Xsycl-target-frontend -ffp-contract=fast -Xsycl-target-frontend -fgpu-flush-denormals-to-zero` and links `MKL::MKL_SYCL::BLAS`; loaded as `ggml-cuda.dll` by the same host build |
+
+All use oneAPI 2026.2 `icx`, oneMKL 2026.2, oneDNN 2026.1, JIT `spir64` unless noted.
 
 ### test-backend-ops
 
@@ -84,27 +125,16 @@ Each backend against the CPU backend, one `test-backend-ops -b <dev> -o <OP>` pr
 (125 ops, so an abort loses only that op). Counts are the cases each backend reports as
 supported, so the totals differ between backends.
 
-| | native ggml-sycl | cu2sycl (final, oneMKL) |
-|---|---:|---:|
-| passed / supported cases | 18,195 / 18,203 | **16,066 / 16,066** |
-| failing cases | 8: SIGMOID 4, GROUP_NORM, PAD_REFLECT_1D, ROLL, HARDSIGMOID | 0 |
-| aborts | ADD, MUL_MAT, MUL_MAT_ID, CPY, SET_ROWS (`f8_e4m3` cases: "unsupported type", although the backend reports them supported); FLASH_ATTN_EXT (access violation on an `f8_e4m3` K case) | FLASH_ATTN_EXT vector-kernel cases (see the open issue) |
-| how the aborting op is counted | rerun with `-p "^(?!.*f8_e4m3)"` | rerun with `-p "^(?!.*kv=(256\|512\|...\|32768),nb=[12],)"`, which leaves out 856 cases native runs |
+| | native F16 | native fp32 | cu2sycl |
+|---|---:|---:|---:|
+| passed / supported cases | 18,194 / 18,203 | 18,195 / 18,203 | **16,066 / 16,066** |
+| failing cases | 9: SIGMOID 4, HARDSIGMOID 2, GROUP_NORM, PAD_REFLECT_1D, ROLL | 8: SIGMOID 4, GROUP_NORM, PAD_REFLECT_1D, ROLL, HARDSIGMOID | 0 |
+| aborts | ADD, MUL_MAT, MUL_MAT_ID, CPY, SET_ROWS (`f8_e4m3` cases: "unsupported type", although the backend reports them supported); FLASH_ATTN_EXT (access violation on an `f8_e4m3` K case) | same | FLASH_ATTN_EXT vector-kernel cases (see the open issue) |
+| how the aborting op is counted | rerun with `-p "^(?!.*f8_e4m3)"` | same | rerun with `-p "^(?!.*kv=(256\|512\|...\|32768),nb=[12],)"`, which leaves out 856 cases native runs |
 
-The core LLM ops pass on both: MUL_MAT 2,427 / 2,427 native and 2,688 / 2,688 cu2sycl,
+The core LLM ops pass on all: MUL_MAT 2,427 / 2,427 native and 2,688 / 2,688 cu2sycl,
 MUL_MAT_ID 1,154 / 1,154 and 1,042 / 1,042, FLASH_ATTN_EXT 4,387 / 4,387 (without f8 K/V)
 and 3,493 / 3,493 (without the vector-kernel cases).
-
-### Qwen2.5-7B-Instruct q4_0
-
-Qwen's own GGUF (`qwen2.5-7b-instruct-q4_0-0000{1,2}-of-00002.gguf`, revision `bb5d59e`),
-same settings, 3 repetitions x 2 interleaved runs (median of 6):
-
-| | native ggml-sycl | cu2sycl, cuBLAS -> oneMKL |
-|---|---:|---:|
-| pp512 (t/s) | 380.1 | **841.6 (2.21x)** |
-| tg128 (t/s) | 20.7 | **17.5 (0.85x)** |
-| Perplexity, WikiText-2, 40 x 512 | 6.9541 ± 0.1852 | 6.9539 ± 0.1852 |
 
 ## What it took (all generic: translator, runtime or build flags)
 
@@ -131,11 +161,11 @@ translator fix; the rest are correctness and performance fixes found by running 
    (`TOP_K_MASK` 8/38 -> 38/38). The NVPTX build keeps clang's default.
 5. **cuBLAS GEMMs on oneMKL (runtime).** At compute capability 7.2 ggml runs large-batch
    matmuls as dequantize + cuBLAS GEMM. cu2sycl's portable GEMM kernel has no XMX path, so
-   prefill was at 0.39x. The cuBLAS shim's GEMM entry point (its oneMath seam) now calls
+   prefill was at 0.25x of native F16. The cuBLAS shim's GEMM entry point (its oneMath seam) now calls
    `oneapi::mkl::blas::column_major::gemm` / `gemm_batch` (or oneMath's identical
    `oneapi::math` API) for strided GEMMs with host scalars, the vendor GEMM as cuBLAS is on
    NVIDIA; pointer-array batches, device-pointer scalars and overlapping or broadcast
-   batches keep the kernel. pp512 2,035 -> 6,549 t/s.
+   batches keep the kernel. 0.5B pp512 2,035 -> 6,549 t/s.
 6. Smaller: Windows build of the backend module (ggml-base import library, no
    `--cuda-path` for non-NVPTX targets), and `CU2SYCL_LAUNCH_ERRORS=1` to print the SYCL
    runtime's reason when it rejects a launch.
@@ -175,16 +205,17 @@ that launch. The FlashAttention count in the test table therefore leaves those c
 
 ## Where the remaining gaps are
 
-- **Decode (tg128, 0.91x on 0.5B, 0.85x on 7B).** Token generation is mostly matrix-vector
+- **Decode (tg128, 0.90x on 0.5B, 0.84x on 7B).** Token generation is mostly matrix-vector
   work (`mul_mat_vec_q`) plus small kernels. Not profiled here; the two likely causes are
   that the translated kernels keep CUDA's 32-wide warps (they are warp-synchronous, so
   cu2sycl requires sub-group size 32) where ggml-sycl uses 16 on Intel, and that ggml-sycl
   reorders q4_0 weights for its own matrix-vector kernel. Neither follows from the CUDA
   source.
-- **Prefill (pp512, 1.26x on 0.5B, 2.2x on 7B).** At compute capability 7.2 ggml dequantizes
-  the weights to f16 and runs cuBLAS GEMMs for large batches, and those now run in oneMKL
-  (XMX). Without the oneMKL backend the same GEMMs run cu2sycl's portable kernel and
-  prefill is 0.39x.
+- **Prefill (pp512, 0.79x on 0.5B, 0.86x on 7B against native F16).** Both run the large
+  matmuls as f16 GEMMs on XMX (cu2sycl through oneMKL, ggml-sycl through oneDNN); the rest
+  is ggml-cuda's dequantize/convert kernels around the GEMM and its generic (no-MMA)
+  FlashAttention tile kernel at compute capability 7.2. Without the oneMKL mapping prefill
+  is 0.25x.
 
 ## Reproducing
 
