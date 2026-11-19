@@ -746,3 +746,74 @@ def test_bc3_define_with_a_comment_running_past_its_line_translates():
     t = T("#define fp float /* the type used,\n   documented here */\n#define fp float\n"
           "__global__ void k(fp *o) { o[0] = 1; }\nvoid h(fp *o) { k<<<1, 1>>>(o); }\n")
     assert "void k(fp *o" in t.text
+
+
+def test_bc4_line_continuation_before_the_first_macro_parameter():
+    # channelSum: a backslash-newline right after '(' of a macro whose body launches
+    bs = "\\"
+    t = T("template <int B> __global__ void k(int *o) { o[0] = B; }\n"
+          f"#define DISPATCH(            {bs}\n    size, Func, ...)               {bs}\n"
+          f"  do {{ if (size >= 128) Func<128><<<1, 128>>>(__VA_ARGS__);    {bs}\n"
+          "       else Func<64><<<1, 64>>>(__VA_ARGS__); } while (0)\n"
+          "void h(int *o, int n) { DISPATCH(n, k, o); }\n")
+    code = code_only(t.text)
+    assert "if (n >= 128)" in code and "size >= 128" not in code
+
+
+def test_bc4_launch_with_hoisted_args_in_a_macro_argument_ends_its_statement():
+    # d3q19-bgk: 'HANDLE_KERNEL_ERROR(k<<<g, b>>>(p->x, ...));' with '__VA_ARGS__;' in the body
+    t = T("#define CHECK(...) __VA_ARGS__; cudaPeekAtLastError();\n"
+          "struct V { int *x; };\n__global__ void k(int *o, int n) { o[0] = n; }\n"
+          "void h(V *p, int n) { CHECK(k<<<1, n>>>(p->x, n)); }\n")
+    code = code_only(t.text)
+    block = code[code.index("CHECK({"):]
+    assert block.split("\n")[-2].strip().endswith("});") or "        });\n}" in block
+
+
+def test_bc4_constexpr_device_object_of_a_struct_defined_in_place():
+    # ssim gdt: 'constexpr struct ZeroTy { __both__ operator float() const; } __device__ zero;'
+    t = T("constexpr struct ZeroTy {\n  __host__ __device__ operator float() const { return 0; }\n} __device__ zero;\n"
+          "__global__ void k(float *o) { o[0] = (float)zero; }\nvoid h(float *o) { k<<<1, 1>>>(o); }\n")
+    code = code_only(t.text)
+    assert "symbol<struct>" not in code and "} zero;" in code
+
+
+def test_bc4_device_get_limit():
+    t = T("void h() { size_t v; cudaDeviceGetLimit(&v, cudaLimitMallocHeapSize); }\n")
+    assert "cu2sycl::device_get_limit(&v, cudaLimitMallocHeapSize)" in code_only(t.text)
+
+
+def test_bc4_omp_header_falls_back_to_the_serial_api():
+    t = T("#include <omp.h>\n__global__ void k(int *o) { o[0] = 1; }\n"
+          "void h(int *o) { double t = omp_get_wtime(); k<<<1, 1>>>(o); (void)t; }\n")
+    assert "#if __has_include(<omp.h>)\n#include <omp.h>\n#else\n#include \"cu2sycl/omp_serial.hpp\"\n#endif" in t.text
+
+
+def test_bc4_block_size_from_a_template_parameter_bounds_the_kernel():
+    # cub blockScan: Test<1024, ...>() launches k<BT><<<g, BT>>>; DPC++'s code needs the bound
+    t = T("template <int BT> __global__ void k(int *o) { o[threadIdx.x] = BT; }\n"
+          "template <int BT> void test(int *o) { k<BT><<<4, BT>>>(o); }\n"
+          "void h(int *o) { test<1024>(o); test<64>(o); }\n")
+    code = code_only(t.text)
+    assert "CU2SYCL_DEVICE_VALUE((BT), 1024)" in code and "cu2sycl::bounded<" in code
+
+
+def test_bc4_fast_math_float_overloads_of_sin_and_cos():
+    # parboil mri-q: 'cos(expArg)' on a float with nvcc -use_fast_math
+    t = T("__global__ void k(float *o, double *d, float x) { o[0] = sin(x) + cos(o[1]); d[0] = sin(d[1]); }\n"
+          "void h(float *o, double *d) { k<<<1, 1>>>(o, d, 1.f); }\n", fast_math=True)
+    code = code_only(t.text)
+    assert "sycl::native::sin(x)" in code and "sycl::native::cos(o[1])" in code
+    assert "sycl::native::sin(d[1])" not in code
+
+
+def test_bc4_kernel_after_a_declaration_macro_without_semicolon():
+    # ssim (gdt vec.h): '_define_binary_functor(min)' expands to whole function
+    # definitions and has no ';', so the kernel after it is its own declaration
+    t = T("#define DEF_OP(op, f) inline int op(int a, int b) { return f(a, b); }\n"
+          "__device__ int lo(int a, int b) { return a < b ? a : b; }\n"
+          "DEF_OP(mn, lo)\n"
+          "__global__ void k(int *o) { o[threadIdx.x] = 1; }\n"
+          "void h(int *o) { k<<<1, 32>>>(o); }\n")
+    assert "UNKNOWN-KERNEL" not in t.codes
+    assert "void k(int *o, const sycl::nd_item<" in code_only(t.text)
