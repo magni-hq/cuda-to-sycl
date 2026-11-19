@@ -3274,7 +3274,9 @@ class FileTranslator:
         has_semi = f.t(stmt_end) == ";"
         if not ln.is_stmt:
             self.diags.warn(f, ln.stmt[0], "LAUNCH-EXPR", "kernel launch used inside an expression")
-        sg = self.opts.sg_size if proj.sg_required.get(kname) else None
+        sg = None
+        if proj.sg_required.get(kname):
+            sg = self.opts.narrow_width if kname in self.opts.narrow_kernels else self.opts.sg_size
         linear = kname in proj.linear
         locals_ = self._locals  # bind now: gen() runs at render time
         # resolve the queue eagerly (marks the host function as needing it)
@@ -4199,6 +4201,8 @@ def _translate_group(sources: dict[str, str], opts: Options, diags: Diagnostics,
     if changed:
         files = [SourceFile(f.path, changed[str(f.path)]) if str(f.path) in changed else f for f in files]
         units = [parse(f) if str(f.path) in changed else u for f, u in zip(files, units)]
+    if opts.narrow_width:
+        files, units, opts = _narrow_warps(files, units, sources, expanded, opts, diags)
     proj = Project(units, opts, diags)
     proj.user_macros = defined_names(sources) - expanded
     _device_allocs(proj)
@@ -4227,6 +4231,44 @@ def _translate_group(sources: dict[str, str], opts: Options, diags: Diagnostics,
         results.append(Result(Path(path), Path(path), text))
     _propagate_preamble(results)
     return results, diags
+
+
+def _prepare(proj: Project, sources: dict[str, str], expanded: set[str]) -> None:
+    proj.user_macros = defined_names(sources) - expanded
+    _device_allocs(proj)
+    _device_setters(proj)
+    _int_consts(proj, sources)
+    proj.const_macros = _const_macros(sources)
+    proj.index_macros = _index_macros(sources)
+    proj.macro_syms = _macro_syms(proj, sources)
+    _device_copyable(proj)
+    _ref_params(proj, sources)
+    _macro_facts(proj)
+    proj.run()
+
+
+def _narrow_warps(files, units, sources, expanded, opts: Options, diags: Diagnostics):
+    """--sub-group-size: plan the kernels that can run with narrower warps on an
+    analysis of the project, rewrite their warp-size uses in the source, and
+    parse the result for the translation (warpwidth.py)."""
+    from dataclasses import replace
+    from .warpwidth import plan_and_rewrite
+    scratch = Diagnostics()
+    proj = Project(units, opts, scratch)
+    _prepare(proj, {str(f.path): f.text for f in files}, expanded)
+    plan, rewritten = plan_and_rewrite(proj, opts.narrow_width, list(opts.warp_size_symbols))
+    for k, why in sorted(plan.stays.items()):
+        fn = next((x for x in proj.funcs.get(k, []) if x.is_kernel), None)
+        if fn is not None:
+            diags.note(fn.file, fn.name_p, "WARP-WIDTH", f"kernel '{k}' keeps 32-lane sub-groups: {why}")
+    for k in sorted(plan.kernels):
+        fn = next((x for x in proj.funcs.get(k, []) if x.is_kernel), None)
+        if fn is not None:
+            diags.note(fn.file, fn.name_p, "WARP-WIDTH", f"kernel '{k}' runs with {opts.narrow_width}-lane sub-groups")
+    if rewritten:
+        files = [SourceFile(f.path, rewritten[str(f.path)]) if str(f.path) in rewritten else f for f in files]
+        units = [parse(f) if str(f.path) in rewritten else u for f, u in zip(files, units)]
+    return files, units, replace(opts, narrow_kernels=frozenset(plan.kernels))
 
 
 def _preamble(text: str) -> list[str] | None:

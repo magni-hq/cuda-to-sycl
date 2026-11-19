@@ -46,6 +46,11 @@ class Options:
     fmad: bool = True                # FMA contraction like nvcc --fmad=true
     cuda_arch: int = 800             # __CUDA_ARCH__ of device code (see translate.arch_prologue)
     fast_math: bool = False          # nvcc -use_fast_math: expf/powf/... -> fast intrinsics
+    # opt-in narrower warps (warpwidth.py): sub-group size for warp-size-generic kernels,
+    # the project symbols that name the warp size, and the kernels planned for it
+    narrow_width: int | None = None
+    warp_size_symbols: tuple[str, ...] = ()
+    narrow_kernels: frozenset[str] = frozenset()
 
 
 @dataclass
