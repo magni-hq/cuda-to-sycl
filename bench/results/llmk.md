@@ -1,32 +1,48 @@
 # LLM kernels through cu2sycl (NVIDIA L4, 610.57.04)
 
-Ratio = CUDA time / cu2sycl time (>1 means the SYCL translation is faster). Device time: a batch of launches enqueued behind a busy kernel, so the GPU runs them back to back (host submission excluded, as with CUDA graphs); stream time: the same batch on an idle GPU (includes per-launch host submission). Median of 25 batches per case; variants run back to back in one container, order alternating per round (best round kept). Pass = the cu2sycl result matches the driver's CPU reference; '(CUDA ✗)' marks cases where the nvcc build itself fails that check.
+Ratio = CUDA time / cu2sycl time (>1 means the SYCL translation is faster). Device time: a batch of launches enqueued behind a busy kernel, so the GPU runs them back to back (host submission excluded, as with CUDA graphs); stream time: the same batch on an idle GPU (includes per-launch host submission). Median of 25 batches per case; variants run back to back in one container, order alternating per round (best round kept). Pass = the cu2sycl result matches the driver's CPU reference; '(CUDA ✗)' marks cases where the nvcc build itself fails that check. Geomeans and worst cases cover the timed cases that pass in both builds; a case cu2sycl fails counts against 'cases passed'. Every case left out of the counts is listed under 'Excluded cases' with its reason.
 
-| kernel | cases passed | geomean ratio | worst case |
-|---|---|---:|---:|
-| apex_layernorm | 8/8 | 1.066 | 0.999 |
-| awq_gemv | 6/6 | 1.018 | 0.971 |
-| bnb_4bit | 8/8 | 0.978 | 0.906 |
-| causal_conv1d | 8/8 | 0.998 | 0.923 |
-| exllamav2_qgemm | 4/4 | 0.968 | 0.959 |
-| flash_attn2 | 7/7 | 0.963 | 0.932 |
-| flashinfer_decode | 7/7 | 1.009 | 0.973 |
-| flashinfer_misc | 13/13 | 0.976 | 0.885 |
-| flashinfer_prefill | 5/5 | 0.949 | 0.885 |
-| ft_mmha | 7/7 | 0.972 | 0.888 |
-| mamba_scan | 4/4 | 0.995 | 0.952 |
-| marlin | 5/8 | 1.011 | 0.997 |
-| megatron_softmax | 7/7 | 0.989 | 0.943 |
-| unit_ptx | 8/8 | 0.999 | nan |
-| vllm_activation | 9/9 | 0.972 | 0.945 |
-| vllm_awq | 8/8 | 1.044 | 0.927 |
-| vllm_cache | 9/9 | 1.082 | 0.989 |
-| vllm_gptq | 9/9 | 1.019 | 0.983 |
-| vllm_moe | 13/13 | 0.963 | 0.820 |
-| vllm_paged_attention | 8/8 | 0.993 | 0.804 |
-| vllm_quant | 10/10 | 0.952 | 0.780 |
-| vllm_rmsnorm | 14/14 | 0.976 | 0.885 |
-| vllm_rotary | 8/8 | 1.016 | 0.895 |
+| kernel | cases passed | device geomean | device worst | stream geomean | stream worst |
+|---|---|---:|---:|---:|---:|
+| apex_layernorm | 8/8 | 1.066 | 0.999 | 1.048 | 0.998 |
+| awq_gemv | 6/6 | 1.018 | 0.971 | 1.006 | 0.944 |
+| bnb_4bit | 8/8 | 0.978 | 0.906 | 0.962 | 0.861 |
+| causal_conv1d | 8/8 | 0.998 | 0.923 | 0.970 | 0.880 |
+| exllamav2_qgemm | 4/4 | 0.968 | 0.959 | 0.963 | 0.957 |
+| flash_attn2 | 7/7 | 0.963 | 0.932 | 0.973 | 0.930 |
+| flashinfer_decode | 7/7 | 1.009 | 0.973 | 0.987 | 0.933 |
+| flashinfer_misc | 13/13 | 0.976 | 0.885 | 0.862 | 0.608 |
+| flashinfer_prefill | 5/5 | 0.949 | 0.885 | 0.945 | 0.829 |
+| ft_mmha | 7/7 | 0.972 | 0.888 | 0.971 | 0.888 |
+| mamba_scan | 4/4 | 0.995 | 0.952 | 1.015 | 0.954 |
+| marlin | 5/5 | 1.011 | 0.997 | 0.979 | 0.965 |
+| megatron_softmax | 7/7 | 0.989 | 0.943 | 0.992 | 0.952 |
+| unit_ptx | 8/8 | 0.999 | 0.999 | 0.998 | 0.998 |
+| vllm_activation | 9/9 | 0.972 | 0.945 | 0.974 | 0.944 |
+| vllm_awq | 8/8 | 1.044 | 0.927 | 1.050 | 0.914 |
+| vllm_cache | 9/9 | 1.082 | 0.989 | 0.997 | 0.819 |
+| vllm_gptq | 9/9 | 1.019 | 0.983 | 1.021 | 0.997 |
+| vllm_moe | 13/13 | 0.963 | 0.820 | 0.889 | 0.808 |
+| vllm_paged_attention | 8/8 | 0.993 | 0.804 | 0.984 | 0.802 |
+| vllm_quant | 10/10 | 0.952 | 0.780 | 0.931 | 0.871 |
+| vllm_rmsnorm | 14/14 | 0.976 | 0.885 | 0.946 | 0.870 |
+| vllm_rotary | 8/8 | 1.016 | 0.895 | 0.983 | 0.873 |
+| **all** | 185/185 | 0.994 | 0.780 | 0.966 | 0.608 |
+
+## Excluded cases
+
+| kernel | case | reason |
+|---|---|---|
+| marlin | marlin_g128_m512_k4096_n14336 | no valid baseline: the nvcc build fails the CPU-reference check; M > 64 makes marlin_cuda split the batch (par > 1), and every par = 1 case passes in both builds |
+| marlin | marlin_g128_m1024_k4096_n4096 | no valid baseline: the nvcc build fails the CPU-reference check; M > 64 makes marlin_cuda split the batch (par > 1), and every par = 1 case passes in both builds |
+| marlin | marlin_g128_m1024_k14336_n4096 | no valid baseline: the nvcc build fails the CPU-reference check; M > 64 makes marlin_cuda split the batch (par > 1), and every par = 1 case passes in both builds |
+| unit_ptx | mma_m16n8k16_f16 | correctness-only case: the driver checks it but does not time it |
+| unit_ptx | mma_m16n8k16_bf16 | correctness-only case: the driver checks it but does not time it |
+| unit_ptx | mma_m16n8k32_s8 | correctness-only case: the driver checks it but does not time it |
+| unit_ptx | ldmatrix_x4 | correctness-only case: the driver checks it but does not time it |
+| unit_ptx | ldmatrix_x4_trans | correctness-only case: the driver checks it but does not time it |
+| unit_ptx | pipeline_memcpy_async_zfill | correctness-only case: the driver checks it but does not time it |
+| unit_ptx | prmt_lop3_shfl_laneid | correctness-only case: the driver checks it but does not time it |
 
 ## Per case
 
