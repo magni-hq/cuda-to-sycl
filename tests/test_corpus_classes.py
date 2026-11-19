@@ -874,3 +874,32 @@ def test_r5_texture_object_apis_stay_as_written():
           " r.res.array.array = a; cudaTextureDesc d = {}; cudaTextureObject_t t;\n"
           " cudaCreateTextureObject(&t, &r, &d, NULL); k<<<1, 1>>>(t, o); cudaDestroyTextureObject(t); }\n")
     assert "cudaCreateTextureObject(&t, &r, &d, NULL)" in t.text and "UNSUPPORTED-API" not in t.codes
+
+
+# --- round 6: library mixes, runtime queries ---------------------------------
+
+def test_r6_cuda_pipeline_is_translated_not_refused():
+    t = T("#include <cuda/pipeline>\n#include <cooperative_groups/memcpy_async.h>\n"
+          "namespace cg = cooperative_groups;\n"
+          "__global__ void k(const float *g, float *o) { __shared__ float s[64];\n"
+          " __shared__ cuda::pipeline_shared_state<cuda::thread_scope_block, 2> st;\n"
+          " auto b = cg::this_thread_block(); auto p = cuda::make_pipeline(b, &st);\n"
+          " p.producer_acquire(); cuda::memcpy_async(b, s, g, sizeof(s), p); p.producer_commit();\n"
+          " p.consumer_wait(); o[threadIdx.x] = s[threadIdx.x]; p.consumer_release(); }\n")
+    assert "UNSUPPORTED-LIB" not in t.codes
+    assert '#include "cu2sycl/cuda_pipeline_lib.hpp"' in t.text
+
+
+def test_r6_pointer_attributes_and_bus_id_lookup_are_runtime_apis():
+    t = T("void h(float *d) { cudaPointerAttributes a; cudaPointerGetAttributes(&a, d); int dev;\n"
+          " cudaDeviceGetByPCIBusId(&dev, \"0000:01:00.0\"); int v; cudaDeviceGetAttribute(&v, cudaDevAttrMaxPitch, 0); }\n")
+    assert "UNSUPPORTED-API" not in t.codes and "DEVICE-ATTR" not in t.codes
+    assert "cudaPointerGetAttributes(&a, d)" in t.text and "(int)(p_.memPitch)" in t.text
+
+
+def test_r6_func_attributes_and_block_size_pass_the_kernel():
+    t = T("__global__ void k(float *x) {}\n"
+          "void h() { cudaFuncAttributes fa; cudaFuncGetAttributes(&fa, k); int g, b;\n"
+          " cudaOccupancyMaxPotentialBlockSize(&g, &b, k, 64, 512); }\n")
+    assert "cu2sycl::func_get_attributes(&fa, k_ptr_)" in t.text
+    assert "cu2sycl::occupancy_max_potential_block_size(&g, &b, k_ptr_, 64, 512)" in t.text

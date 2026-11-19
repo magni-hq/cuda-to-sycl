@@ -145,7 +145,7 @@ SHIM_HEADERS = {
     "nvToolsExtCudaRt.h": "nvtx.hpp",
     "cufft.h": "cufft.hpp",
     "cufftXt.h": "cufft.hpp",
-    "cuda/barrier": "cuda_barrier.hpp",
+    "cuda/barrier": "cuda_barrier.hpp", "cuda/pipeline": "cuda_pipeline_lib.hpp",
     "cusolverDn.h": "cusolver.hpp",
     "cusolver_common.h": "cusolver.hpp",
 }
@@ -168,7 +168,7 @@ SHIM_PREFIXES = {
 # the library silently untranslated
 UNSUPPORTED_LIBS = {
     "cusolverSp": "cuSOLVER sparse", "cusolverRf": "cuSOLVER refactorization",
-    "cuda/pipeline": "libcu++ cuda::pipeline", "cuda/annotated_ptr": "libcu++ annotated_ptr",
+    "cuda/annotated_ptr": "libcu++ annotated_ptr",
     "cudnn": "cuDNN", "nccl": "NCCL", "cutensor": "cuTENSOR", "nvrtc": "NVRTC", "npp": "NPP",
     "nvjpeg": "nvJPEG", "cub/device/": "CUB device-wide algorithms", "cub/agent/": "CUB device-wide algorithms",
     "cufile": "cuFile", "cudla": "cuDLA", "nvml": "NVML",

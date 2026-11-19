@@ -2814,6 +2814,7 @@ struct thread_block_tile {
 struct thread_group {
   unsigned rank_ = 0, size_ = 0;
   int kind_ = 0;   // 1..3: a work-group of that SYCL dimensionality; 0: the sub-group
+  thread_group() = default;
   template <int D, class I>
   thread_group(const thread_block<D, I> &b)
       : rank_(b.thread_rank()), size_(b.size()), kind_(D) {}
@@ -2832,6 +2833,37 @@ struct thread_group {
     }
   }
 };
+
+/// cg::memcpy_async(group, dst, src, bytes): the group's threads copy
+/// together, synchronously (the copy is complete when every thread has
+/// returned; cg::wait / wait_prior is the barrier that makes it visible).
+template <class Group, class Size>
+inline auto memcpy_async(const Group &g, void *dst, const void *src, Size bytes)
+    -> decltype(g.thread_rank(), g.size(), (std::size_t)bytes, void()) {
+  const std::size_t n = (std::size_t)bytes, r = g.thread_rank(), s = g.size();
+  if (((reinterpret_cast<std::uintptr_t>(dst) | reinterpret_cast<std::uintptr_t>(src) | n) & 15u) == 0) {
+    auto *d = static_cast<sycl::uint4 *>(dst);
+    auto *q = static_cast<const sycl::uint4 *>(src);
+    for (std::size_t i = r; i < n / 16; i += s) d[i] = q[i];
+  } else if (((reinterpret_cast<std::uintptr_t>(dst) | reinterpret_cast<std::uintptr_t>(src) | n) & 3u) == 0) {
+    auto *d = static_cast<unsigned *>(dst);
+    auto *q = static_cast<const unsigned *>(src);
+    for (std::size_t i = r; i < n / 4; i += s) d[i] = q[i];
+  } else {
+    auto *d = static_cast<unsigned char *>(dst);
+    auto *q = static_cast<const unsigned char *>(src);
+    for (std::size_t i = r; i < n; i += s) d[i] = q[i];
+  }
+}
+/// cg::memcpy_async(group, dst, dst_count, src, src_count): min(counts) elements
+template <class Group, class T>
+inline auto memcpy_async(const Group &g, T *dst, std::size_t dst_count, const T *src, std::size_t src_count)
+    -> decltype(g.thread_rank(), void()) {
+  const std::size_t n = dst_count < src_count ? dst_count : src_count;
+  for (std::size_t i = g.thread_rank(); i < n; i += g.size()) dst[i] = src[i];
+}
+template <class Group> inline void wait(const Group &g) { g.sync(); }
+template <unsigned Prior, class Group> inline void wait_prior(const Group &g) { g.sync(); }
 
 template <unsigned N, int D, class I>
 inline thread_block_tile<N> tiled_partition(const thread_block<D, I> &b) {
