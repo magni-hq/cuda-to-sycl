@@ -8,7 +8,8 @@
 //   Cholesky    cusolverDn{S,D}potrf(_bufferSize), {S,D}potrs,
 //               {S,D}potrfBatched, {S,D}potrsBatched
 //   LU          cusolverDn{S,D}getrf(_bufferSize) (devIpiv may be NULL: no
-//               pivoting), {S,D}getrs (CUBLAS_OP_N / T / C)
+//               pivoting), {S,D}getrs (CUBLAS_OP_N / T / C); getrs / potrs
+//               from n = 96 as blocked triangular solves (handle scratch)
 //   QR          cusolverDn{S,D}geqrf(_bufferSize), {S,D}orgqr(_bufferSize),
 //               {S,D}ormqr(_bufferSize) (left / right, N / T)
 //   eigen       cusolverDn{S,D}syevd(_bufferSize), {S,D}syevj(_bufferSize),
@@ -47,6 +48,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <optional>
 #include <type_traits>
 
 #include "cu2sycl/runtime.hpp"
@@ -91,6 +93,22 @@ typedef enum { CUSOLVER_EIG_MODE_NOVECTOR = 0, CUSOLVER_EIG_MODE_VECTOR = 1 } cu
 
 struct cusolverDnContext {
   sycl::queue *stream = nullptr;  // nullptr: the default stream
+  // device scratch of the blocked solves (getrs / potrs), ordered on the
+  // stream that last used it
+  void *scratch = nullptr;
+  std::size_t scratch_bytes = 0;
+  std::optional<sycl::queue> scratch_q;
+  cusolverDnContext() = default;
+  cusolverDnContext(const cusolverDnContext &) = delete;
+  cusolverDnContext &operator=(const cusolverDnContext &) = delete;
+  ~cusolverDnContext() {
+    if (!scratch) return;
+    try {
+      scratch_q->wait();
+      sycl::free(scratch, *scratch_q);
+    } catch (...) {
+    }
+  }
 };
 typedef cusolverDnContext *cusolverDnHandle_t;
 
@@ -678,6 +696,131 @@ inline void ormqr_large(sycl::queue &q, bool left, bool trans, int m, int n, int
   }
 }
 
+// ---------------------------------------------------------------------------
+// Blocked triangular solves for getrs / potrs with larger n: per 32-row
+// diagonal block one launch; every work-group solves the diagonal block for
+// its 8 right-hand sides (in local memory) and applies it to its 32 rows of the
+// rest, so no launch waits on a separate diagonal solve.  The block solution
+// goes to `dst` (only the first row-group writes it) while `src` keeps the
+// partially updated right-hand sides: no group overwrites rows another reads.
+// ---------------------------------------------------------------------------
+/// device scratch owned by the handle (grown on demand, ordered on its last stream)
+inline void *handle_scratch(cusolverDnHandle_t h, sycl::queue &q, std::size_t bytes) {
+  if (h->scratch_bytes < bytes) {
+    if (h->scratch) {
+      h->scratch_q->wait();
+      sycl::free(h->scratch, *h->scratch_q);
+      h->scratch = nullptr;
+      h->scratch_bytes = 0;
+    }
+    h->scratch = sycl::malloc_device(bytes, q);
+    if (!h->scratch) throw sycl::exception(sycl::make_error_code(sycl::errc::memory_allocation));
+    h->scratch_bytes = bytes;
+  } else if (h->scratch_q && *h->scratch_q != q) {
+    h->scratch_q->wait();
+  }
+  h->scratch_q = q;
+  return h->scratch;
+}
+
+/// solve tri(X) = src for n x nrhs, tri(i, j) the triangular matrix
+/// (lower: forward, upper: backward; unit: implied ones); X into dst, src
+/// clobbered.  CB right-hand sides and 256 / CB rows per work-group.
+template <int CB, class T, class TF>
+inline void trsm_blocked_cb(sycl::queue &q, int n, int nrhs, TF tri, bool lower, bool unit, T *src, i64 lds, T *dst,
+                            i64 ldd) {
+  constexpr int NB = 32, RB = 256 / CB;  // diagonal block, rows per work-group
+  const int nblk = (n + NB - 1) / NB, gcb = (nrhs + CB - 1) / CB;
+  for (int s = 0; s < nblk; ++s) {
+    const int bi = lower ? s : nblk - 1 - s, k0 = bi * NB, kb = std::min(NB, n - k0);
+    const int r0 = lower ? k0 + kb : 0, rest = lower ? n - k0 - kb : k0;
+    const int grb = std::max(1, (rest + RB - 1) / RB);
+    cu2sycl::submit(q, [&](sycl::handler &h) {
+      sycl::local_accessor<T, 2> Tl(sycl::range<2>(NB, NB + 1), h), Xl(sycl::range<2>(NB, CB), h);
+      cu2sycl::launch(h, sycl::nd_range<1>(sycl::range<1>((std::size_t)grb * gcb * 256), sycl::range<1>(256)),
+                      [=](sycl::nd_item<1> it) {
+        const int g = (int)it.get_group(0), rb = g % grb, cb = g / grb, lid = (int)it.get_local_id(0);
+        for (int e = lid; e < kb * kb; e += 256) Tl[e % kb][e / kb] = tri(k0 + e % kb, k0 + e / kb);
+        // item (i, cl): row i of the block, right-hand side cb * CB + cl
+        const int i = lid % NB, cl = lid / NB, c = cb * CB + cl;
+        const bool mine = cl < CB;  // CB < 8: the items past the block's columns only help with the rows
+        if (mine) Xl[i][cl] = (i < kb && c < nrhs) ? src[(k0 + i) + (i64)c * lds] : T(0);
+        bar(it);
+        // column-oriented substitution, one barrier per step; the diagonal
+        // scaling of row j is folded into its use and applied at the end
+        for (int st = 0; st < kb; ++st) {
+          const int j = lower ? st : kb - 1 - st;
+          if (mine && (lower ? (i > j && i < kb) : i < j))
+            Xl[i][cl] -= Tl[i][j] * (unit ? Xl[j][cl] : Xl[j][cl] / Tl[j][j]);
+          bar(it);
+        }
+        if (mine && !unit && i < kb) Xl[i][cl] /= Tl[i][i];
+        bar(it);
+        if (mine && rb == 0 && i < kb && c < nrhs) dst[(k0 + i) + (i64)c * ldd] = Xl[i][cl];
+        const int rl = lid % RB, cr = lid / RB, r = r0 + rb * RB + rl, c2 = cb * CB + cr;
+        if (r < r0 + rest && c2 < nrhs) {
+          T acc = T(0);
+          for (int l = 0; l < kb; ++l) acc += tri(r, k0 + l) * Xl[l][cr];
+          src[r + (i64)c2 * lds] -= acc;
+        }
+      });
+    });
+  }
+}
+template <class T, class TF>
+inline void trsm_blocked(sycl::queue &q, int n, int nrhs, TF tri, bool lower, bool unit, T *src, i64 lds, T *dst,
+                         i64 ldd) {
+  if (nrhs == 1) trsm_blocked_cb<1>(q, n, nrhs, tri, lower, unit, src, lds, dst, ldd);
+  else trsm_blocked_cb<8>(q, n, nrhs, tri, lower, unit, src, lds, dst, ldd);
+}
+
+/// B <- P B (forward) or P^T B (inverse) for the row interchanges of ipiv
+/// (k <-> ipiv[k] - 1, k = 0..n-1), one work-group with the composed
+/// permutation in local memory
+template <class T, class IP>
+inline void permute_rows(sycl::queue &q, int n, int nrhs, const IP *ipiv, T *B, i64 ldb, bool inverse) {
+  const int L = wg_size(q, 1024);
+  cu2sycl::submit(q, [&](sycl::handler &h) {
+    sycl::local_accessor<int, 1> perm(sycl::range<1>((std::size_t)n), h);
+    sycl::local_accessor<T, 1> col(sycl::range<1>((std::size_t)n), h);
+    cu2sycl::launch(h, sycl::nd_range<1>(sycl::range<1>((std::size_t)L), sycl::range<1>((std::size_t)L)),
+                    [=](sycl::nd_item<1> it) {
+      const int lid = (int)it.get_local_id(0);
+      for (int i = lid; i < n; i += L) {
+        perm[i] = i;
+        col[i] = (T)(ipiv[i] - 1);  // stage the pivots for the serial pass
+      }
+      bar(it);
+      if (lid == 0)
+        for (int k = 0; k < n; ++k) {
+          const int p = (int)col[k];
+          const int t = perm[k];
+          perm[k] = perm[p];
+          perm[p] = t;
+        }
+      bar(it);
+      for (int c = 0; c < nrhs; ++c) {
+        T *b = B + (i64)c * ldb;
+        for (int i = lid; i < n; i += L) col[i] = b[i];
+        bar(it);
+        for (int i = lid; i < n; i += L) {
+          if (inverse) b[perm[i]] = col[i];
+          else b[i] = col[perm[i]];
+        }
+        bar(it);
+      }
+    });
+  });
+}
+
+/// whether getrs / potrs take the blocked path (and the permutation fits in local memory)
+template <class T>
+inline bool solve_blocked(sycl::queue &q, int n) {
+  if (n < 96) return false;
+  const std::size_t lm = q.get_device().get_info<sycl::info::device::local_mem_size>();
+  return (std::size_t)n * (sizeof(int) + sizeof(T)) + 1024 <= lm;
+}
+
 template <class T>
 inline cusolverStatus_t potrf(cusolverDnHandle_t h, cublasFillMode_t uplo, int n, T *A, int lda, int *info) {
   if (!h) return CUSOLVER_STATUS_NOT_INITIALIZED;
@@ -722,6 +865,13 @@ inline cusolverStatus_t potrs(cusolverDnHandle_t h, cublasFillMode_t uplo, int n
     sycl::queue &q = queue_of(h);
     const int wg = wg_size(q, 512);
     lview<T> L{const_cast<T *>(A), lda, uplo == CUBLAS_FILL_MODE_UPPER};
+    if (nrhs > 0 && n >= 96) {  // L Y = B (into the scratch), L^T X = Y (into B)
+      T *S = (T *)handle_scratch(h, q, sizeof(T) * (std::size_t)n * nrhs);
+      trsm_blocked(q, n, nrhs, [=](int i, int j) { return L(i, j); }, true, false, B, ldb, S, n);
+      trsm_blocked(q, n, nrhs, [=](int i, int j) { return L(j, i); }, false, false, S, n, B, ldb);
+      if (info) cu2sycl::memset(q, info, 0, sizeof(int));
+      return;
+    }
     launch(q, 1, wg, [=](sycl::nd_item<1> it, i64) {
       potrs_body(it, L, n, nrhs, B, ldb);
       if (it.get_local_id(0) == 0 && info) *info = 0;
@@ -877,8 +1027,23 @@ inline cusolverStatus_t getrs(cusolverDnHandle_t h, cublasOperation_t trans, int
     return CUSOLVER_STATUS_INVALID_VALUE;
   return guarded([&] {
     sycl::queue &q = queue_of(h);
-    const int wg = wg_size(q, 512);
     const bool tr = trans != CUBLAS_OP_N;
+    if (nrhs > 0 && solve_blocked<T>(q, n)) {
+      T *S = (T *)handle_scratch(h, q, sizeof(T) * (std::size_t)n * nrhs);
+      const i64 la = lda, ls = n;
+      if (!tr) {  // L U X = P B: B <- P B, L Y = B (into S), U X = Y (into B)
+        if (ipiv) permute_rows(q, n, nrhs, ipiv, B, ldb, false);
+        trsm_blocked(q, n, nrhs, [=](int i, int j) { return A[i + j * la]; }, true, true, B, ldb, S, ls);
+        trsm_blocked(q, n, nrhs, [=](int i, int j) { return A[i + j * la]; }, false, false, S, ls, B, ldb);
+      } else {  // U^T L^T P X = B: U^T Y = B, L^T Z = Y, X = P^T Z
+        trsm_blocked(q, n, nrhs, [=](int i, int j) { return A[j + i * la]; }, true, false, B, ldb, S, ls);
+        trsm_blocked(q, n, nrhs, [=](int i, int j) { return A[j + i * la]; }, false, true, S, ls, B, ldb);
+        if (ipiv) permute_rows(q, n, nrhs, ipiv, B, ldb, true);
+      }
+      if (info) cu2sycl::memset(q, info, 0, sizeof(int));
+      return;
+    }
+    const int wg = wg_size(q, 512);
     launch(q, 1, wg, [=](sycl::nd_item<1> it, i64) {
       getrs_body(it, A, lda, n, nrhs, ipiv, B, ldb, tr);
       if (it.get_local_id(0) == 0 && info) *info = 0;

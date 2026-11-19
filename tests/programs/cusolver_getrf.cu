@@ -3,7 +3,7 @@
 // checked by ||P A - L U|| / ||A|| on sampled columns, valid pivots, getrs
 // solutions, and info on singular matrices (an exactly zero column inside a
 // panel, past the first panel, and in the last column) and a nearly singular
-// one (info 0, small residual).
+// one (info 0, small residual); getrs / Xgetrs (N and T) on the factors.
 #include <cusolverDn.h>
 #include <cuda_runtime.h>
 #include <algorithm>
@@ -46,16 +46,18 @@ template <class T> struct api;
 template <> struct api<float> {
   static cusolverStatus_t bs(cusolverDnHandle_t h, int m, int n, float *A, int l, int *w) { return cusolverDnSgetrf_bufferSize(h, m, n, A, l, w); }
   static cusolverStatus_t lu(cusolverDnHandle_t h, int m, int n, float *A, int l, float *w, int *p, int *i) { return cusolverDnSgetrf(h, m, n, A, l, w, p, i); }
-  static cusolverStatus_t rs(cusolverDnHandle_t h, int n, int k, const float *A, int l, const int *p, float *B, int lb, int *i) {
-    return cusolverDnSgetrs(h, CUBLAS_OP_N, n, k, A, l, p, B, lb, i);
+  static cusolverStatus_t rs(cusolverDnHandle_t h, cublasOperation_t op, int n, int k, const float *A, int l, const int *p, float *B,
+                             int lb, int *i) {
+    return cusolverDnSgetrs(h, op, n, k, A, l, p, B, lb, i);
   }
   static cudaDataType_t dt() { return CUDA_R_32F; }
 };
 template <> struct api<double> {
   static cusolverStatus_t bs(cusolverDnHandle_t h, int m, int n, double *A, int l, int *w) { return cusolverDnDgetrf_bufferSize(h, m, n, A, l, w); }
   static cusolverStatus_t lu(cusolverDnHandle_t h, int m, int n, double *A, int l, double *w, int *p, int *i) { return cusolverDnDgetrf(h, m, n, A, l, w, p, i); }
-  static cusolverStatus_t rs(cusolverDnHandle_t h, int n, int k, const double *A, int l, const int *p, double *B, int lb, int *i) {
-    return cusolverDnDgetrs(h, CUBLAS_OP_N, n, k, A, l, p, B, lb, i);
+  static cusolverStatus_t rs(cusolverDnHandle_t h, cublasOperation_t op, int n, int k, const double *A, int l, const int *p, double *B,
+                             int lb, int *i) {
+    return cusolverDnDgetrs(h, op, n, k, A, l, p, B, lb, i);
   }
   static cudaDataType_t dt() { return CUDA_R_64F; }
 };
@@ -138,20 +140,28 @@ static void run(cusolverDnHandle_t h, int m, int n, bool pivot, int zero_col = -
   }
   const double eps = sizeof(T) == 4 ? 1.2e-7 : 2.3e-16;
   check(tag, lu_err(A, LU, piv, m, n, pivot), eps * 20 * std::sqrt((double)std::max(m, n)) * (near ? 10 : 1));
-  if (m == n && pivot && zero_col < 0 && !near) {  // getrs: A X = B, X = ones
-    std::vector<double> B((size_t)n * 2, 0.0);
-    for (int j = 0; j < n; ++j)
-      for (int i = 0; i < n; ++i) {
-        B[i] += A[i + (size_t)j * n];
-        B[i + n] += A[i + (size_t)j * n] * (j % 3);
-      }
-    T *dB = up<T>(B);
-    ST(api<T>::rs(h, n, 2, dA, n, ipiv, dB, n, info));
-    std::vector<double> X = down(dB, (size_t)n * 2);
-    double e = 0;
-    for (int i = 0; i < n; ++i) e = std::fmax(e, std::fmax(std::fabs(X[i] - 1), std::fabs(X[i + n] - (i % 3))));
-    check(tag, e, sizeof(T) == 4 ? 2e-2 : 1e-9);
-    cudaFree(dB);
+  if (m == n && zero_col < 0 && !near) {  // getrs N and T: op(A) X = B, X = (ones, i % 3)
+    if (!pivot) {  // the identity permutation for the unpivoted factorization
+      std::vector<int> id(n);
+      for (int i = 0; i < n; ++i) id[i] = i + 1;
+      cudaMemcpy(ipiv, id.data(), sizeof(int) * n, cudaMemcpyHostToDevice);
+    }
+    for (int t = 0; t < 2; ++t) {
+      std::vector<double> B((size_t)n * 2, 0.0);
+      for (int j = 0; j < n; ++j)
+        for (int i = 0; i < n; ++i) {
+          const double a = t ? A[j + (size_t)i * n] : A[i + (size_t)j * n];
+          B[i] += a;
+          B[i + n] += a * (j % 3);
+        }
+      T *dB = up<T>(B);
+      ST(api<T>::rs(h, t ? CUBLAS_OP_T : CUBLAS_OP_N, n, 2, dA, n, ipiv, dB, n, info));
+      std::vector<double> X = down(dB, (size_t)n * 2);
+      double e = 0;
+      for (int i = 0; i < n; ++i) e = std::fmax(e, std::fmax(std::fabs(X[i] - 1), std::fabs(X[i + n] - (i % 3))));
+      check(tag, e, sizeof(T) == 4 ? 2e-2 : 1e-9);
+      cudaFree(dB);
+    }
   }
   cudaFree(dA); cudaFree(ipiv); cudaFree(info); cudaFree(work);
 }
@@ -188,6 +198,18 @@ static void xrun(cusolverDnHandle_t h, int n, int zero_col) {
   expect(tag, ok);
   const double eps = sizeof(T) == 4 ? 1.2e-7 : 2.3e-16;
   check(tag, lu_err(A, LU, piv, n, n, true), eps * 20 * std::sqrt((double)n));
+  if (zero_col < 0) {  // Xgetrs (transposed): A^T x = A^T 1
+    std::vector<double> B(n, 0.0);
+    for (int i = 0; i < n; ++i)
+      for (int j = 0; j < n; ++j) B[i] += A[j + (size_t)i * n];
+    T *dB = up<T>(B);
+    ST(cusolverDnXgetrs(h, prm, CUBLAS_OP_T, n, 1, dt, dA, n, ipiv, dt, dB, n, info));
+    std::vector<double> X = down(dB, n);
+    double e = 0;
+    for (int i = 0; i < n; ++i) e = std::fmax(e, std::fabs(X[i] - 1));
+    check(tag, e, sizeof(T) == 4 ? 2e-2 : 1e-9);
+    cudaFree(dB);
+  }
   ST(cusolverDnDestroyParams(prm));
   cudaFree(dA); cudaFree(ipiv); cudaFree(info); cudaFree(bd);
 }
