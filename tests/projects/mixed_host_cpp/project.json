@@ -1,0 +1,1 @@
+{"sources": ["main.cpp", "helper.cpp", "util.c", "kernel.cu"], "nvcc_flags": ""}

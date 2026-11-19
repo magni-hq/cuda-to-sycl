@@ -1,0 +1,1 @@
+{"sources": ["a.cu", "b.cu", "main.cu"], "nvcc_flags": "-rdc=true"}
