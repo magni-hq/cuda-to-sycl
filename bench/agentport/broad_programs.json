@@ -1,0 +1,4775 @@
+{
+ "_rule": "PREREG Amendment 5; order = port order; channelShuffle and prefetch joined suite.json after the wild corpus was drawn and count as tuned",
+ "programs": [
+  {
+   "name": "ace",
+   "group": "tuned",
+   "args": "100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "adam",
+   "group": "tuned",
+   "args": "10000 200 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "adv",
+   "group": "tuned",
+   "args": "7 15 8000 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "aidw",
+   "group": "tuned",
+   "args": "100 1 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "aligned-types",
+   "group": "tuned",
+   "args": "",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "asmooth",
+   "group": "tuned",
+   "args": "8192 2000 9 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "asta",
+   "group": "tuned",
+   "args": "",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "atomicAggregate",
+   "group": "tuned",
+   "args": "1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "atomicCAS",
+   "group": "tuned",
+   "args": "10000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "atomicIntrinsics",
+   "group": "tuned",
+   "args": "27 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "atomicPerf",
+   "group": "tuned",
+   "args": "1024",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "atomicReduction",
+   "group": "tuned",
+   "args": "",
+   "cuda_sources": [
+    "reduction.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "axpby",
+   "group": "tuned",
+   "args": "1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "babelstream",
+   "group": "tuned",
+   "args": "",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "backprop",
+   "group": "tuned",
+   "args": "65536",
+   "cuda_sources": [
+    "backprop.cu",
+    "facetrain.cu",
+    "imagenet.cu",
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "base64e",
+   "group": "tuned",
+   "args": "",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "bezier-surface",
+   "group": "tuned",
+   "args": "-n 8192",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "bh",
+   "group": "tuned",
+   "args": "100000 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "bilateral",
+   "group": "tuned",
+   "args": "2960 1440 0.5 0.5 1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "bincount",
+   "group": "tuned",
+   "args": "10000000 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "binomial",
+   "group": "tuned",
+   "args": "",
+   "cuda_sources": [
+    "kernel.cu",
+    "main.cu",
+    "reference.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "bitonic-sort",
+   "group": "tuned",
+   "args": "25 2",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "bitpacking",
+   "group": "tuned",
+   "args": "",
+   "cuda_sources": [
+    "main.cu",
+    "kernels.cu",
+    "utils.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "bitpermute",
+   "group": "tuned",
+   "args": "100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "blockAccess",
+   "group": "tuned",
+   "args": "8192 8192 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "bn",
+   "group": "tuned",
+   "args": "result 10",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "bspline-vgh",
+   "group": "tuned",
+   "args": "",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "btree",
+   "group": "tuned",
+   "args": "50000000 50000000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "burger",
+   "group": "tuned",
+   "args": "8200 8100 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "car",
+   "group": "tuned",
+   "args": "100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "cbsfil",
+   "group": "tuned",
+   "args": "8192 8192 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "ced",
+   "group": "tuned",
+   "args": "-a 0",
+   "cuda_sources": [
+    "main.cu",
+    "kernel_reference.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "chacha20",
+   "group": "tuned",
+   "args": "100000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "channelShuffle",
+   "group": "tuned",
+   "args": "2 224 224 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "chemv",
+   "group": "tuned",
+   "args": "",
+   "cuda_sources": [
+    "kernel.cu",
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "chi2",
+   "group": "tuned",
+   "args": "4000 400000 2000 2000 256 1000",
+   "cuda_sources": [
+    "chi2.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "clink",
+   "group": "tuned",
+   "args": "10",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "complex",
+   "group": "tuned",
+   "args": "10000000 1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "compute-score",
+   "group": "tuned",
+   "args": "-p=1000",
+   "cuda_sources": [
+    "main.cu",
+    "options.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "concat",
+   "group": "tuned",
+   "args": "1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "concurrentKernels",
+   "group": "tuned",
+   "args": "4",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "convolution1D",
+   "group": "tuned",
+   "args": "134217728 1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "convolutionSeparable",
+   "group": "tuned",
+   "args": "8192 8192 1000",
+   "cuda_sources": [
+    "main.cu",
+    "conv.cu",
+    "conv_gold.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "cooling",
+   "group": "tuned",
+   "args": "1000000 1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "crc64",
+   "group": "tuned",
+   "args": "10 5 33554432",
+   "cuda_sources": [
+    "CRC64.cu",
+    "CRC64Test.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "cross",
+   "group": "tuned",
+   "args": "10000000 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "crs",
+   "group": "tuned",
+   "args": "10 10",
+   "cuda_sources": [
+    "main.cu",
+    "galois.cu",
+    "jerasure.cu",
+    "GCRSMatrix.cu",
+    "utils.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "dct8x8",
+   "group": "tuned",
+   "args": "8192 8192 100",
+   "cuda_sources": [
+    "main.cu",
+    "kernels.cu",
+    "DCT8x8_gold.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "degrid",
+   "group": "tuned",
+   "args": "",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "dense-embedding",
+   "group": "tuned",
+   "args": "100000 256 1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "dpid",
+   "group": "tuned",
+   "args": "640 480 0.5 100",
+   "cuda_sources": [
+    "main.cu",
+    "kernels.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "dwconv",
+   "group": "tuned",
+   "args": "128 16 224 224 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [
+    "tensorAccessor-cuda"
+   ]
+  },
+  {
+   "name": "ecdh",
+   "group": "tuned",
+   "args": "50000000 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "eigenvalue",
+   "group": "tuned",
+   "args": "2048 10000",
+   "cuda_sources": [
+    "main.cu",
+    "reference.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "entropy",
+   "group": "tuned",
+   "args": "8192 8192 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "epistasis",
+   "group": "tuned",
+   "args": "146 31339 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "expdist",
+   "group": "tuned",
+   "args": "16384 1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "f8cast",
+   "group": "tuned",
+   "args": "268435456 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "fft",
+   "group": "tuned",
+   "args": "3 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "filter",
+   "group": "tuned",
+   "args": "100000000 256 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "flip",
+   "group": "tuned",
+   "args": "3 1024 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "floydwarshall",
+   "group": "tuned",
+   "args": "1024 100 16",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "fluidSim",
+   "group": "tuned",
+   "args": "10000",
+   "cuda_sources": [
+    "main.cu",
+    "kernels.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "fpc",
+   "group": "tuned",
+   "args": "256 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "fresnel",
+   "group": "tuned",
+   "args": "100",
+   "cuda_sources": [
+    "main.cu",
+    "cosine.cu",
+    "fresnel.cu",
+    "sine.cu",
+    "xchebyshev.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "fsm",
+   "group": "tuned",
+   "args": "65536",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "fwt",
+   "group": "tuned",
+   "args": "100",
+   "cuda_sources": [
+    "main.cu",
+    "reference.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "ga",
+   "group": "tuned",
+   "args": "1000000 1000 11 1",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "gabor",
+   "group": "tuned",
+   "args": "8640 15360 1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "gamma-correction",
+   "group": "tuned",
+   "args": "7680 4320 256 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "gaussian",
+   "group": "tuned",
+   "args": "-q -t -s 4096",
+   "cuda_sources": [
+    "gaussianElim.cu",
+    "utils.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "geglu",
+   "group": "tuned",
+   "args": "100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "glu",
+   "group": "tuned",
+   "args": "3 1024 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "gmm",
+   "group": "tuned",
+   "args": "500 data result",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "goulash",
+   "group": "tuned",
+   "args": "101 5",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "gpp",
+   "group": "tuned",
+   "args": "benchmark",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "gru2",
+   "group": "tuned",
+   "args": "1024 32 64 128 3 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "gsplat4d",
+   "group": "tuned",
+   "args": "200000 1280 720 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "haccmk",
+   "group": "tuned",
+   "args": "1000",
+   "cuda_sources": [
+    "haccmk.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "heat2d",
+   "group": "tuned",
+   "args": "4096 4096 1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "hellinger",
+   "group": "tuned",
+   "args": "100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "histogram",
+   "group": "tuned",
+   "args": "--i=100",
+   "cuda_sources": [
+    "histogram_compare.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "hmm",
+   "group": "tuned",
+   "args": "",
+   "cuda_sources": [
+    "HiddenMarkovModel.cu",
+    "ViterbiCPU.cu",
+    "ViterbiGPU.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "hwt1d",
+   "group": "tuned",
+   "args": "8388608 100",
+   "cuda_sources": [
+    "main.cu",
+    "kernel.cu",
+    "reference.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "is",
+   "group": "tuned",
+   "args": "256 256 256",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "iso2dfd",
+   "group": "tuned",
+   "args": "2048 2048 1000",
+   "cuda_sources": [
+    "iso2dfd.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "jaccard",
+   "group": "tuned",
+   "args": "1024 512 1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "jacobi",
+   "group": "tuned",
+   "args": "",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "jenkins-hash",
+   "group": "tuned",
+   "args": "256 16777216 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "kalman",
+   "group": "tuned",
+   "args": "1000 100 3 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "keccaktreehash",
+   "group": "tuned",
+   "args": "",
+   "cuda_sources": [
+    "KeccakF.cu",
+    "KeccakTreeCPU.cu",
+    "KeccakTreeGPU.cu",
+    "Test.cu",
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "keogh",
+   "group": "tuned",
+   "args": "256 20000000 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "knn",
+   "group": "tuned",
+   "args": "100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "layout",
+   "group": "tuned",
+   "args": "1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "lfib4",
+   "group": "tuned",
+   "args": "2000000000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "lif",
+   "group": "tuned",
+   "args": "10000 32 30000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "linearprobing",
+   "group": "tuned",
+   "args": "16 8",
+   "cuda_sources": [
+    "main.cu",
+    "linearprobing.cu",
+    "test.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "lombscargle",
+   "group": "tuned",
+   "args": "100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "mandelbrot",
+   "group": "tuned",
+   "args": "1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "marchingCubes",
+   "group": "tuned",
+   "args": "100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "mask",
+   "group": "tuned",
+   "args": "512 512 512 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "matern",
+   "group": "tuned",
+   "args": "300 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "matrix-rotate",
+   "group": "tuned",
+   "args": "5000 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "matrixT",
+   "group": "tuned",
+   "args": "16384 16384 200",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "maxpool3d",
+   "group": "tuned",
+   "args": "2048 2048 96 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "md5hash",
+   "group": "tuned",
+   "args": "1 4",
+   "cuda_sources": [
+    "MD5Hash.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "mdh",
+   "group": "tuned",
+   "args": "-itmax 100",
+   "cuda_sources": [
+    "main.cu",
+    "WKFUtils.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "merge",
+   "group": "tuned",
+   "args": "100000 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "mergeVS",
+   "group": "tuned",
+   "args": "1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "minkowski",
+   "group": "tuned",
+   "args": "100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "mixbench",
+   "group": "tuned",
+   "args": "8192 1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "mr",
+   "group": "tuned",
+   "args": "100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "mrc",
+   "group": "tuned",
+   "args": "10000000 1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "mt",
+   "group": "tuned",
+   "args": "1000",
+   "cuda_sources": [
+    "genmtrand.cu",
+    "MT.cu",
+    "MT_gold.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "nbnxm",
+   "group": "tuned",
+   "args": "10000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "nbody",
+   "group": "tuned",
+   "args": "16000 10",
+   "cuda_sources": [
+    "main.cu",
+    "GSimulation.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "nqueen",
+   "group": "tuned",
+   "args": "15 7 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "ntt",
+   "group": "tuned",
+   "args": "100000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "nw",
+   "group": "tuned",
+   "args": "16384 10 100",
+   "cuda_sources": [
+    "nw.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "overlap",
+   "group": "tuned",
+   "args": "",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "overlay",
+   "group": "tuned",
+   "args": "640 480",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "p4",
+   "group": "tuned",
+   "args": "10000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "page-rank",
+   "group": "tuned",
+   "args": "-n 20000 -i 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "particle-diffusion",
+   "group": "tuned",
+   "args": "2000 100",
+   "cuda_sources": [
+    "motionsim.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "pathfinder",
+   "group": "tuned",
+   "args": "100000 1000 5",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "perlin",
+   "group": "tuned",
+   "args": "",
+   "cuda_sources": [
+    "main.cu",
+    "noise.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "perplexity",
+   "group": "tuned",
+   "args": "10000 50 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "pnpoly",
+   "group": "tuned",
+   "args": "100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "pointwise",
+   "group": "tuned",
+   "args": "100 8 512 64 10",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "pool",
+   "group": "tuned",
+   "args": "128 48 224 224 54 54 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "prefetch",
+   "group": "tuned",
+   "args": "100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "present",
+   "group": "tuned",
+   "args": "100000 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "projectile",
+   "group": "tuned",
+   "args": "1000",
+   "cuda_sources": [
+    "Projectile.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "pso",
+   "group": "tuned",
+   "args": "30 10000",
+   "cuda_sources": [
+    "main.cpp",
+    "kernel_gpu.cu",
+    "kernel_cpu.cpp"
+   ],
+   "deps": []
+  },
+  {
+   "name": "qem",
+   "group": "tuned",
+   "args": "100",
+   "cuda_sources": [
+    "main.cu",
+    "gpu_solver.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "qrg",
+   "group": "tuned",
+   "args": "100000",
+   "cuda_sources": [
+    "main.cu",
+    "reference.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "quicksort",
+   "group": "tuned",
+   "args": "10 2048 2048",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "radixsort",
+   "group": "tuned",
+   "args": "1000",
+   "cuda_sources": [
+    "main.cu",
+    "RadixSort.cu",
+    "Scan.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "rainflow",
+   "group": "tuned",
+   "args": "100000 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "randomAccess",
+   "group": "tuned",
+   "args": "10",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "reverse",
+   "group": "tuned",
+   "args": "100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "rfs",
+   "group": "tuned",
+   "args": "100 5000000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "ring",
+   "group": "tuned",
+   "args": "1 67108864 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "rng-wallace",
+   "group": "tuned",
+   "args": "1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "romberg",
+   "group": "tuned",
+   "args": "128 64 1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "rtm8",
+   "group": "tuned",
+   "args": "100",
+   "cuda_sources": [
+    "rtm8.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "s8n",
+   "group": "tuned",
+   "args": "1513 2048 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "scan",
+   "group": "tuned",
+   "args": "268435456 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "scan2",
+   "group": "tuned",
+   "args": "1000 33554432 256",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "scatter",
+   "group": "tuned",
+   "args": "10000000 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "schur-complement",
+   "group": "tuned",
+   "args": "4096 32 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "score",
+   "group": "tuned",
+   "args": "100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "sdma",
+   "group": "tuned",
+   "args": "100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "secp256k1",
+   "group": "tuned",
+   "args": "100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "segsort",
+   "group": "tuned",
+   "args": "",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "shmembench",
+   "group": "tuned",
+   "args": "1000",
+   "cuda_sources": [
+    "main.cu",
+    "shmem_kernels.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "shuffle",
+   "group": "tuned",
+   "args": "200000 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "sobol",
+   "group": "tuned",
+   "args": "1000000 1000 100",
+   "cuda_sources": [
+    "sobol.cu",
+    "sobol_gold.cu",
+    "sobol_gpu.cu",
+    "sobol_primitives.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "sosfil",
+   "group": "tuned",
+   "args": "100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "split",
+   "group": "tuned",
+   "args": "33554432 1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "sssp",
+   "group": "tuned",
+   "args": "-g 120 -t 1 -w 10 -r 100",
+   "cuda_sources": [
+    "main.cu",
+    "kernel.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "stddev",
+   "group": "tuned",
+   "args": "65536 16384 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "stencil1d",
+   "group": "tuned",
+   "args": "134217728 1000",
+   "cuda_sources": [
+    "stencil_1d.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "stencil3d",
+   "group": "tuned",
+   "args": "512 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "storeKVCache",
+   "group": "tuned",
+   "args": "1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "streamPriority",
+   "group": "tuned",
+   "args": "300",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "svt",
+   "group": "tuned",
+   "args": "12 1280 720 1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "tensorAccessor",
+   "group": "tuned",
+   "args": "8192 8192 1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "tensorT",
+   "group": "tuned",
+   "args": "100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "threadcpy",
+   "group": "tuned",
+   "args": "100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "threadfence",
+   "group": "tuned",
+   "args": "100 100000000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "tissue",
+   "group": "tuned",
+   "args": "32 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "tsa",
+   "group": "tuned",
+   "args": "1024 1024 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "unfold",
+   "group": "tuned",
+   "args": "10000000 1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "upsample",
+   "group": "tuned",
+   "args": "32 64 64 64 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "vanGenuchten",
+   "group": "tuned",
+   "args": "256 256 256 1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "vol2col",
+   "group": "tuned",
+   "args": "1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "wedford",
+   "group": "tuned",
+   "args": "512 512 8192 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "wenofv",
+   "group": "tuned",
+   "args": "256 256 64 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "winograd",
+   "group": "tuned",
+   "args": "",
+   "cuda_sources": [
+    "main.cu",
+    "utils.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "wyllie",
+   "group": "tuned",
+   "args": "8000000 1 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "zeropoint",
+   "group": "tuned",
+   "args": "10000000 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "zoom",
+   "group": "tuned",
+   "args": "1 3 2160 4096 1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": []
+  },
+  {
+   "name": "accuracy",
+   "group": "wild",
+   "args": "8192 10000 10 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": true
+  },
+  {
+   "name": "adamw",
+   "group": "wild",
+   "args": "1000000 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "addBiasQKV",
+   "group": "wild",
+   "args": "",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "addBiasResidualLayerNorm",
+   "group": "wild",
+   "args": "10000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "adjacent",
+   "group": "wild",
+   "args": "100000000 1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "aes",
+   "group": "wild",
+   "args": null,
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [
+    "include",
+    "urng-sycl"
+   ],
+   "cuda_runs": false,
+   "args_d1": "100 0 ../urng-sycl/URNG_Input.bmp",
+   "args_d1_src": "makefile"
+  },
+  {
+   "name": "affine",
+   "group": "wild",
+   "args": "data/CT-MONO2-16-brain.raw result.raw 1000000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": true
+  },
+  {
+   "name": "all-pairs-distance",
+   "group": "wild",
+   "args": "10000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "amgmk",
+   "group": "wild",
+   "args": "",
+   "cuda_sources": [
+    "csr_matrix.cu",
+    "csr_matvec.cu",
+    "hypre_error.cu",
+    "hypre_memory.cu",
+    "laplace.cu",
+    "main.cu",
+    "vector.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "assert",
+   "group": "wild",
+   "args": "",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "asyncAllocation",
+   "group": "wild",
+   "args": "2000 50",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "atomicCost",
+   "group": "wild",
+   "args": null,
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false,
+   "args_d1": "1 10",
+   "args_d1_src": "makefile"
+  },
+  {
+   "name": "atomicSystemWide",
+   "group": "wild",
+   "args": "1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "attention",
+   "group": "wild",
+   "args": null,
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false,
+   "args_d1": "65536 2048 0 1000",
+   "args_d1_src": "makefile"
+  },
+  {
+   "name": "attention-paged",
+   "group": "wild",
+   "args": null,
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false,
+   "args_d1": "8 32 128 4096 128 100",
+   "args_d1_src": "makefile"
+  },
+  {
+   "name": "attentionMergeState",
+   "group": "wild",
+   "args": null,
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false,
+   "args_d1": "1024 32 128 1000",
+   "args_d1_src": "makefile"
+  },
+  {
+   "name": "attentionMultiHead",
+   "group": "wild",
+   "args": "100000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "attentionMultiHeadKVCache",
+   "group": "wild",
+   "args": "100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "awbarrier",
+   "group": "wild",
+   "args": null,
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false,
+   "args_d1": "200000  25 100",
+   "args_d1_src": "makefile"
+  },
+  {
+   "name": "background-subtract",
+   "group": "wild",
+   "args": null,
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false,
+   "args_d1": "4096 2048 0 102",
+   "args_d1_src": "makefile"
+  },
+  {
+   "name": "bfs",
+   "group": "wild",
+   "args": "../data/bfs/graph1MW_6.txt",
+   "cuda_sources": [
+    "bfs.cu"
+   ],
+   "deps": [
+    "bfs-sycl"
+   ],
+   "cuda_runs": false
+  },
+  {
+   "name": "bgmv",
+   "group": "wild",
+   "args": null,
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false,
+   "args_d1": "--op bgmv_shrink --tokens 1 --hidden 4096 --rank 16 --loras 4 --repeat 200",
+   "args_d1_src": "makefile"
+  },
+  {
+   "name": "bicgstab",
+   "group": "wild",
+   "args": "TEM27623/TEM27623_M.mtx 100 0",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "bitcracker",
+   "group": "wild",
+   "args": "-f ./hash_pass/img_win8_user_hash.txt                       -d ./hash_pass/user_passwords_60000.txt                       -b 60000",
+   "cuda_sources": [
+    "attack.cu",
+    "main.cu",
+    "w_blocks.cu",
+    "utils.cpp"
+   ],
+   "deps": [],
+   "cuda_runs": true
+  },
+  {
+   "name": "blas-dot",
+   "group": "wild",
+   "args": "268435456 1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "blas-fp4gemm",
+   "group": "wild",
+   "args": "100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": true
+  },
+  {
+   "name": "blas-fp8gemm",
+   "group": "wild",
+   "args": "100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": true
+  },
+  {
+   "name": "blas-gemm",
+   "group": "wild",
+   "args": null,
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false,
+   "args_d1": "79 91 83 1000",
+   "args_d1_src": "makefile"
+  },
+  {
+   "name": "blas-gemmBatched",
+   "group": "wild",
+   "args": "",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "blas-gemmEx",
+   "group": "wild",
+   "args": null,
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false,
+   "args_d1": "4096 4096 4096 100",
+   "args_d1_src": "makefile"
+  },
+  {
+   "name": "blas-gemmEx2",
+   "group": "wild",
+   "args": null,
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false,
+   "args_d1": "4096 4096 4096 100",
+   "args_d1_src": "makefile"
+  },
+  {
+   "name": "blas-gemmStridedBatched",
+   "group": "wild",
+   "args": "",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [
+    "blas-gemmBatched-cuda"
+   ],
+   "cuda_runs": false
+  },
+  {
+   "name": "blas-groupgemm",
+   "group": "wild",
+   "args": null,
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false,
+   "args_d1": "100 8 4096 14336 32",
+   "args_d1_src": "makefile"
+  },
+  {
+   "name": "blas-mxfp6gemm",
+   "group": "wild",
+   "args": "100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": true
+  },
+  {
+   "name": "blas-mxfp8gemm",
+   "group": "wild",
+   "args": "100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": true
+  },
+  {
+   "name": "blockScan",
+   "group": "wild",
+   "args": "2227104 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "blockexchange",
+   "group": "wild",
+   "args": "8192 8192 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [
+    "blockAccess-cuda",
+    "warpexchange-cuda"
+   ],
+   "cuda_runs": false
+  },
+  {
+   "name": "bm3d",
+   "group": "wild",
+   "args": "noised-bufferfly-20.png denoised.png 20 color bufferfly.png",
+   "cuda_sources": [
+    "main.cu",
+    "blockmatching.cu",
+    "filtering.cu",
+    "dct8x8.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "bscan",
+   "group": "wild",
+   "args": "1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "bsearch",
+   "group": "wild",
+   "args": "8388608 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": true
+  },
+  {
+   "name": "bsw",
+   "group": "wild",
+   "args": null,
+   "cuda_sources": [
+    "main.cu",
+    "driver.cu",
+    "utils.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false,
+   "args_d1": "./test-data/protein-reference.fasta  ./test-data/protein-query.fasta test_regression_protein_out",
+   "args_d1_src": "makefile"
+  },
+  {
+   "name": "bwt",
+   "group": "wild",
+   "args": "10000000",
+   "cuda_sources": [
+    "main.cpp",
+    "bwt.cu"
+   ],
+   "deps": [],
+   "cuda_runs": true
+  },
+  {
+   "name": "cc",
+   "group": "wild",
+   "args": null,
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [
+    "mis-cuda"
+   ],
+   "cuda_runs": false,
+   "args_d1": "delaunay_n24.egr 100",
+   "args_d1_src": "makefile"
+  },
+  {
+   "name": "ccs",
+   "group": "wild",
+   "args": null,
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false,
+   "args_d1": "-t 0.9 -i Data_Constant_100_1_bicluster.txt -o ./Output.txt -m 50 -p 1 -g 100.0 -r 100",
+   "args_d1_src": "makefile"
+  },
+  {
+   "name": "ccsd-trpdrv",
+   "group": "wild",
+   "args": "160 400 100",
+   "cuda_sources": [
+    "ccsd_tengy.cu",
+    "ccsd_trpdrv.cu",
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "cfd",
+   "group": "wild",
+   "args": "../data/cfd/fvcorr.domn.097K",
+   "cuda_sources": [
+    "euler3d.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "channelSum",
+   "group": "wild",
+   "args": "224 224 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "che",
+   "group": "wild",
+   "args": null,
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false,
+   "args_d1": "1000",
+   "args_d1_src": "makefile"
+  },
+  {
+   "name": "clenergy",
+   "group": "wild",
+   "args": "",
+   "cuda_sources": [
+    "clenergy.cu",
+    "WKFUtils.cu"
+   ],
+   "deps": [],
+   "cuda_runs": true
+  },
+  {
+   "name": "clock",
+   "group": "wild",
+   "args": "",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "cmembench",
+   "group": "wild",
+   "args": "1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": true
+  },
+  {
+   "name": "columnarSolver",
+   "group": "wild",
+   "args": "data",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "contract",
+   "group": "wild",
+   "args": "64 5",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": true
+  },
+  {
+   "name": "conversion",
+   "group": "wild",
+   "args": "268435456 10",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": true
+  },
+  {
+   "name": "convolution3D",
+   "group": "wild",
+   "args": null,
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false,
+   "args_d1": "32 1 6 32 32 5 100",
+   "args_d1_src": "makefile"
+  },
+  {
+   "name": "coordinates",
+   "group": "wild",
+   "args": "10000000 1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "crossEntropy",
+   "group": "wild",
+   "args": "100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "d2q9-bgk",
+   "group": "wild",
+   "args": "Inputs/input_256x256.params Obstacles/obstacles_256x256.dat",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "d3q19-bgk",
+   "group": "wild",
+   "args": "128",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "damage",
+   "group": "wild",
+   "args": "50000000 1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "ddbp",
+   "group": "wild",
+   "args": "",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": true
+  },
+  {
+   "name": "debayer",
+   "group": "wild",
+   "args": "8192 8192 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [
+    "debayer-sycl"
+   ],
+   "cuda_runs": true
+  },
+  {
+   "name": "deredundancy",
+   "group": "wild",
+   "args": "i ../deredundancy-sycl/testData.fasta",
+   "cuda_sources": [
+    "main.cu",
+    "utils.cu"
+   ],
+   "deps": [
+    "deredundancy-sycl"
+   ],
+   "cuda_runs": false
+  },
+  {
+   "name": "determinant",
+   "group": "wild",
+   "args": "1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "dispatch",
+   "group": "wild",
+   "args": "",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": true
+  },
+  {
+   "name": "divergence",
+   "group": "wild",
+   "args": "input.txt 10000",
+   "cuda_sources": [
+    "divergence.cu"
+   ],
+   "deps": [],
+   "cuda_runs": true
+  },
+  {
+   "name": "dp4a",
+   "group": "wild",
+   "args": "268435456 1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "dropout",
+   "group": "wild",
+   "args": "16777216 1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "dslash",
+   "group": "wild",
+   "args": "256",
+   "cuda_sources": [
+    "main.cu",
+    "dslash.cu",
+    "kernels.cu"
+   ],
+   "deps": [
+    "include"
+   ],
+   "cuda_runs": true
+  },
+  {
+   "name": "easyWave",
+   "group": "wild",
+   "args": "-grid ../easyWave-omp/data/grids/e2Asean.grd -source ../easyWave-omp/data/faults/BengkuluSept2007.flt -time 120",
+   "cuda_sources": [
+    "main.cu",
+    "cOgrd.cpp",
+    "cOkadaFault.cpp",
+    "cOkadaEarthquake.cpp",
+    "cSphere.cpp",
+    "okada.cpp",
+    "utilits.cpp"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "egs",
+   "group": "wild",
+   "args": "",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "ert",
+   "group": "wild",
+   "args": "1024 256",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": true
+  },
+  {
+   "name": "extend2",
+   "group": "wild",
+   "args": "2000",
+   "cuda_sources": [
+    "main.cu",
+    "../extend2-sycl/read_data.cpp"
+   ],
+   "deps": [
+    "extend2-sycl"
+   ],
+   "cuda_runs": true
+  },
+  {
+   "name": "f16atomic",
+   "group": "wild",
+   "args": null,
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false,
+   "args_d1": "131072 100",
+   "args_d1_src": "makefile"
+  },
+  {
+   "name": "f16max",
+   "group": "wild",
+   "args": "100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": true
+  },
+  {
+   "name": "f16sp",
+   "group": "wild",
+   "args": "1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "face",
+   "group": "wild",
+   "args": null,
+   "cuda_sources": [
+    "haar.cu",
+    "image.cu",
+    "main.cu",
+    "rectangles.cu",
+    "stdio-wrapper.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "feynman-kac",
+   "group": "wild",
+   "args": "10",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "fhd",
+   "group": "wild",
+   "args": "100000 2097152 0",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": true
+  },
+  {
+   "name": "flame",
+   "group": "wild",
+   "args": "1000",
+   "cuda_sources": [
+    "main.cu",
+    "utils.cu"
+   ],
+   "deps": [],
+   "cuda_runs": true
+  },
+  {
+   "name": "floydwarshall2",
+   "group": "wild",
+   "args": null,
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [
+    "mis-cuda"
+   ],
+   "cuda_runs": false,
+   "args_d1": "CollegeMsg.egr 1000",
+   "args_d1_src": "makefile"
+  },
+  {
+   "name": "fma",
+   "group": "wild",
+   "args": "8192 8192 1031 8192 1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": true
+  },
+  {
+   "name": "fpdc",
+   "group": "wild",
+   "args": "255 8 100 2",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": true
+  },
+  {
+   "name": "geam",
+   "group": "wild",
+   "args": "16384 16384 200",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "gels",
+   "group": "wild",
+   "args": "1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "gelu",
+   "group": "wild",
+   "args": null,
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false,
+   "args_d1": "8 4096 512 100",
+   "args_d1_src": "makefile"
+  },
+  {
+   "name": "gemv",
+   "group": "wild",
+   "args": null,
+   "cuda_sources": [
+    "main.cu",
+    "gemv.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false,
+   "args_d1": "-s 16384 -i 100 -x 512 -y 2",
+   "args_d1_src": "makefile"
+  },
+  {
+   "name": "gibbs",
+   "group": "wild",
+   "args": "data.csv 5000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "graphB+",
+   "group": "wild",
+   "args": "graph.csv 10000 output",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "graphExecution",
+   "group": "wild",
+   "args": "",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "grep",
+   "group": "wild",
+   "args": null,
+   "cuda_sources": [
+    "main.cu",
+    "nfautil.cu",
+    "regex.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "groupnorm",
+   "group": "wild",
+   "args": null,
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false,
+   "args_d1": "32 32 16 16 32 100",
+   "args_d1_src": "makefile"
+  },
+  {
+   "name": "grrt",
+   "group": "wild",
+   "args": "",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "gru",
+   "group": "wild",
+   "args": "102400 1024 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": true
+  },
+  {
+   "name": "gsplat3d",
+   "group": "wild",
+   "args": null,
+   "cuda_sources": [
+    "main.cu",
+    "forward.cu",
+    "baseline.cu",
+    "optimized.cu",
+    "reference.cpp"
+   ],
+   "deps": [],
+   "cuda_runs": false,
+   "args_d1": "4096 128 128 100",
+   "args_d1_src": "makefile"
+  },
+  {
+   "name": "hadamard",
+   "group": "wild",
+   "args": null,
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false,
+   "args_d1": "1024 100",
+   "args_d1_src": "makefile"
+  },
+  {
+   "name": "henry",
+   "group": "wild",
+   "args": "IRMOF-1.cssr 1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "hexciton",
+   "group": "wild",
+   "args": "",
+   "cuda_sources": [
+    "main.cu",
+    "utils.cu",
+    "reference.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "hotspot",
+   "group": "wild",
+   "args": "512 2 200 ../data/hotspot/temp_512 ../data/hotspot/power_512 output_512.out",
+   "cuda_sources": [
+    "hotspot.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "hotspot3D",
+   "group": "wild",
+   "args": "512 8 5000 ../data/hotspot3D/power_512x8 ../data/hotspot3D/temp_512x8 output.out",
+   "cuda_sources": [
+    "3D.cu",
+    "3D_helper.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "hungarian",
+   "group": "wild",
+   "args": "output.txt",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "hybridsort",
+   "group": "wild",
+   "args": null,
+   "cuda_sources": [
+    "bucketsort.cu",
+    "hybridsort.cu",
+    "mergesort.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "idivide",
+   "group": "wild",
+   "args": "100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": true
+  },
+  {
+   "name": "index-shuffle",
+   "group": "wild",
+   "args": null,
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "interleave",
+   "group": "wild",
+   "args": "100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": true
+  },
+  {
+   "name": "intrinsics-cast",
+   "group": "wild",
+   "args": "1000000 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "intrinsics-simd",
+   "group": "wild",
+   "args": "1000000 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "ising",
+   "group": "wild",
+   "args": "-x 5120 -y 5120 -w 10 -n 1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "jacobian",
+   "group": "wild",
+   "args": null,
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false,
+   "args_d1": "1 100",
+   "args_d1_src": "makefile"
+  },
+  {
+   "name": "kda",
+   "group": "wild",
+   "args": "8 1024 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": true
+  },
+  {
+   "name": "kernelLaunch",
+   "group": "wild",
+   "args": "1000000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": true
+  },
+  {
+   "name": "kiss",
+   "group": "wild",
+   "args": "1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": true
+  },
+  {
+   "name": "kmc",
+   "group": "wild",
+   "args": "-v 10 gisette_scale",
+   "cuda_sources": [
+    "main.cu",
+    "svm.cpp"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "kurtosis",
+   "group": "wild",
+   "args": "100000000 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "laghos-force",
+   "group": "wild",
+   "args": null,
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false,
+   "args_d1": "--points 8",
+   "args_d1_src": "makefile"
+  },
+  {
+   "name": "lanczos",
+   "group": "wild",
+   "args": "-g data/social-large-800k.txt -n 800000 -k 3 -d float",
+   "cuda_sources": [
+    "main.cu",
+    "lanczos.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "langevin",
+   "group": "wild",
+   "args": "268435456  1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": true
+  },
+  {
+   "name": "langford",
+   "group": "wild",
+   "args": "",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": true
+  },
+  {
+   "name": "laplace",
+   "group": "wild",
+   "args": "",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "laplace3d",
+   "group": "wild",
+   "args": null,
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false,
+   "args_d1": "128 128 128 100 1",
+   "args_d1_src": "makefile"
+  },
+  {
+   "name": "lavaMD",
+   "group": "wild",
+   "args": "-boxes1d 30",
+   "cuda_sources": [
+    "main.cu",
+    "./util/num/num.cu"
+   ],
+   "deps": [],
+   "cuda_runs": true
+  },
+  {
+   "name": "layernorm",
+   "group": "wild",
+   "args": null,
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [
+    "rmsnorm-cuda"
+   ],
+   "cuda_runs": false,
+   "args_d1": "8 1024 768 2000",
+   "args_d1_src": "makefile"
+  },
+  {
+   "name": "lci",
+   "group": "wild",
+   "args": "",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "lid-driven-cavity",
+   "group": "wild",
+   "args": "",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": true
+  },
+  {
+   "name": "logic-rewrite",
+   "group": "wild",
+   "args": null,
+   "cuda_sources": [
+    "aig_manager.cu",
+    "balance.cu",
+    "print.cu",
+    "refactor_core.cu",
+    "refactor.cu",
+    "refactor_mffc.cu",
+    "rewrite.cu",
+    "strash.cu",
+    "truth.cu",
+    "command_manager.cu",
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false,
+   "args_d1": "-c \"read ./benchmarks/arithmetic/hyp.aig; resyn2; write hyp_resyn2.aig\"",
+   "args_d1_src": "makefile"
+  },
+  {
+   "name": "logprob",
+   "group": "wild",
+   "args": "1024 8 50257 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": true
+  },
+  {
+   "name": "loopback",
+   "group": "wild",
+   "args": "0 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": true
+  },
+  {
+   "name": "lsqt",
+   "group": "wild",
+   "args": null,
+   "cuda_sources": [
+    "anderson.cu",
+    "charge.cu",
+    "hamiltonian.cu",
+    "lsqt.cu",
+    "main.cu",
+    "model.cu",
+    "model_general.cu",
+    "model_lattice.cu",
+    "sigma.cu",
+    "vector.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "lud",
+   "group": "wild",
+   "args": "-s 8192",
+   "cuda_sources": [
+    "lud.cu",
+    "./common/common.cpp"
+   ],
+   "deps": [],
+   "cuda_runs": true
+  },
+  {
+   "name": "ludb",
+   "group": "wild",
+   "args": "1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "lulesh",
+   "group": "wild",
+   "args": null,
+   "cuda_sources": [
+    "lulesh.cu",
+    "lulesh-viz.cu",
+    "lulesh-util.cu",
+    "lulesh-init.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false,
+   "args_d1": "-i 100 -s 128 -r 11 -b 1 -c 1",
+   "args_d1_src": "makefile"
+  },
+  {
+   "name": "lut-gemm",
+   "group": "wild",
+   "args": "1 100",
+   "cuda_sources": [
+    "main.cu",
+    "nQWeight_fp16.cu",
+    "kernels.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "lzss",
+   "group": "wild",
+   "args": "-i QCLOUDf48.bin.f32.errctrl.1e-3",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "mace",
+   "group": "wild",
+   "args": null,
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false,
+   "args_d1": "\\",
+   "args_d1_src": "readme"
+  },
+  {
+   "name": "mallocFree",
+   "group": "wild",
+   "args": "536870912",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": true
+  },
+  {
+   "name": "match",
+   "group": "wild",
+   "args": "100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "maxFlops",
+   "group": "wild",
+   "args": "5000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [
+    "include"
+   ],
+   "cuda_runs": false
+  },
+  {
+   "name": "mcpr",
+   "group": "wild",
+   "args": "alphas.csv 10",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "md",
+   "group": "wild",
+   "args": "3 1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": true
+  },
+  {
+   "name": "meanshift",
+   "group": "wild",
+   "args": "dataset/data.csv dataset/centroids.csv",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "megablocks",
+   "group": "wild",
+   "args": null,
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false,
+   "args_d1": "100 8 4096 14336 32",
+   "args_d1_src": "makefile"
+  },
+  {
+   "name": "memcpy",
+   "group": "wild",
+   "args": "8192",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": true
+  },
+  {
+   "name": "memtest",
+   "group": "wild",
+   "args": "100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "metropolis",
+   "group": "wild",
+   "args": "-l 32 11 -t 4.7 0.1 -a 10 2 2000 10 -h 1.0 -z 7919",
+   "cuda_sources": [
+    "heap.cu",
+    "main.cu",
+    "utils.cu"
+   ],
+   "deps": [],
+   "cuda_runs": true
+  },
+  {
+   "name": "minibude",
+   "group": "wild",
+   "args": "--deck ../minibude-sycl/data/bm1  --wgsize 256 --iterations 100",
+   "cuda_sources": [
+    "main.cu",
+    "kernel.cu"
+   ],
+   "deps": [
+    "minibude-sycl"
+   ],
+   "cuda_runs": false
+  },
+  {
+   "name": "minimod",
+   "group": "wild",
+   "args": "--warm-up --niters 1 --grid 256 --nsteps 1000",
+   "cuda_sources": [
+    "main.cu",
+    "constants.cu",
+    "grid.cu",
+    "pml.cu",
+    "data_setup.cu",
+    "minimig.cu"
+   ],
+   "deps": [],
+   "cuda_runs": true
+  },
+  {
+   "name": "minisweep",
+   "group": "wild",
+   "args": null,
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false,
+   "args_d1": "--niterations 100",
+   "args_d1_src": "makefile"
+  },
+  {
+   "name": "minmax",
+   "group": "wild",
+   "args": "100000 1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "mis",
+   "group": "wild",
+   "args": "internet.egr 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": true
+  },
+  {
+   "name": "mlaDecode",
+   "group": "wild",
+   "args": "100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "mlp",
+   "group": "wild",
+   "args": null,
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false,
+   "args_d1": "3 128 784 512 10 0 0 100",
+   "args_d1_src": "makefile"
+  },
+  {
+   "name": "mnist",
+   "group": "wild",
+   "args": "./data 2",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "moe",
+   "group": "wild",
+   "args": null,
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false,
+   "args_d1": "32768 384 1 1000",
+   "args_d1_src": "makefile"
+  },
+  {
+   "name": "moe-align",
+   "group": "wild",
+   "args": "100000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "moe-sum",
+   "group": "wild",
+   "args": null,
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false,
+   "args_d1": "256 4096 100",
+   "args_d1_src": "makefile"
+  },
+  {
+   "name": "morphology",
+   "group": "wild",
+   "args": null,
+   "cuda_sources": [
+    "main.cu",
+    "morphology.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false,
+   "args_d1": "32 32 8192 8192 100",
+   "args_d1_src": "makefile"
+  },
+  {
+   "name": "mpc",
+   "group": "wild",
+   "args": null,
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "mrg32k3a",
+   "group": "wild",
+   "args": "1000000 10",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "mriQ",
+   "group": "wild",
+   "args": "datasets/128x128x128/input/128x128x128.bin output_128",
+   "cuda_sources": [
+    "main.cu",
+    "file.cc"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "msm",
+   "group": "wild",
+   "args": "10",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "mtf",
+   "group": "wild",
+   "args": "1024 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "multimaterial",
+   "group": "wild",
+   "args": null,
+   "cuda_sources": [
+    "compact.cu",
+    "full_matrix.cu",
+    "multimat.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "multinomial",
+   "group": "wild",
+   "args": "65536 2048 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "muon",
+   "group": "wild",
+   "args": null,
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false,
+   "args_d1": "3072 768 10 1",
+   "args_d1_src": "makefile"
+  },
+  {
+   "name": "murmurhash3",
+   "group": "wild",
+   "args": "100000 100",
+   "cuda_sources": [
+    "murmurhash3.cu"
+   ],
+   "deps": [],
+   "cuda_runs": true
+  },
+  {
+   "name": "mxfp4",
+   "group": "wild",
+   "args": "536870912 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "myocyte",
+   "group": "wild",
+   "args": "100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": true
+  },
+  {
+   "name": "nlll",
+   "group": "wild",
+   "args": "2048 1000 1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": true
+  },
+  {
+   "name": "nn",
+   "group": "wild",
+   "args": "filelist.txt -r 5 -lat 30 -lng 90 -i 10000 -t",
+   "cuda_sources": [
+    "nearestNeighbor.cu",
+    "utils.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "nonzero",
+   "group": "wild",
+   "args": "2048 2048 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "norm2",
+   "group": "wild",
+   "args": "100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "nosync",
+   "group": "wild",
+   "args": "268435456 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "opticalFlow",
+   "group": "wild",
+   "args": "data/frame10.ppm data/frame11.ppm",
+   "cuda_sources": [
+    "main.cu",
+    "flowCUDA.cu",
+    "flowGold.cu"
+   ],
+   "deps": [],
+   "cuda_runs": true
+  },
+  {
+   "name": "oziMMU",
+   "group": "wild",
+   "args": null,
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false,
+   "args_d1": "1024 8 100",
+   "args_d1_src": "makefile"
+  },
+  {
+   "name": "p2p",
+   "group": "wild",
+   "args": "2000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": true
+  },
+  {
+   "name": "pad",
+   "group": "wild",
+   "args": "-a 0.1",
+   "cuda_sources": [
+    "main.cu",
+    "kernel.cu",
+    "host_task.cpp"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "particlefilter",
+   "group": "wild",
+   "args": null,
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "pcc",
+   "group": "wild",
+   "args": "90112 165",
+   "cuda_sources": [
+    "main.cpp",
+    "device.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "permute",
+   "group": "wild",
+   "args": "8 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [
+    "qkv-cuda"
+   ],
+   "cuda_runs": false
+  },
+  {
+   "name": "phmm",
+   "group": "wild",
+   "args": "1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": true
+  },
+  {
+   "name": "pitch",
+   "group": "wild",
+   "args": "1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "pns",
+   "group": "wild",
+   "args": "22 100000 1000000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": true
+  },
+  {
+   "name": "pointerchase",
+   "group": "wild",
+   "args": "",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": true
+  },
+  {
+   "name": "popcount",
+   "group": "wild",
+   "args": "16777216 1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": true
+  },
+  {
+   "name": "putget",
+   "group": "wild",
+   "args": "100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": true
+  },
+  {
+   "name": "qkv",
+   "group": "wild",
+   "args": null,
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false,
+   "args_d1": "1",
+   "args_d1_src": "makefile"
+  },
+  {
+   "name": "quant3MatMul",
+   "group": "wild",
+   "args": "1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": true
+  },
+  {
+   "name": "quantAQLM",
+   "group": "wild",
+   "args": "",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": true
+  },
+  {
+   "name": "quantVLLM",
+   "group": "wild",
+   "args": "4096 5137 1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "radixsort2",
+   "group": "wild",
+   "args": null,
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false,
+   "args_d1": "-float -keysonly -n=536870912",
+   "args_d1_src": "makefile"
+  },
+  {
+   "name": "rayleighBenardConvection",
+   "group": "wild",
+   "args": "1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "reaction",
+   "group": "wild",
+   "args": "10000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": true
+  },
+  {
+   "name": "relu",
+   "group": "wild",
+   "args": "10000000 100000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "remap",
+   "group": "wild",
+   "args": "10000000 1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "reshapeKVCache",
+   "group": "wild",
+   "args": "1024 32 128 1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": true
+  },
+  {
+   "name": "resize",
+   "group": "wild",
+   "args": "1920 1080 256 256 512 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "resnet-kernels",
+   "group": "wild",
+   "args": null,
+   "cuda_sources": [
+    "main.cu",
+    "util.cu",
+    "Kernel256_winograd.cu",
+    "Kernel128_winograd.cu",
+    "Kernel256_one.cu",
+    "Kernel128_one.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false,
+   "args_d1": "0 100",
+   "args_d1_src": "makefile"
+  },
+  {
+   "name": "reverse2D",
+   "group": "wild",
+   "args": "8192 8192 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "rle",
+   "group": "wild",
+   "args": "--i=1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "rmsnorm",
+   "group": "wild",
+   "args": null,
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false,
+   "args_d1": "1 12288 1000",
+   "args_d1_src": "makefile"
+  },
+  {
+   "name": "rmsnorm-quant",
+   "group": "wild",
+   "args": null,
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [
+    "rmsnorm-cuda"
+   ],
+   "cuda_runs": false,
+   "args_d1": "1 12288 1000",
+   "args_d1_src": "makefile"
+  },
+  {
+   "name": "rmsnorm-rope",
+   "group": "wild",
+   "args": null,
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false,
+   "args_d1": "4096 18 256 24 20 20 100",
+   "args_d1_src": "makefile"
+  },
+  {
+   "name": "rodrigues",
+   "group": "wild",
+   "args": "1000000 10000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": true
+  },
+  {
+   "name": "rotary",
+   "group": "wild",
+   "args": "1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "rowwiseMoments",
+   "group": "wild",
+   "args": "128 128 128 128 4 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "rsmt",
+   "group": "wild",
+   "args": "newblue7.kraftwerk70.3d.80.20.82.m8.gr",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "s3d",
+   "group": "wild",
+   "args": "-q -n 100 -s 1",
+   "cuda_sources": [
+    "main.cu",
+    "Option.cu",
+    "OptionParser.cu",
+    "S3D.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "sa",
+   "group": "wild",
+   "args": "genome.txt 1000000 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "sampling",
+   "group": "wild",
+   "args": "100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": true
+  },
+  {
+   "name": "sc",
+   "group": "wild",
+   "args": "-a 0.1",
+   "cuda_sources": [
+    "main.cu",
+    "device_sc.cu",
+    "host_sc.cpp"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "scan3",
+   "group": "wild",
+   "args": "1000 33554432",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [
+    "scan2-cuda"
+   ],
+   "cuda_runs": false
+  },
+  {
+   "name": "scatterAdd",
+   "group": "wild",
+   "args": null,
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false,
+   "args_d1": "10000000 32 8 1000",
+   "args_d1_src": "makefile"
+  },
+  {
+   "name": "scatterThrust",
+   "group": "wild",
+   "args": "10000000 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "scel",
+   "group": "wild",
+   "args": "2048 50176 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "sddmm-batch",
+   "group": "wild",
+   "args": null,
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false,
+   "args_d1": "32 1024 1024 1024 1024 1000 1",
+   "args_d1_src": "makefile"
+  },
+  {
+   "name": "segment-reduce",
+   "group": "wild",
+   "args": "16384 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "segment-reduce2",
+   "group": "wild",
+   "args": "16384 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "sheath",
+   "group": "wild",
+   "args": "",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": true
+  },
+  {
+   "name": "silu",
+   "group": "wild",
+   "args": "32 32 256 256 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": true
+  },
+  {
+   "name": "simpleMultiDevice",
+   "group": "wild",
+   "args": "1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": true
+  },
+  {
+   "name": "slit",
+   "group": "wild",
+   "args": "1024 1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "snake",
+   "group": "wild",
+   "args": "100 ./Datasets/ERR240727_1_E2_30000Pairs.txt 30000 1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": true
+  },
+  {
+   "name": "sobel",
+   "group": "wild",
+   "args": "../sobel-sycl/SobelFilter_Input.bmp 100000",
+   "cuda_sources": [
+    "main.cu",
+    "reference.cu"
+   ],
+   "deps": [
+    "include",
+    "sobel-sycl"
+   ],
+   "cuda_runs": false
+  },
+  {
+   "name": "softmax",
+   "group": "wild",
+   "args": null,
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false,
+   "args_d1": "100000 784 0 100",
+   "args_d1_src": "makefile"
+  },
+  {
+   "name": "softmax-fused",
+   "group": "wild",
+   "args": null,
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false,
+   "args_d1": "4 12 256 256 1000",
+   "args_d1_src": "makefile"
+  },
+  {
+   "name": "softmax-online",
+   "group": "wild",
+   "args": null,
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false,
+   "args_d1": "1",
+   "args_d1_src": "makefile"
+  },
+  {
+   "name": "sort",
+   "group": "wild",
+   "args": "3 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "sortKV",
+   "group": "wild",
+   "args": "1000000 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "spaxpby",
+   "group": "wild",
+   "args": "20082 20082 150616 1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "spd2s",
+   "group": "wild",
+   "args": null,
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false,
+   "args_d1": "20082 20082 150616 1000",
+   "args_d1_src": "makefile"
+  },
+  {
+   "name": "spgeam",
+   "group": "wild",
+   "args": "20082 20082 150616 1000 1",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [
+    "spgeam-sycl"
+   ],
+   "cuda_runs": false
+  },
+  {
+   "name": "spgemm",
+   "group": "wild",
+   "args": null,
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false,
+   "args_d1": "1024 1024 1024 1024 1000 1",
+   "args_d1_src": "makefile"
+  },
+  {
+   "name": "sph",
+   "group": "wild",
+   "args": "",
+   "cuda_sources": [
+    "fileio.cu",
+    "fluid.cu",
+    "geometry.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "spm",
+   "group": "wild",
+   "args": "256 1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": true
+  },
+  {
+   "name": "spmm",
+   "group": "wild",
+   "args": null,
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false,
+   "args_d1": "1024 1024 1024 1024 1024 1000 1",
+   "args_d1_src": "makefile"
+  },
+  {
+   "name": "spmv",
+   "group": "wild",
+   "args": "16777216 10240 100",
+   "cuda_sources": [
+    "main.cpp",
+    "kernels.cu",
+    "utils.cpp"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "spnnz",
+   "group": "wild",
+   "args": null,
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [
+    "spd2s-cuda"
+   ],
+   "cuda_runs": false,
+   "args_d1": "20082 20082 150616 1000",
+   "args_d1_src": "makefile"
+  },
+  {
+   "name": "sps2d",
+   "group": "wild",
+   "args": null,
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [
+    "spd2s-cuda"
+   ],
+   "cuda_runs": false,
+   "args_d1": "20082 20082 150616 1000",
+   "args_d1_src": "makefile"
+  },
+  {
+   "name": "spsm",
+   "group": "wild",
+   "args": "20082 128 150616 100 1",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "spsort",
+   "group": "wild",
+   "args": null,
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [
+    "spsort-sycl"
+   ],
+   "cuda_runs": false,
+   "args_d1": "20082 20082 150616 1000",
+   "args_d1_src": "makefile"
+  },
+  {
+   "name": "srad",
+   "group": "wild",
+   "args": "1000 0.5 502 458",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "ss",
+   "group": "wild",
+   "args": "../ss-sycl/StringSearch_Input.txt clEnqueueNDRangeKernel 20000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [
+    "ss-sycl"
+   ],
+   "cuda_runs": false
+  },
+  {
+   "name": "ssim",
+   "group": "wild",
+   "args": "",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "ssm",
+   "group": "wild",
+   "args": "1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": true
+  },
+  {
+   "name": "sss",
+   "group": "wild",
+   "args": "f9_n150_p50",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": true
+  },
+  {
+   "name": "stiff-ode",
+   "group": "wild",
+   "args": null,
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false,
+   "args_d1": "--iters 10 --steps 100 --warmup 5",
+   "args_d1_src": "makefile"
+  },
+  {
+   "name": "streamCreateCopyDestroy",
+   "group": "wild",
+   "args": "",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": true
+  },
+  {
+   "name": "streamOrderedAllocation",
+   "group": "wild",
+   "args": "",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "streamcluster",
+   "group": "wild",
+   "args": null,
+   "cuda_sources": [
+    "streamcluster.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "su3",
+   "group": "wild",
+   "args": "-i 1000 -l 32 -t 128 -v 3 -w 1",
+   "cuda_sources": [
+    "su3_nn_bench.cu"
+   ],
+   "deps": [],
+   "cuda_runs": true
+  },
+  {
+   "name": "sundials",
+   "group": "wild",
+   "args": "32 20000 6 1000 3",
+   "cuda_sources": [
+    "main.cpp",
+    "kernels.cu",
+    "utils.cpp"
+   ],
+   "deps": [],
+   "cuda_runs": true
+  },
+  {
+   "name": "surfel",
+   "group": "wild",
+   "args": null,
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false,
+   "args_d1": "1024 640 480 100",
+   "args_d1_src": "makefile"
+  },
+  {
+   "name": "svd3x3",
+   "group": "wild",
+   "args": "Dataset_1M.txt 1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "sw4ck",
+   "group": "wild",
+   "args": "sw4ck.in 100",
+   "cuda_sources": [
+    "main.cu",
+    "curvilinear4sg.cu"
+   ],
+   "deps": [],
+   "cuda_runs": true
+  },
+  {
+   "name": "swiglu-oai",
+   "group": "wild",
+   "args": null,
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "tbe",
+   "group": "wild",
+   "args": "5 65536 1000000 192 55 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "tonemapping",
+   "group": "wild",
+   "args": "../tonemapping-sycl/input.hdr 10000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [
+    "tonemapping-sycl"
+   ],
+   "cuda_runs": false
+  },
+  {
+   "name": "topk",
+   "group": "wild",
+   "args": "3072 1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "tpacf",
+   "group": "wild",
+   "args": null,
+   "cuda_sources": [
+    "main.cu",
+    "args.cu",
+    "compute.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "tridiagonal",
+   "group": "wild",
+   "args": null,
+   "cuda_sources": [
+    "main.cu",
+    "shrUtils.cu",
+    "cmd_arg_reader.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false,
+   "args_d1": "-num_systems=524288",
+   "args_d1_src": "makefile"
+  },
+  {
+   "name": "trimul",
+   "group": "wild",
+   "args": null,
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false,
+   "args_d1": "1 256 128 100",
+   "args_d1_src": "makefile"
+  },
+  {
+   "name": "tsne",
+   "group": "wild",
+   "args": "",
+   "cuda_sources": [
+    "apply_forces.cu",
+    "debug_utils.cu",
+    "main.cu",
+    "nbodyfft.cu",
+    "rep_forces.cu",
+    "attr_forces.cu",
+    "distance_utils.cu",
+    "math_utils.cu",
+    "perplexity_search.cu",
+    "cuda_utils.cu",
+    "fit_tsne.cu",
+    "matrix_broadcast_utils.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "urng",
+   "group": "wild",
+   "args": "../urng-sycl/URNG_Input.bmp 1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [
+    "include",
+    "urng-sycl"
+   ],
+   "cuda_runs": false
+  },
+  {
+   "name": "vadd",
+   "group": "wild",
+   "args": null,
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false,
+   "args_d1": "2048 2048 100",
+   "args_d1_src": "makefile"
+  },
+  {
+   "name": "vdi",
+   "group": "wild",
+   "args": null,
+   "cuda_sources": [
+    "main.cu",
+    "fused.cu",
+    "libraries.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false,
+   "args_d1": "--frames 101 --heads 7 --tokens 1008 --d 128 --repeat 100 --beta-scale 1",
+   "args_d1_src": "makefile"
+  },
+  {
+   "name": "vote",
+   "group": "wild",
+   "args": "10000000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": true
+  },
+  {
+   "name": "voxelization",
+   "group": "wild",
+   "args": "data/test/ 100000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": true
+  },
+  {
+   "name": "warpexchange",
+   "group": "wild",
+   "args": "8192 8192 100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [
+    "blockAccess-cuda"
+   ],
+   "cuda_runs": false
+  },
+  {
+   "name": "wlcpow",
+   "group": "wild",
+   "args": "1000",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": true
+  },
+  {
+   "name": "wmma",
+   "group": "wild",
+   "args": null,
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false,
+   "args_d1": "0 16 16 64 100 1",
+   "args_d1_src": "makefile"
+  },
+  {
+   "name": "word2vec",
+   "group": "wild",
+   "args": "-train text8 -output vectors.bin -cbow 1 -size 200          -window 8 -negative 25 -hs 0 -sample 1e-4 -threads 20 -binary 1 -iter 15",
+   "cuda_sources": [
+    "cbow.cu",
+    "word2vec.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "wordcount",
+   "group": "wild",
+   "args": "10",
+   "cuda_sources": [
+    "../wordcount-sycl/main.cpp",
+    "wc.cu"
+   ],
+   "deps": [
+    "wordcount-sycl"
+   ],
+   "cuda_runs": false
+  },
+  {
+   "name": "wsm5",
+   "group": "wild",
+   "args": "10",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "xsbench",
+   "group": "wild",
+   "args": "-s large -m event -r 10",
+   "cuda_sources": [
+    "Main.cu",
+    "Simulation.cu",
+    "io.cu",
+    "GridInit.cu",
+    "Materials.cu",
+    "XSutils.cu"
+   ],
+   "deps": [],
+   "cuda_runs": false
+  },
+  {
+   "name": "zerocopy",
+   "group": "wild",
+   "args": "100",
+   "cuda_sources": [
+    "main.cu"
+   ],
+   "deps": [],
+   "cuda_runs": true
+  }
+ ],
+ "_rule_d1": "Amendment 5 deviation D1 (pre-scoring): args_d1 = bench/wild/runargs.py rule; used for every variant when args is null"
+}

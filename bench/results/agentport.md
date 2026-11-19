@@ -253,6 +253,362 @@ So the compact `translate_project` result, which no longer returns source text, 
 
 **Deviation (mechanical):** the `[mcp]` tool list in the prompt names the two tools the optimised server exposes (`PROMPT_FINAL.md`). Nothing else in the prompt changed.
 
+## Final evaluation 2: remaining small hold-out programs plus a sealed large-project set (cu2sycl-mcp `7e11e89`, translator `514e917`, NVIDIA L4)
+
+This evaluation is pre-registered as Amendment 6. It has two parts:
+- the 13 hold-out programs not used before whose CUDA build passes;
+- 9 sealed multi-file projects of 0.6k to 34k lines.
+
+All three arms ran on both parts. An agent that is only offered the tools is the optional arm; one told to translate first is the translate-first arm.
+
+`translate_project`'s new `check` option ran DPC++ through a remote Modal compiler, as pre-registered. In the tables, "raw" is the raw agent arm, "optional" the optional-MCP arm and "translate-first" the translate-first arm.
+
+### Small set (13 programs, aggregates only)
+
+All six variants were built in one CPU pass and run in the same L4 containers. One program read an archive input that the harness first left unextracted. That program was rerun with all six variants together after the fix.
+
+| variant | passes | speed vs CUDA (median / geomean over own passes) |
+|---|---|---|
+| CUDA (nvcc) | 13/13 | 1 |
+| native SYCL (HeCBench port) | 13/13 | 0.972× / 0.933× |
+| cu2sycl alone | 13/13 | 0.929× / 0.906× |
+| raw agent | 13/13 | 0.934× / 0.930× |
+| optional MCP | 12/13 | 0.947× / 0.931× |
+| translate-first | 12/13 | 0.900× / 0.894× |
+
+| arm | used a cu2sycl tool | wall time per port (median) | tokens (median / total) | compiler calls (total) |
+|---|---|---|---|---|
+| raw | 0/13 | 1.15 min | 69,899 / 984,548 | 18 |
+| optional | 1/13 | 1.05 min | 70,690 / 978,913 | 15 |
+| translate-first | 13/13 | 1.03 min | 75,140 / 1,072,172 | 15 |
+
+**The two MCP-arm failures** are the same program: both ports hang until the timeout.
+- **Cause:** both hard-coded 2048 resident threads per SM. SYCL has no portable query for that value, and the L4 has 1536. The kernel spins until other work-groups make progress, so launching more work-groups than can be resident deadlocks.
+- **Raw agent:** it chose the value from a device-name table and passed.
+- **cu2sycl alone:** it substituted the maximum work-group size and passed.
+
+**Rule check.** The format check flagged only commented-out debug prints and error-path messages, so there were no rule failures.
+
+### Large set (9 sealed projects; per-project results disclosed after the run)
+
+**Selection.** Projects were chosen by the Amendment 6 rules:
+- GitHub CUDA repositories created after the model's training cutoff;
+- no public SYCL/HIP/oneAPI/Kokkos port;
+- not derived from older public code;
+- passing a memorisation probe.
+
+Two private synthetic projects fill the flow gaps (NVRTC, `-rdc`, a torch-extension-style op library).
+
+**Budgets.** Each agent got
+- `min(25, 3 + ceil(L/2000))` build/compile calls;
+- `min(480, 60 + L/100)` minutes;
+- `min(15M, 4M + 200·L)` tokens.
+
+No port hit a ceiling.
+
+**Scoring.**
+- The CUDA build and all three arms' `build_sycl.sh` builds ran on Modal CPU containers, with the port targeting sm_89.
+- The project's own tests ran on one L4 per project, in the order CUDA, three ports, CUDA again.
+- CUDA passed every check on all 9 projects, in both runs.
+- The large-05 containers ran with outbound network blocked, because its test command otherwise uploads found keys.
+
+| id | project (commit) | lines | flow | raw | optional | translate-first | cu2sycl alone, TU share |
+|---|---|---|---|---|---|---|---|
+| large-01 | [bojone/heronian-square-search](https://github.com/bojone/heronian-square-search) `c9e6075` | 594 | Makefile, 1 TU, 128-bit integers, recursion | pass 1.08× | pass 0.99× | pass 0.99× | 0/1 |
+| large-02 | [Jourdelune/langford31](https://github.com/Jourdelune/langford31) `b5c351c` | 862 | 1 TU, inline PTX, warp ballots | pass 0.73× | pass 0.82× | pass 0.97× | 0/1 |
+| large-03 | [vladimir-cicovic/EnigmaM4Breaker](https://github.com/vladimir-cicovic/EnigmaM4Breaker) `d238bb0` | 986 | 4 TUs, host C++, `__constant__` tables | pass 1.16× | pass 1.19× | pass 1.28× | 2/4 |
+| large-04 | [marunmurali/randomized-mpc](https://github.com/marunmurali/randomized-mpc) `2586910` | 1,000 | CMake, C++20 concepts, header-only templates, cuRAND, gtest/yaml-cpp | partial 1.23× | partial 1.24× | partial 1.25× | 0/11 |
+| large-05 | [ActiveTK/GPUonion](https://github.com/ActiveTK/GPUonion) `a87d38a` | 3,750 | CMake, 1 TU, inline PTX carry chains, random search + verifier | pass 0.81× | pass 0.82× | pass 1.09× | 1/1 |
+| large-06 | synthetic B (private) | 5,652 | Makefile, 32 TUs, dispatch macros, TensorIterator-style templates, half/bf16, cuBLAS GemmEx, CUB, streams/events | pass 1.21× | pass 1.22× | pass 1.09× | 9/32 |
+| large-07 | [stebiondi/xbnh-gpu](https://github.com/stebiondi/xbnh-gpu) `90fc93d` | 8,200 | Makefile, fp64 + fp32 builds, ~160 kernels, `__constant__` blocks | pass 0.93× | pass 0.89× | pass 1.00× | 0/1 |
+| large-08 | synthetic A (private) | 10,012 | CMake, 42 TUs, `-rdc`, NVRTC + driver API, cuBLAS, cuSPARSE, Thrust, 3 streams | pass 1.35× | pass 1.35× | pass 1.43× | 9/42 |
+| large-09 | [PolyU-IOR/GPU-Preprocessor](https://github.com/PolyU-IOR/GPU-Preprocessor) `55cdd15` | 34,000 (+20k tests) | CMake, 104 TUs, cuSPARSE/cuBLAS/cuFFT, Thrust/CUB, streams, ctest with `--wrap` | **fail** (does not link for the GPU) | pass 1.32× | pass 1.25× | 77/104 |
+
+| arm | pass | partial | fail | speed vs CUDA on passes (median / geomean) | wall time (median / total) | tokens (median / total) | build/compile calls (total) |
+|---|---|---|---|---|---|---|---|
+| raw | 7 | 1 | 1 | 1.08× / 1.02× | 11.9 min / 208 min | 209,516 / 1,945,733 | 25 |
+| optional | 8 | 1 | 0 | 1.09× / 1.05× | 10.0 min / 125 min | 192,617 / 1,866,375 | 24 |
+| translate-first | 8 | 1 | 0 | 1.09× / 1.13× | 13.2 min / 140 min | 192,736 / 1,912,033 | 25 |
+
+**large-04 (partial in every arm).** The pre-registered check requires `solve.csv` to match CUDA's within 1e-6. CUDA draws its samples from cuRAND's MTGP32 generator, whose parameter tables no port can reproduce without the CUDA toolkit. All three agents replaced it with Philox; every ctest test still passes.
+
+**large-09 raw fail.** All 105 of its TUs compile on their own. The GPU link (ptxas) fails on an unresolved 64-bit `__clc_atomic_compare_exchange`.
+
+**Speeds above 1×** come from projects whose CUDA versions pay for NVRTC compilation, library start-up, or `-use_fast_math` paths that the ports replace. They are not optimisations by the agents.
+
+**TU share** follows the pre-registered rule: each TU is compiled on its own with only `-I` flags for the GPU target. That rule undercounts ports and translations that rely on a forced include or a `-D` from their build (large-03, large-04).
+
+### How the agents used cu2sycl on the large set
+
+- **Optional arm:** 3 of 9 agents called the translator, all on the three largest projects:
+  - large-07: inspected the output, then converted with its own script;
+  - large-08 and large-09: kept most of the output and replaced libraries, NVRTC and the runtime layer by hand.
+
+  The other 6 ported by hand. On the small set, 1 of 13 used it.
+- **Translate-first arm:** every agent ran it, as required.
+  - Kept the bulk of the output: large-03, 05, 07, 08 and 09.
+  - Rewrote by hand: large-01, 02 and 06, where the translation did not compile.
+  - large-04: kept the host code and wrote the engine by hand.
+- **Where translation helped:** the one project where translator output made the difference is the 34k-line one (large-09). Both MCP arms passed it, and both started from cu2sycl's output for 371 kernels. The raw agent's hand-written runtime layer did not link for the GPU.
+
+### Translator defects these projects exposed
+
+These were recorded privately during the run and sent to the compiler work only now that the set is disclosed:
+- **Same-named functions in different files merged:** cu2sycl merged same-named functions across 50 experiment files into the main program (large-01). This is the known cross-TU name class.
+- **Recursion and libraries:**
+  - recursive device functions kept (large-01);
+  - CUDA-library calls left with no diagnostic (cuRAND large-04; cuBLAS/cuSPARSE/cuFFT large-09);
+  - C++20 `concept` passed through (large-04).
+- **Inline PTX and warp intrinsics:**
+  - inline PTX moved under `__SYCL_DEVICE_ONLY__` (large-05), or kept with undeclared warp intrinsics and function-pointer calls in kernels (large-02);
+  - `__activemask` counters treated as full warps (large-09, silent).
+- **Macros:**
+  - a `METRIC` accessor macro broken;
+  - kernel parameters for `__constant__` blocks used only inside macros never added (about 25 kernels; large-07);
+  - kernels behind a `__launch_bounds__`-style macro not found (large-06).
+- **Other:**
+  - CUDA `vector_types.h` pulled in next to the runtime's vector types (large-08, large-09);
+  - `cub::BlockReduce` without the work-item, and missing `cub::DeviceSelect` (large-09);
+  - `llround`/`lrint` left undefined in device code (large-07).
+
+### Deviations
+
+- **Local compilers.** Agents in at least 13 of the 27 large-set ports say they compiled host-only emulations or stand-in headers with a local compiler (g++/clang) to test logic, and a scan of the transcripts finds a local compiler command in 23 of the 27. That happens outside the remote helper and the call limit. The prompt does not forbid a local host compiler, so this is reported, not scored. No agent compiled for, or ran on, a GPU locally.
+- **Inputs.** The harness supplied inputs generated by the projects' own scripts, or by a fixed generator, and two vetting verifiers, to CUDA and the ports alike. Some agents noted that these files were missing from their input directory.
+- **Small set, sibling directory.** For one small program, the helper files the CUDA build compiles live in a sibling directory whose name ends in `-sycl`. The raw agent therefore referenced them by path rather than reading them. Another agent rewrote them from memory.
+- **Shell problem in amendments.** The first try at committing Amendment 6 failed on a shell quoting problem; nothing was run before the amendment was committed (9b753f5).
+
+## Final evaluation 3: fresh sealed small and large sets (cu2sycl-mcp `677bb09`, translator `c1d7c43`, NVIDIA L4)
+
+Pre-registered in PREREG Amendment 7. The sets are new, sealed before any port was written, and libraries
+are well represented in both:
+- **Small set:** 15 programs, 348–1,396 lines (11 public, 4 synthetic).
+- **Large set:** 10 projects, 1.1k–16.5k lines (9 public, 1 synthetic).
+
+There are three arms: raw agent, optional MCP and translate-first. Each arm was run once per project.
+Every port was built for `nvptx64` (sm_89) and run in one L4 container, with CUDA, then the port, then
+CUDA again. CUDA passed every check in both of its runs on all 25 projects.
+
+### Results
+
+| Set | Arm | Pass | Partial | Fail | Speed vs CUDA, geomean over passes | On programs all arms pass | Agent minutes (median / total) | Tokens (median) | Builds (median) |
+|---|---|---|---|---|---|---|---|---|---|
+| Large (10) | raw | 6 | 4 | 0 | 0.72x (n=6) | 0.84x (n=5) | 13.7 / 160 | 232k | 2.5 |
+| Large (10) | optional MCP | 7 | 2 | 1 | 0.86x (n=7) | 0.87x (n=5) | 9.0 / 150 | 177k | 2 |
+| Large (10) | translate-first | **9** | 1 | 0 | 0.81x (n=9) | **1.01x** (n=5) | 10.5 / 163 | 177k | 3 |
+| Small (15) | raw | 14 | 0 | 1 | 0.96x (n=14) | 0.96x (n=14) | 3.9 / 62 | 101k | 1 |
+| Small (15) | optional MCP | 14 | 0 | 1 | 0.99x (n=14) | 0.99x (n=14) | 4.4 / 70 | 103k | 1 |
+| Small (15) | translate-first | **15** | 0 | 0 | 1.01x (n=15) | **1.01x** (n=14) | 3.2 / 51 | 106k | 1 |
+
+Speed is CUDA time divided by port time over the program runs (wall time, or the program's own timer
+where it prints one). Each arm's own geomean covers a different set of passing programs; the
+"all arms pass" column uses the same programs for every arm.
+
+### Per project (anonymous ids; status and speed vs CUDA)
+
+| Id | Lines | Raw | Optional MCP | Translate-first |
+|---|---|---|---|---|
+| l3-01 | 1,074 | pass 1.04x | pass 1.01x | pass 1.02x |
+| l3-02 | 1,197 | pass 0.45x | pass 0.45x | pass 0.97x |
+| l3-03 | 1,599 | pass 1.09x | pass 1.13x | pass 1.07x |
+| l3-04 | 2,329 | pass 1.00x | pass 1.00x | pass 1.00x |
+| l3-05 | 4,668 | partial | pass 0.75x | pass 0.87x |
+| l3-06 | 9,566 | pass 0.35x | fail (timeouts) | pass 0.79x |
+| l3-07 | 11,067 | pass 0.81x | pass 1.01x | pass 0.99x |
+| l3-08 | 11,123 | partial | partial | pass 0.21x |
+| l3-09 | 16,011 | partial (39/40 ctest) | partial (39/40) | partial (39/40) |
+| l3-10 | 16,533 | partial (21/22 ctest) | pass 0.89x | pass 0.96x |
+| s3-01…s3-15 | 348–1,396 | 14 pass; s3-11 fail | 14 pass; s3-11 fail | 15 pass |
+
+Notes on the misses:
+- **l3-02, raw and optional MCP:** both ports run the CPU reference checks without OpenMP, because
+  DPC++ `clang++` has no OpenMP runtime. This makes them slow. The translate-first port builds those
+  files with `g++ -fopenmp`.
+- **l3-05, raw:** the energy and eigenvalues miss the pre-registered tolerance on one molecule.
+- **l3-06, optional MCP:** two test commands time out.
+- **l3-08:** the raw port's SVD baseline produces no error line. The optional-MCP port also misses one
+  error bound. The translate-first port passes, but at 0.21x, because its replacement solvers run
+  partly on the host.
+- **l3-09:** each arm fails a different single ctest. For the raw arm it is a driver smoke test; for
+  the other two it is the quantile statistics test.
+- **l3-10, raw:** one parameter test fails.
+- **s3-11, raw and optional MCP:** `ptxas` rejected the GPU build.
+
+### How the agents used cu2sycl
+- **Translate-first:** ran `translate_project` on 25 of 25 projects, then took one of three paths:
+  - kept most of the output on 13 projects;
+  - kept the kernels but replaced runtime pieces (FFT, solvers, scans) on 6;
+  - rewrote by hand on 6, mainly where the translated output did not compile (grid-wide sync,
+    CUDA graphs, missing library calls).
+- **Optional MCP:** used `translate_project` on 6 of the 10 large projects (l3-05 to l3-10) and on
+  none of the small ones.
+- **Raw:** made no MCP calls.
+- **The new `hand_port` lists** (refused library calls) showed up as the work the agents did by hand:
+  cuSPARSE SpMV, cuSOLVER gesvd/syevd, cublasSsyrk/Dtrsm, vectorised Thrust binary search, CUB
+  run-length encoding and segmented ArgMin, scan-by-key, and cuRAND quasi-random generators.
+
+### Translator defects these projects exposed
+These are fixable items found on the sealed projects. They were held back until this report and are
+now open to the compiler work:
+- **Generated code that did not compile:**
+  - captures of file-scope globals and implicit `this` in kernel lambdas;
+  - captured function-static device pointers;
+  - include/pragma lines inserted inside a template declaration that spans an included file;
+  - a `__CUDACC__` guard hiding device helpers;
+  - `cudaStreamSetAttribute` (L2 persistence) left in;
+  - unguarded inline PTX for non-NVPTX targets;
+  - vendored CGBN carry chains and inconsistent `nd_item` threading;
+  - a garbled occupancy query;
+  - `__constant__` tables and `__int128` in device code.
+- **Runtime gaps:**
+  - a naive `cublasDgemm`;
+  - 64F `GemmEx` returning NOT_SUPPORTED;
+  - single-work-group QR, LU and Cholesky;
+  - one-work-item-per-row gemv;
+  - no syrk, trsm, Xsyevd or gesvd;
+  - the FFT shim doing about 7 launches per transform with 64-bit index math;
+  - cuFFT mapped to oneMKL in one project, although oneMKL is not available;
+  - `group_local_memory` extension use where `local_accessor` is core SYCL.
+- **Check environment:** the `translate_project` check compiled C++20 host code as C++17, and it did
+  not pass the project's include directories in one case.
+
+### Deviations and audit
+- **Prompt delivery:** each agent was told to read its prompt file instead of getting the text inline.
+  The text was unchanged.
+- **No sub-agents:** after one raw large-set agent started two helper sub-agents, every later port in
+  all arms was told not to start sub-agents.
+- **Arm overlap:** the arms on the large set overlapped by one agent.
+- **Temp cleanup:** a Windows temp-folder cleanup deleted the staged CUDA input copies partway through.
+  - Finished ports were not affected.
+  - One optional-MCP agent found no input and was rerun from scratch.
+  - Another lost its input after translating and finished from its translated tree; its result was
+    kept.
+- **Transcript audit (all 75 runs):**
+  - No web access.
+  - One agent read the first 5 lines of the build helper's client script in this repository (no
+    translator content).
+  - Several agents ran local host-side checks (g++ or Python) outside the remote helper, as in
+    evaluation 2.
+  - One agent used the remote build helper to try running its self-tests; there is no GPU there.
+- **Wall-time and build limits:** no agent exceeded its wall-time or build limit.
+
+## Final evaluation 4: fresh sealed small and large sets (cu2sycl-mcp `cb18f59`, translator `0001ee6`, NVIDIA L4)
+
+Pre-registered in PREREG Amendment 8. The sets are new and were sealed before any port was written:
+- **Small set:** 15 programs, 275–1,568 lines (11 public, 4 synthetic).
+- **Large set:** 10 projects, 1.0k–21.6k lines (9 public, 1 synthetic).
+
+There are three arms: raw agent, optional MCP and translate-first. Each arm was run once per project.
+Every port was built for `nvptx64` (sm_89) and run in one L4 container, with CUDA, then the port, then
+CUDA again. CUDA passed every check in both of its runs on all 25 projects.
+
+### Results
+
+| Set | Arm | Pass | Partial | Fail | Speed vs CUDA, geomean over passes | On programs all arms pass | Agent minutes (median / total) | Tokens (median) | Builds (median) |
+|---|---|---|---|---|---|---|---|---|---|
+| Large (10) | raw | 8 | 1 | 1 | 0.89x (n=8) | 0.88x (n=7) | 7.3 / 98 | 176k | 2 |
+| Large (10) | optional MCP | **10** | 0 | 0 | 1.13x (n=10) | 1.05x (n=7) | 7.2 / 94 | 129k | 2.5 |
+| Large (10) | translate-first | 9 | 1 | 0 | 1.10x (n=9) | **1.10x** (n=7) | 4.8 / 83 | 127k | 1.5 |
+| Small (15) | raw | **15** | 0 | 0 | 0.96x (n=15) | 0.96x (n=15) | 3.3 / 61 | 95k | 1 |
+| Small (15) | optional MCP | **15** | 0 | 0 | **1.01x** (n=15) | **1.01x** (n=15) | 3.3 / 56 | 98k | 1 |
+| Small (15) | translate-first | **15** | 0 | 0 | 0.95x (n=15) | 0.95x (n=15) | 2.3 / 43 | 102k | 1 |
+
+Speed is CUDA time divided by port time over the program runs (wall time, or the program's own timer
+where it prints one). Each arm's own geomean covers a different set of passing programs; the
+"all arms pass" column uses the same programs for every arm.
+
+### Per project (anonymous ids; status and speed vs CUDA)
+
+| Id | Lines | Raw | Optional MCP | Translate-first |
+|---|---|---|---|---|
+| l4-01 | 968 | pass 0.36x | pass 1.06x | pass 1.04x |
+| l4-02 | 1,104 | pass 1.10x | pass 1.09x | pass 1.21x |
+| l4-03 | 1,104 | pass 1.18x | pass 1.19x | pass 1.19x |
+| l4-04 | 1,168 | pass 1.68x | pass 1.68x | pass 1.71x |
+| l4-05 | 2,290 | pass 1.00x | pass 0.99x | partial |
+| l4-06 | 4,012 | pass 0.74x | pass 0.74x | pass 0.77x |
+| l4-07 | 7,424 | pass 0.97x | pass 1.03x | pass 1.04x |
+| l4-08 | 9,922 | pass 0.69x | pass 0.80x | pass 0.95x |
+| l4-09 | 14,122 | fail (nvptx link) | pass 1.12x | pass 0.56x |
+| l4-10 | 21,557 | partial (313/316 ctest) | pass 2.22x | pass 2.23x |
+| s4-01…s4-15 | 275–1,568 | 15 pass | 15 pass | 15 pass |
+
+Notes on the misses and outliers:
+- **l4-05, translate-first:** the port's `build_sycl.sh` does not build the test oracle that the CUDA
+  build command builds and the project's check script needs, so that check exits at once. The other
+  test passes.
+- **l4-09, raw:** the port links only for the CPU target. Its 64-bit compare-and-swap on global memory
+  has no NVPTX implementation in DPC++ 7.2's device library, so `ptxas` rejects the link.
+- **l4-10, raw:** two CG error-reporting tests and the CLI result-contract test fail.
+- **Faster than CUDA:** l4-04 and l4-10 run faster than CUDA in all three arms (l4-10 is mostly its
+  ctest suite).
+- **l4-01, raw (0.36x):** the port enables queue profiling on every kernel launch. That may explain the slowdown, but it was not measured separately.
+- **s4-03, translate-first (0.26x):** the port's CPU self-check is built without OpenMP.
+- **s4-06, raw (0.31x):** the port emulates the inline-PTX tensor-core instruction in plain code; the
+  other two arms pass at 0.85x and 1.35x.
+
+### How the agents used cu2sycl
+- **Translate-first:** ran `translate_project` on 25 of 25 projects, then took one of three paths:
+  - kept most of the output on 17 projects;
+  - kept the kernels but replaced runtime or library pieces on 6 (preconditioners, sparse add,
+    reduce-by-key, an FFT, an arg-max, a small generalised eigensolver);
+  - rewrote by hand on 2.
+- **Optional MCP:** used `translate_project` on 5 of the 10 large projects (l4-05 to l4-10) and on
+  none of the small ones. On one of the five it kept only the cuRAND headers.
+- **Raw:** made no MCP calls.
+- **Server guidance:** the frozen server now tells agents to start every port with `translate_project`.
+  Optional-MCP agents still wrote 15 of 15 small ports and 5 of 10 large ports by hand.
+
+### Translator defects these projects exposed
+These are fixable items found on the sealed projects. They were held back until this report and are
+now open to the compiler work:
+- **Generated code that did not compile or was wrong:**
+  - `SYCL_EXTERNAL` on host-only functions (`validate()` members, a CPU reference with a 32 KB stack
+    array);
+  - `__launch_bounds__` resolved to a constant from another file, and to the bounds of a same-named
+    kernel in another file;
+  - a leftover `cudaFuncAttributeMaxDynamicSharedMemorySize` reference;
+  - the default queue created outside a `#ifndef` host-only guard;
+  - SYCL includes and `sycl::` maths added to host/device headers, making `cpolar` ambiguous;
+  - edits to vendored third-party headers.
+- **Non-core or slow output:**
+  - `group_local_memory_for_overwrite` (a oneAPI extension) in place of `local_accessor`, in 7
+    projects;
+  - `#pragma unroll` and `always_inline` added to long loops (255 and 767 steps);
+  - a struct copied to a device buffer before every launch instead of passed by value;
+  - `match_any` built from 32 shuffles.
+- **Runtime gaps:**
+  - no `csric02`, `csrilu02_numericBoost`, `csrgeam2`, `Xcoo2csr` or `Dsygvd`;
+  - no CUB `ReduceByKey` or `ArgMax`;
+  - dot and nrm2 allocate, wait and free on every call;
+  - `sycl::reduction` gives run-to-run differences;
+  - the GEMM has no split-K path for small outputs with long contractions;
+  - SpMM writes are not coalesced;
+  - the cuFFT shim keeps two full-size complex work buffers, which would need about 12.9 GB on one
+    small-set test.
+- **Check environment:** the `translate_project` check compiles for spir64, which rejects `__int128`
+  in device code, and in one project it did not pass the project's include directories.
+
+### Deviations and audit
+- **Prompt delivery:** as in evaluation 3, each agent was told to read its prompt file instead of
+  getting the text inline. All agents were told not to start sub-agents.
+- **Arm order:** on each set the arms ran one after another. The small set's raw arm started while
+  the last large-set translate-first port was still running.
+- **Staged inputs:** inputs were staged outside the system temp folder, and none were lost.
+- **Changes to the scoring harness**, made during validation before sealing and recorded in
+  Amendment 8:
+  - each project's Volume tree is cleared before upload;
+  - `-march=native` is pinned to `x86-64-v3`.
+- **Transcript audit (all 75 runs):**
+  - No web access, no sub-agents, and no MCP calls in the raw arm.
+  - The flagged paths were only each agent's own saved tool output and helper scripts in the shared
+    session scratchpad. Two agents used the same helper-script name there once; one noticed and
+    renamed its own. No agent read another port, the translator source or the private set data.
+  - 61 agents ran local host-side commands (g++, Python or text tools) outside the remote helper, as
+    in evaluations 2 and 3. These include small Python simulations of FFT, sort and matrix-instruction
+    index logic.
+- **Limits:** no agent exceeded its wall-time or build limit.
+
 ## Files
 
 - `bench/agentport/PREREG.md`: pre-registration and amendment.

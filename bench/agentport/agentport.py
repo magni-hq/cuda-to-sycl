@@ -68,6 +68,15 @@ SETS = {
               "results": PRIVATE / "final.json", "times": PRIVATE / "translate_times_final.json",
               "arms": ["agent", "agentmcp", "agentmcpt"], "mcp": {"*": "v3"},
               "sha256": "b87de60172cc19cf49942467bd9b5b1fc7ea4e9be274a398251f87b5ccf7ee58"},
+    # MCP final eval 2 (PREREG Amendment 6): the 13 remaining CUDA-passing hold-out programs, cu2sycl-mcp 7e11e89
+    "final2": {"programs": PRIVATE / "final2_programs.json", "prompt": HERE / "PROMPT_FINAL.md",
+               "ports": PRIVATE / "final2" / "ports", "sessions": PRIVATE / "sessions_final2.json",
+               "stage": HERE / "_work" / "final2" / "src", "suite": HERE / "_work" / "final2" / "suite.json",
+               "results": PRIVATE / "final2.json", "times": PRIVATE / "translate_times_final2.json",
+               "arms": ["agent", "agentmcp", "agentmcpt"], "mcp": {"*": "v4"}},
+    # broad raw-agent baseline (PREREG Amendment 5): tuned suite + wild corpus + suites track
+    "broad": {"programs": HERE / "broad_programs.json", "prompt": HERE / "PROMPT.md",
+              "ports": HERE / "ports_broad", "sessions": HERE / "sessions_broad.json", "arms": ["agent"]},
 }
 
 
@@ -110,8 +119,54 @@ def cmd_scratch(a) -> None:
         (d / "out").mkdir(parents=True, exist_ok=True)
         if not (d / "cuda").exists():
             shutil.copytree(HEC / f"{p['name']}-cuda", d / "cuda",
-                            ignore=shutil.ignore_patterns("*.o", "main", ".git"))
+                            ignore=shutil.ignore_patterns("*.o", "main", ".git", "*.dp.cpp", "*.dp.hpp", "tmp"))
+        _stage_deps(p, d)
     print(f"staged {len(programs(c))} programs in {sc}")
+
+
+def _stage_deps(p: dict, d: Path) -> None:
+    """Files outside the CUDA directory that the CUDA build or run uses, placed
+    next to it so `../<dir>/...` paths resolve. From a native-port (`-sycl`)
+    directory only the referenced files and plain host headers are copied,
+    never SYCL code, so the agent cannot see the native port."""
+    refs = " ".join([p.get("args") or p.get("args_d1") or "", *p.get("cuda_sources", []), *p.get("cuda_flags", [])])
+    if (d / "cuda").is_dir():  # also `#include "../dep/x.h"` and Makefile -I/paths inside the CUDA sources
+        for f in (d / "cuda").rglob("*"):
+            if f.is_file() and (f.suffix in (".cu", ".cuh", ".h", ".hpp", ".cpp", ".c") or f.name == "Makefile"):
+                refs += " " + " ".join(re.findall(r"\.\./[\w.+-]+/[\w./+-]*", f.read_text(errors="replace")))
+    dirs = set(p.get("deps", [])) | set(re.findall(r"\.\./([\w.+-]+)/", refs))
+    for dep in sorted(dirs):
+        src, dst = HEC / dep, d / dep
+        if dst.exists() or not src.is_dir():
+            continue
+        if not dep.endswith("-sycl"):
+            shutil.copytree(src, dst, ignore=shutil.ignore_patterns("*.o", "main", ".git"))
+            for f in dst.rglob("*"):  # shared dirs such as include/ also carry SYCL helper headers
+                if f.is_file() and f.suffix in (".h", ".hpp", ".cpp", ".c") and \
+                        re.search(r"#include\s*<sycl/|using namespace sycl", f.read_text(errors="replace")):
+                    f.unlink()
+            continue
+        files = set(re.findall(rf"\.\./{re.escape(dep)}/([\w./+-]+)", refs))
+        if f"-I../{dep}" in refs and (d / "cuda").is_dir():  # only headers the CUDA sources #include by name
+            inc = set()
+            for f in (d / "cuda").rglob("*"):
+                if f.is_file() and f.suffix in (".cu", ".cuh", ".h", ".hpp", ".cpp", ".c"):
+                    inc |= set(re.findall(r'#include\s*"([\w.+-]+)"', f.read_text(errors="replace")))
+            files |= {f.name for f in src.iterdir() if f.suffix in (".h", ".hpp") and f.name in inc}
+        files = {f for f in files if not re.search(r"sycl|dpct|c2s", f, re.I)}
+        for f in sorted(files):
+            fp = src / f
+            if not fp.is_file():
+                continue
+            if fp.suffix in (".h", ".hpp", ".cpp", ".c") and re.search(r"sycl", fp.read_text(errors="replace")):
+                continue
+            (dst / f).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(fp, dst / f)
+        for ex in p.get("extract", []):  # archives the run needs, unpacked like the harness does
+            if ex.startswith(dep + "/"):
+                import tarfile
+                with tarfile.open(HEC / ex) as t:
+                    t.extractall(d / dep)
 
 
 def render(a, name: str) -> str:
@@ -207,7 +262,7 @@ def cmd_fmtcheck(a) -> None:
                 out.setdefault(n, {})[arm] = miss
                 if miss and (a.set == "tuned" or a.verbose):
                     print(f"{n} [{arm}]: {len(miss)} CUDA format string(s) not found: {miss[:4]}")
-    path = (PRIVATE if a.set in ("holdout", "final") else HERE / "_work" if a.set == "dev" else HERE) / f"fmtcheck_{a.set}.json"
+    path = (PRIVATE if a.set in ("holdout", "final", "final2") else HERE / "_work" if a.set == "dev" else HERE) / f"fmtcheck_{a.set}.json"
     path.parent.mkdir(exist_ok=True)
     path.write_text(json.dumps(out, indent=1) + "\n", encoding="utf-8", newline="\n")
     tot = {arm: sum(bool(v.get(arm)) for v in out.values()) for arm in c["arms"] + ["cu2sycl"]}
@@ -275,7 +330,7 @@ def cmd_stage(a) -> None:
                 shutil.copytree(port_dir(c, arm, n), ag)
     c["times"].parent.mkdir(exist_ok=True)
     c["times"].write_text(json.dumps(times, indent=1) + "\n", encoding="utf-8", newline="\n")
-    if a.set in ("holdout", "final"):
+    if a.set in ("holdout", "final", "final2"):
         man = json.loads((ROOT / "bench/holdout/manifest.json").read_text())
         c["suite"].write_text(json.dumps({"hecbench_commit": man["hecbench_commit"], "benchmarks": progs}, indent=1),
                               encoding="utf-8", newline="\n")
