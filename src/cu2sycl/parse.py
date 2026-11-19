@@ -147,6 +147,12 @@ class GlobalVar:
     tparams: list[TemplateParam] = field(default_factory=list)
     spec_start: int | None = None
     qual: str = ""           # enclosing namespaces ('ns::')
+    in_unnamed_ns: bool = False   # declared in 'namespace { ... }' (internal linkage)
+
+    @property
+    def internal(self) -> bool:
+        """File-local (internal linkage): 'static' or in an unnamed namespace."""
+        return self.is_static or self.in_unnamed_ns
 
     def loc(self) -> str:
         return f"{self.file.path.name}:{self.file.line_of(self.decl[0])}"
@@ -251,6 +257,9 @@ def _scan_global_launches(f: SourceFile, u: Unit) -> None:
         p += 1
 
 
+_UNNAMED_NS = [0]   # depth of 'namespace { ... }' scopes around the declaration being scanned
+
+
 def _scan_scope(f: SourceFile, u: Unit, a: int, b: int, in_class: bool, qual: str) -> None:
     p = a
     decl_start = a
@@ -289,7 +298,12 @@ def _scan_scope(f: SourceFile, u: Unit, a: int, b: int, in_class: bool, qual: st
             if head[:1] == ["namespace"] or head[:2] == ["inline", "namespace"] or \
                (head[:1] == ["extern"] and len(head) == 2 and f.kind(decl_start + 1) is K.STRING):
                 name = head[-1] if len(head) > 1 and head[-1] != "namespace" else ""
-                _scan_scope(f, u, p + 1, close, False, qual + (name + "::" if name else ""))
+                unnamed = head[-1] == "namespace"
+                _UNNAMED_NS[0] += unnamed
+                try:
+                    _scan_scope(f, u, p + 1, close, False, qual + (name + "::" if name else ""))
+                finally:
+                    _UNNAMED_NS[0] -= unnamed
                 p = close + 1
                 decl_start = p
                 continue
@@ -611,7 +625,7 @@ def _decl(f: SourceFile, u: Unit, a: int, end: int, body, in_class: bool, qual: 
             dims = [str(n)] + list(dims[1:])
         u.globals.append(GlobalVar(f, name, space, (a, end), type_text, dims, init,
                                    "extern" in names, "static" in names,
-                                   tparams, spec_start if tparams else None, qual))
+                                   tparams, spec_start if tparams else None, qual, _UNNAMED_NS[0] > 0))
 
 
 def _names(f: SourceFile, a: int, b: int) -> set[str]:

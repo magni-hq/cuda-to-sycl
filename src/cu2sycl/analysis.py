@@ -116,6 +116,33 @@ def qualifier(f: SourceFile, p: int) -> str | None:
     return f.t(q) if q >= 0 and f.is_ident(q) else None
 
 
+def ns_chain(f: SourceFile, p: int) -> tuple[int, str] | None:
+    """A plain namespace qualification of the identifier at p ('cfg::c_n',
+    'a::b::x'): (index of its first token, 'a::b::'), or None (unqualified,
+    '::x', 'T::x', 'C<A>::x')."""
+    q, parts = p, []
+    while f.t(q - 1) == "::" and f.is_ident(q - 2):
+        parts.insert(0, f.t(q - 2))
+        q -= 2
+    if not parts or f.t(q - 1) in ("::", ".", "->"):
+        return None
+    return q, "".join(x + "::" for x in parts)
+
+
+def ns_symbol(globals_: dict, f: SourceFile, p: int):
+    """The device symbol named at p through its namespace ('cfg::c_n' with
+    'namespace cfg { __constant__ int c_n; }'), or None."""
+    g = globals_.get(f.t(p))
+    if g is None or not g.qual or f.t(p + 1) == "(" or g.is_const_value:
+        return None
+    ch = ns_chain(f, p)
+    return g if ch is not None and g.qual.endswith(ch[1]) else None
+
+
+def g_tparams(g) -> bool:
+    return bool(g is not None and g.tparams)
+
+
 def _ident(s: str) -> str:
     return re.sub(r"\W", "_", s)
 
@@ -316,6 +343,9 @@ class Project:
             if prev in (".", "->", "::") and f.t(nxt) == "(" and self.member_call(s, prev):
                 ff.calls.add(s)                       # 'obj.member(...)', 'Alias::member(...)'
                 continue
+            if prev == "::" and not g_tparams(self.globals.get(s)) and ns_symbol(self.globals, f, p) is not None:
+                ff.syms.add(s)                        # 'cfg::c_n': a symbol of namespace cfg
+                continue
             if prev in (".", "->", "::"):
                 continue
             if s in self.macro_syms and s not in locals_:
@@ -429,18 +459,31 @@ class Project:
         return self.__dict__["_unit_paths"]
 
     def includes_of(self, f: SourceFile) -> set[SourceFile]:
-        """Project files transitively #included (with quotes) by f."""
+        """Project files transitively #included by f: quoted includes relative
+        to the including file, else (found through an -I directory: 'vec.cuh'
+        in include/ from src/main.cu, '<params.cuh>') the one project file
+        whose path ends with the included path."""
         cache = self.__dict__.setdefault("_inc_cache", {})
         if f in cache:
             return cache[f]
         by_path = self.unit_paths()
+        if "_by_name" not in self.__dict__:
+            by_name: dict[str, list] = {}
+            for p, sf in by_path.items():
+                by_name.setdefault(p.name, []).append((p.as_posix(), sf))
+            self.__dict__["_by_name"] = by_name
+        by_name = self.__dict__["_by_name"]
         out: set[SourceFile] = set()
         stack = [f]
         while stack:
             cur = stack.pop()
-            for m in re.finditer(r'^[ 	]*#[ 	]*include[ 	]*"([^"]+)"', cur.text, re.M):
-                cand = resolved(cur.path.parent / m.group(1))
-                g = by_path.get(cand)
+            for m in re.finditer(r'^[ \t]*#[ \t]*include[ \t]*(?:"([^"]+)"|<([^>]+\.cuh)>)', cur.text, re.M):
+                inc = m.group(1) or m.group(2)
+                g = by_path.get(resolved(cur.path.parent / inc)) if m.group(1) else None
+                if g is None:
+                    tail = "/" + inc.replace("\\", "/").lstrip("./")
+                    hits = [sf for p, sf in by_name.get(tail.rsplit("/", 1)[-1], []) if p.endswith(tail)]
+                    g = hits[0] if len(hits) == 1 else None
                 if g is not None and g not in out:
                     out.add(g)
                     stack.append(g)
