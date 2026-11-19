@@ -81,6 +81,34 @@ def _outside_headers(files: list[Path], root: Path) -> list[Path]:
     return out
 
 
+def _unlisted_headers(files: list[Path], root: Path) -> list[Path]:
+    """Add the headers inside the translation root that the files include by a
+    quoted relative path ('#include "../libgpujpeg/gpujpeg_encoder.h"' from
+    src/) but that lie outside the listed inputs, transitively: they are part
+    of the project and are translated in place."""
+    root = root.resolve()
+    seen = {f.resolve() for f in files}
+    out = list(files)
+    todo = list(files)
+    while todo:
+        f = todo.pop()
+        try:
+            text = f.read_text(encoding="utf-8-sig", errors="surrogateescape")
+        except OSError:
+            continue
+        for inc in _INCLUDE.findall(text):
+            c = f.parent / inc
+            if not c.is_file() or c.suffix.lower() not in _HDR_EXTS:
+                continue
+            r = c.resolve()
+            if r in seen or not r.is_relative_to(root):
+                continue
+            seen.add(r)
+            out.append(r)
+            todo.append(r)
+    return out
+
+
 def _ext_rel(p: Path, base: Path) -> Path:
     from .translate import out_name
     return Path(EXT_DIR) / out_name(p.resolve().relative_to(base))
@@ -289,6 +317,7 @@ def translate_files(files: list[Path], root: Path, opts: Options, include_dirs: 
     import os
     if include_dirs:
         files = _with_include_dirs(files, include_dirs)
+    files = _unlisted_headers(files, root)
     outside = _outside_headers(files, root)
     ext_base = Path(os.path.commonpath([str(root.resolve())] + [str(p) for p in outside])) if outside else None
     ext = {p: _ext_rel(p, ext_base) for p in outside}

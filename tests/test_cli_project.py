@@ -74,3 +74,17 @@ def test_header_using_a_project_macro_for_cuda_is_translated(tmp_path):
     assert main([str(src), "-o", str(out), "-q", "--no-runtime"]) == 0
     t = (out / "vec.hxx").read_text(encoding="utf-8")
     assert "CPU_GPU" not in t   # the macro is expanded in the translation, so the header must be translated
+
+
+def test_header_inside_root_but_outside_the_inputs_is_translated(tmp_path):
+    base = tmp_path / "proj"
+    (base / "lib").mkdir(parents=True)
+    (base / "src").mkdir()
+    (base / "lib" / "api.h").write_text("#pragma once\n#include <cuda_runtime.h>\nvoid enc(cudaStream_t s);\n")
+    (base / "src" / "a.cu").write_text('#include "../lib/api.h"\nvoid enc(cudaStream_t s) { cudaStreamSynchronize(s); }\n')
+    (base / "test").mkdir()
+    (base / "test" / "t.cu").write_text('#include "../lib/api.h"\nint main() { enc(0); }\n')
+    out = tmp_path / "out"
+    assert main([str(base / "src"), str(base / "test"), "-o", str(out), "-q", "--no-runtime"]) == 0
+    t = (out / "lib" / "api.h").read_text(encoding="utf-8")
+    assert "cudaStream_t" not in t and "cu2sycl" in t
