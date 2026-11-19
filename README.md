@@ -365,7 +365,12 @@ tools/              reproducible toolchain setup (DPC++, OpenCL CPU, SYCLomatic,
 
 ## Limitations
 
-The following are not supported: textures, dynamic parallelism, grid-wide
-cooperative groups, CUDA libraries (cuBLAS/thrust/CUB), inline PTX, the driver API,
-and `__half` and fp8 arithmetic (fp8 conversions are supported). Warp masks are assumed to be full; a partial mask
-produces a warning.
+- Not supported: dynamic parallelism (kernel launches from device code), grid-wide
+  cooperative-group synchronization, the CUDA driver API, and these libraries: cuDNN,
+  NCCL, cuTENSOR, NVRTC, NPP, nvJPEG, cuFile, NVML, cuSOLVER sparse/refactorization,
+  and CUB's device-wide algorithm and agent headers used directly. These are reported
+  as errors at translation time.
+- Inline PTX is kept as written, so it compiles only for NVIDIA GPUs (the DPC++ CUDA backend).
+- Warp masks are assumed to be full. A partial mask produces a warning.
+- `cudaFuncGetAttributes` reports the kernel's thread limit and private memory as the SYCL
+  runtime sees them. Static shared memory reads as 0, and register counts are estimates.
