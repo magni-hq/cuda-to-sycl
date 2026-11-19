@@ -1,0 +1,64 @@
+"""Whole-project translation through the CLI: headers that C sources include
+stay valid C, and files without any CUDA construct are left as written."""
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+from cu2sycl.cli import main  # noqa: E402
+
+
+def _project(tmp: Path, files: dict[str, str]) -> Path:
+    src = tmp / "src"
+    for name, text in files.items():
+        p = src / name
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(text, encoding="utf-8")
+    return src
+
+
+def test_header_included_by_c_source_keeps_its_c_text(tmp_path):
+    hdr = ('#ifndef UTIL_H\n#define UTIL_H\n#include <cuda_runtime.h>\n'
+           'typedef struct { float4 p; int n; } Item;\nvoid run_kernel(Item *it, int n);\n#endif\n')
+    src = _project(tmp_path, {
+        "util.h": hdr,
+        "main.c": '#include "util.h"\nint main(void) { Item it; run_kernel(&it, 1); return 0; }\n',
+        "kern.cu": '#include "util.h"\n__global__ void k(Item *it) { it->n = threadIdx.x; }\n'
+                   'void run_kernel(Item *it, int n) { k<<<1, n>>>(it); }\n',
+    })
+    out = tmp_path / "out"
+    assert main([str(src), "-o", str(out), "-q", "--no-runtime"]) == 0
+    t = (out / "util.h").read_text(encoding="utf-8")
+    assert "#ifdef __cplusplus" in t and "#else /* C */" in t
+    c_part = t.split("#else /* C */", 1)[1]
+    assert hdr in c_part                        # the C compiler sees the original header
+    assert "sycl" not in c_part
+    assert "#include <sycl/sycl.hpp>" in t.split("#else /* C */", 1)[0] or "cu2sycl" in t.split("#else", 1)[0]
+    # not included by any C source: plain translation
+    assert "#ifdef __cplusplus" not in (out / "kern.cpp").read_text(encoding="utf-8")
+
+
+def test_files_without_cuda_are_left_as_written(tmp_path):
+    vendored = ('#pragma once\n#if defined(_MSC_VER)\n#define LIB_FORCEINLINE __forceinline\n#else\n'
+                '#define LIB_FORCEINLINE inline __attribute__((always_inline))\n#endif\n'
+                'static LIB_FORCEINLINE int lib_add(int a, int b) { return a + b; }\n')
+    src = _project(tmp_path, {
+        "third_party/lib.h": vendored,
+        "kern.cu": '#include "third_party/lib.h"\n__global__ void k(int *x) { x[0] = lib_add(1, 2); }\n',
+    })
+    out = tmp_path / "out"
+    assert main([str(src), "-o", str(out), "-q", "--no-runtime"]) == 0
+    assert (out / "third_party" / "lib.h").read_text(encoding="utf-8") == vendored
+
+
+def test_header_with_cuda_is_still_translated(tmp_path):
+    src = _project(tmp_path, {
+        "dev.cuh": "#pragma once\n__device__ inline int twice(int v) { return 2 * v; }\n",
+        "kern.cu": '#include "dev.cuh"\n__global__ void k(int *x) { x[threadIdx.x] = twice(x[threadIdx.x]); }\n',
+    })
+    out = tmp_path / "out"
+    assert main([str(src), "-o", str(out), "-q", "--no-runtime"]) == 0
+    hdr = next(p for p in out.rglob("dev.*"))
+    assert "__device__" not in hdr.read_text(encoding="utf-8")

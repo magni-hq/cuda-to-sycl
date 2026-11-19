@@ -129,6 +129,66 @@ def _with_include_dirs(files: list[Path], dirs: list[Path]) -> list[Path]:
     return out
 
 
+def _c_visible_headers(inputs: list[str], files: list[Path], inc_dirs: list[Path]) -> set[Path]:
+    """Headers that C sources of the project include (transitively, by quoted
+    paths): the .c files under the input directories that cu2sycl leaves to
+    the C compiler.  Their translations must still compile as C."""
+    translated = {f.resolve() for f in files}
+    c_files = []
+    for s in inputs:
+        p = Path(s)
+        if p.is_dir():
+            c_files += [x for x in p.rglob("*.c") if x.resolve() not in translated]
+    seen: set[Path] = set()
+    todo = list(c_files)
+    while todo:
+        f = todo.pop()
+        try:
+            text = f.read_text(encoding="utf-8-sig", errors="surrogateescape")
+        except OSError:
+            continue
+        for inc in _INCLUDE.findall(text):
+            for d in [f.parent, *inc_dirs]:
+                c = d / inc
+                if c.is_file():
+                    r = c.resolve()
+                    if r not in seen:
+                        seen.add(r)
+                        todo.append(r)
+                    break
+    return {r for r in seen if r in translated}
+
+
+_CUDA_MARK = __import__("re").compile(
+    r"__global__|__device__|__host__|__constant__|__shared__|__managed__|__forceinline__|__launch_bounds__|<<<"
+    r"|\bcuda[A-Z_]\w*|\bcu[A-Z]\w*\s*\(|__CUDA|__NVCC__|\b(?:threadIdx|blockIdx|blockDim|gridDim|warpSize)\b"
+    r"|__syncthreads|__syncwarp|__shfl|__ballot|__any_sync|__all_sync|__ldg|\batomic[A-Z]\w*\s*\("
+    r"|\b__half2?\b|\b__nv_bfloat|\bhalf2\b|\bdim3\b|\b(?:u?char|u?short|u?int|u?long|longlong|ulonglong|float|double)[1-4]\b"
+    r"|\bmake_(?:u?char|u?short|u?int|u?long|float|double)[1-4]\b|\b(?:nvcuda|cooperative_groups|thrust|cub)::"
+    r"|#\s*include\s*[<\"](?:cuda|cub/|thrust/|cublas|cufft|curand|cusparse|cusolver|cooperative_groups|mma\.h|nvtx"
+    r"|nvrtc|cuComplex|vector_types|vector_functions|device_functions|device_launch|math_constants|helper_cuda"
+    r"|sm_\d\d_|crt/)")
+
+
+def _uses_cuda(text: str) -> bool:
+    """Does a source use any CUDA construct?  A header or C++ file without one
+    (a vendored library, a plain C/C++ utility) is left exactly as written."""
+    return _CUDA_MARK.search(text) is not None
+
+
+def _c_compatible(translated: str, original: str) -> str:
+    """A header both C++ (the translation) and C sources include: the
+    translation for C++, the original text for C (what the C compiler saw in
+    the CUDA build), so the C sources keep compiling."""
+    if translated == original:
+        return translated
+    nl = "\n"
+    t = translated if translated.endswith(nl) else translated + nl
+    o = original if original.endswith(nl) else original + nl
+    return ("/* cu2sycl: C sources include this header too: C++ gets the translation, C the original */" + nl +
+            "#ifdef __cplusplus" + nl + t + "#else /* C */" + nl + o + "#endif /* __cplusplus */" + nl)
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="cu2sycl", description="Translate CUDA sources to SYCL 2020.")
     ap.add_argument("inputs", nargs="+", help=".cu/.cuh files or directories")
@@ -201,6 +261,7 @@ def main(argv: list[str] | None = None) -> int:
             sys.stdout.write(r.text)
     else:
         out = Path(a.out)
+        c_visible = _c_visible_headers(a.inputs, files, [Path(d) for d in a.include_dir])
         for r in results:
             src = Path(r.path).resolve()
             if src in ext:
@@ -208,6 +269,12 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 rel = r.out_path.resolve().relative_to(root) if r.out_path.resolve().is_relative_to(root) else Path(r.out_path.name)
             text = _rewrite_ext_includes(r.text, src, rel, ext) if ext and src not in ext else r.text
+            orig = sources.get(r.path)
+            if orig is not None and src.suffix.lower() not in CUDA_EXTS and not _uses_cuda(orig):
+                text = orig   # no CUDA in it: the project's own text, untouched
+            elif src in c_visible:
+                text = _c_compatible(text, sources[r.path] if r.path in sources else src.read_text(
+                    encoding="utf-8-sig", errors="surrogateescape"))
             dst = out / rel
             dst.parent.mkdir(parents=True, exist_ok=True)
             dst.write_text(text, encoding="utf-8", errors="surrogateescape", newline="")
