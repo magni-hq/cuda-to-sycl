@@ -47,6 +47,9 @@
 #include <cmath>
 #include <math.h>
 #include <cstdint>
+#if defined(__linux__)
+#include <dlfcn.h>
+#endif
 #include <cstdlib>
 #include <ctime>
 #include <cstdio>
@@ -780,14 +783,91 @@ inline int usm_free(void *p, sycl::queue &q) {
   return 0;
 }
 
+namespace detail {
+/// The CUDA driver entry points cudaHostRegister needs on the CUDA backend,
+/// looked up in the libcuda the backend has already loaded (nothing is loaded
+/// for other backends, and nothing is linked at build time).
+struct cuda_driver {
+  int (*device_get)(int *, int) = nullptr;
+  int (*primary_ctx_retain)(void **, int) = nullptr;
+  int (*ctx_push)(void *) = nullptr;
+  int (*ctx_pop)(void **) = nullptr;
+  int (*host_register)(void *, std::size_t, unsigned) = nullptr;
+  int (*host_unregister)(void *) = nullptr;
+  int (*host_get_device_pointer)(unsigned long long *, void *, unsigned) = nullptr;
+  bool ok = false;
+  static cuda_driver &get() {
+    static cuda_driver d = load();
+    return d;
+  }
+  static cuda_driver load() {
+    cuda_driver d;
+#if defined(__linux__)
+    void *h = dlopen("libcuda.so.1", RTLD_NOW | RTLD_LOCAL | RTLD_NOLOAD);
+    if (!h) return d;
+    auto sym = [&](auto &f, const char *name) {
+      f = reinterpret_cast<std::remove_reference_t<decltype(f)>>(dlsym(h, name));
+      return f != nullptr;
+    };
+    d.ok = sym(d.device_get, "cuDeviceGet") && sym(d.primary_ctx_retain, "cuDevicePrimaryCtxRetain") &&
+           sym(d.ctx_push, "cuCtxPushCurrent_v2") && sym(d.ctx_pop, "cuCtxPopCurrent_v2") &&
+           sym(d.host_register, "cuMemHostRegister_v2") && sym(d.host_unregister, "cuMemHostUnregister") &&
+           sym(d.host_get_device_pointer, "cuMemHostGetDevicePointer_v2");
+#endif
+    return d;
+  }
+  /// The primary context (the one the CUDA backend uses) of a SYCL device.
+  void *context_of(const sycl::device &dev) const {
+    int ord = 0;
+    for (const auto &x : sycl::device::get_devices(sycl::info::device_type::gpu)) {
+      if (x.get_backend() != sycl::backend::ext_oneapi_cuda) continue;
+      if (x == dev) break;
+      ++ord;
+    }
+    int cd = 0;
+    void *ctx = nullptr;
+    if (device_get(&cd, ord) != 0 || primary_ctx_retain(&ctx, cd) != 0) return nullptr;
+    return ctx;
+  }
+};
+
+struct host_registration {
+  std::size_t bytes;
+  bool pinned;          // imported through the backend (sycl_ext_oneapi_copy_optimize)
+  void *dev = nullptr;  // CUDA backend: registered with the driver and mapped here
+  void *ctx = nullptr;
+};
+inline std::unordered_map<void *, host_registration> &host_registrations() {
+  static std::unordered_map<void *, host_registration> m;
+  return m;
+}
+/// The device address of p inside a device-mapped cudaHostRegister range, or nullptr.
+inline void *mapped_registration(const void *p) {
+  auto &s = state::get();
+  std::lock_guard<std::mutex> g(s.mu);
+  const auto a = reinterpret_cast<std::uintptr_t>(p);
+  for (const auto &[base, r] : host_registrations()) {
+    const auto b = reinterpret_cast<std::uintptr_t>(base);
+    if (r.dev && a >= b && a < b + r.bytes) return static_cast<char *>(r.dev) + (a - b);
+  }
+  return nullptr;
+}
+}  // namespace detail
+
 /// cudaHostGetDevicePointer: USM host and shared memory is addressed with the
-/// same pointer on the device.  Plain (pageable or cudaHostRegister'ed) host
-/// memory is device accessible only where the device supports system USM.
+/// same pointer on the device.  Host memory registered with cudaHostRegister
+/// on the CUDA backend is mapped by the driver (cuMemHostGetDevicePointer).
+/// Other pageable memory is device accessible only where the device supports
+/// system USM.
 inline int host_get_device_pointer(void **dev, void *host, unsigned int /*flags*/) {
   if (!dev) return 1;
   *dev = nullptr;
   if (!host) return 1;
   sycl::queue &q = default_queue();
+  if (void *m = detail::mapped_registration(host)) {
+    *dev = m;
+    return 0;
+  }
   const auto t = sycl::get_pointer_type(host, q.get_context());
   if (t == sycl::usm::alloc::host || t == sycl::usm::alloc::shared ||
       (t == sycl::usm::alloc::unknown && q.get_device().has(sycl::aspect::usm_system_allocations))) {
@@ -796,17 +876,12 @@ inline int host_get_device_pointer(void **dev, void *host, unsigned int /*flags*
   }
   return 1;
 }
-
-namespace detail {
-inline std::unordered_map<void *, bool> &host_registrations() {
-  static std::unordered_map<void *, bool> m;   // ptr -> pinned through the backend
-  return m;
-}
-}  // namespace detail
-/// cudaHostRegister.  Pins the range for faster copies where DPC++ provides
+/// cudaHostRegister.  On the CUDA backend the range is registered with the
+/// driver (page-locked and mapped into the device address space, as the CUDA
+/// runtime does), so cudaHostGetDevicePointer gives kernels access to it.
+/// Elsewhere it is pinned for faster copies where DPC++ provides
 /// sycl_ext_oneapi_copy_optimize; otherwise (or if pinning fails) the memory
-/// stays pageable, which SYCL copies handle too.  Registration never yields a
-/// device-addressable mapping (see host_get_device_pointer).
+/// stays pageable, which SYCL copies handle too.
 inline int host_register(void *p, std::size_t n, unsigned int /*flags*/) {
   if (!p || n == 0) return 1;
   auto &s = detail::state::get();
@@ -815,28 +890,56 @@ inline int host_register(void *p, std::size_t n, unsigned int /*flags*/) {
     if (detail::host_registrations().count(p)) return 712;
   }
   bool pinned = false;
+  void *dev = nullptr, *ctx = nullptr;
+  const sycl::device d = default_queue().get_device();
+  if (d.get_backend() == sycl::backend::ext_oneapi_cuda && detail::cuda_driver::get().ok) {
+    auto &drv = detail::cuda_driver::get();
+    ctx = drv.context_of(d);
+    if (ctx && drv.ctx_push(ctx) == 0) {
+      constexpr unsigned portable = 1u, devicemap = 2u;   // CU_MEMHOSTREGISTER_*
+      unsigned long long dp = 0;
+      if (drv.host_register(p, n, portable | devicemap) == 0) {
+        if (drv.host_get_device_pointer(&dp, p, 0) == 0) dev = reinterpret_cast<void *>(dp);
+        else drv.host_unregister(p);
+      }
+      void *prev = nullptr;
+      drv.ctx_pop(&prev);
+    }
+    pinned = dev != nullptr;
+  }
 #if defined(SYCL_EXT_ONEAPI_COPY_OPTIMIZE)
-  try {
+  if (!pinned) try {
     sycl::ext::oneapi::experimental::prepare_for_device_copy(p, n, default_queue().get_context());
     pinned = true;
   } catch (...) {
   }
 #endif
   std::lock_guard<std::mutex> g(s.mu);
-  detail::host_registrations()[p] = pinned;
+  detail::host_registrations()[p] = detail::host_registration{n, pinned && !dev, dev, ctx};
   return 0;
 }
 /// cudaHostUnregister
 inline int host_unregister(void *p) {
   auto &s = detail::state::get();
   bool pinned;
+  void *dev, *ctx;
   {
     std::lock_guard<std::mutex> g(s.mu);
     auto &m = detail::host_registrations();
     auto it = m.find(p);
     if (it == m.end()) return 713;
-    pinned = it->second;
+    pinned = it->second.pinned;
+    dev = it->second.dev;
+    ctx = it->second.ctx;
     m.erase(it);
+  }
+  if (dev) {
+    auto &drv = detail::cuda_driver::get();
+    if (drv.ctx_push(ctx) == 0) {
+      drv.host_unregister(p);
+      void *prev = nullptr;
+      drv.ctx_pop(&prev);
+    }
   }
 #if defined(SYCL_EXT_ONEAPI_COPY_OPTIMIZE)
   if (pinned) {
