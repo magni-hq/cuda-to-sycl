@@ -19,6 +19,8 @@ not shared with the compiler sessions.
 | 1 (holdout audit) | 100 (2025-06 .. 2026-10) | `0001ee6` | **77** | 86 | 0.867x / 1.001x | 59 | 71 | 0.706x |
 | 2, before round 6 | 100 (2026-09 .. 2026-11) | `51c99bb` | **81** | 91 | 0.907x / 0.956x | 49 | 63 | 0.768x |
 | 2, after round 6 | same 100 | `58392c6` | **79** | 92 | 0.950x / 1.000x | 47 | 63 | 0.765x |
+| 3, before round 7 | 100 (2026-08 .. 2026-11) | `58392c6` | **80** | 92 | 0.840x / 1.001x | 61 | 77 | 0.816x |
+| 3, after round 7 | same 100 | *(round 7 merge)* | pending | | | | | |
 
 - **Match:** the strict wild rule. Every stable CUDA result line appears in order with equal numbers
   (relative 1e-3, absolute 1e-5), the exit code is equal, and there is no failure text. Rules D1-D8 are
@@ -27,7 +29,7 @@ not shared with the compiler sessions.
   are used where they print one (22 of the 81 batch-2 matches); wall time otherwise. One L4 per shard,
   with all variants of a program in the same container.
 
-Batch 1 and batch 2 are different programs, so the change from 77 to 81 is not a compiler improvement.
+Different batches are different programs, so moving from one batch to the next is not a compiler improvement.
 The round-6 effect is the batch-2 before / after pair.
 
 ## Batch 2, before round 6 (translator `51c99bb`)
@@ -138,3 +140,58 @@ cu2sycl failure categories after round 6 (21 non-matching programs):
 **Batch 2 is retired.** Its two scores are used, and its per-program results stay in `_private`. Round 7
 is measured on batch 3, drawn with `ROLL_BATCH=3` (see `bench/rolling/README.md`). Batch 3 excludes
 batch 2's pool.
+
+## Batch 3, before round 7 (translator `58392c6`)
+
+**Sealing.** Pre-registered in `bench/rolling/batch3/PREREG.md`, commit `f72a1ea`, list sha256 `aa1cb4d6…`.
+
+**Selection.**
+- Candidates: 1,877 repositories created 2026-08-13 .. 2026-11-18. None is in a corpus or the real-project
+  suite, and none was in the batch 1 or batch 2 pools.
+- Pool: 900 drawn.
+- Vetting, CUDA only: 1,461 units vetted, 963 built, 588 eligible. No run shard failed, so there were no
+  reruns.
+- Draw: 100 programs from 94 repositories; 35 multi-file; median 149 lines, max 25,904.
+
+**Results (one L4 driver for every shard).**
+
+| | cu2sycl | SYCLomatic |
+|---|---|---|
+| translated | 100 | - |
+| built | 92 | 77 |
+| **match** | **80** | **61** |
+| HeCBench-style verdict (looser) | 92 | 74 |
+| geomean speed (matches) | 0.840x | 0.816x |
+| median speed | 1.001x | 0.992x |
+| matches below 0.8x / 0.5x | 11 / 7 | 9 / 8 |
+| multi-file matches (of 35) | 21 | 15 |
+| single-file matches (of 65) | 59 | 46 |
+
+- **Head to head:**
+  - Only cu2sycl matches: 24 programs.
+  - Only SYCLomatic matches: 5. This is the first batch where SYCLomatic wins any program.
+  - On the 56 programs both match, the speed geomeans are cu2sycl 0.804x and SYCLomatic 0.801x.
+- **Speed source:** 27 of the 80 cu2sycl matches use the program's own timers; the rest use wall time.
+  The geomean is lower than batch 2's, and the near-parity on common programs points to a set with more
+  short-running programs, where JIT and start-up time dominate wall time. The medians (1.001x, 0.992x) are
+  unaffected.
+
+**cu2sycl failure categories (20 non-matching programs):**
+- Wrong or missing output line: 12. Only 1 of these first mismatches looks like a timing row, so batch 2's
+  timing-table effect is small here.
+- Build errors: 7. Missing header 4, unknown type name 2, no matching function 1.
+- Harness: 1. A DPC++ build failed in the `-fopenmp` mapping (`nvptx-arch` not found). This is the same
+  harness defect disclosed in the holdout audit, not a translator outcome. It is kept under the frozen
+  rules.
+
+**Matches by domain (cu2sycl / SYCLomatic of n):** primitives 19 / 14 of 22, ML 14 / 14 of 22, linear
+algebra 13 / 8 of 18, other 13 / 8 of 15, image/signal 11 / 9 of 11, graph 3 / 2 of 4, physics 2 / 2 of 3,
+bio/string 2 / 2 of 2, crypto 2 / 2 of 2, finance 1 / 0 of 1.
+
+**cu2sycl matches by feature (of n):**
+- streams/events 35/44, atomics 13/17, templates 9/17, warp intrinsics 6/10, dynamic shared 7/9;
+- cuBLAS 5/6, unified memory 4/6, half/bf16 3/4, WMMA/MMA 2/3;
+- CUB 0/3, inline PTX 0/1, graphs 0/1.
+
+**After round 7:** restore the trees (`ROLL_BATCH=3 … vet_modal.py --stage restore`), then score with
+`ROLL_PHASE=after ROLL_TRANSLATOR=<round-7 merge sha>` on the same list. Then retire batch 3.
