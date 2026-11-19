@@ -4271,7 +4271,56 @@ def _translate_group(sources: dict[str, str], opts: Options, diags: Diagnostics,
     for path, text in unlexable.items():
         results.append(Result(Path(path), Path(path), text))
     _propagate_preamble(results)
+    if any(Path(r.path).suffix.lower() == ".c" for r in results):
+        void_fns = _void_ptr_functions(sources)
+        for r in results:
+            if Path(r.path).suffix.lower() == ".c":
+                r.text = c_as_cpp(r.text, void_fns)
     return results, diags
+
+
+_C_ALLOCS = ("malloc", "calloc", "realloc", "aligned_alloc")
+_VOID_PTR_FN = re.compile(r"\bvoid\s*\*\s*([A-Za-z_]\w*)\s*\(")
+
+
+def _void_ptr_functions(sources: dict[str, str]) -> set[str]:
+    """Functions of the program declared to return 'void *'."""
+    out: set[str] = set()
+    for t in sources.values():
+        if "void" in t:
+            out.update(_VOID_PTR_FN.findall(t))
+    return out
+
+
+_C_TYPE = r"((?:(?:const|volatile|unsigned|signed|struct|enum|union)\s+)*[A-Za-z_]\w*(?:\s+(?:const|volatile))?\s*\*+)"
+
+
+def c_as_cpp(text: str, void_fns: set[str] = frozenset()) -> str:
+    """A C source translated as C++ (it calls the CUDA runtime): C's '_Bool' and
+    'restrict' become C++'s 'bool' and '__restrict', and a 'void *' result
+    (malloc and friends, or a program function returning 'void *') assigned to
+    a typed pointer gets the cast C++ requires ('char *p = malloc(n)')."""
+    text = re.sub(r"\b_Bool\b", "bool", text)
+    text = re.sub(r"\brestrict\b", "__restrict", text)
+    callees = set(_C_ALLOCS) | set(void_fns)
+    if not any(c + "(" in text or c + " (" in text for c in callees):
+        return text
+    alt = "|".join(sorted(map(re.escape, callees), key=len, reverse=True))
+    # 'T *name = f(' (declarations)
+    decl = re.compile(_C_TYPE + r"\s*([A-Za-z_]\w*)\s*=\s*(?=(?:" + alt + r")\s*\()")
+    text = decl.sub(lambda m: f"{m.group(1)}{m.group(2)} = ({m.group(1).strip()})", text)
+    # 'name = f(' with name declared as a typed pointer in this file
+    types: dict[str, str] = {}
+    for m in re.finditer(_C_TYPE + r"\s*([A-Za-z_]\w*)\s*(?=[;,=)\[])", text):
+        ty = m.group(1).strip()
+        if not ty.startswith("void") or ty.count("*") > 1:
+            types.setdefault(m.group(2), ty)
+    assign = re.compile(r"(?<![\w.>*])([A-Za-z_]\w*)\s*=\s*(?!=)(?=(?:" + alt + r")\s*\()")
+
+    def cast(m):
+        ty = types.get(m.group(1))
+        return f"{m.group(1)} = ({ty})" if ty else m.group(0)
+    return assign.sub(cast, text)
 
 
 def _prepare(proj: Project, sources: dict[str, str], expanded: set[str]) -> None:

@@ -88,3 +88,37 @@ def test_header_inside_root_but_outside_the_inputs_is_translated(tmp_path):
     assert main([str(base / "src"), str(base / "test"), "-o", str(out), "-q", "--no-runtime"]) == 0
     t = (out / "lib" / "api.h").read_text(encoding="utf-8")
     assert "cudaStream_t" not in t and "cu2sycl" in t
+
+
+def test_same_macro_name_in_two_files_expands_each_files_own(tmp_path):
+    a = ('template <int K> __global__ void ka(float *d) { d[0] += K; }\n'
+         '#define LAUNCH(k, d) ka<k><<<1, 1>>>(d)\nvoid ra(float *d) { LAUNCH(3, d); }\n')
+    b = a.replace("ka", "kb").replace("ra", "rb")
+    src = _project(tmp_path, {"a.cu": a, "b.cu": b})
+    out = tmp_path / "out"
+    assert main([str(src), "-o", str(out), "-q", "--no-runtime"]) == 0
+    ta, tb = (out / "a.cpp").read_text(encoding="utf-8"), (out / "b.cpp").read_text(encoding="utf-8")
+    assert "kb<" not in ta and "ka<3>" in ta
+    assert "ka<" not in tb and "kb<3>" in tb
+
+
+def test_angle_bracket_include_from_an_include_dir_is_translated(tmp_path):
+    inc = tmp_path / "inc"
+    inc.mkdir()
+    (inc / "helper.h").write_text('#pragma once\n#include <cuda_runtime.h>\n#include "detail.h"\n'
+                                  'inline void check(cudaError_t e) { if (e != cudaSuccess) {} }\n')
+    (inc / "detail.h").write_text("#pragma once\ntypedef cudaStream_t stream_handle;\n")
+    src = _project(tmp_path, {"main.cu": "#include <helper.h>\nint main() { check(cudaDeviceSynchronize()); }\n"})
+    out = tmp_path / "out"
+    assert main([str(src), "-I", str(inc), "-o", str(out), "-q", "--no-runtime"]) == 0
+    texts = {p.name: p.read_text(encoding="utf-8") for p in out.rglob("*.h")}
+    assert "helper.h" in texts and "detail.h" in texts
+    assert "cudaStream_t" not in texts["detail.h"]
+
+
+def test_c_source_translated_as_cpp_gets_cpp_spellings():
+    from cu2sycl.translate import c_as_cpp
+    t = c_as_cpp("void *my_alloc(int);\nstatic _Bool ok(int *restrict p) { char *b = my_alloc(4); int *q; "
+                 "q = malloc(8); return b != 0; }\n", {"my_alloc"})
+    assert "bool ok(int *__restrict p)" in t
+    assert "char *b = (char *)my_alloc(4)" in t and "q = (int *)malloc(8)" in t
