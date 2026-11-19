@@ -15,6 +15,10 @@ __global__ void areas(const Shape *in, float *out, int n) {
   if (i < n) out[i] = cuda::std::visit([](const auto &s) { return s.area(); }, in[i]);
 }
 
+// CUDA integer min/max in a macro body (left as written by the translator)
+#define CLAMP_ID(t, n) (umin((unsigned)(t), (n)) + (unsigned)llmax((long long)(t) - 60, 0LL))
+__global__ void ids(unsigned *o, unsigned n) { o[threadIdx.x] = CLAMP_ID(threadIdx.x, n); }
+
 int main() {
   int fails = 0;
   enum cudaFuncCache c = cudaFuncCachePreferL1;
@@ -38,6 +42,14 @@ int main() {
     const float want = (i % 2) ? (float)i * i : 3.f * i * i;
     if (r[i] != want) { if (fails < 5) printf("FAIL %d: %g vs %g\n", i, r[i], want); ++fails; }
   }
+  unsigned *u;
+  cudaMalloc(&u, 64 * sizeof(unsigned));
+  ids<<<1, 64>>>(u, 40u);
+  unsigned hu[64];
+  cudaMemcpy(hu, u, sizeof hu, cudaMemcpyDeviceToHost);
+  for (unsigned t = 0; t < 64; ++t)
+    if (hu[t] != (t < 40u ? t : 40u) + (t > 60u ? t - 60u : 0u)) { printf("FAIL ids %u: %u\n", t, hu[t]); ++fails; }
+  cudaFree(u);
   cudaFree(d);
   cudaFree(o);
   if (fails) return 1;

@@ -6,6 +6,7 @@
 
 #include <cstdio>
 #include <cstring>
+#include <type_traits>
 
 #include <sycl/sycl.hpp>
 
@@ -339,3 +340,23 @@ enum cudaSharedMemConfig {
   cudaSharedMemBankSizeFourByte = 1,
   cudaSharedMemBankSizeEightByte = 2,
 };
+
+// CUDA's integer min/max functions, for code the translator leaves as written
+// (macro bodies: '#define ID(t) (... umin((uint)(t), n))').  Templates, so a
+// program's own function of the same name is preferred, not redefined.
+template <class A, class B, class = std::enable_if_t<std::is_integral_v<A> && std::is_integral_v<B>>>
+inline unsigned umin(A a, B b) { return (unsigned)a < (unsigned)b ? (unsigned)a : (unsigned)b; }
+template <class A, class B, class = std::enable_if_t<std::is_integral_v<A> && std::is_integral_v<B>>>
+inline unsigned umax(A a, B b) { return (unsigned)a > (unsigned)b ? (unsigned)a : (unsigned)b; }
+template <class A, class B, class = std::enable_if_t<std::is_integral_v<A> && std::is_integral_v<B>>>
+inline long long llmin(A a, B b) { return (long long)a < (long long)b ? (long long)a : (long long)b; }
+template <class A, class B, class = std::enable_if_t<std::is_integral_v<A> && std::is_integral_v<B>>>
+inline long long llmax(A a, B b) { return (long long)a > (long long)b ? (long long)a : (long long)b; }
+template <class A, class B, class = std::enable_if_t<std::is_integral_v<A> && std::is_integral_v<B>>>
+inline unsigned long long ullmin(A a, B b) {
+  return (unsigned long long)a < (unsigned long long)b ? (unsigned long long)a : (unsigned long long)b;
+}
+template <class A, class B, class = std::enable_if_t<std::is_integral_v<A> && std::is_integral_v<B>>>
+inline unsigned long long ullmax(A a, B b) {
+  return (unsigned long long)a > (unsigned long long)b ? (unsigned long long)a : (unsigned long long)b;
+}
