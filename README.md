@@ -19,18 +19,18 @@ line matches CUDA's.
 
 | measure | cu2sycl | SYCLomatic | source |
 |---|---|---|---|
-| Held-out programs whose output matches CUDA (batches 1 / 2 / 3, of 100 each) | **77 / 79 / 80** | 59 / 47 / 61 | [audit](bench/results/holdout_audit.md), [rolling](bench/results/holdout_rolling.md) |
-| ... that build at all | 86 / 92 / 92 | 71 / 63 / 77 | same |
-| Multi-file held-out programs that match (of 35 per batch) | 22 / 22 / 21 | 15 / 10 / 15 | same |
-| Held-out programs only this tool gets right (batches 1 / 2* / 3) | 18 / 32 / 24 | 0 / 0 / 5 | same |
-| Speed vs CUDA on its own matches, geomean (median) | 0.87x / 0.95x / 0.84x (median 1.00x in each) | 0.71x / 0.77x / 0.82x (median 0.97-0.99x) | same |
-| Speed vs CUDA on programs both match, geomean | 0.86x / 0.85x* / 0.80x | 0.71x / 0.77x* / 0.80x | same |
+| Held-out programs whose output matches CUDA (batches 1 / 2 / 3, of 100 each) | **77 / 81 / 80** | 59 / 49 / 61 | [audit](bench/results/holdout_audit.md), [rolling](bench/results/holdout_rolling.md) |
+| ... that build at all | 86 / 91 / 92 | 71 / 63 / 77 | same |
+| Multi-file held-out programs that match (of 35 per batch) | 22 / 23 / 21 | 15 / 11 / 15 | same |
+| Held-out programs only this tool gets right (batches 1 / 2 / 3) | 18 / 32 / 24 | 0 / 0 / 5 | same |
+| Speed vs CUDA on its own matches, geomean (median) | 0.87x / 0.91x / 0.84x (median 0.96-1.00x) | 0.71x / 0.77x / 0.82x (median 0.98-0.99x) | same |
+| Speed vs CUDA on programs both match, geomean | 0.86x / 0.85x / 0.80x | 0.71x / 0.77x / 0.80x | same |
 | HeCBench, 183 programs: pass / only this tool passes | 167 / 21 | 147 / 1 | [hecbench_syclomatic.md](bench/results/hecbench_syclomatic.md) |
 | HeCBench speed vs CUDA, 141 programs all variants pass, geomean (median) | 1.005x (0.997x) | 0.871x (0.998x) | same |
 
-\* Batch 2 was scored twice, before and after a development step; the table uses the
-second score except where marked, which uses the first (81 vs 49 matches), the only one
-with these head-to-head counts. Batch 3's second score is pending.
+Each batch is scored once, on the translator of the day, before any work that could have seen it.
+A later re-score of batch 2 after one development round gave 79 vs 47 matches and a 0.95x
+geomean; see [rolling](bench/results/holdout_rolling.md).
 
 **Against native CUDA:** median speed on matching held-out programs is 1.00x, the geomean
 0.84-0.95x per batch ([rolling](bench/results/holdout_rolling.md)). On the 158 HeCBench
