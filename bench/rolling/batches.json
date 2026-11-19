@@ -1,8 +1,23 @@
 {
  "batches": {
-  "1": {"prereg": "bench/holdout2/PREREG.md", "list_sha256": "d21bb4929095cc3dc8b604866980dd3bff537da2643e74bc53d0222dab11dd6a",
-        "created": "2025-06-01..2026-10-31", "scores": {"audit": "0001ee6"}, "status": "retired"},
-  "2": {"prereg": "bench/rolling/batch2/PREREG.md", "list_sha256": "24e63d1d0090a2dc457d49e58775734c74ab6c8ef590fea3cb9dc893ab5a9944",
-        "created": "2026-09-09..2026-11-17", "scores": {"before": "51c99bb"}, "status": "sealed: after score pending (compiler round 6)"}
+  "1": {
+   "prereg": "bench/holdout2/PREREG.md",
+   "list_sha256": "d21bb4929095cc3dc8b604866980dd3bff537da2643e74bc53d0222dab11dd6a",
+   "created": "2025-06-01..2026-10-31",
+   "scores": {
+    "audit": "0001ee6"
+   },
+   "status": "retired"
+  },
+  "2": {
+   "prereg": "bench/rolling/batch2/PREREG.md",
+   "list_sha256": "24e63d1d0090a2dc457d49e58775734c74ab6c8ef590fea3cb9dc893ab5a9944",
+   "created": "2026-09-09..2026-11-17",
+   "scores": {
+    "before": "51c99bb",
+    "after": "58392c6"
+   },
+   "status": "retired"
+  }
  }
 }
