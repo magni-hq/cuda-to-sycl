@@ -926,24 +926,35 @@ def _launch(f: SourceFile, fn: Function, p: int) -> Launch | None:
         q = r - 1
     complex_ = False
     end_q = q
+    paren_start = None
     if targs is None:
-        # 'table[i]<<<...>>>' / 'ops.k<<<...>>>': a kernel pointer in an array or member
-        while f.t(q) == "]" and q in f.match and f.match[q] > fn.body[0]:
-            q = f.match[q] - 1
+        # 'table[i]<<<...>>>' / 'ops.k<<<...>>>': a kernel pointer in an array or member;
+        # 'pick(m)<<<...>>>': one returned by a call; '(*fp)<<<...>>>': a parenthesized one
+        while f.t(q) in ("]", ")") and q in f.match and f.match[q] > fn.body[0]:
+            opener = f.match[q]
             complex_ = True
-    if not f.is_ident(q):
+            if f.t(q) == ")" and not f.is_ident(opener - 1):
+                paren_start = opener
+                break
+            q = opener - 1
+    if paren_start is not None:
+        cs = paren_start
+        callee = f.compact(cs, end_q + 1)
+        q = end_q
+    elif not f.is_ident(q):
         return None
-    cs = q
-    while True:
-        if f.t(cs - 1) == "::" and f.is_ident(cs - 2):
-            cs -= 2
-        elif f.t(cs - 1) in (".", "->") and f.is_ident(cs - 2):
-            cs -= 2
-            complex_ = True
-        else:
-            break
-    callee = f.compact(cs, end_q + 1) if complex_ else f.t(q)
-    q = end_q
+    else:
+        cs = q
+        while True:
+            if f.t(cs - 1) == "::" and f.is_ident(cs - 2):
+                cs -= 2
+            elif f.t(cs - 1) in (".", "->") and f.is_ident(cs - 2):
+                cs -= 2
+                complex_ = True
+            else:
+                break
+        callee = f.compact(cs, end_q + 1) if complex_ else f.t(q)
+        q = end_q
     # config: find adjacent '>>' '>'
     r = p + 2
     end = None

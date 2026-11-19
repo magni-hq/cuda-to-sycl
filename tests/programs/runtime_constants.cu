@@ -49,7 +49,7 @@ int main() {
   CHECK((int)cudaErrorIllegalAddress == 700);
   CHECK((int)cudaErrorNotSupported == 801);
   cudaChannelFormatKind ck = cudaChannelFormatKindUnsignedNormalized8X1;
-  CHECK((int)ck == 7);
+  CHECK((int)ck == 5);
   CHECK(cudaHostAllocWriteCombined == 4 && cudaEventInterprocess == 4 && cudaArrayDefault == 0);
   CHECK(cudaInvalidDeviceId == -2 && cudaDeviceScheduleMask == 7);
 
