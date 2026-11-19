@@ -165,3 +165,13 @@ def test_c_source_void_pointer_into_a_member_and_volatile_shared_pointers():
     from cu2sycl.translate import c_as_cpp
     t = c_as_cpp("void f(struct s *c, int n) { c->buf = malloc(n); unsigned char *q = memchr(c->buf, 1, n); }")
     assert "c->buf = cu2sycl::c_void_ptr{malloc(n)}" in t and "(unsigned char *)memchr" in t
+
+
+def test_c_source_int_to_enum_argument_and_void_pointer_dereference():
+    from cu2sycl.translate import c_as_cpp, cast_enum_args, enum_param_functions
+    fns = enum_param_functions({"h.h": "enum code { A = 1 };\nconst char *name_of(enum code c);\n"})
+    t = cast_enum_args(c_as_cpp("void f(int m, void **img) { name_of(m); unsigned char *d = *img; }\n"
+                                "const char *name_of(enum code c) { return 0; }\n"), fns)
+    assert "name_of((enum code)(m))" in t
+    assert "const char *name_of(enum code c)" in t           # the definition is left alone
+    assert "= (unsigned char *)*img;" in t.replace("char*", "char *")

@@ -4301,9 +4301,10 @@ def _translate_group(sources: dict[str, str], opts: Options, diags: Diagnostics,
     _propagate_preamble(results)
     if any(Path(r.path).suffix.lower() == ".c" for r in results):
         void_fns = _void_ptr_functions(sources)
+        enum_fns = enum_param_functions(sources)
         for r in results:
             if Path(r.path).suffix.lower() == ".c":
-                r.text = c_as_cpp(r.text, void_fns)
+                r.text = cast_enum_args(c_as_cpp(r.text, void_fns), enum_fns)
     return results, diags
 
 
@@ -4318,6 +4319,87 @@ def _void_ptr_functions(sources: dict[str, str]) -> set[str]:
         if "void" in t:
             out.update(_VOID_PTR_FN.findall(t))
     return out
+
+
+_ENUM_PARAM_FN = re.compile(r"\b([A-Za-z_]\w*)\s*\(([^;{}()]*\benum\s+[A-Za-z_]\w*[^;{}()]*)\)\s*[;{]")
+
+
+def enum_param_functions(sources: dict[str, str]) -> dict[str, dict[int, str]]:
+    """Program functions with enum-typed parameters: name -> {index: 'enum X'}
+    (a C caller may pass an int there; C++ needs the cast)."""
+    out: dict[str, dict[int, str]] = {}
+    for t in sources.values():
+        if "enum" not in t:
+            continue
+        for m in _ENUM_PARAM_FN.finditer(t):
+            if m.group(1) in ("if", "while", "for", "switch", "return", "sizeof"):
+                continue
+            params = [x.strip() for x in m.group(2).split(",")]
+            idx = {}
+            for i, prm in enumerate(params):
+                e = re.match(r"(?:const\s+)?enum\s+([A-Za-z_]\w*)\b(?!\s*\*)", prm)
+                if e:
+                    idx[i] = f"enum {e.group(1)}"
+            if idx:
+                out.setdefault(m.group(1), {}).update(idx)
+    return out
+
+
+def _split_args(text: str, lp: int) -> tuple[list[tuple[int, int]], int] | None:
+    """Top-level argument spans of the call whose '(' is at lp, and its ')'."""
+    depth, start, spans = 0, lp + 1, []
+    j = lp
+    while j < len(text):
+        c = text[j]
+        if c in "([{":
+            depth += 1
+        elif c in ")]}":
+            depth -= 1
+            if depth == 0:
+                spans.append((start, j))
+                return spans, j
+        elif c == "," and depth == 1:
+            spans.append((start, j))
+            start = j + 1
+        elif c in "\"'":
+            q = c
+            j += 1
+            while j < len(text) and text[j] != q:
+                j += 2 if text[j] == "\\" else 1
+        j += 1
+    return None
+
+
+def cast_enum_args(text: str, enum_fns: dict[str, dict[int, str]]) -> str:
+    """'gpujpeg_marker_name(marker)' with an int 'marker' and an enum parameter:
+    C converts implicitly, C++ needs '(enum X)(marker)'."""
+    if not enum_fns:
+        return text
+    rx = re.compile(r"(?<![\w.>])(" + "|".join(map(re.escape, sorted(enum_fns, key=len, reverse=True))) + r")\s*\(")
+    out, pos = [], 0
+    for m in rx.finditer(text):
+        if m.start() < pos:
+            continue
+        before = text[max(0, m.start() - 40):m.start()].rstrip()
+        if re.search(r"(?:\w|\*)\s*$", before) and not re.search(r"(?:return|=|,|\(|;|\{|\}|&&|\|\||!|\?|:)\s*$", before):
+            continue                                  # a declaration or definition, not a call
+        lp = m.end() - 1
+        r = _split_args(text, lp)
+        if r is None:
+            continue
+        spans, rp = r
+        parts, last = [], lp + 1
+        for i, (a, b) in enumerate(spans):
+            ty = enum_fns[m.group(1)].get(i)
+            arg = text[a:b]
+            if ty and arg.strip() and not arg.strip().startswith("("):
+                parts.append(text[last:a] + f"({ty})({arg.strip()})")
+                last = b
+        if not parts:
+            continue
+        out.append(text[pos:lp + 1] + "".join(parts) + text[last:rp])
+        pos = rp
+    return "".join(out) + text[pos:]
 
 
 _C_TYPE = r"((?:(?:const|volatile|unsigned|signed|struct|enum|union)\s+)*[A-Za-z_]\w*(?:\s+(?:const|volatile))?\s*\*+)"
@@ -4338,6 +4420,13 @@ def c_as_cpp(text: str, void_fns: set[str] = frozenset()) -> str:
     text = re.sub(r"^([ \t]*)((?:static\s+|inline\s+)*)enum\s*\{([^{}]*)\}\s*([A-Za-z_]\w*)\s*\(",
                   lambda m: f"{m.group(1)}enum {m.group(4)}_result_t {{{m.group(3)}}};\n"
                             f"{m.group(1)}{m.group(2)}enum {m.group(4)}_result_t {m.group(4)}(", text, flags=re.M)
+    # 'T *x = *pp;' with 'void **pp' declared in this file: the void * it reads
+    vpp = set(re.findall(r"\bvoid\s*\*\s*\*\s*(?:const\s+)?([A-Za-z_]\w*)", text))
+    if vpp:
+        alt_v = "|".join(map(re.escape, sorted(vpp, key=len, reverse=True)))
+        text = re.sub(_C_TYPE + r"\s*([A-Za-z_]\w*)\s*=\s*\*\s*(" + alt_v + r")\s*;",
+                      lambda m: (m.group(0) if m.group(1).strip().startswith("void") else
+                                 f"{m.group(1)}{m.group(2)} = ({m.group(1).strip()})*{m.group(3)};"), text)
     callees = set(_C_ALLOCS) | set(void_fns)
     if not any(c + "(" in text or c + " (" in text for c in callees):
         return text
