@@ -14,7 +14,7 @@ from .analysis import Options
 from .translate import translate_sources
 
 CUDA_EXTS = {".cu", ".cuh"}
-CXX_EXTS = {".h", ".hpp", ".hh", ".cpp", ".cc", ".cxx", ".inl"}
+CXX_EXTS = {".h", ".hpp", ".hh", ".hxx", ".h++", ".ipp", ".tpp", ".tcc", ".cpp", ".cc", ".cxx", ".inl"}
 RUNTIME_DIR = Path(__file__).parent / "runtime"
 
 
@@ -50,7 +50,7 @@ _INCLUDE = __import__("re").compile(r'^[ \t]*#[ \t]*include[ \t]*"([^"]+)"', __i
 
 
 EXT_DIR = "_cu2sycl_ext"
-_HDR_EXTS = {".h", ".hpp", ".hh", ".cuh", ".inl"}
+_HDR_EXTS = {".h", ".hpp", ".hh", ".hxx", ".h++", ".ipp", ".tpp", ".tcc", ".cuh", ".inl"}
 
 
 def _outside_headers(files: list[Path], root: Path) -> list[Path]:
@@ -171,10 +171,34 @@ _CUDA_MARK = __import__("re").compile(
     r"|sm_\d\d_|crt/)")
 
 
-def _uses_cuda(text: str) -> bool:
-    """Does a source use any CUDA construct?  A header or C++ file without one
-    (a vendored library, a plain C/C++ utility) is left exactly as written."""
-    return _CUDA_MARK.search(text) is not None
+_DEFINE = __import__("re").compile(r"^[ \t]*#[ \t]*define[ \t]+([A-Za-z_]\w*)(.*(?:\\\n.*)*)", __import__("re").M)
+
+
+def _cuda_macros(sources: dict[str, str]) -> "__import__('re').Pattern | None":
+    """The project's macros that stand for CUDA constructs ('#define CPU_GPU
+    __host__ __device__'), also through other such macros: a file that uses
+    one uses CUDA."""
+    import re
+    defs: dict[str, list[str]] = {}
+    for t in sources.values():
+        if "#" in t and "define" in t:
+            for m in _DEFINE.finditer(t):
+                defs.setdefault(m.group(1), []).append(m.group(2))
+    names = {n for n, bodies in defs.items() if any(_CUDA_MARK.search(b) for b in bodies)}
+    while names:
+        rx = re.compile(r"\b(?:" + "|".join(sorted(map(re.escape, names))) + r")\b")
+        more = {n for n, bodies in defs.items() if n not in names and any(rx.search(b) for b in bodies)}
+        if not more:
+            return rx
+        names |= more
+    return None
+
+
+def _uses_cuda(text: str, macros=None) -> bool:
+    """Does a source use any CUDA construct (directly, or through one of the
+    project's macros for one)?  A header or C++ file without any (a vendored
+    library, a plain C/C++ utility) is left exactly as written."""
+    return _CUDA_MARK.search(text) is not None or (macros is not None and macros.search(text) is not None)
 
 
 def _c_compatible(translated: str, original: str) -> str:
@@ -275,6 +299,7 @@ def translate_files(files: list[Path], root: Path, opts: Options, include_dirs: 
     dt = time.perf_counter() - t0
     # c_scan: the project's directories, whose C sources may include translated headers
     c_visible = _c_visible_headers(c_scan, files, include_dirs or []) if c_scan else set()
+    cmac = _cuda_macros(sources)
     out = []
     for r in results:
         src = Path(r.path).resolve()
@@ -284,7 +309,7 @@ def translate_files(files: list[Path], root: Path, opts: Options, include_dirs: 
             rel = r.out_path.resolve().relative_to(root) if r.out_path.resolve().is_relative_to(root) else Path(r.out_path.name)
         text = _rewrite_ext_includes(r.text, src, rel, ext) if ext and src not in ext else r.text
         orig = sources.get(str(r.path))
-        if orig is not None and src.suffix.lower() not in CUDA_EXTS and not _uses_cuda(orig):
+        if orig is not None and src.suffix.lower() not in CUDA_EXTS and not _uses_cuda(orig, cmac):
             text = orig   # no CUDA in it: the project's own text, untouched
         elif src in c_visible:
             text = _c_compatible(text, orig if orig is not None else src.read_text(

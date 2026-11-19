@@ -62,3 +62,15 @@ def test_header_with_cuda_is_still_translated(tmp_path):
     assert main([str(src), "-o", str(out), "-q", "--no-runtime"]) == 0
     hdr = next(p for p in out.rglob("dev.*"))
     assert "__device__" not in hdr.read_text(encoding="utf-8")
+
+
+def test_header_using_a_project_macro_for_cuda_is_translated(tmp_path):
+    src = _project(tmp_path, {
+        "defs.h": "#pragma once\n#define CPU_GPU __host__ __device__\n",
+        "vec.hxx": '#pragma once\n#include "defs.h"\nstruct V { float x; CPU_GPU V(float a) : x(a) {} };\n',
+        "kern.cu": '#include "vec.hxx"\n__global__ void k(float *o) { V v(1.f); o[0] = v.x; }\n',
+    })
+    out = tmp_path / "out"
+    assert main([str(src), "-o", str(out), "-q", "--no-runtime"]) == 0
+    t = (out / "vec.hxx").read_text(encoding="utf-8")
+    assert "CPU_GPU" not in t   # the macro is expanded in the translation, so the header must be translated

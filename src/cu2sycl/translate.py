@@ -978,7 +978,7 @@ class FileTranslator:
             defs: dict[str, set] = {}
             ext: set[str] = set()
             for un in self.proj.units:
-                header = un.file.path.suffix.lower() in (".cuh", ".h", ".hpp", ".hh", ".inl")
+                header = un.file.path.suffix.lower() in _HEADER_SUFFIXES
                 for x in un.globals:
                     if x.is_extern:
                         ext.add(x.name)
@@ -4792,7 +4792,7 @@ def _modified(f: SourceFile, body: tuple[int, int], name: str, proj: Project | N
     return False
 
 
-_HEADER_SUFFIXES = (".cuh", ".h", ".hpp", ".hh", ".inl")
+_HEADER_SUFFIXES = (".cuh", ".h", ".hpp", ".hh", ".hxx", ".h++", ".ipp", ".tpp", ".tcc", ".inl")
 
 
 def _is_header(f) -> bool:
