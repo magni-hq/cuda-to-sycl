@@ -32,8 +32,8 @@ Each batch is scored once, on the translator of the day, before any work that co
 A later re-score of batch 2 after one development round gave 79 vs 47 matches and a 0.95x
 geomean; see [rolling](bench/results/holdout_rolling.md).
 
-**Against native CUDA:** median speed on matching held-out programs is 1.00x, the geomean
-0.84-0.95x per batch ([rolling](bench/results/holdout_rolling.md)). On the 158 HeCBench
+**Against native CUDA:** median speed on matching held-out programs is 0.96-1.00x, the geomean
+0.84-0.91x per batch ([rolling](bench/results/holdout_rolling.md)). On the 158 HeCBench
 programs where CUDA, HeCBench's hand-written SYCL port and cu2sycl all pass, cu2sycl runs
 at 1.004x of CUDA and the hand-written port at 0.902x ([hecbench.md](bench/results/hecbench.md)).
 llama.cpp's CUDA backend, translated, reaches 0.95x of nvcc's prompt throughput on
