@@ -18,6 +18,15 @@
     "after": "58392c6"
    },
    "status": "retired"
+  },
+  "3": {
+   "prereg": "bench/rolling/batch3/PREREG.md",
+   "list_sha256": "aa1cb4d6ea493115ac20b774821581aac19136d4180b9006205785e7a44d5ecf",
+   "created": "2026-08-13..2026-11-17",
+   "scores": {
+    "before": "58392c6"
+   },
+   "status": "sealed: after score pending (compiler round 7)"
   }
  }
 }

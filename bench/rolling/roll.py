@@ -68,4 +68,8 @@ def corpus_repos() -> set[str]:
                 continue
             for o, n in GH_RE.findall(txt):
                 names.add(f"{o}/{n}".lower())
+    rp = ROOT / "bench" / "realproj" / "projects.json"  # the real-project suite names repos without a URL
+    if rp.exists():
+        names |= {p["repo"].lower() for p in json.loads(rp.read_text())["projects"] if "/" in p["repo"]
+                  and not p["repo"].startswith("local:")}
     return names

@@ -389,7 +389,7 @@ def main(stage: str = "all", shards: int = 48):
             res, hosts = prev["runs"], set(prev["hosts"])
             todo = [u for u in todo if u["id"] not in res]
             print(f"re-running {len(todo)} units with no run record", flush=True)
-        ns = 6 if stage != "run-missing" else 16
+        ns = 16  # ~50 units per L4 shard: well inside the function timeout (batch 2 lost shards at 6)
         sp = [todo[i::ns] for i in range(ns) if todo[i::ns]]
         for r in run.map(sp, return_exceptions=True):
             if isinstance(r, Exception):
