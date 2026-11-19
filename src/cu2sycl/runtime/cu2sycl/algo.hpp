@@ -103,10 +103,28 @@ inline void tmp_free(sycl::queue &q, void *p) {
   sycl::free(p, q);
 }
 
+/// f(i) for i in [0, n): an nd_range of 256-wide work-groups with a bounds
+/// guard (a plain range launch pays DPC++'s range-rounding device queries on
+/// every call, several microseconds), without an event on an in-order queue.
 template <class F>
 void for_n(sycl::queue &q, long long n, F f) {
   if (n <= 0) return;
-  q.parallel_for(sycl::range<1>(static_cast<std::size_t>(n)), [=](sycl::item<1> i) { F g = f; g(static_cast<long long>(i.get_id(0))); });
+  const std::size_t un = static_cast<std::size_t>(n), g = (un + 255) / 256 * 256;
+  const sycl::nd_range<1> r{sycl::range<1>(g), sycl::range<1>(256)};
+  auto k = [=](sycl::nd_item<1> it) {
+    const std::size_t i = it.get_global_id(0);
+    if (i < un) {
+      F h = f;
+      h(static_cast<long long>(i));
+    }
+  };
+#if defined(SYCL_EXT_ONEAPI_ENQUEUE_FUNCTIONS)
+  if (q.is_in_order()) {
+    sycl::ext::oneapi::experimental::nd_launch(q, r, k);
+    return;
+  }
+#endif
+  q.parallel_for(r, k);
 }
 
 template <class T>

@@ -28,6 +28,30 @@ namespace cu2sycl {
 namespace blas {
 namespace l12 {
 inline sycl::queue &queue_of(const cublasContext *h) { return cu2sycl::stream(h->stream); }
+/// A kernel over a range, launched as an nd_range of 256-wide work-groups
+/// with a bounds guard and without the sycl::event a cuBLAS call has no use
+/// for (sycl_ext_oneapi_enqueue_functions).  Level-1/2 calls are short, so
+/// the submission cost matters: a plain range launch also pays DPC++'s
+/// range-rounding device queries on every call.
+template <class K>
+inline void launch(sycl::queue &q, const sycl::range<1> &r, const K &k) {
+  const std::size_t n = r[0], g = (n + 255) / 256 * 256;
+  if (n == 0) return;
+  cu2sycl::launch(q, sycl::nd_range<1>(sycl::range<1>(g), sycl::range<1>(256)), [=](sycl::nd_item<1> it) {
+    const std::size_t i = it.get_global_id(0);
+    if (i < n) k(sycl::id<1>(i));
+  });
+}
+template <class K>
+inline void launch(sycl::queue &q, const sycl::range<2> &r, const K &k) {
+  // linear: a 2-D nd_range would put n0 on CUDA's 65535-limited grid y
+  const std::size_t n0 = r[0], n1 = r[1], n = n0 * n1, g = (n + 255) / 256 * 256;
+  if (n == 0) return;
+  cu2sycl::launch(q, sycl::nd_range<1>(sycl::range<1>(g), sycl::range<1>(256)), [=](sycl::nd_item<1> it) {
+    const std::size_t e = it.get_global_id(0);
+    if (e < n) k(sycl::id<2>(e / n1, e % n1));
+  });
+}
 /// A scalar argument: a value (host pointer mode) or a device pointer.
 template <class T>
 struct sarg {
@@ -296,7 +320,7 @@ inline cublasStatus_t gemm(cublasContext *h, cublasOperation_t ta, cublasOperati
 template <class T>
 inline void gemv_finish(sycl::queue &q, const T *part, int segs, int len, sarg<T> al, sarg<T> be, T *y,
                         int incy) {
-  q.parallel_for(sycl::range<1>((std::size_t)len), [=](sycl::id<1> id) {
+  launch(q, sycl::range<1>((std::size_t)len), [=](sycl::id<1> id) {
     const int j = (int)id[0];
     T s = T(0);
     for (int g = 0; g < segs; ++g) s += part[(long long)g * len + j];
@@ -592,7 +616,7 @@ inline cublasStatus_t trmm(cublasContext *h, cublasSideMode_t side, cublasFillMo
     launch_tiled(q, g);
     if (overlap) {
       const T *src = out;
-      q.parallel_for(sycl::range<2>((std::size_t)n, (std::size_t)m), [=](sycl::id<2> id) {
+      launch(q, sycl::range<2>((std::size_t)n, (std::size_t)m), [=](sycl::id<2> id) {
         C[id[1] + (long long)id[0] * ldc] = src[id[1] + (long long)id[0] * m];
       });
     }
@@ -609,7 +633,7 @@ inline cublasStatus_t dgmm(cublasContext *h, cublasSideMode_t side, int m, int n
   if (m < 0 || n < 0) return CUBLAS_STATUS_INVALID_VALUE;
   if (m == 0 || n == 0) return CUBLAS_STATUS_SUCCESS;
   const bool left = side == CUBLAS_SIDE_LEFT;
-  queue_of(h).parallel_for(sycl::range<2>((size_t)n, (size_t)m), [=](sycl::id<2> id) {
+  launch(queue_of(h), sycl::range<2>((size_t)n, (size_t)m), [=](sycl::id<2> id) {
     const long long j = id[0], i = id[1];
     const long long len = left ? m : n, e = left ? i : j;
     const T d = incx == 0 ? x[0] : x[vidx(e, len, incx)];
@@ -626,7 +650,7 @@ inline cublasStatus_t geam(cublasContext *h, cublasOperation_t ta, cublasOperati
   if (m == 0 || n == 0) return CUBLAS_STATUS_SUCCESS;
   auto al = scalar_arg(h, alpha), be = scalar_arg(h, beta);
   const bool at = ta != CUBLAS_OP_N, bt = tb != CUBLAS_OP_N;
-  queue_of(h).parallel_for(sycl::range<2>((size_t)n, (size_t)m), [=](sycl::id<2> id) {
+  launch(queue_of(h), sycl::range<2>((size_t)n, (size_t)m), [=](sycl::id<2> id) {
     const long long j = id[0], i = id[1];
     const T a = al.get(), b = be.get();
     T v = T(0);
@@ -642,7 +666,7 @@ inline cublasStatus_t axpy(cublasContext *h, int n, const T *alpha, const T *x, 
   if (!h) return CUBLAS_STATUS_NOT_INITIALIZED;
   if (n <= 0) return CUBLAS_STATUS_SUCCESS;
   auto al = scalar_arg(h, alpha);
-  queue_of(h).parallel_for(sycl::range<1>((size_t)n), [=](sycl::id<1> i) {
+  launch(queue_of(h), sycl::range<1>((size_t)n), [=](sycl::id<1> i) {
     y[vidx(i[0], n, incy)] += al.get() * x[vidx(i[0], n, incx)];
   });
   return CUBLAS_STATUS_SUCCESS;
@@ -652,14 +676,14 @@ inline cublasStatus_t scal(cublasContext *h, int n, const T *alpha, T *x, int in
   if (!h) return CUBLAS_STATUS_NOT_INITIALIZED;
   if (n <= 0 || incx <= 0) return CUBLAS_STATUS_SUCCESS;
   auto al = scalar_arg(h, alpha);
-  queue_of(h).parallel_for(sycl::range<1>((size_t)n), [=](sycl::id<1> i) { x[i[0] * incx] *= al.get(); });
+  launch(queue_of(h), sycl::range<1>((size_t)n), [=](sycl::id<1> i) { x[i[0] * incx] *= al.get(); });
   return CUBLAS_STATUS_SUCCESS;
 }
 template <class T>
 inline cublasStatus_t copy(cublasContext *h, int n, const T *x, int incx, T *y, int incy) {
   if (!h) return CUBLAS_STATUS_NOT_INITIALIZED;
   if (n <= 0) return CUBLAS_STATUS_SUCCESS;
-  queue_of(h).parallel_for(sycl::range<1>((size_t)n), [=](sycl::id<1> i) {
+  launch(queue_of(h), sycl::range<1>((size_t)n), [=](sycl::id<1> i) {
     y[vidx(i[0], n, incy)] = x[vidx(i[0], n, incx)];
   });
   return CUBLAS_STATUS_SUCCESS;
@@ -668,7 +692,7 @@ template <class T>
 inline cublasStatus_t swap(cublasContext *h, int n, T *x, int incx, T *y, int incy) {
   if (!h) return CUBLAS_STATUS_NOT_INITIALIZED;
   if (n <= 0) return CUBLAS_STATUS_SUCCESS;
-  queue_of(h).parallel_for(sycl::range<1>((size_t)n), [=](sycl::id<1> i) {
+  launch(queue_of(h), sycl::range<1>((size_t)n), [=](sycl::id<1> i) {
     T &a = x[vidx(i[0], n, incx)], &b = y[vidx(i[0], n, incy)];
     const T t = a;
     a = b;
@@ -684,53 +708,101 @@ inline cublasStatus_t reduce(cublasContext *h, int n, const T *x, int incx, cons
   if (!h) return CUBLAS_STATUS_NOT_INITIALIZED;
   if (!result) return CUBLAS_STATUS_INVALID_VALUE;
   auto &q = queue_of(h);
-  T *tmp = sycl::malloc_device<T>(1, q);
-  q.memset(tmp, 0, sizeof(T));
-  if (n > 0 && (KIND == 0 || incx > 0)) {
-    q.submit([&](sycl::handler &cgh) {
-      cgh.parallel_for(sycl::range<1>((size_t)n), sycl::reduction(tmp, sycl::plus<T>()), [=](sycl::id<1> i, auto &acc) {
-        const T a = x[KIND == 0 ? vidx(i[0], n, incx) : i[0] * incx];
-        if constexpr (KIND == 0) acc += a * y[vidx(i[0], n, incy)];
-        else if constexpr (KIND == 1) acc += a * a;
-        else acc += sycl::fabs(a);
-      });
+  // Fixed partition, so the sum is deterministic: G work-groups write partial
+  // sums to the handle's scratch, one work-group adds them up (G == 1: the
+  // first kernel finishes).  No allocation, and in device pointer mode no
+  // host synchronization, like cuBLAS.
+  constexpr int WG = 256;
+  const bool empty = n <= 0 || (KIND != 0 && incx <= 0);
+  const long long nn = empty ? 0 : n;
+  const int G = nn <= 8LL * WG ? 1 : (int)std::min<long long>(ceil_div(nn, 8LL * WG), 4LL * compute_units(h, q));
+  const bool dev_result = h->pointer_mode == CUBLAS_POINTER_MODE_DEVICE;
+  T *part = static_cast<T *>(scratch(h, q, (std::size_t)(G + 1) * sizeof(T)));
+  if (!part) return CUBLAS_STATUS_ALLOC_FAILED;
+  T *out = dev_result ? result : part + G;
+  auto term = [=](long long i) -> T {
+    const T a = x[KIND == 0 ? vidx(i, n, incx) : i * incx];
+    if constexpr (KIND == 0) return a * y[vidx(i, n, incy)];
+    else if constexpr (KIND == 1) return a * a;
+    else return sycl::fabs(a);
+  };
+  q.parallel_for(sycl::nd_range<1>(sycl::range<1>((std::size_t)G * WG), sycl::range<1>(WG)), [=](sycl::nd_item<1> it) {
+    const long long g = (long long)it.get_group(0), l = (long long)it.get_local_id(0);
+    T acc = T(0);
+    for (long long i = g * WG + l; i < nn; i += (long long)G * WG) acc += term(i);
+    acc = sycl::reduce_over_group(it.get_group(), acc, sycl::plus<T>());
+    if (l == 0) {
+      if (G > 1) part[g] = acc;
+      else if constexpr (KIND == 1) *out = sycl::sqrt(acc);
+      else *out = acc;
+    }
+  });
+  if (G > 1)
+    q.parallel_for(sycl::nd_range<1>(sycl::range<1>(WG), sycl::range<1>(WG)), [=](sycl::nd_item<1> it) {
+      T acc = T(0);
+      for (int i = (int)it.get_local_id(0); i < G; i += WG) acc += part[i];
+      acc = sycl::reduce_over_group(it.get_group(), acc, sycl::plus<T>());
+      if (it.get_local_id(0) == 0) {
+        if constexpr (KIND == 1) *out = sycl::sqrt(acc);
+        else *out = acc;
+      }
     });
-  }
-  if constexpr (KIND == 1) q.single_task([=] { *tmp = sycl::sqrt(*tmp); });
-  return put_result(h, q, tmp, result);
+  if (!dev_result) q.memcpy(result, out, sizeof(T)).wait();
+  return CUBLAS_STATUS_SUCCESS;
 }
 /// iamax / iamin: 1-based index of the first element of largest / smallest |x|
+/// (0 when n <= 0 or incx <= 0).  Work-groups find their best |x| and its first
+/// index; one work-group combines them.  No allocation; in device pointer mode
+/// no host synchronization.
 template <bool MAX, class T>
 inline cublasStatus_t iamaxmin(cublasContext *h, int n, const T *x, int incx, int *result) {
   if (!h) return CUBLAS_STATUS_NOT_INITIALIZED;
   if (!result) return CUBLAS_STATUS_INVALID_VALUE;
   auto &q = queue_of(h);
-  T *best = sycl::malloc_device<T>(1, q);
-  int *idx = sycl::malloc_device<int>(1, q);
-  const int zero = 0;
-  q.memcpy(idx, &zero, sizeof(int)).wait();
-  if (n > 0 && incx > 0) {
-    const T init = MAX ? T(0) : std::numeric_limits<T>::infinity();
-    q.memcpy(best, &init, sizeof(T)).wait();
-    q.submit([&](sycl::handler &cgh) {
-      if constexpr (MAX)
-        cgh.parallel_for(sycl::range<1>((size_t)n), sycl::reduction(best, sycl::maximum<T>()),
-                         [=](sycl::id<1> i, auto &acc) { acc.combine(sycl::fabs(x[i[0] * incx])); });
-      else
-        cgh.parallel_for(sycl::range<1>((size_t)n), sycl::reduction(best, sycl::minimum<T>()),
-                         [=](sycl::id<1> i, auto &acc) { acc.combine(sycl::fabs(x[i[0] * incx])); });
+  constexpr int WG = 256;
+  const long long nn = (n > 0 && incx > 0) ? n : 0;
+  const int G = nn <= 8LL * WG ? 1 : (int)std::min<long long>(ceil_div(nn, 8LL * WG), 4LL * compute_units(h, q));
+  const bool dev_result = h->pointer_mode == CUBLAS_POINTER_MODE_DEVICE;
+  const std::size_t vbytes = ((std::size_t)G * sizeof(T) + 15) / 16 * 16;
+  char *ws = static_cast<char *>(scratch(h, q, vbytes + (std::size_t)(G + 1) * sizeof(int)));
+  if (!ws) return CUBLAS_STATUS_ALLOC_FAILED;
+  T *pv = reinterpret_cast<T *>(ws);
+  int *pi = reinterpret_cast<int *>(ws + vbytes);
+  int *out = dev_result ? result : pi + G;
+  auto better = [](T a, T b) { return MAX ? a > b : a < b; };
+  const T worst = MAX ? T(-1) : std::numeric_limits<T>::infinity();
+  cu2sycl::launch(q, sycl::nd_range<1>(sycl::range<1>((std::size_t)G * WG), sycl::range<1>(WG)), [=](sycl::nd_item<1> it) {
+    const long long g = (long long)it.get_group(0), l = (long long)it.get_local_id(0);
+    T bv = worst;
+    long long bi = nn;   // first index of the best value seen by this work-item
+    for (long long i = g * WG + l; i < nn; i += (long long)G * WG) {
+      const T v = sycl::fabs(x[i * incx]);
+      if (better(v, bv)) { bv = v; bi = i; }
+    }
+    const T gv = MAX ? sycl::reduce_over_group(it.get_group(), bv, sycl::maximum<T>())
+                     : sycl::reduce_over_group(it.get_group(), bv, sycl::minimum<T>());
+    const long long gi = sycl::reduce_over_group(it.get_group(), bv == gv ? bi : nn, sycl::minimum<long long>());
+    if (l == 0) {
+      if (G > 1) {
+        pv[g] = gv;
+        pi[g] = (int)gi;
+      } else {
+        *out = nn == 0 ? 0 : (int)gi + 1;
+      }
+    }
+  });
+  if (G > 1)
+    cu2sycl::launch(q, sycl::nd_range<1>(sycl::range<1>(WG), sycl::range<1>(WG)), [=](sycl::nd_item<1> it) {
+      T bv = worst;
+      int bi = (int)nn;
+      for (int k = (int)it.get_local_id(0); k < G; k += WG)
+        if (better(pv[k], bv) || (pv[k] == bv && pi[k] < bi)) { bv = pv[k]; bi = pi[k]; }
+      const T gv = MAX ? sycl::reduce_over_group(it.get_group(), bv, sycl::maximum<T>())
+                       : sycl::reduce_over_group(it.get_group(), bv, sycl::minimum<T>());
+      const int gi = sycl::reduce_over_group(it.get_group(), bv == gv ? bi : (int)nn, sycl::minimum<int>());
+      if (it.get_local_id(0) == 0) *out = gi + 1;
     });
-    const int big = n + 1;
-    q.memcpy(idx, &big, sizeof(int)).wait();
-    q.submit([&](sycl::handler &cgh) {
-      cgh.parallel_for(sycl::range<1>((size_t)n), sycl::reduction(idx, sycl::minimum<int>()), [=](sycl::id<1> i, auto &acc) {
-        if (sycl::fabs(x[i[0] * incx]) == *best) acc.combine((int)i[0] + 1);
-      });
-    });
-  }
-  q.memcpy(result, idx, sizeof(int)).wait();
-  sycl::free(best, q);
-  sycl::free(idx, q);
+  if (!dev_result) q.memcpy(result, out, sizeof(int)).wait();
   return CUBLAS_STATUS_SUCCESS;
 }
 }  // namespace l12
@@ -933,7 +1005,7 @@ inline cublasStatus_t getrf_batched(cublasContext *h, int n, T *const A[], int l
   if (!h) return CUBLAS_STATUS_NOT_INITIALIZED;
   if (n < 0 || lda < (n > 1 ? n : 1) || batch < 0 || !info) return CUBLAS_STATUS_INVALID_VALUE;
   if (batch == 0) return CUBLAS_STATUS_SUCCESS;
-  queue_of(h).parallel_for(sycl::range<1>((std::size_t)batch), [=](sycl::id<1> id) {
+  launch(queue_of(h), sycl::range<1>((std::size_t)batch), [=](sycl::id<1> id) {
     const int b = (int)id[0];
     T *a = A[b];
     int *piv = P ? P + (long long)b * n : nullptr;
@@ -1006,7 +1078,7 @@ inline cublasStatus_t caxpy(cublasContext *h, int n, const C *alpha, const C *x,
   if (!h) return CUBLAS_STATUS_NOT_INITIALIZED;
   if (n <= 0) return CUBLAS_STATUS_SUCCESS;
   auto al = any_scalar_arg(h, alpha);
-  queue_of(h).parallel_for(sycl::range<1>((size_t)n), [=](sycl::id<1> i) {
+  launch(queue_of(h), sycl::range<1>((size_t)n), [=](sycl::id<1> i) {
     C &d = y[vidx(i[0], n, incy)];
     const C p = cmul(al.get(), x[vidx(i[0], n, incx)]);
     d.x += p.x;
@@ -1019,7 +1091,7 @@ inline cublasStatus_t cscal(cublasContext *h, int n, const S *alpha, C *x, int i
   if (!h) return CUBLAS_STATUS_NOT_INITIALIZED;
   if (n <= 0 || incx <= 0) return CUBLAS_STATUS_SUCCESS;
   auto al = any_scalar_arg(h, alpha);
-  queue_of(h).parallel_for(sycl::range<1>((size_t)n), [=](sycl::id<1> i) {
+  launch(queue_of(h), sycl::range<1>((size_t)n), [=](sycl::id<1> i) {
     C &v = x[i[0] * incx];
     if constexpr (std::is_same_v<S, C>) v = cmul(al.get(), v);
     else { v.x *= al.get(); v.y *= al.get(); }
@@ -1119,7 +1191,7 @@ inline cublasStatus_t rot(cublasContext *h, int n, T *x, int incx, T *y, int inc
   if (n <= 0) return CUBLAS_STATUS_SUCCESS;
   auto cc = scalar_arg(h, c);
   auto ss = scalar_arg(h, s);
-  queue_of(h).parallel_for(sycl::range<1>((size_t)n), [=](sycl::id<1> i) {
+  launch(queue_of(h), sycl::range<1>((size_t)n), [=](sycl::id<1> i) {
     T &a = x[vidx(i[0], n, incx)];
     T &b = y[vidx(i[0], n, incy)];
     const T xa = a, yb = b, cv = cc.get(), sv = ss.get();
