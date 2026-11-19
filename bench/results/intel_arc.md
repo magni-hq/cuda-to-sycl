@@ -230,11 +230,72 @@ that launch. The FlashAttention count in the test table therefore leaves those c
   Tried without effect: IGC large register file (slower), 4 warps per row instead of
   ggml's Turing-table 2 for q6_K, IGC default load-cache policies, and a 4-byte `memcpy` in
   place of ggml's two 16-bit loads (much slower: the compiler splits it into byte loads).
-- **Prefill (pp512, 0.79x on 0.5B, 0.86x on 7B against native F16).** Both run the large
-  matmuls as f16 GEMMs on XMX (cu2sycl through oneMKL, ggml-sycl through oneDNN); the rest
-  is ggml-cuda's dequantize/convert kernels around the GEMM and its generic (no-MMA)
-  FlashAttention tile kernel at compute capability 7.2. Without the oneMKL mapping prefill
-  is 0.25x.
+  A ceiling probe for sub-group block loads was negative as well: using one 32-bit load per
+  lane whenever a block happens to be 4-byte aligned (every other q6_K / q8_0 block; the
+  check is uniform per warp) made decode slightly slower (0.5B 113 vs 121 t/s, 7B 17.3 vs
+  17.6). Load width is not the limit; ESIMD's advantage comes with the reordered layout, in
+  which each row's quants are contiguous, and that layout is not in the CUDA source.
+- **Occupancy and sub-group size.** The translated `mul_mat_vec_q` compiles at SIMD32 with
+  96-128 registers per thread (no spills); ggml-sycl's q4_0 matrix-vector kernel is SIMD16
+  with 32. SIMD32 doubles the register cost of every value, so fewer hardware threads fit
+  per vector engine (39% occupancy vs 79%). A hand-patched `mul_mat_vec_q` at 16-lane warps
+  (the kernel is warp-size generic: ggml derives every per-warp quantity from
+  `ggml_cuda_get_physical_warp_size()` and the host's `warpSize`, which it uses for HIP's
+  64-wide wavefronts) passes test-backend-ops (MUL_MAT, n <= 8: 1,523 / 1,523) and gives:
+
+  | decode t/s | translation (SG32) | SG16 | SG16, 2x warps per row | native F16 |
+  |---|---:|---:|---:|---:|
+  | 0.5B tg128 | 120.8 | 119.1 | 123.9 | 134.3 |
+  | 7B tg64 | 17.6 | 19.2 | 18.2 | 20.8 |
+
+  On the 7B the q6_K output projection drops from 14.7 to 10.3 ms (its L3 misses from 28 M
+  to 7.4 M per call), 0.92x of native. It is not shipped: ggml's warp-size query is a
+  `constexpr` function that returns the literal 32 outside HIP, so a translator cannot tell
+  it from code that hardcodes 32 lanes, and ggml's other kernels do hardcode
+  `WARP_SIZE = 32`. A generic version needs code that asks CUDA's `warpSize`.
+- **Prefill (pp512, 0.79x on 0.5B, 0.86x on 7B against native F16).** Per pp512 run on the
+  7B (device time, `unitrace`):
+
+  | | cu2sycl | native F16 |
+  |---|---:|---:|
+  | GEMM (oneMKL / oneDNN) | 199 ms | 216 ms |
+  | q4_0 -> f16 dequantize | 204 ms | 175 ms |
+  | f32 -> f16 / f16 -> f32 conversions | 77 ms (two kernels) | 33 ms (one) |
+  | FlashAttention | 80 ms (ggml-cuda tile kernel, no XMX) | 18 ms (oneDNN SDPA) |
+  | output projection mat-vec | 15 ms | 5 ms |
+
+  The GEMM is not the gap (oneMKL is slightly faster than native's oneDNN path). The shim
+  honours `CUBLAS_COMPUTE_16F`: f16 inputs, f16 output (`oneapi::mkl` hgemm), which is
+  ggml-cuda's choice at this compute capability, and ggml-cuda then converts the f16 result
+  back to f32 itself, the second conversion kernel. FlashAttention is ggml-cuda's
+  non-tensor-core tile kernel, the path it takes on GPUs without NVIDIA MMA; native calls
+  oneDNN's XMX attention.
+
+## Scope: ggml's tensor-core paths on XMX
+
+ggml-cuda's fast prefill paths (MMQ, `mmf`, and the MMA FlashAttention kernel) use PTX
+`mma.sync` through its `mma.cuh` tile API: m16n8k16 (f16 -> f16/f32, bf16 -> f32,
+s8 -> s32), m16n8k8 (f16, tf32), m16n8k32 and m8n8k16 (s8), m8n8k4 (Volta), with
+`ldmatrix` / `movmatrix` to fill fragments. PTX defines which lane holds which element of
+each fragment; SYCL's `joint_matrix` keeps its layout opaque. On this GPU `joint_matrix`
+offers f16/bf16 M <= 8 (or 16/32 on newer combinations) x N16 x K16 at sub-group 16, so one
+32-lane CUDA warp is two sub-groups.
+
+Microbenchmark on the B390 (`m16n8k16`, f16 inputs, f32 accumulate, 6,144 work-groups):
+
+| | TFLOP/s |
+|---|---:|
+| native `joint_matrix` (fragments stay in registers) | 58.8 |
+| scalar FMA per lane (what the non-MMA kernels do) | 3.2 |
+| PTX fragments marshalled through SLM into `joint_matrix` and back, per instruction | 1.6 |
+
+Translating each `mma.sync` by itself (scatter the lane fragments to SLM, load
+`joint_matrix` tiles, multiply, store, gather back, with barriers across the two
+sub-groups) is slower than scalar code. XMX pays only when fragments stay in
+`joint_matrix` form across a whole tile loop: an Intel implementation of ggml's `mma.cuh`
+API (`tile<>`, `load_ldmatrix`, `mma`), with element-wise steps such as FlashAttention's
+softmax done through `joint_matrix_apply` and its row/column coordinates. That is a
+library port keyed to ggml's API rather than a translation rule, and it is not done here.
 
 ## Reproducing
 
