@@ -193,10 +193,20 @@ class _Planner:
         f = fn.file
         out = []
         lo, hi = fn.body
+        derived = self._derived(fn)
         for p in self._body(fn):
             s = f.t(p)
             line = f.line_of(p)
-            if s in SHUFFLE_ARGS and f.t(p + 1) == "(":
+            if s == "__shared__":
+                _, e = self._stmt(f, p, lo, hi)
+                if any(f.t(x) == "[" and _int(f.t(x + 1)) == 32 and f.t(x + 2) == "]" for x in range(p, e)):
+                    out.append(f"line {line}: a __shared__ array sized 32 (one slot per lane or per 32-lane warp)")
+            elif s == "static_assert" and f.t(p + 1) == "(":
+                close = f.close_of(p + 1)
+                if any(self._width_tok(f, x) or (f.t(x) in derived and f.t(x - 1) not in (".", "->"))
+                       for x in range(p + 2, close)):
+                    out.append(f"line {line}: a static_assert on the warp width")
+            elif s in SHUFFLE_ARGS and f.t(p + 1) == "(":
                 args = f.split_args(p + 2, f.close_of(p + 1))
                 li, wi = SHUFFLE_ARGS[s]
                 if s.endswith("_sync") and args:
@@ -236,6 +246,25 @@ class _Planner:
                         if v is not None and v == 32:
                             out.append(f"line {line}: '{s}<{f.compact(p + 2, close - 1)}>' passes 32 to a warp function")
         return out
+
+    def _derived(self, fn: Function) -> set[str]:
+        """Locals and template parameters computed from the warp width."""
+        f = fn.file
+        names: set[str] = set()
+        for nm, dv in self._tparam_defaults(fn):
+            if self._is_width_text(dv):
+                names.add(nm)
+        lo, hi = fn.body
+        grew = True
+        while grew:
+            grew = False
+            for p in range(lo + 1, hi):
+                if f.t(p) == "=" and f.is_ident(p - 1) and f.t(p - 1) not in names:
+                    _, e = self._stmt(f, p, lo, hi)
+                    if any(self._width_tok(f, x) or f.t(x) in names for x in range(p + 1, e)):
+                        names.add(f.t(p - 1))
+                        grew = True
+        return names
 
     def _direct_width(self, fn: Function) -> bool:
         f = fn.file
@@ -355,7 +384,8 @@ class _Planner:
             for ln in launches.get(g.name, []):
                 if ln.file is not f or not (lo < ln.stmt[0] < hi):
                     continue
-                if ln.callee in wdep and any(hot(a, b) for a, b in list(ln.cfg) + list(ln.args)):
+                if ln.callee in wdep and (hot(ln.stmt[0], ln.stmt[1]) or
+                                          any(hot(a, b) for a, b in list(ln.cfg) + list(ln.args))):
                     ks.add(ln.callee)
             # host functions it passes a tainted value to
             for p in range(lo + 1, hi):

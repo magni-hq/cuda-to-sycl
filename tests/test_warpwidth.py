@@ -151,3 +151,48 @@ void h(float *y) { k<<<1, 64>>>(y); }
     a = T(src)
     b = T(src, warp_size_symbols=("WARP_SIZE",))     # symbols alone change nothing
     assert a.text == b.text and "reqd_sub_group_size(32)" in a.text and not _notes(a)
+
+
+def test_shared_array_sized_32_keeps_32():
+    # one slot per 32-lane warp of a 1024-thread block: 64 slots needed at 16 lanes
+    t = T(PRELUDE + """
+__global__ void k(float *y) {
+    __shared__ float part[32];
+    float v = warp_sum(y[threadIdx.x]);
+    if (threadIdx.x % WARP_SIZE == 0) part[threadIdx.x / WARP_SIZE] = v;
+    __syncthreads();
+    y[threadIdx.x] = part[0];
+}
+void h(float *y) { k<<<1, 1024>>>(y); }
+""", **NARROW)
+    assert "reqd_sub_group_size(32)" in t.text or ", 1, 32>(" in t.text   # (bounded launch)
+    assert any("__shared__ array sized 32" in n for n in _notes(t))
+
+
+def test_static_assert_on_the_width_keeps_32():
+    t = T(PRELUDE + """
+template <int n>
+__global__ void k(float *y) {
+    constexpr int w = phys_warp();
+    static_assert(n <= w, "n too large");
+    y[threadIdx.x] = warp_sum(y[threadIdx.x]);
+}
+void h(float *y) { k<32><<<1, 64>>>(y); }
+""", **NARROW)
+    assert "reqd_sub_group_size(32)" in t.text
+    assert any("static_assert on the warp width" in n for n in _notes(t))
+
+
+def test_width_in_launch_template_arguments_is_a_host_read():
+    t = T(PRELUDE + """
+template <int block_size>
+__global__ void k(float *y) {
+    float v = warp_sum(y[threadIdx.x]);
+    if constexpr (block_size > WARP_SIZE) { v *= 2.0f; }
+    y[threadIdx.x] = v;
+}
+void h(float *y) { const dim3 b(WARP_SIZE, 1, 1); k<WARP_SIZE><<<1, b>>>(y); }
+""", **NARROW)
+    assert "reqd_sub_group_size(16)" in t.text
+    assert "k<16>" in t.text or "<16>" in t.text.split("void h")[1]
+    assert "dim3 b(16, 1, 1)" in t.text.replace("sycl::range<3>", "dim3") or "(16, 1, 1)" in t.text
