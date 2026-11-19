@@ -1,0 +1,160 @@
+{
+ "translator": "51c99bb",
+ "projects": [
+  {
+   "name": "mcx",
+   "kind": "physics: Monte Carlo photon transport",
+   "repo": "fangq/mcx",
+   "commit": "4d6c0a557501cfc09666356fc51d2d4b57343b56",
+   "build": "make",
+   "make_dir": "src",
+   "make_args": [
+    "CUGENCODE=-arch=sm_89"
+   ],
+   "translate": [
+    "src"
+   ],
+   "test_dir": "test",
+   "test": "./testmcx.sh 2>&1; echo EXIT=$?",
+   "case_re": "^test (.+?) \\.\\.\\. ?\\s*\\n(\\S+)",
+   "pass_word": "ok$",
+   "bench": "{tree}/bin/mcx --bench cube60 -n 1e7 2>&1 | tail -20",
+   "bench_dir": "."
+  },
+  {
+   "name": "uammd",
+   "kind": "physics: molecular dynamics / hydrodynamics",
+   "repo": "RaulPPelaez/UAMMD",
+   "commit": "c241245ad012b0f457ac460aeeb2f94eb2b6d387",
+   "build": "cmake",
+   "cmake_dir": "test",
+   "translate": [
+    "src",
+    "test"
+   ],
+   "ctest": true,
+   "test": "ctest --test-dir {build} --timeout 120 -j4",
+   "test_timeout": 2400
+  },
+  {
+   "name": "gunrock",
+   "kind": "graph library",
+   "repo": "gunrock/gunrock",
+   "commit": "178886cd755fa4e0c0150c203fc6042daab6585e",
+   "build": "cmake",
+   "cmake_args": [
+    "-DESSENTIALS_BUILD_TESTS=ON",
+    "-DCMAKE_CUDA_ARCHITECTURES=86"
+   ],
+   "translate": [
+    "include",
+    "examples",
+    "unittests"
+   ],
+   "test": "ctest --test-dir {build} --timeout 600 --output-junit {junit}; for a in bfs sssp tc; do timeout 300 {build}/bin/$a -m {tree}/datasets/chesapeake/chesapeake.mtx --validate > _out_$a.txt 2>&1; rc=$?; cat _out_$a.txt; if [ $rc -eq 0 ] && grep -q 'Number of errors : 0' _out_$a.txt; then echo \"CASE $a PASS\"; else echo \"CASE $a FAIL\"; fi; done",
+   "case_re": "^CASE (\\w+) (PASS|FAIL)$",
+   "pass_word": "PASS"
+  },
+  {
+   "name": "pbrt-minus",
+   "kind": "renderer: wavefront path tracer",
+   "repo": "w3ntao/pbrt-minus",
+   "commit": "d2b204277e7e0b82f497c516d2c5688d07f5ed13",
+   "build": "cmake",
+   "translate": [
+    "src"
+   ],
+   "test": "rm -f {tree}/out_{i}.png; {build}/pbrt-minus {tree}/example/cornell-box-specular.pbrt --spp 64 --outfile {tree}/out_{i}.png; echo RC=$?; v=$(compare -metric RMSE {cudatree}/out_0.png {tree}/out_{i}.png null: 2>&1 | sed -E 's/.*\\(([0-9.e+-]+)\\).*/\\1/'); echo \"RMSE_NORM=$v\"; if [ -f {tree}/out_{i}.png ] && awk -v v=\"$v\" 'BEGIN{exit !(v+0 <= 0.0316 && v != \"\")}'; then echo \"CASE render PASS\"; else echo \"CASE render FAIL\"; fi",
+   "prepare": [
+    "sed -i 's/set(CMAKE_CUDA_ARCHITECTURES \"native\")/set(CMAKE_CUDA_ARCHITECTURES \"89\")/' CMakeLists.txt"
+   ],
+   "case_re": "^CASE (\\w+) (PASS|FAIL)$",
+   "pass_word": "PASS"
+  },
+  {
+   "name": "tiny-cuda-nn",
+   "kind": "ML: training and inference engine",
+   "repo": "NVlabs/tiny-cuda-nn",
+   "commit": "3daa6e5b8b8e0fa17971a1a20acfbb3754494b38",
+   "build": "cmake",
+   "cmake_args": [
+    "-DTCNN_BUILD_TESTS=ON",
+    "-DTCNN_BUILD_BENCHMARK=ON",
+    "-DTCNN_BUILD_WITH_RTC=ON"
+   ],
+   "translate": [
+    "src",
+    "include",
+    "samples",
+    "benchmarks",
+    "tests"
+   ],
+   "translate_includes": [
+    "include",
+    "dependencies"
+   ],
+   "ctest": true,
+   "test": "ctest --test-dir {build} --timeout 900"
+  },
+  {
+   "name": "libsgm",
+   "kind": "image: stereo matching",
+   "repo": "fixstars/libSGM",
+   "commit": "e4c669bb9e039b60f04178b080ac7d6077a4d4bd",
+   "build": "cmake",
+   "cmake_args": [
+    "-DENABLE_TESTS=ON"
+   ],
+   "translate": [
+    "src",
+    "include",
+    "test"
+   ],
+   "translate_includes": [
+    "include"
+   ],
+   "test": "{build}/test/sgm-test --gtest_output=xml:{junit}"
+  },
+  {
+   "name": "finufft",
+   "kind": "signal: non-uniform FFT (GPU library)",
+   "repo": "flatironinstitute/finufft",
+   "commit": "d2c1ed2b604beb70d951abe373d7d8ee02ae1afa",
+   "build": "cmake",
+   "cmake_args": [
+    "-DFINUFFT_USE_CUDA=ON",
+    "-DFINUFFT_USE_CPU=OFF",
+    "-DFINUFFT_BUILD_TESTS=ON"
+   ],
+   "translate": [
+    "src/cuda",
+    "include/cufinufft",
+    "include/cufinufft.h",
+    "test/cuda",
+    "perftest/cuda"
+   ],
+   "translate_includes": [
+    "include"
+   ],
+   "ctest": true,
+   "test": "ctest --test-dir {build} --timeout 600 -E multigpu"
+  },
+  {
+   "name": "gpujpeg",
+   "kind": "image codec (CMake CUDA language)",
+   "repo": "CESNET/GPUJPEG",
+   "commit": "42d553db085b5b1b94cce322e022952843c94366",
+   "build": "cmake",
+   "translate": [
+    "src",
+    "test"
+   ],
+   "translate_includes": [
+    "libgpujpeg",
+    "src"
+   ],
+   "ctest": true,
+   "test": "ctest --test-dir {build} --timeout 600"
+  }
+ ]
+}

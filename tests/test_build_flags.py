@@ -35,6 +35,6 @@ def test_no_fp16_flushing_flag_in_build_glue():
             if p.name == "test_build_flags.py":
                 continue
             for n, line in _code_lines(p):
-                if FLAG in line and not re.search(r"\bNo -fgpu-flush|not nvcc|zeroed|left out", line):
+                if FLAG in line and not re.search(r"\bNo -fgpu-flush|[Dd]o not add -fgpu-flush|not nvcc|zeroed|left out", line):
                     hits.append(f"{p.relative_to(ROOT)}:{n}: {line.strip()[:120]}")
     assert not hits, "build glue passes " + FLAG + " (flushes fp16 subnormals on NVPTX):\n" + "\n".join(hits)

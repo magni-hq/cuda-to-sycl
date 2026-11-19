@@ -17,3 +17,7 @@ bench/agentport/_work/
 bench/llmk/_stage/
 bench/holdout2/_private/
 bench/holdout2/_work/
+bench/rolling/_private/
+bench/rolling/_work/
+bench/realproj/_private/
+bench/realproj/_work/

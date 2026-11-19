@@ -1,0 +1,6 @@
+{"translator": "HEAD", "projects": [
+ {"name": "smoke-cmake", "repo": "local:smoke/cm", "build": "cmake", "translate": ["."], "ctest": true,
+  "test": "ctest --test-dir {build} -j1"},
+ {"name": "smoke-make", "repo": "local:smoke/mk", "build": "make", "translate": ["."],
+  "test": "make test", "case_re": "^(ALL)_(OK)$"}
+]}

@@ -12,6 +12,28 @@ comparison with nvcc is in [ggml_gap.md](ggml_gap.md). On the L4, ggml-sycl coul
 built (its CMake accepts only Intel targets at this commit), which is why this comparison
 runs here.
 
+## Summary
+
+**Native ggml-sycl is faster than cu2sycl's translation on this GPU.** Its default
+(fp32) build, the one the official release ships, decodes faster on both models (0.5B
+tg128 132 vs 121 t/s, 7B 20.7 vs 17.5); its F16 build, the fastest native configuration
+and the baseline below, is also faster at prefill (cu2sycl reaches 0.79x / 0.86x of it at
+pp512 and 0.90x / 0.84x at tg128). Only against the default fp32 build is cu2sycl ahead,
+and only at prefill (6,491 vs 5,185 t/s on the 0.5B), because its cuBLAS GEMMs run in
+oneMKL in f16. Results are numerically equal (perplexity matches to the fourth decimal).
+
+Why native wins: it is written for Intel GPUs. Decode is dominated by the quantized
+matrix-vector products, and native runs them as ESIMD kernels over weights it reorders
+for Intel's memory layout. The translated `mul_mat_vec_q` is ggml's CUDA kernel, built for
+32-lane warps; at 32 lanes on Xe3 it needs 96-128 registers per thread, which halves
+occupancy (39% vs 79%) and multiplies L3 traffic (146 M requests against 7 M for the
+native kernel on the output projection). At prefill the gap is ggml-cuda's portable
+FlashAttention tile kernel (ggml's fast path is NVIDIA tensor-core code) against native's
+oneDNN attention, plus extra f16 conversions. cu2sycl is a general CUDA translator, not an
+Intel-tuned backend, and this gap is the cost of running unmodified CUDA code; it is not
+pursued further here. The opt-in `--sub-group-size 16` port option (below) closes part of
+the decode gap, to 0.92x on the 7B.
+
 ## Setup
 
 | | |
@@ -249,10 +271,10 @@ that launch. The FlashAttention count in the test table therefore leaves those c
   | 7B tg64 | 17.6 | 19.2 | 18.2 | 20.8 |
 
   On the 7B the q6_K output projection drops from 14.7 to 10.3 ms (its L3 misses from 28 M
-  to 7.4 M per call), 0.92x of native. It is not shipped: ggml's warp-size query is a
-  `constexpr` function that returns the literal 32 outside HIP, so a translator cannot tell
-  it from code that hardcodes 32 lanes, and ggml's other kernels do hardcode
-  `WARP_SIZE = 32`. A generic version needs code that asks CUDA's `warpSize`.
+  to 7.4 M per call). ggml's nwarps table is tuned for 32-lane NVIDIA warps; doubling the
+  warps per row helps the 0.5B at 16 lanes and costs the 7B, a ggml tuning matter that the
+  translator leaves alone.
+
 - **Prefill (pp512, 0.79x on 0.5B, 0.86x on 7B against native F16).** Per pp512 run on the
   7B (device time, `unitrace`):
 
@@ -270,6 +292,70 @@ that launch. The FlashAttention count in the test table therefore leaves those c
   back to f32 itself, the second conversion kernel. FlashAttention is ggml-cuda's
   non-tensor-core tile kernel, the path it takes on GPUs without NVIDIA MMA; native calls
   oneDNN's XMX attention.
+
+## Port options: `--sub-group-size 16 --warp-size-symbol ...`
+
+The 16-lane result is available as an opt-in translator feature, the same kind of thing a
+HIP port does for 64-lane wavefronts. The user names the project symbols that mean the
+warp width; the translator decides per kernel and switches a kernel to 16-lane sub-groups
+only when it can show the kernel is generic in the width (`src/cu2sycl/warpwidth.py`):
+
+* every lane-width-dependent construct below the kernel traces to `warpSize` or a declared
+  symbol. Literal (or integer-macro) 32-lane shuffle widths, offsets or lanes, partial lane
+  masks, full-mask comparisons, lane / warp arithmetic with 32 / 31 / 0x1f / 5-bit shifts,
+  32-wide tiles, `__shared__` arrays sized 32 (one slot per 32-lane warp: they overflow at
+  16 lanes), `static_assert`s on the width, and widths passed to warp functions that are not
+  the width itself (`warp_reduce_max<np>` with `np = nwarps/ncols`, which grows as the warp
+  shrinks) keep it at 32;
+* device functions that fix the width are not shared with a 32-lane kernel; a template or
+  function parameter used as a warp width is checked at each call against what that call
+  binds;
+* every host warp-size read that reaches the kernel's launch (through locals, host-function
+  parameters and launch template arguments) reaches only kernels of that width.
+
+The source of the planned kernels is then rewritten before translation (declared symbols and
+`warpSize` become 16 in them, width-defaulted arguments are made explicit at their calls, the
+host reads that feed their launches become 16); every other kernel keeps 32 lanes and gets a
+`WARP-WIDTH` note naming the construct. Without the option the output is byte-identical to
+the translator without the feature (all of ggml-cuda, checked with `diff -r`).
+
+For ggml-cuda the symbol is `ggml_cuda_get_physical_warp_size` only. ggml's `WARP_SIZE`
+macro is not purely the warp width: `dequantize_block_q8_0_f16` sizes its shared buffer as
+`CUDA_Q8_0_NE_ALIGN/sizeof(int) + WARP_SIZE`, where the 32 is the number of ints of block
+scales, so declaring it made that kernel read short (q8_0 K/V and the q8_0 output projection
+went NaN). With the function alone, 7 of ggml's 51 width-dependent kernels switch:
+`mul_mat_vec_q`, `mul_mat_vec_f`, `mul_mat_vec_q_moe`, `cumsum_kernel`, `fwht_cuda`,
+`quantize_mmq_few_q8_1` and `topk_moe_cuda`. The rest keep 32 lanes with a note: the norms
+and softmax (`__shared__ float[32]` per-warp buffers), MMQ, MMF and the MMA FlashAttention
+kernel (lane arithmetic with literal 32 in the MMA tile code), the FlashAttention tile kernel
+(`warp_reduce_max<np>`), `quantize_q8_1` (`warp_reduce_max<QK8_1>`), and conv2d / conv3d,
+the FlashAttention sparse-index kernel and top-k gather, which branch on particular widths
+(`warp_size == 32 ? ... : ...`; at 16 lanes conv3d failed 138 of 292 test cases before that
+rule existed).
+
+A separate interleaved run of the three (3 rounds, medians; native F16 is the baseline):
+
+| | native ggml-sycl F16 | cu2sycl | cu2sycl + port options (`--sub-group-size 16 --warp-size-symbol ggml_cuda_get_physical_warp_size`) |
+|---|---:|---:|---:|
+| 0.5B pp512 (t/s) | 8,259 | 6,489 (0.79x) | 6,460 (0.78x) |
+| 0.5B tg128 (t/s) | 134.2 | 120.8 (0.90x) | 119.7 (0.89x) |
+| 7B pp512 (t/s) | 1,011 | 849 (0.84x) | 852 (0.84x) |
+| 7B tg128 (t/s) | 20.8 | 17.6 (0.85x) | **19.2 (0.92x)** |
+| perplexity 0.5B / 7B | 15.8755 / 6.9535 | 15.8754 / 6.9539 | 15.8754 / 6.9539 |
+| test-backend-ops | 18,194 / 18,203 | 16,066 / 16,066 | 16,066 / 16,066 |
+
+Rechecked after merging main (2 interleaved rounds): zero-config 0.5B pp512 6,455 / tg128
+120.3, 7B tg64 17.6; with the port options 0.5B pp512 6,421 / tg128 112.7, 7B tg64 19.4.
+On the merged tree the options cost the 0.5B about 6% of decode while still gaining 10% on
+the 7B, so they are a per-model choice, not a default. Perplexity 15.8754 for both;
+SOFT_MAX, RMS_NORM, ROPE, CUMSUM, TOP_K, ARGSORT (1,472) and small-batch MUL_MAT (1,523)
+all pass for both.
+
+Checks: 17 unit tests of the planner (positive and negative cases), a warp-generic CUDA
+program (`tests/programs/warp_generic.cu`) run translated both ways on the SYCL CPU device
+in a Modal container (with the rest of the 114 test programs), and on the L4 the default
+translation of this tree builds and passes `test-backend-ops -o CONCAT,TOP_K_MASK,
+SOFT_MAX,ROPE,RMS_NORM,MUL_MAT,FLASH_ATTN_EXT` (8,198 / 8,198) with pp512 0.89x of nvcc.
 
 ## Scope: ggml's tensor-core paths on XMX
 
