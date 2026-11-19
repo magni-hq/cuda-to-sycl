@@ -13,8 +13,10 @@
 //               {S,D}ormqr(_bufferSize) (left / right, N / T)
 //   eigen       cusolverDn{S,D}syevd(_bufferSize), {S,D}syevj(_bufferSize),
 //               {S,D}syevjBatched(_bufferSize), cusolverDnXsyevd(_bufferSize)
-//               (cyclic parallel Jacobi; eigenvalues ascending, eigenvectors
-//               in A with CUSOLVER_EIG_MODE_VECTOR), syevjInfo_t objects
+//               (eigenvalues ascending, eigenvectors in A with
+//               CUSOLVER_EIG_MODE_VECTOR; syevd / Xsyevd: tridiagonalization
+//               + divide and conquer, syevj: cyclic parallel Jacobi),
+//               syevjInfo_t objects
 //   SVD         cusolverDn{S,D}gesvd(_bufferSize), {S,D}gesvdj(_bufferSize),
 //               {S,D}gesvdjBatched(_bufferSize), cusolverDnXgesvd(_bufferSize)
 //               (one-sided Jacobi, see cusolver_jacobi.hpp), gesvdjInfo_t
@@ -932,6 +934,7 @@ inline void eig_group(sycl::nd_item<1> &it, CS cs, T *A, i64 lda, int n, bool lo
 }  // namespace cu2sycl
 
 #include "cu2sycl/cusolver_jacobi.hpp"
+#include "cu2sycl/cusolver_syevd.hpp"
 
 namespace cu2sycl {
 namespace solver {
@@ -941,8 +944,10 @@ constexpr int eig_group_max = 32;
 
 template <class T>
 inline int syevd_lwork(int n) {
-  const std::size_t b = std::max<std::size_t>(eig_work_bytes<T>(n), 2 * (std::size_t)n * n * sizeof(T) + 512);
-  return (int)std::max<std::size_t>(1, (b + sizeof(T) - 1) / sizeof(T));
+  std::size_t b = std::max<std::size_t>(eig_work_bytes<T>(n), 2 * (std::size_t)n * n * sizeof(T) + 512);
+  if (n > eig_group_max) b = std::max(b, evd_bytes<T>(n, true));
+  const std::size_t el = std::max<std::size_t>(1, (b + sizeof(T) - 1) / sizeof(T));
+  return (int)std::min<std::size_t>(el, (std::size_t)std::numeric_limits<int>::max());
 }
 
 inline bool eig_args_ok(cusolverEigMode_t jobz, cublasFillMode_t uplo, int n, i64 lda) {
@@ -950,13 +955,15 @@ inline bool eig_args_ok(cusolverEigMode_t jobz, cublasFillMode_t uplo, int n, i6
          (jobz == CUSOLVER_EIG_MODE_NOVECTOR || jobz == CUSOLVER_EIG_MODE_VECTOR);
 }
 
-/// syevd / syevj / Xsyevd: one work-group for small n (asynchronous), the
-/// device-wide Jacobi otherwise (returns when done).  `stats` (syevj) makes
-/// the small path wait too, to report sweeps and residual.
+/// syevd / syevj / Xsyevd: one work-group Jacobi for small n (asynchronous).
+/// Larger n: syevd / Xsyevd (`tridiag`) reduce to tridiagonal form and use
+/// divide and conquer (cusolver_syevd.hpp); syevj keeps the device-wide
+/// Jacobi (returns when done).  `stats` (syevj) makes the small path wait
+/// too, to report sweeps and residual.
 template <class T>
 inline cusolverStatus_t eig(cusolverDnHandle_t h, cusolverEigMode_t jobz, cublasFillMode_t uplo, int n, T *A,
                             i64 lda, T *W, void *work, std::size_t wbytes, int *info, const jacobi_opts &o,
-                            jacobi_stats *stats) {
+                            jacobi_stats *stats, bool tridiag = false) {
   if (!h) return CUSOLVER_STATUS_NOT_INITIALIZED;
   if (!eig_args_ok(jobz, uplo, n, lda)) return CUSOLVER_STATUS_INVALID_VALUE;
   const bool lower = uplo == CUBLAS_FILL_MODE_LOWER, vec = jobz == CUSOLVER_EIG_MODE_VECTOR;
@@ -966,6 +973,7 @@ inline cusolverStatus_t eig(cusolverDnHandle_t h, cusolverEigMode_t jobz, cublas
   }
   return guarded([&] {
     sycl::queue &q = queue_of(h);
+    if (n > eig_group_max && tridiag) return syevd_dev(q, vec, lower, n, A, lda, W, work, wbytes, info);
     if (n > eig_group_max) {
       jacobi_stats st = eig_run(q, vec, lower, n, A, lda, W, o, work, wbytes, info);
       if (stats) *stats = st;
@@ -1004,7 +1012,7 @@ template <class T>
 inline cusolverStatus_t syevd(cusolverDnHandle_t h, cusolverEigMode_t jobz, cublasFillMode_t uplo, int n, T *A,
                               int lda, T *W, T *work, int lwork, int *info) {
   return eig<T>(h, jobz, uplo, n, A, lda, W, work, (std::size_t)std::max(lwork, 0) * sizeof(T), info, jacobi_opts{},
-                nullptr);
+                nullptr, true);
 }
 
 /// syevjBatched: one work-group per matrix (cuSOLVER limits n to 32)
@@ -1490,7 +1498,7 @@ inline cusolverStatus_t cusolverDnXsyevd(cusolverDnHandle_t h, cusolverDnParams_
   if (!cu2sycl::solver::fits_int(n) || dataTypeW != dataTypeA) return CUSOLVER_STATUS_INVALID_VALUE;
   return CU2SYCL_X_TYPED(dataTypeA, return cu2sycl::solver::eig<T>(h, jobz, uplo, (int)n, (T *)A, lda, (T *)W,
                                                                    bufferOnDevice, workspaceInBytesOnDevice, info,
-                                                                   cu2sycl::solver::jacobi_opts{}, nullptr););
+                                                                   cu2sycl::solver::jacobi_opts{}, nullptr, true););
 }
 
 inline cusolverStatus_t cusolverDnXgesvd_bufferSize(cusolverDnHandle_t h, cusolverDnParams_t params, signed char jobu,
