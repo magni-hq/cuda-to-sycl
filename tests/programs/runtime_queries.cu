@@ -107,6 +107,15 @@ int main() {
   CHECK(cudaDeviceGetAttribute(&v, cudaDevAttrMaxSharedMemoryPerBlock, 99) != cudaSuccess);  // no such device
   cudaGetLastError();
 
+  // an attribute kept in a variable and passed on (as wrapper code does)
+  const auto get = [](int *dst, cudaDeviceAttr attr) { return cudaDeviceGetAttribute(dst, attr, 0); };
+  int cc_major = -1, sms = -1, unknown = -1;
+  CHECK(get(&cc_major, cudaDevAttrComputeCapabilityMajor) == cudaSuccess && cc_major == p.major);
+  CHECK(get(&sms, cudaDevAttrMultiProcessorCount) == cudaSuccess && sms == p.multiProcessorCount);
+  CHECK(get(&unknown, cudaDevAttrMaxTexture2DLayeredWidth) == cudaSuccess && unknown >= 0);
+  cudaDeviceAttr held = cudaDevAttrWarpSize;
+  CHECK(cudaDeviceGetAttribute(&v, held, 0) == cudaSuccess && v == p.warpSize);
+
   // function attributes
   cudaFuncAttributes fa;
   memset(&fa, 0, sizeof fa);

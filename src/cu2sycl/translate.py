@@ -908,6 +908,8 @@ class FileTranslator:
             name = imp.param_name(fn.qualname)
             vol = "volatile " if sd.is_volatile else ""
             if sd.dims:
+                if self._ends_in_fn_macro(sd.type_text):
+                    return f"cu2sycl::lref<{vol}{sd.type_text}{''.join('[' + d + ']' for d in sd.dims)}> {name}"
                 return f"{vol}{sd.type_text} (&{name}){''.join('[' + d + ']' for d in sd.dims)}"
             return f"{vol}{sd.type_text}& {name}"
         g = imp.sym
@@ -929,8 +931,25 @@ class FileTranslator:
             # another type ('double ff_variable[NVAR]' next to 'float ...')
             return f"decltype(::{g.qual}{g.name})::type& {name}"
         if dims:
+            if self._ends_in_fn_macro(ty):
+                # 'float4 (&p)[N]' would invoke a project macro 'float4(a,b,c,d)'
+                return f"cu2sycl::lref<{const}{ty}{''.join('[' + d + ']' for d in dims)}> {name}"
             return f"{const}{ty} (&{name}){''.join('[' + d + ']' for d in dims)}"
         return f"{const}{ty}& {name}"
+
+    def _ends_in_fn_macro(self, ty: str) -> bool:
+        """Does the type end in the name of one of the project's function-like
+        macros ('#define float4(a,b,c,d) make_float4(a,b,c,d)')?"""
+        m = re.search(r"([A-Za-z_]\w*)\s*$", ty)
+        if not m:
+            return False
+        fm = self.proj.__dict__.get("_fn_macros")
+        if fm is None:
+            fm = set()
+            for u in self.proj.units:
+                fm.update(re.findall(r"^[ 	]*#[ 	]*define[ 	]+([A-Za-z_]\w*)\(", u.file.text, re.M))
+            self.proj.__dict__["_fn_macros"] = fm
+        return m.group(1) in fm
 
     def _symbol_type_needs_decltype(self, g) -> bool:
         """A symbol parameter spelled from the declaration ('float (&c)[N]') reads
@@ -3082,6 +3101,9 @@ class FileTranslator:
                 field_ = DEV_ATTRS[a1[len("cudaDevAttr"):]]
                 return (lambda r: f"cu2sycl::device_attribute({A(r, 0)}, {A(r, 2)}, "
                                   f"[](const cu2sycl::device_prop &p_) {{ return (int)(p_.{field_}); }})"), False
+            if not a1.startswith("cudaDevAttr"):
+                # an attribute held in a variable: looked up at run time
+                return (lambda r: f"cu2sycl::device_attribute_by_id({A(r, 0)}, (int)({A(r, 1)}), {A(r, 2)})"), False
             self.diags.warn(f, p, "DEVICE-ATTR", f"device attribute '{a1}' has no SYCL equivalent; reported as 0")
             return (lambda r: f"cu2sycl::device_attribute({A(r, 0)}, {A(r, 2)}, "
                               f"[](const cu2sycl::device_prop &) {{ return 0; }})"), False

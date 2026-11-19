@@ -903,3 +903,10 @@ def test_r6_func_attributes_and_block_size_pass_the_kernel():
           " cudaOccupancyMaxPotentialBlockSize(&g, &b, k, 64, 512); }\n")
     assert "cu2sycl::func_get_attributes(&fa, k_ptr_)" in t.text
     assert "cu2sycl::occupancy_max_potential_block_size(&g, &b, k_ptr_, 64, 512)" in t.text
+
+
+def test_r6_device_attribute_held_in_a_variable():
+    t = T("int h(int dev) { auto get = [dev](int *dst, cudaDeviceAttr a) { return cudaDeviceGetAttribute(dst, a, dev); };\n"
+          " int m; return get(&m, cudaDevAttrComputeCapabilityMajor); }\n")
+    assert "cu2sycl::device_attribute_by_id(dst, (int)(a), dev)" in t.text
+    assert "DEVICE-ATTR" not in t.codes and "cudaDevAttrComputeCapabilityMajor" in t.text
