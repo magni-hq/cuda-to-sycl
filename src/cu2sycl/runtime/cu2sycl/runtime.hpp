@@ -58,6 +58,9 @@
 #include <mutex>
 #include <unordered_map>
 #include <utility>
+#include <tuple>
+#include <optional>
+#include <functional>
 #include <string>
 #include <type_traits>
 #include <vector>
@@ -1131,12 +1134,24 @@ inline void stream_wait_event(sycl::queue *s, event_t e) {
 // cudaGraphInstantiate, cudaGraphLaunch): sycl_ext_oneapi_graph records the
 // queue's commands into a command_graph that is finalized and replayed.
 // ---------------------------------------------------------------------------
+/// A node of a graph built with the explicit API (cudaGraphAddKernelNode):
+/// what it runs on the launching stream, and the nodes it waits for.
+struct graph_node_impl {
+  std::function<void(sycl::queue *)> run;
+  std::vector<graph_node_impl *> deps;
+};
+using graph_node_t = graph_node_impl *;
 struct graph_impl {
   sycl::ext::oneapi::experimental::command_graph<sycl::ext::oneapi::experimental::graph_state::modifiable> g;
+  std::vector<std::shared_ptr<graph_node_impl>> nodes;   // explicit API
+  bool explicit_nodes = false;
   explicit graph_impl(const sycl::queue &q) : g(q.get_context(), q.get_device()) {}
 };
 struct graph_exec_impl {
-  sycl::ext::oneapi::experimental::command_graph<sycl::ext::oneapi::experimental::graph_state::executable> e;
+  std::optional<sycl::ext::oneapi::experimental::command_graph<sycl::ext::oneapi::experimental::graph_state::executable>> e;
+  // explicit graphs: the nodes in dependency order (shared: CUDA allows
+  // destroying the graph once it is instantiated)
+  std::vector<std::shared_ptr<graph_node_impl>> order;
 };
 using graph_t = graph_impl *;
 using graph_exec_t = graph_exec_impl *;
@@ -1167,11 +1182,45 @@ inline int stream_is_capturing(sycl::queue *s, int *status) {
   return 0;
 }
 inline int graph_instantiate(graph_exec_t *e, graph_t g) {
-  *e = new graph_exec_impl{g->g.finalize()};
+  if (!g) return 400;
+  auto *x = new graph_exec_impl;
+  if (!g->explicit_nodes) {
+    x->e.emplace(g->g.finalize());
+  } else {
+    // dependency order (Kahn); the nodes then run one after another on the
+    // launching stream, which keeps every edge
+    std::unordered_map<graph_node_impl *, int> indeg;
+    std::unordered_map<graph_node_impl *, std::vector<graph_node_impl *>> succ;
+    for (auto &n : g->nodes) {
+      indeg[n.get()] += 0;
+      for (auto *d : n->deps) {
+        ++indeg[n.get()];
+        succ[d].push_back(n.get());
+      }
+    }
+    std::unordered_map<graph_node_impl *, std::shared_ptr<graph_node_impl>> own;
+    std::vector<graph_node_impl *> ready;
+    for (auto &n : g->nodes) {
+      own[n.get()] = n;
+      if (indeg[n.get()] == 0) ready.push_back(n.get());
+    }
+    for (std::size_t i = 0; i < ready.size(); ++i)
+      for (auto *t : succ[ready[i]])
+        if (--indeg[t] == 0) ready.push_back(t);
+    if (ready.size() != g->nodes.size()) {   // a cycle
+      delete x;
+      return 1;
+    }
+    for (auto *n : ready) x->order.push_back(own[n]);
+  }
+  *e = x;
   return 0;
 }
 inline int graph_launch(graph_exec_t e, sycl::queue *s) {
-  stream(s).ext_oneapi_graph(e->e);
+  if (!e) return 400;
+  if (e->e) stream(s).ext_oneapi_graph(*e->e);
+  else
+    for (auto &n : e->order) n->run(s);
   return 0;
 }
 inline int graph_destroy(graph_t g) { delete g; return 0; }
@@ -2942,6 +2991,13 @@ inline std::unordered_map<const void *, packed_launcher_t> &kernel_registry() {
   static std::unordered_map<const void *, packed_launcher_t> m;
   return m;
 }
+/// kernel stub -> a function copying a void** argument array into a callable
+/// that launches the stub with those values (graph kernel nodes)
+using kernel_binder_t = std::function<void()> (*)(void **);
+inline std::unordered_map<const void *, kernel_binder_t> &kernel_binders() {
+  static std::unordered_map<const void *, kernel_binder_t> m;
+  return m;
+}
 namespace detail {
 template <class... P, std::size_t... I>
 inline void call_packed(void (*fn)(P...), void **a, std::index_sequence<I...>) {
@@ -2953,9 +3009,61 @@ template <auto F> struct kernel_ptr {
     detail::call_packed(fn, a, std::index_sequence_for<P...>{});
   }
   static void packed(void **a) { unpack(F, a); }
+  template <class... P, std::size_t... I>
+  static std::function<void()> bind_impl(void (*fn)(P...), void **a, std::index_sequence<I...>) {
+    std::tuple<std::decay_t<P>...> v(*static_cast<std::remove_reference_t<P> *>(a[I])...);
+    return [fn, v]() { std::apply(fn, v); };
+  }
+  template <class... P> static std::function<void()> bind_args(void (*fn)(P...), void **a) {
+    return bind_impl(fn, a, std::index_sequence_for<P...>{});
+  }
+  static std::function<void()> bind(void **a) { return bind_args(F, a); }
   static inline const bool registered =
-      (kernel_registry()[reinterpret_cast<const void *>(F)] = &packed, true);
+      (kernel_registry()[reinterpret_cast<const void *>(F)] = &packed,
+       kernel_binders()[reinterpret_cast<const void *>(F)] = &bind, true);
 };
+
+/// cudaKernelNodeParams
+struct kernel_node_params {
+  void *func = nullptr;
+  dim3 gridDim, blockDim;
+  unsigned int sharedMemBytes = 0;
+  void **kernelParams = nullptr;
+  void **extra = nullptr;
+};
+/// cudaGraphCreate
+inline int graph_create(graph_t *g, unsigned int /*flags*/ = 0) {
+  if (!g) return 1;
+  *g = new graph_impl(default_queue());
+  (*g)->explicit_nodes = true;
+  return 0;
+}
+/// cudaGraphAddKernelNode: the kernel's arguments are copied now, as in CUDA
+inline int graph_add_kernel_node(graph_node_t *node, graph_t g, const graph_node_t *deps, std::size_t ndeps,
+                                 const kernel_node_params *p) {
+  if (!node || !g || !p) return 1;
+  auto it = kernel_binders().find(p->func);
+  if (it == kernel_binders().end()) return 98;   // cudaErrorInvalidDeviceFunction
+  auto call = it->second(p->kernelParams);
+  const dim3 grid = p->gridDim, block = p->blockDim;
+  const std::size_t smem = p->sharedMemBytes;
+  auto n = std::make_shared<graph_node_impl>();
+  n->run = [call, grid, block, smem](sycl::queue *s) {
+    pending_launch() = pending_launch_t{grid, block, smem, s};
+    call();
+  };
+  for (std::size_t i = 0; i < ndeps; ++i) n->deps.push_back(deps[i]);
+  *node = n.get();
+  g->explicit_nodes = true;
+  g->nodes.push_back(std::move(n));
+  return 0;
+}
+/// cudaGraphAddDependencies: to[i] runs after from[i]
+inline int graph_add_dependencies(graph_t g, const graph_node_t *from, const graph_node_t *to, std::size_t n) {
+  if (!g) return 1;
+  for (std::size_t i = 0; i < n; ++i) to[i]->deps.push_back(from[i]);
+  return 0;
+}
 
 /// 'ptr<<<grid, block, smem, stream>>>(args...)' with 'ptr' a kernel pointer
 template <class F, class... A>

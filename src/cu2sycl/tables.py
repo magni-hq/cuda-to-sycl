@@ -16,6 +16,8 @@ TYPE_MAP = {
     "cudaEvent_t": "cu2sycl::event_t",
     "cudaGraph_t": "cu2sycl::graph_t",
     "cudaGraphExec_t": "cu2sycl::graph_exec_t",
+    "cudaGraphNode_t": "cu2sycl::graph_node_t",
+    "cudaKernelNodeParams": "cu2sycl::kernel_node_params",
     "cudaStreamCaptureModeGlobal": "0", "cudaStreamCaptureModeThreadLocal": "1", "cudaStreamCaptureModeRelaxed": "2",
     "cudaStreamCaptureStatusNone": "0", "cudaStreamCaptureStatusActive": "1", "cudaStreamCaptureStatusInvalidated": "2",
     "cudaStreamCaptureStatus": "int", "cudaStreamCaptureMode": "int",

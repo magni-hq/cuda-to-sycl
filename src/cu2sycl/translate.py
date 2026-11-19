@@ -57,6 +57,12 @@ UNSUPPORTED_STATUS = {
 # the whole family unsupported, so its fallback path stays consistent
 CAPTURE_GRAPH_APIS = {"cudaStreamBeginCapture", "cudaStreamEndCapture", "cudaGraphInstantiate",
                       "cudaGraphLaunch", "cudaGraphExecDestroy", "cudaGraphDestroy"}
+# runtime shims that include <complex> (directly or through cuda_std/cccl/cublas)
+_COMPLEX_SHIMS = re.compile(r'#\s*include\s*"cu2sycl/(thrust|cuda_std|cccl|cufft|cublas|cublas_legacy|cusolver|'
+                            r'cusparse|cub)\.hpp"')
+# the explicit graph API cu2sycl supports (kernel nodes and edges, replayed in
+# dependency order): a program using only these and the capture APIs gets graphs
+EXPLICIT_GRAPH_APIS = {"cudaGraphAddKernelNode", "cudaGraphAddDependencies", "cudaGraphNode_t"}
 _GRAPH_NODE_API = re.compile(r"\bcuda(Graph(ExecUpdate|GetNodes|NodeGetType|KernelNode\w*|Add\w*|Clone|"
                              r"Exec\w*NodeSetParams|Node\w*|Upload|DebugDotPrint)|StreamGetCaptureInfo\w*)\b")
 
@@ -2298,7 +2304,8 @@ class FileTranslator:
     def _capture_graphs(self) -> bool:
         v = self.__dict__.get("_capture_graphs_ok")
         if v is None:
-            v = not any(_GRAPH_NODE_API.search(u.file.text) for u in self.proj.units)
+            v = all(m.group(0) in EXPLICIT_GRAPH_APIS
+                    for u in self.proj.units for m in _GRAPH_NODE_API.finditer(u.file.text))
             self._capture_graphs_ok = v
         return v
 
@@ -2953,6 +2960,12 @@ class FileTranslator:
             return (lambda r: f"cu2sycl::graph_instantiate({A(r, 0)}, {A(r, 1)})"), True
         if name == "cudaGraphLaunch" and n >= 1:
             return (lambda r: f"cu2sycl::graph_launch({A(r, 0)}, {A(r, 1) if n > 1 else 'nullptr'})"), True
+        if name == "cudaGraphCreate" and n >= 1:
+            return (lambda r: f"cu2sycl::graph_create({A(r, 0)}{', ' + A(r, 1) if n > 1 else ''})"), True
+        if name == "cudaGraphAddKernelNode" and n >= 5 and self._capture_graphs():
+            return (lambda r: f"cu2sycl::graph_add_kernel_node({A(r, 0)}, {A(r, 1)}, {A(r, 2)}, {A(r, 3)}, {A(r, 4)})"), True
+        if name == "cudaGraphAddDependencies" and n >= 4 and self._capture_graphs():
+            return (lambda r: f"cu2sycl::graph_add_dependencies({A(r, 0)}, {A(r, 1)}, {A(r, 2)}, {A(r, n - 1)})"), True
         if name == "cudaGraphDestroy" and n >= 1:
             return (lambda r: f"cu2sycl::graph_destroy({A(r, 0)})"), True
         if name == "cudaGraphExecDestroy" and n >= 1:
