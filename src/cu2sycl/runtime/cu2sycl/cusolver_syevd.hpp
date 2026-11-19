@@ -494,8 +494,8 @@ inline void stedc(sycl::queue &q, int n, T *d, const T *e, const dc_ws<T> &w) {
       rh[b] = rho;
     });
     // 2. deflation rotations on the rows of each merge
-    q.parallel_for(sycl::range<1>((std::size_t)std::min(n, nm * S)), [=](sycl::item<1> ix) {
-      const int r = (int)ix[0], b = r / S, lo = b * S, nrot = nr[b];
+    launch_n(q, (i64)std::min(n, nm * S), [=](i64 ix0_) {
+      const int r = (int)ix0_, b = r / S, lo = b * S, nrot = nr[b];
       for (int s2 = 0; s2 < nrot; ++s2) {
         const T cn = rc[lo + s2], sn = rs[lo + s2];
         T &x = Q[r + (i64)ra[lo + s2] * ld];
@@ -506,8 +506,9 @@ inline void stedc(sycl::queue &q, int n, T *d, const T *e, const dc_ws<T> &w) {
       }
     });
     // 3. permuted copy: non-deflated columns first (grouped by type), then deflated
-    q.parallel_for(sycl::range<2>((std::size_t)std::min(n, nm * S), (std::size_t)S), [=](sycl::item<2> ix) {
-      const int gp = (int)ix[0], rr = (int)ix[1], b = gp / S, lo = b * S, hi = sycl::min(lo + S, n);
+    launch_n(q, (i64)std::min(n, nm * S) * (i64)S, [=](i64 x_) {
+      const i64 ix0_ = x_ / (i64)S, ix1_ = x_ - ix0_ * (i64)S;
+      const int gp = (int)ix0_, rr = (int)ix1_, b = gp / S, lo = b * S, hi = sycl::min(lo + S, n);
       if (lo + rr >= hi) return;
       const int dst = gp - lo < kc[b] ? lo + ip[gp] : gp;
       Qp[(lo + rr) + (i64)dst * ld] = Q[(lo + rr) + (i64)col[gp] * ld];
@@ -679,8 +680,9 @@ inline void stedc(sycl::queue &q, int n, T *d, const T *e, const dc_ws<T> &w) {
         [=](int b, int l, int j) { return Sm[(b * S + cn[2 * b] + l) + (i64)(b * S + j) * ld]; },
         [=](int b, int ii, int j, T acc) { Q[(b * S + h + ii) + (i64)rk[b * S + j] * ld] = acc; });
     // 9. deflated columns and the eigenvalues, in rank order
-    q.parallel_for(sycl::range<2>((std::size_t)std::min(n, nm * S), (std::size_t)S), [=](sycl::item<2> ix) {
-      const int gp = (int)ix[0], rr = (int)ix[1], b = gp / S, lo = b * S, hi = sycl::min(lo + S, n);
+    launch_n(q, (i64)std::min(n, nm * S) * (i64)S, [=](i64 x_) {
+      const i64 ix0_ = x_ / (i64)S, ix1_ = x_ - ix0_ * (i64)S;
+      const int gp = (int)ix0_, rr = (int)ix1_, b = gp / S, lo = b * S, hi = sycl::min(lo + S, n);
       if (lo + rr >= hi) return;
       if (rr == 0) lam[rk[gp]] = lamt[gp];
       if (gp - lo >= kc[b]) Q[(lo + rr) + (i64)rk[gp] * ld] = Qp[(lo + rr) + (i64)gp * ld];
@@ -782,8 +784,9 @@ inline void syevd_dev(sycl::queue &q, bool vec, bool lower, int n, T *A, i64 lda
   T *Aw = sc.take<T>(nn), *Wp = sc.take<T>(N * evd::nb), *y = sc.take<T>(N), *t = sc.take<T>(2 * evd::nb);
   T *d = sc.take<T>(N), *e = sc.take<T>(N), *tau = sc.take<T>(N), *sacc = sc.take<T>(N);
   const i64 ld = n;
-  q.parallel_for(sycl::range<2>(N, N), [=](sycl::item<2> ix) {
-    const i64 j = (i64)ix[0], i = (i64)ix[1];
+  launch_n(q, (i64)N * (i64)N, [=](i64 x_) {
+    const i64 ix0_ = x_ / (i64)N, ix1_ = x_ - ix0_ * (i64)N;
+    const i64 j = (i64)ix0_, i = (i64)ix1_;
     const bool mine = lower ? i >= j : i <= j;
     Aw[i + j * ld] = mine ? A[i + j * lda] : A[j + i * lda];
   });
@@ -815,11 +818,12 @@ inline void syevd_dev(sycl::queue &q, bool vec, bool lower, int n, T *A, i64 lda
   T *Y = sc.take<T>((std::size_t)evd::nb * (evd::nb + N)), *Y2 = sc.take<T>((std::size_t)evd::nb * N);
   evd::stedc(q, n, d, e, w);
   T *lam = w.lam, *scal = w.scal, *Q = w.Q;
-  q.parallel_for(sycl::range<1>(N), [=](sycl::item<1> ix) { W[ix[0]] = lam[ix[0]] * scal[0]; });
+  launch_n(q, (i64)N, [=](i64 ix0_) { W[ix0_] = lam[ix0_] * scal[0]; });
   if (vec) {
     evd::ormtr(q, n, Aw, tau, Q, Y, Y2);
-    q.parallel_for(sycl::range<2>(N, N), [=](sycl::item<2> ix) {
-      const i64 j = (i64)ix[0], i = (i64)ix[1];
+    launch_n(q, (i64)N * (i64)N, [=](i64 x_) {
+      const i64 ix0_ = x_ / (i64)N, ix1_ = x_ - ix0_ * (i64)N;
+      const i64 j = (i64)ix0_, i = (i64)ix1_;
       A[i + j * lda] = Q[i + j * ld];
     });
   }

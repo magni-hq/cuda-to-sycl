@@ -19,7 +19,10 @@
 //               syevjInfo_t objects
 //   SVD         cusolverDn{S,D}gesvd(_bufferSize), {S,D}gesvdj(_bufferSize),
 //               {S,D}gesvdjBatched(_bufferSize), cusolverDnXgesvd(_bufferSize)
-//               (one-sided Jacobi, see cusolver_jacobi.hpp), gesvdjInfo_t
+//               (gesvd / Xgesvd: one-work-group Jacobi for small sizes,
+//               else bidiagonalization + Golub-Kahan divide and conquer, see
+//               cusolver_gesvd.hpp; gesvdj*: one-sided Jacobi, see
+//               cusolver_jacobi.hpp), gesvdjInfo_t
 //   64-bit API  cusolverDnParams_t, cusolverDnX{potrf,potrs,getrf,getrs,geqrf}
 //               (_bufferSize) for CUDA_R_32F / CUDA_R_64F
 //
@@ -116,8 +119,19 @@ inline cusolverStatus_t guarded(F &&f) {
 /// launch `groups` work-groups of `wg` items, f(nd_item, group index)
 template <class F>
 inline void launch(sycl::queue &q, i64 groups, int wg, F f) {
-  q.parallel_for(sycl::nd_range<1>(sycl::range<1>((std::size_t)(groups * wg)), sycl::range<1>((std::size_t)wg)),
-                 [=](sycl::nd_item<1> it) { f(it, (i64)it.get_group(0)); });
+  cu2sycl::launch(q, sycl::nd_range<1>(sycl::range<1>((std::size_t)(groups * wg)), sycl::range<1>((std::size_t)wg)),
+                  [=](sycl::nd_item<1> it) { f(it, (i64)it.get_group(0)); });
+}
+
+/// f(i) for i in [0, n) (event-free nd_range launch, no range rounding)
+template <class F>
+inline void launch_n(sycl::queue &q, i64 n, F f) {
+  if (n <= 0) return;
+  const std::size_t g = (std::size_t)((n + 255) / 256) * 256;
+  cu2sycl::launch(q, sycl::nd_range<1>(sycl::range<1>(g), sycl::range<1>(256)), [=](sycl::nd_item<1> it) {
+    const i64 i = (i64)it.get_global_id(0);
+    if (i < n) f(i);
+  });
 }
 
 inline void bar(sycl::nd_item<1> &it) { sycl::group_barrier(it.get_group()); }
@@ -276,9 +290,9 @@ inline void potrf_large(sycl::queue &q, lview<T> L, int n, int *info) {
       if (it.get_local_id(0) == 0 && *loc) *g = k + *loc;
     });
     if (rest <= 0) break;
-    q.parallel_for(sycl::range<1>((std::size_t)rest), [=](sycl::item<1> ix) {  // L21 = A21 L11^-T
+    launch_n(q, (i64)rest, [=](i64 ix0_) {  // L21 = A21 L11^-T
       if (*g) return;
-      const int i = k + kb + (int)ix[0];
+      const int i = k + kb + (int)ix0_;
       for (int c = 0; c < kb; ++c) {
         T x = L(i, k + c);
         for (int r = 0; r < c; ++r) x -= L(i, k + r) * L(k + c, k + r);
@@ -311,8 +325,8 @@ inline void getrf_large(sycl::queue &q, T *A, i64 lda, int m, int n, IP *ipiv, i
       }
     });
     if (ipiv && n > kb)
-      q.parallel_for(sycl::range<1>((std::size_t)(n - kb)), [=](sycl::item<1> ix) {  // row swaps outside the panel
-        const i64 j = (i64)ix[0] < k ? (i64)ix[0] : (i64)ix[0] + kb;
+      launch_n(q, n - kb, [=](i64 ix0_) {  // row swaps outside the panel
+        const i64 j = ix0_ < k ? ix0_ : ix0_ + kb;
         for (int i = 0; i < kb; ++i) {
           const i64 p = (i64)pk[i] - 1;
           if (p != k + i) {
@@ -323,8 +337,8 @@ inline void getrf_large(sycl::queue &q, T *A, i64 lda, int m, int n, IP *ipiv, i
         }
       });
     if (rest <= 0) continue;
-    q.parallel_for(sycl::range<1>((std::size_t)rest), [=](sycl::item<1> ix) {  // A12 = L11^-1 A12 (unit lower)
-      T *col = A + (k + kb + (i64)ix[0]) * lda;
+    launch_n(q, rest, [=](i64 ix0_) {  // A12 = L11^-1 A12 (unit lower)
+      T *col = A + (k + kb + ix0_) * lda;
       for (int r = 0; r < kb; ++r) {
         const T x = col[k + r];
         for (int i = r + 1; i < kb; ++i) col[k + i] -= A[k + i + (k + r) * lda] * x;
@@ -350,7 +364,7 @@ inline void per_column(sycl::queue &q, int count, F f) {
   if (count <= 0) return;
   const int per = sg_per_wg(q);
   const std::size_t groups = (std::size_t)(count + per - 1) / per;
-  q.parallel_for(sycl::nd_range<1>(sycl::range<1>(groups * 256), sycl::range<1>(256)), [=](sycl::nd_item<1> it) {
+  cu2sycl::launch(q, sycl::nd_range<1>(sycl::range<1>(groups * 256), sycl::range<1>(256)), [=](sycl::nd_item<1> it) {
     auto sg = it.get_sub_group();
     const i64 j = (i64)it.get_group(0) * sg.get_group_linear_range() + sg.get_group_linear_id();
     if (j >= count) return;
@@ -400,8 +414,9 @@ template <class T>
 inline void orgqr_large(sycl::queue &q, T *A, i64 lda, int m, int n, int k, const T *tau) {
   auto a = [=](i64 i, i64 j) -> T & { return A[i + j * lda]; };
   if (n > k)
-    q.parallel_for(sycl::range<2>((std::size_t)(n - k), (std::size_t)m), [=](sycl::item<2> ix) {
-      const i64 j = k + (i64)ix[0], i = (i64)ix[1];
+    launch_n(q, (i64)(n - k) * (i64)m, [=](i64 x_) {
+      const i64 ix0_ = x_ / (i64)m, ix1_ = x_ - ix0_ * (i64)m;
+      const i64 j = k + (i64)ix0_, i = (i64)ix1_;
       a(i, j) = i == j ? T(1) : T(0);
     });
   for (int i = k - 1; i >= 0; --i) {
@@ -414,8 +429,8 @@ inline void orgqr_large(sycl::queue &q, T *A, i64 lda, int m, int n, int k, cons
       if (l == 0) a(i, j) -= w;
       for (int r = i + 1 + l; r < m; r += L) a(r, j) -= w * a(r, i);
     });
-    q.parallel_for(sycl::range<1>((std::size_t)m), [=](sycl::item<1> ix) {  // column i of Q
-      const int r = (int)ix[0];
+    launch_n(q, (i64)m, [=](i64 ix0_) {  // column i of Q
+      const int r = (int)ix0_;
       const T t = tau[i];
       a(r, i) = r < i ? T(0) : (r == i ? T(1) - t : -t * a(r, i));
     });
@@ -438,8 +453,8 @@ inline void ormqr_large(sycl::queue &q, bool left, bool trans, int m, int n, int
         for (int r = i + 1 + l; r < m; r += L) C[r + (i64)j * ldc] -= w * A[r + (i64)i * lda];
       });
     } else {
-      q.parallel_for(sycl::range<1>((std::size_t)m), [=](sycl::item<1> ix) {  // columns i.. of row r
-        const i64 r = (i64)ix[0];
+      launch_n(q, (i64)m, [=](i64 ix0_) {  // columns i.. of row r
+        const i64 r = (i64)ix0_;
         const T t = tau[i];
         T w = C[r + (i64)i * ldc];
         for (int c = i + 1; c < n; ++c) w += C[r + (i64)c * ldc] * A[c + (i64)i * lda];
@@ -935,6 +950,7 @@ inline void eig_group(sycl::nd_item<1> &it, CS cs, T *A, i64 lda, int n, bool lo
 
 #include "cu2sycl/cusolver_jacobi.hpp"
 #include "cu2sycl/cusolver_syevd.hpp"
+#include "cu2sycl/cusolver_gesvd.hpp"
 
 namespace cu2sycl {
 namespace solver {
@@ -1310,7 +1326,8 @@ inline cusolverStatus_t gesvd(cusolverDnHandle_t h, signed char jobu, signed cha
   if (jobu == 'O') Ud = {A, lda, false};
   if (jobvt == 'A' || jobvt == 'S') Vd = {VT, ldvt, true};
   if (jobvt == 'O') Vd = {A, lda, true};
-  return svd<T>(h, m, n, A, lda, S, Ud, ufull, Vd, n, jacobi_opts{}, work, wbytes, info, nullptr);
+  if (svd_small(m, n)) return svd<T>(h, m, n, A, lda, S, Ud, ufull, Vd, n, jacobi_opts{}, work, wbytes, info, nullptr);
+  return guarded([&] { gesvd_dev(queue_of(h), A, lda, m, n, S, Ud, ufull, Vd, work, wbytes, info); });
 }
 
 /// gesvdj: U is m x min(m,n) (econ) or m x m, V is n x min(m,n) or n x n
@@ -1360,8 +1377,14 @@ inline cusolverStatus_t gesvdj_batched(cusolverDnHandle_t h, cusolverEigMode_t j
 }
 
 template <class T>
-inline std::size_t gesvd_bytes(int m, int n) {
+inline std::size_t gesvdj_bytes(int m, int n) {
   return svd_work_bytes<T>(std::max(m, n), std::min(m, n));
+}
+/// gesvd (m >= n): Jacobi workspace for the single-work-group sizes, else gesvd_dev's
+template <class T>
+inline std::size_t gesvd_bytes(int m, int n) {
+  if (m < n || n <= 0 || svd_small(m, n)) return gesvdj_bytes<T>(m, n);
+  return gesvd_dev_bytes<T>(m, n);
 }
 template <class T>
 inline int elems_of(std::size_t bytes) {
@@ -1397,7 +1420,7 @@ inline bool fits_int(std::int64_t v) { return v >= 0 && v <= std::numeric_limits
       const T *U, int ldu, const T *V, int ldv, int *lwork, gesvdjInfo_t params) {                                 \
     (void)jobz; (void)econ; (void)A; (void)lda; (void)S; (void)U; (void)ldu; (void)V; (void)ldv; (void)params;     \
     if (!h) return CUSOLVER_STATUS_NOT_INITIALIZED;                                                                \
-    if (lwork) *lwork = cu2sycl::solver::elems_of<T>(cu2sycl::solver::gesvd_bytes<T>(m, n));                       \
+    if (lwork) *lwork = cu2sycl::solver::elems_of<T>(cu2sycl::solver::gesvdj_bytes<T>(m, n));                       \
     return CUSOLVER_STATUS_SUCCESS;                                                                                \
   }                                                                                                                \
   inline cusolverStatus_t cusolverDn##P##gesvdj(cusolverDnHandle_t h, cusolverEigMode_t jobz, int econ, int m,     \
