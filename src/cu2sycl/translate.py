@@ -2902,7 +2902,9 @@ class FileTranslator:
             # 'func' is the kernel's host launch stub (kernel_ptrs.py): the runtime
             # queries the compiled kernel through it
             if n >= 2:
-                return (lambda r: f"cu2sycl::func_get_attributes({A(r, 0)}, {A(r, 1)})"), False
+                nt = self._kernel_thread_bound(f.compact(*args[1]))
+                tail = f", {nt}" if nt else ""
+                return (lambda r: f"cu2sycl::func_get_attributes({A(r, 0)}, {A(r, 1)}{tail})"), False
             return (lambda r: f"cu2sycl::func_get_attributes({A(r, 0)})"), False
         if name == "cudaDeviceGetPCIBusId" and n >= 3:
             return (lambda r: f"cu2sycl::device_pci_bus_id({A(r, 0)}, {A(r, 1)}, {A(r, 2)})"), False
@@ -2958,8 +2960,10 @@ class FileTranslator:
         if name == "cudaOccupancyMaxPotentialBlockSize" and n >= 3:
             lim = (lambda r: A(r, 4)) if n >= 5 else (lambda r: "0")
             dyn = (lambda r: A(r, 3)) if n >= 4 else (lambda r: "0")
+            nt = self._kernel_thread_bound(f.compact(*args[2]))
+            tail = f", {nt}" if nt else ""
             return (lambda r: f"cu2sycl::occupancy_max_potential_block_size({A(r, 0)}, {A(r, 1)}, {A(r, 2)}, "
-                              f"{dyn(r)}, {lim(r)})"), False
+                              f"{dyn(r)}, {lim(r)}{tail})"), False
         if name == "cudaDeviceGetDefaultMemPool" and n >= 2:
             return (lambda r: f"cu2sycl::device_get_default_mem_pool({A(r, 0)}, {A(r, 1)})"), False
         if name in ("cudaMemPoolSetAttribute", "cudaMemPoolGetAttribute") and n >= 3:
@@ -3085,6 +3089,21 @@ class FileTranslator:
             return None                           # the program's own 'cudaCheck' etc.; texture.hpp's
         self.diags.warn(f, p, "UNSUPPORTED-API", f"CUDA runtime API '{name}' is not translated")
         return None
+
+    def _kernel_thread_bound(self, name: str) -> str | None:
+        """The maxThreads of __launch_bounds__ on the (non-template) kernel 'name',
+        as a host expression ('(int)(128)'): the attribute and block-size queries
+        report it (the bound reaches only the device compile)."""
+        name = name.lstrip("&").strip()
+        if not re.fullmatch(r"[A-Za-z_]\w*", name):
+            return None
+        if name.endswith("_ptr_") and name[:-len("_ptr_")] in self.proj.funcs:
+            name = name[:-len("_ptr_")]   # the kernel's host launch stub (kernel_ptrs.py)
+        kdef = next((d for d in self.proj.funcs.get(name, []) if d.body), None)
+        if kdef is None or kdef.tparams:
+            return None
+        lb = _launch_bounds(kdef, {})
+        return f"(int)({lb[0]})" if lb else None
 
     def _async_op(self, op: str, q: str, a: str, b: str, n: str) -> str:
         """Asynchronous memcpy/memset; event-free when the backend allows it."""
