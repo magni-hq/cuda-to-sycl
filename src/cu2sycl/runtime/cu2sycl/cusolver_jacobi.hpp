@@ -283,6 +283,9 @@ inline void svd_round(sycl::queue &q, int sgmax, T *G, i64 ldg, int m, int n, T 
   });
 }
 
+/// whether an mm x nn (mm >= nn) SVD runs in one work-group
+inline bool svd_small(int mm, int nn) { return nn <= 48 && (i64)mm * nn <= 48 * 1024; }
+
 template <class T>
 inline std::size_t svd_work_bytes(int mm, int nn) {
   const int ms = 128;  // >= jacobi_sweeps upper default + slack
@@ -321,14 +324,16 @@ inline void svd_complete(sycl::queue &q, svd_dest<T> L, int mm, int r, int full)
   T *tau = Qb + (std::size_t)mm * full;
   if (large_path(mm, full)) {
     const i64 ld = mm;
-    q.parallel_for(sycl::range<2>((std::size_t)full, (std::size_t)mm), [=](sycl::item<2> ix) {
-      const int k = (int)ix[0], i = (int)ix[1];
+    launch_n(q, (i64)full * (i64)mm, [=](i64 x_) {
+      const i64 ix0_ = x_ / (i64)mm, ix1_ = x_ - ix0_ * (i64)mm;
+      const int k = (int)ix0_, i = (int)ix1_;
       Qb[i + k * ld] = k < r ? (L.rows ? L.p[k + i * L.ld] : L.p[i + k * L.ld]) : T(0);
     });
     if (r > 0) geqrf_large(q, Qb, ld, mm, r, tau);
     orgqr_large(q, Qb, ld, mm, full, r, tau);
-    q.parallel_for(sycl::range<2>((std::size_t)(full - r), (std::size_t)mm), [=](sycl::item<2> ix) {
-      const int k = r + (int)ix[0], i = (int)ix[1];
+    launch_n(q, (i64)(full - r) * (i64)mm, [=](i64 x_) {
+      const i64 ix0_ = x_ / (i64)mm, ix1_ = x_ - ix0_ * (i64)mm;
+      const int k = r + (int)ix0_, i = (int)ix1_;
       L.put(k, i, Qb[i + k * ld]);
     });
   } else {
@@ -401,12 +406,13 @@ inline jacobi_stats svd_run(sycl::queue &q, const T *A, i64 lda, bool trans, int
   T *res = sc.take<T>(max_sweeps + 1);
   int *flags = sc.take<int>(max_sweeps + 2);
   const i64 ldg = mm, ldv = nn;
-  q.parallel_for(sycl::range<2>((std::size_t)nn, (std::size_t)mm), [=](sycl::item<2> ix) {
-    const i64 j = ix[0], i = ix[1];
+  launch_n(q, (i64)nn * (i64)mm, [=](i64 x_) {
+    const i64 ix0_ = x_ / (i64)mm, ix1_ = x_ - ix0_ * (i64)mm;
+    const i64 j = ix0_, i = ix1_;
     G[i + j * ldg] = trans ? A[j + i * lda] : A[i + j * lda];
   });
   int *nsmall = flags + max_sweeps + 1;
-  const bool small = nn <= 48 && (i64)mm * nn <= 48 * 1024;
+  const bool small = svd_small(mm, nn);
   if (small) {
     const int wg = wg_size(q, 256);
     T *rs = res;
@@ -431,8 +437,9 @@ inline jacobi_stats svd_run(sycl::queue &q, const T *A, i64 lda, bool trans, int
     st.residual = rr;
   } else {
     const int sgmax = max_sg(q);
-    q.parallel_for(sycl::range<2>((std::size_t)nn, (std::size_t)nn), [=](sycl::item<2> ix) {
-      V[ix[1] + ix[0] * ldv] = ix[0] == ix[1] ? T(1) : T(0);
+    launch_n(q, (i64)nn * (i64)nn, [=](i64 x_) {
+      const i64 ix0_ = x_ / (i64)nn, ix1_ = x_ - ix0_ * (i64)nn;
+      V[ix1_ + ix0_ * ldv] = ix0_ == ix1_ ? T(1) : T(0);
     });
     q.fill(flags, 0, max_sweeps + 2);
     q.fill(res, T(0), max_sweeps + 1);
@@ -538,8 +545,9 @@ inline jacobi_stats eig_run(sycl::queue &q, bool vec, bool lower, int n, T *A, i
   T *res = sc.take<T>(max_sweeps + 1);
   int *flags = sc.take<int>(max_sweeps + 2);
   const i64 ld = n;
-  q.parallel_for(sycl::range<2>((std::size_t)n, (std::size_t)n), [=](sycl::item<2> ix) {
-    const i64 j = ix[0], i = ix[1];
+  launch_n(q, (i64)n * (i64)n, [=](i64 x_) {
+    const i64 ix0_ = x_ / (i64)n, ix1_ = x_ - ix0_ * (i64)n;
+    const i64 j = ix0_, i = ix1_;
     const bool mine = lower ? i >= j : i <= j;
     Aw[i + j * ld] = mine ? A[i + j * lda] : A[j + i * lda];
     V[i + j * ld] = i == j ? T(1) : T(0);
@@ -560,8 +568,8 @@ inline jacobi_stats eig_run(sycl::queue &q, bool vec, bool lower, int n, T *A, i
     int *flag = flags + s;
     T *rs = res + s;
     for (int r = 0; r < Np - 1; ++r) {
-      q.parallel_for(sycl::range<1>((std::size_t)npairs), [=](sycl::item<1> ix) {
-        const int pi = (int)ix[0];
+      launch_n(q, (i64)npairs, [=](i64 ix0_) {
+        const int pi = (int)ix0_;
         int p, qq;
         rr_pair(Np, r, pi, p, qq);
         T c = T(1), sn = T(0);
@@ -582,8 +590,8 @@ inline jacobi_stats eig_run(sycl::queue &q, bool vec, bool lower, int n, T *A, i
         cs[2 * pi] = c;
         cs[2 * pi + 1] = sn;
       });
-      q.parallel_for(sycl::range<1>((std::size_t)(nblk + nvec)), [=](sycl::item<1> ix) {
-        const i64 e = ix[0];
+      launch_n(q, (i64)(nblk + nvec), [=](i64 ix0_) {
+        const i64 e = ix0_;
         if (e < nblk) {  // A <- J^T A J on the 2x2 block (rows of pair bi, columns of pair bj)
           const int bi = (int)(e / npairs), bj = (int)(e - (i64)bi * npairs);
           const T ci = cs[2 * bi], si = cs[2 * bi + 1], cj = cs[2 * bj], sj = cs[2 * bj + 1];
@@ -628,7 +636,7 @@ inline jacobi_stats eig_run(sycl::queue &q, bool vec, bool lower, int n, T *A, i
     if (!f) break;
   }
   const bool sort = o.sort;
-  q.parallel_for(sycl::range<1>((std::size_t)n), [=](sycl::item<1> ix) { dg[ix[0]] = Aw[ix[0] + ix[0] * ld]; });
+  launch_n(q, (i64)n, [=](i64 ix0_) { dg[ix0_] = Aw[ix0_ + ix0_ * ld]; });
   const int fw = wg_size(q, 256);
   q.parallel_for(sycl::nd_range<1>(sycl::range<1>((std::size_t)n * fw), sycl::range<1>((std::size_t)fw)),
                  [=](sycl::nd_item<1> it) {
