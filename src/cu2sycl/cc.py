@@ -690,6 +690,16 @@ def link_argv(cmd: Cmd, items: list[str], out: str | None) -> list[str]:
         keep.append(x)
     dev = os.environ.get("CU2SYCL_LINK_SYCL") == "1" or any(
         not x.startswith("-") and Path(x).suffix.lower() in {".o", ".obj", ".a", ".lo"} and has_sycl(x) for x in keep)
+    if not dev:
+        # an executable linked against a shared library built from translated
+        # code needs the SYCL runtime too ('app.o -L. -lgpujpeg')
+        libdirs = [keep[i + 1] for i, x in enumerate(keep[:-1]) if x == "-L"] + \
+                  [x[2:] for x in keep if x.startswith("-L") and len(x) > 2]
+        libs = [keep[i + 1] for i, x in enumerate(keep[:-1]) if x == "-l"] + \
+               [x[2:] for x in keep if x.startswith("-l") and len(x) > 2]
+        shared = [x for x in keep if not x.startswith("-") and re.search(r"\.so(\.\d+)*$", x)]
+        shared += [str(Path(d) / f"lib{n}.so") for d in libdirs for n in libs if (Path(d) / f"lib{n}.so").exists()]
+        dev = any(has_sycl(x) for x in shared)
     both = [x for x in cmd.cflags if isinstance(x, str) and LINK_TOO.match(x)]
     argv = [syclcxx()]
     if dev:

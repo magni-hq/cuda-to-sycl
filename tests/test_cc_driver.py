@@ -398,3 +398,18 @@ def test_cxx_mode_passthrough(monkeypatch):
     c = cc.parse_cxx(["-Wall", "-x", "c++", "-fsanitize=address", "-MD", "-c", "y.cxx", "-o", "y.o"])
     assert c.action == "compile" and c.sources == [("y.cxx", "c++")]
     assert c.cflags == ["-Wall", "-fsanitize=address"] and c.dep_flags == ["-MD"]
+
+
+def test_link_against_a_shared_library_built_from_translated_code(tmp_path, monkeypatch):
+    monkeypatch.delenv("CU2SYCL_TARGET", raising=False)
+    host = tmp_path / "app.o"
+    host.write_bytes(b"\x7fELF plain host object")
+    lib = tmp_path / "libgpujpeg.so"
+    lib.write_bytes(b"\x7fELF ... _ZN4sycl3_V15queue6memcpyEPvPKvm ...")
+    c = cc.parse_cxx([str(host), "-o", "app", f"-L{tmp_path}", "-lgpujpeg"])
+    argv = cc.link_argv(c, [x for x in c.items if isinstance(x, str)], c.out)
+    assert "-fsycl" in argv                                   # the SYCL runtime comes with the link
+    plain = tmp_path / "libplain.so"
+    plain.write_bytes(b"\x7fELF plain shared library")
+    c = cc.parse_cxx([str(host), "-o", "app2", f"-L{tmp_path}", "-lplain"])
+    assert "-fsycl" not in cc.link_argv(c, [x for x in c.items if isinstance(x, str)], c.out)
