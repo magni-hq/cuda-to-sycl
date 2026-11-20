@@ -283,6 +283,24 @@ def test_c_goes_to_the_c_compiler(proj):
     assert cc.compile_steps(c, *c.sources[0], "x.o")[0][:2] == ["c-cc", "-std=c99"]
 
 
+def test_plain_c_sees_c_stand_ins_for_cuda_type_headers(proj):
+    c = nv("-c", str(proj / "src" / "c.c"), "-o", "c.o")
+    argv, _ = cc.compile_steps(c, *c.sources[0], c.out)
+    d = argv[argv.index("-idirafter") + 1]
+    for h in ("vector_types.h", "driver_types.h", "cuda_runtime.h", "vector_functions.h"):
+        assert (Path(d) / h).is_file()
+    assert "dim3;" in (Path(d) / "vector_types.h").read_text()
+
+
+def test_c_calling_cuda_is_translated_as_cxx(proj):
+    (proj / "src" / "host.c").write_text('#include <cuda_runtime.h>\n#include <stdlib.h>\n'
+                                         "int alloc(float **d) { return cudaMalloc((void **)d, 4); }\n")
+    c = nv("-c", str(proj / "src" / "host.c"), "-o", "host.o")
+    argv, prep = cc.compile_steps(c, *c.sources[0], c.out)
+    assert prep is not None and prep.translated and argv[0] != "c-cc"
+    assert argv[argv.index("-x") + 1] == "c++" and any(a.startswith("-std=c++") for a in argv)
+
+
 def test_link(tmp_path, monkeypatch):
     monkeypatch.setenv("CU2SYCL_TARGET", "nvptx64-nvidia-cuda")
     monkeypatch.setenv("CU2SYCL_OFFLOAD_ARCH", "sm_89")

@@ -23,7 +23,7 @@ cu2sycl-cxx = "cu2sycl.cc:main_cxx"
 where = ["src"]
 
 [tool.setuptools.package-data]
-cu2sycl = ["runtime/cu2sycl/*.hpp", "cmake/*.cmake", "cmake/probe/*.h"]
+cu2sycl = ["runtime/cu2sycl/*.hpp", "runtime/cu2sycl/c/*.h", "cmake/*.cmake", "cmake/probe/*.h"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

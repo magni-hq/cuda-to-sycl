@@ -626,10 +626,14 @@ def compile_steps(cmd: Cmd, src: str, lang: str, out: str | None, mode: str = "c
     """-> (argv, Prepared | None) for one source."""
     flag = {"compile": "-c", "E": "-E", "S": "-S", "M": "-M", "MM": "-MM"}.get(mode)
     outp = ["-o", out] if out else []
-    if lang == "c":
+    from .cli import RUNTIME_DIR, _c_uses_cuda
+    if lang == "c" and _c_uses_cuda(Path(src)):
+        lang = "cu"                  # calls the CUDA runtime: translated, compiled as C++ (like the CLI)
+    elif lang == "c":
+        # plain C: CUDA's type headers (vector_types.h, driver_types.h, ...) from C stand-ins
         incs = _inc_flags(cmd, drop_stub=True)
         return [c_compiler(), *_std_flag(cmd, False, "c"), *_cflags(cmd, incs, False, "c"), *_dep(cmd, out),
-                flag, src, *outp], None
+                "-idirafter", str(RUNTIME_DIR / "cu2sycl" / "c"), flag, src, *outp], None
     if tk.is_probe(src):
         incs = _inc_flags(cmd, drop_stub=True)
         return [syclcxx(), "-x", "c++", *tk.NVCC_MACROS, "-I", str(tk.PROBE_DIR), *_std_flag(cmd, False, "c++"),
@@ -648,7 +652,6 @@ def compile_steps(cmd: Cmd, src: str, lang: str, out: str | None, mode: str = "c
     incs = _inc_flags(cmd, prep.inc_dirs, drop_stub=True)
     fm = ["-Xarch_device", "-ffast-math"] if cmd.fast_math else []
     fc = ["-ffp-contract=off"] if cmd.no_fmad else []
-    from .cli import RUNTIME_DIR
     return [syclcxx(), *sycl_flags(cmd), *_std_flag(cmd, True, "c++"), *_cflags(cmd, incs, True, "c++"),
             "-isystem", str(RUNTIME_DIR), *fm, *fc, *_dep(cmd, out), "-x", "c++", flag, str(prep.src), *outp], prep
 
