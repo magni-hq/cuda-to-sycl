@@ -531,7 +531,12 @@ class FileTranslator:
             elif t == "}":
                 depth -= 1
             elif t in ("struct", "class") and depth == 0 and f.t(p + 1) in self.proj.device_copyable \
-                    and f.t(p - 1) != "template" and f.t(p - 1) != ">":
+                    and f.t(p - 1) != "template":
+                tparams = None
+                if f.t(p - 1) == ">":                      # 'template <int N> class SquareMatrix {'
+                    tparams = _template_head(f, p - 1)
+                    if tparams is None:
+                        continue
                 q = p + 2
                 while q < len(f.sig) and f.t(q) not in ("{", ";"):
                     q += 1
@@ -539,8 +544,14 @@ class FileTranslator:
                     close = f.close_of(q)
                     if f.t(close + 1) == ";":
                         name = f.t(p + 1)
-                        self.rw.insert_after(close + 1, "\n// CUDA copies kernel arguments bytewise; so does SYCL for this type\n"
-                                                        f"template <> struct sycl::is_device_copyable<{name}> : std::true_type {{}};")
+                        if tparams is None:
+                            spec = f"template <> struct sycl::is_device_copyable<{name}> : std::true_type {{}};"
+                        else:
+                            params, args = tparams
+                            spec = (f"template <{params}> struct sycl::is_device_copyable<{name}<{args}>> "
+                                    ": std::true_type {};")
+                        self.rw.insert_after(close + 1, "\n// CUDA copies kernel arguments bytewise; so does SYCL for "
+                                                        "this type\n" + spec)
 
     def _sycl_external(self, p: int) -> None:
         self._decl_prefix(p, "SYCL_EXTERNAL")
@@ -4676,7 +4687,7 @@ def _device_copyable(proj: Project) -> None:
             f = k.file
             for a, b in k.param_ranges():
                 toks = [f.t(x) for x in range(a, b)]
-                if any(t in ("*", "&", "<", "[") for t in toks):
+                if any(t in ("*", "&", "[") for t in toks):
                     continue
                 name_p = _param_name_pos(f, a, b)
                 if name_p is None or name_p == a:
@@ -4684,6 +4695,8 @@ def _device_copyable(proj: Project) -> None:
                 ty = [f.t(x) for x in range(a, name_p) if f.t(x) not in ("const", "struct", "class")]
                 if len(ty) == 1:
                     need.add(ty[0])
+                elif len(ty) > 2 and ty[1] == "<" and ty[-1] in (">", ">>") and _PLAIN_IDENT.fullmatch(ty[0]):
+                    need.add(ty[0])                 # 'Bounds3<float> b': the class template
     # classes with __device__ member functions are meant to travel to the device
     for fns in proj.funcs.values():
         for fn in fns:
@@ -4703,7 +4716,99 @@ def _device_copyable(proj: Project) -> None:
         for n in need - plain:
             if re.search(rf"~\s*{n}\s*\(|\b{n}\s*&\s*operator\s*=|\b{n}\s*\(\s*const\s+{n}\s*&", t):
                 found.add(n)
+    # a class holding such a class by value ('class Transform { SquareMatrix<4> m; ... }') is not
+    # trivially copyable either: it is specialized too (until nothing changes)
+    bodies: dict[str, list[str]] = {}
+    for u in proj.units:
+        blank = _blank_comments_strings(u.file.text)
+        for m in _CLASS_HEAD.finditer(blank):
+            if m.group(1) in plain and m.group(1) not in found:
+                close = _close_brace(blank, m.end() - 1)
+                if close is not None:
+                    bodies.setdefault(m.group(1), []).append(_depth1(blank[m.end():close]))
+    changed = True
+    while changed and bodies:
+        changed = False
+        alt = "|".join(sorted(map(re.escape, found), key=len, reverse=True))
+        if not alt:
+            break
+        member = re.compile(rf"(?:^|[;{{}}:])\s*(?:mutable\s+|const\s+)*(?:{alt})\b\s*(?:<[^;{{}}()]*>)?\s+[A-Za-z_]\w*"
+                            rf"\s*(?:\[[^\]]*\]\s*)*(?:=[^;]*|\{{[^;]*\}})?;")
+        for name in list(bodies):
+            if any(member.search(b) for b in bodies[name]):
+                found.add(name)
+                del bodies[name]
+                changed = True
     proj.device_copyable = found
+
+
+def _template_head(f: SourceFile, gt: int) -> tuple[str, str] | None:
+    """For 'template <typename T, int N = 3, class... R>' ending at token gt:
+    (parameters without defaults, arguments 'T, N, R...'); None for a
+    specialization ('template <>') or anything it cannot read."""
+    depth, lt = 0, None
+    for k in range(gt, -1, -1):
+        if f.t(k) in (">", ">>"):
+            depth += 2 if f.t(k) == ">>" else 1
+        elif f.t(k) == "<":
+            depth -= 1
+            if depth == 0:
+                lt = k
+                break
+    if lt is None or lt == 0 or f.t(lt - 1) != "template" or lt + 1 == gt:
+        return None
+    params, args, cur = [], [], []
+    depth = 0
+    for k in range(lt + 1, gt + 1):
+        t = f.t(k)
+        if k == gt or (t == "," and depth == 0):
+            if "=" in cur:
+                cur = cur[:cur.index("=")]
+            names = [x for x in cur if _PLAIN_IDENT.fullmatch(x) and x not in ("typename", "class", "int",
+                                                                                 "unsigned", "bool", "size_t",
+                                                                                 "long", "short", "char", "auto")]
+            if not cur or not names:
+                return None
+            params.append(" ".join(cur).replace(" ...", "...").replace("... ", "... "))
+            args.append(names[-1] + ("..." if "..." in cur else ""))
+            cur = []
+            continue
+        if t in ("<", "(", "["):
+            depth += 1
+        elif t in (">", ")", "]"):
+            depth -= 1
+        cur.append(t)
+    return ", ".join(params), ", ".join(args)
+
+
+def _close_brace(blank: str, open_b: int) -> int | None:
+    depth = 0
+    for k in range(open_b, len(blank)):
+        if blank[k] == "{":
+            depth += 1
+        elif blank[k] == "}":
+            depth -= 1
+            if depth == 0:
+                return k
+    return None
+
+
+def _depth1(body: str) -> str:
+    """The parts of a class body at its own brace level (member function bodies
+    and nested classes replaced by '{}')."""
+    out, depth = [], 0
+    for c in body:
+        if c == "{":
+            if depth == 0:
+                out.append("{")
+            depth += 1
+        elif c == "}":
+            depth -= 1
+            if depth == 0:
+                out.append("}")
+        elif depth == 0:
+            out.append(c)
+    return "".join(out)
 
 
 _PLAIN_IDENT = re.compile(r"[A-Za-z_]\w*")

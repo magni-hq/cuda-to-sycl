@@ -2908,3 +2908,23 @@ def test_extra_qualification_on_members_is_dropped():
     assert "int Prim::get() const;" not in t.text
     assert "return Prim::scale(v);" in t.text           # a qualified call is kept
     assert "int Prim::get() const {" in t.text          # the out-of-class definition keeps it
+
+
+def test_device_copyable_class_templates_and_members():
+    # pbrt-minus: SquareMatrix<N> and Bounds3<T> declare copy constructors; Transform holds
+    # SquareMatrix<4> by value; all three reach kernels by value
+    t = T("template <int N> class SquareMatrix {\n public:\n"
+          "  __host__ __device__ SquareMatrix() {}\n"
+          "  __host__ __device__ SquareMatrix(const SquareMatrix &o) { for (int i = 0; i < N; ++i) d[i] = o.d[i]; }\n"
+          "  float d[N];\n};\n"
+          "template <typename T> class Bounds3 {\n public:\n  __host__ __device__ Bounds3() {}\n"
+          "  __host__ __device__ Bounds3(const Bounds3 &b) : lo(b.lo) {}\n  T lo;\n};\n"
+          "class Transform {\n  SquareMatrix<4> m;\n public:\n  __host__ __device__ float get() const { return m.d[0]; }\n};\n"
+          "class Plain {\n public:\n  __host__ __device__ int get() const { return v; }\n  int v;\n};\n"
+          "__global__ void k(const Transform t, Bounds3<float> b, Plain p, float *o) { o[0] = t.get() + b.lo + p.get(); }\n"
+          "void h(const Transform &t, Bounds3<float> b, Plain p, float *o) { k<<<1, 1>>>(t, b, p, o); }\n")
+    n = t.norm()
+    assert "template <int N> struct sycl::is_device_copyable<SquareMatrix<N>> : std::true_type {};" in n
+    assert "template <typename T> struct sycl::is_device_copyable<Bounds3<T>> : std::true_type {};" in n
+    assert "template <> struct sycl::is_device_copyable<Transform> : std::true_type {};" in n
+    assert "is_device_copyable<Plain>" not in n          # trivially copyable: nothing to add
