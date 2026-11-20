@@ -115,14 +115,26 @@ The cases below 0.95x in device time in this run:
   appears only when the input stays in L2; see above. Ours converts bf16 to
   float in two or three instructions where nvcc uses one PRMT, because c10's
   BFloat16 takes its SYCL branch (`sycl::ext::oneapi::bfloat16`, shift-based).
-- **Marlin m16 / m1 n14336 (0.84 / 0.88 device, 0.99 stream).** Device and
-  stream disagree by 15%, so this needs a repeat before any conclusion.
-- **FlashInfer top-p sampling (0.85-0.86).** A single 1024-thread block runs
-  about 32 rounds of BlockReduce plus barriers. Not resolved without a
-  profiler.
+- **Marlin m16 / m1 n14336 (0.84 / 0.88 device, 0.99 stream).** A repeat
+  (3 rounds) gives 1.00 / 0.98 device and 0.99 stream, so this was noise.
+  The worst Marlin case in the repeat is m1 n4096: 0.93 device, 1.00 stream.
+- **FlashInfer top-p sampling (0.85-0.87).** One 1024-thread block loops
+  over BlockReduce, BlockScan and barriers. Nsight Compute (cold caches)
+  measures 22% more executed instructions than nvcc (117k vs 96k at b1)
+  and 64 vs 39 registers. Two fixes changed it by less than 1%: the cuRAND
+  Philox state no longer goes to the stack, and a warp-shuffle second stage
+  for BlockReduce on generic types.
 - **FasterTransformer MMHA t1024 (0.88), FlashInfer single prefill causal q512
-  (0.92).** Not investigated. Prefill q2048 is 0.98 in this run, against 0.89
-  before.
+  (0.92).** MMHA is at parity under Nsight Compute with cold caches (72.8 vs
+  74.1 us). With warm L2 it is 32.9 vs 35.9 us (0.92), at the same L2 hit
+  rate (85%) and with fewer instructions (1.008M vs 1.028M). The difference
+  is fixed-latency `wait` stalls (1.80 vs 1.34 per issue): dependent
+  arithmetic chains, not memory. Prefill q512 is not investigated.
+- **vLLM int8 dynamic quantization bf16 t4096, Nsight Compute.** With warm L2
+  we execute 47% more instructions (10.2M vs 6.9M) at equal time while DRAM
+  bound. The gap shows once the input stays in L2 and the kernel becomes
+  issue-bound. The excess is 64-bit address arithmetic (the missing
+  induction-variable widening above) and the bf16 conversion.
 - **Close to the line (0.90-0.95):** vLLM fused add-RMSNorm t16, bnb NF4 GEMV,
   flash-attention causal prefill, vLLM activation, causal conv1d channel-last
   l2048, vLLM AWQ dequantize, Megatron masked softmax s512, mamba scan l2048,
