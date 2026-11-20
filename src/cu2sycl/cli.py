@@ -199,7 +199,9 @@ def _c_visible_headers(inputs: list[str], files: list[Path], inc_dirs: list[Path
     return {r for r in seen if r in translated}
 
 
-_C_DEF = __import__("re").compile(r"^[A-Za-z_][\w \t*]*?\b([A-Za-z_]\w*)\s*\([^;{}()]*\)\s*\{", __import__("re").M)
+# the return type may be on the line before the name ('int\nf(void)\n{', GNU style)
+_C_DEF = __import__("re").compile(r"^(?:[A-Za-z_][\w \t*]*?[ \t*])?([A-Za-z_]\w*)\s*\([^;{}()]*\)\s*\{",
+                                  __import__("re").M)
 
 
 def _c_defined_functions(inputs: list[str], files: list[Path]) -> set[str]:
@@ -230,7 +232,11 @@ def _c_linkage(text: str, names: set[str]) -> str:
     alt = "|".join(sorted(map(re.escape, names), key=len, reverse=True))
     rx = re.compile(r"^([ \t]*)(?!extern\b|return\b|typedef\b)((?:[A-Za-z_][\w]*[ \t*&]+)+?)(" + alt
                     + r")(\s*\([^;{}]*\)\s*;)", re.M)
-    return rx.sub(lambda m: f'{m.group(1)}extern "C" {m.group(2)}{m.group(3)}{m.group(4)}', text)
+    text = rx.sub(lambda m: f'{m.group(1)}extern "C" {m.group(2)}{m.group(3)}{m.group(4)}', text)
+    # GNU style: the return type alone on the line before, the name at column 0
+    rx2 = re.compile(r"^([ \t]*)(?!extern\b|return\b|typedef\b|else\b|do\b|case\b|goto\b)"
+                     r"((?:[A-Za-z_]\w*[ \t*&]+)*[A-Za-z_]\w*[ \t*&]*\n)(" + alt + r")(\s*\([^;{}]*\)\s*;)", re.M)
+    return rx2.sub(lambda m: f'{m.group(1)}extern "C" {m.group(2)}{m.group(3)}{m.group(4)}', text)
 
 
 _CUDA_MARK = __import__("re").compile(

@@ -191,3 +191,17 @@ def test_c_function_prototypes_keep_c_linkage_in_cpp_translations(tmp_path):
     cpp = t.split("#else /* C */")[0]
     assert 'extern "C" void exif_destroy(struct tags *t);' in cpp and 'extern "C" int exif_add(' in cpp
     assert 'extern "C"' not in t.split("#else /* C */")[1]          # the C branch is the original text
+
+
+def test_c_definitions_with_the_return_type_on_its_own_line_are_found(tmp_path):
+    src = _project(tmp_path, {
+        "huff.h": "#pragma once\nstruct enc;\nint\nhuff_encode(struct enc* e);\n",
+        "huff.c": '#include "huff.h"\n/* Documented at declaration */\nint\nhuff_encode(struct enc* e)\n'
+                  "{\n    (void)e;\n    return 0;\n}\n",
+        "enc.c": '#include "huff.h"\n#include <cuda_runtime.h>\n'
+                 "int enc(void) { void *p; cudaMalloc(&p, 4); return huff_encode(0); }\n",
+    })
+    out = tmp_path / "out"
+    assert main([str(src), "-o", str(out), "-q", "--no-runtime"]) == 0
+    cpp = (out / "huff.h").read_text(encoding="utf-8").split("#else /* C */")[0]
+    assert 'extern "C"' in cpp and "huff_encode" in cpp
