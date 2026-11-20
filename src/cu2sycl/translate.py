@@ -663,8 +663,9 @@ class FileTranslator:
         # (templates too: 'template __global__ void k<int>(int*);' in the defining
         # file is then emitted for the device, for launches in other files; an
         # explicit instantiation itself takes no attribute)
+        # ('static' at namespace scope is file-local; a static member function is not)
         if fn.name in getattr(self.proj, "externals", ()) and \
-                "static" not in {self.f.t(x) for x in range(fn.spec_start, fn.name_p)} and \
+                (fn.in_class or "static" not in {self.f.t(x) for x in range(fn.spec_start, fn.name_p)}) and \
                 not (self.f.t(fn.decl_start) == "template" and self.f.t(fn.decl_start + 1) != "<"):
             self._sycl_external(fn.spec_start)      # (not a file-local overload of the name)
         force = self.opts.inline and self._inline_device(fn)

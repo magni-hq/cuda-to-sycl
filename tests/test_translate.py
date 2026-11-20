@@ -2928,3 +2928,23 @@ def test_device_copyable_class_templates_and_members():
     assert "template <typename T> struct sycl::is_device_copyable<Bounds3<T>> : std::true_type {};" in n
     assert "template <> struct sycl::is_device_copyable<Transform> : std::true_type {};" in n
     assert "is_device_copyable<Plain>" not in n          # trivially copyable: nothing to add
+
+
+def test_static_member_function_declaration_gets_sycl_external():
+    # pbrt-minus: 'static SampledSpectrum sample_Ld_volume(...)' declared in a class in a header,
+    # defined in one .cu file and called from a kernel in another
+    res, _ = translate_sources({
+        "a/integ.h": "#pragma once\nstruct Integ {\n  __host__ __device__ static float ld(float x);\n"
+                     "  __host__ __device__ float li(float x) const;\n};\n",
+        "a/integ.cu": '#include "integ.h"\n__host__ __device__ float Integ::ld(float x) { return 2 * x; }\n'
+                      "__host__ __device__ float Integ::li(float x) const { return ld(x); }\n",
+        "a/wave.cu": '#include "integ.h"\n__global__ void k(float *o) { o[0] = Integ::ld(o[0]); }\n'
+                     "void h(float *o) { k<<<1, 1>>>(o); }\n",
+        "a/local.cu": "static __device__ float helper(float x) { return x; }\n"
+                      "__global__ void k2(float *o) { o[0] = helper(o[0]); }\nvoid h2(float *o) { k2<<<1, 1>>>(o); }\n",
+    }, Options())
+    by = {Path(r.path).name: r.text for r in res}
+    assert re.search(r"SYCL_EXTERNAL\s+static float ld\(", by["integ.h"])
+    assert re.search(r"SYCL_EXTERNAL\s+float li\(", by["integ.h"])
+    assert re.search(r"static [^;]*float helper\(", by["local.cu"])
+    assert "SYCL_EXTERNAL" not in by["local.cu"].split("float helper(")[0]   # file-local stays so
