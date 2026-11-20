@@ -578,6 +578,13 @@ def _inc_flags(cmd: Cmd, mirror: list | None = None, drop_stub: bool = False) ->
     return out
 
 
+_DEBUG_RE = re.compile(r"^-g(?:[0-3]|gdb[0-3]?|dwarf(?:-\d)?|line-tables-only|line-directives-only)?$")
+
+
+def _is_debug(x: str) -> bool:
+    return _DEBUG_RE.match(x) is not None and x != "-g0"
+
+
 def _is_openmp(x: str) -> bool:
     return x in ("-fopenmp", "-qopenmp") or x.startswith("-fopenmp=")
 
@@ -616,8 +623,8 @@ def _cflags(cmd: Cmd, incs: dict, sycl: bool, lang: str) -> list[str]:
                 continue
             if _is_openmp(x) and not sycl_has_openmp():
                 continue        # no OpenMP in the SYCL compiler: serial host code (cu2sycl/omp_serial.hpp)
-            if _is_openmp(x) or x.startswith(("-march", "-mtune", "-mavx", "-msse", "-mfma")):
-                out += ["-Xarch_host", x]
+            if _is_openmp(x) or _is_debug(x) or x.startswith(("-march", "-mtune", "-mavx", "-msse", "-mfma")):
+                out += ["-Xarch_host", x]       # debug info: ptxas rejects optimized device code with it
                 continue
         if lang == "c" and (x.startswith("-std=") and "++" in x):
             continue
@@ -733,7 +740,7 @@ def link_argv(cmd: Cmd, items: list[str], out: str | None) -> list[str]:
         shared += [str(Path(d) / f"lib{n}.so") for d in libdirs for n in libs if (Path(d) / f"lib{n}.so").exists()]
         dev = any(has_sycl(x) for x in shared)
     both = [_link_openmp(x) for x in cmd.cflags if isinstance(x, str) and LINK_TOO.match(x)]
-    keep = [_link_openmp(x) for x in keep]
+    keep = [_link_openmp(x) for x in keep if not (dev and _is_debug(x))]   # device code built at the link
     argv = [syclcxx()]
     if dev:
         argv += sycl_flags(cmd)

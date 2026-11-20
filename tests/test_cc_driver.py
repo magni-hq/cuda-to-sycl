@@ -225,6 +225,15 @@ def test_openmp_is_dropped_when_the_sycl_compiler_has_none(proj, monkeypatch):
     assert "-lgomp" in argv and not any(a.startswith("-fopenmp") for a in argv)
 
 
+def test_debug_info_is_host_only_in_sycl_compiles(proj):
+    c = nv("-g", "-lineinfo", "-O2", "-c", str(proj / "src" / "b.cu"), "-o", "b.o")
+    argv, _ = cc.compile_steps(c, *c.sources[0], c.out)
+    assert argv[argv.index("-g") - 1] == "-Xarch_host"      # ptxas: "Optimized debugging not supported"
+    c = nv("-g", "-c", str(proj / "src" / "c.c"), "-o", "c.o")
+    argv, _ = cc.compile_steps(c, *c.sources[0], c.out)
+    assert "-g" in argv and "-Xarch_host" not in argv        # the C compiler keeps it as it is
+
+
 def test_cu_compile_translates_the_project(proj, monkeypatch):
     monkeypatch.setenv("CU2SYCL_TARGET", "nvptx64-nvidia-cuda")
     monkeypatch.setenv("CU2SYCL_OPENMP", "1")
