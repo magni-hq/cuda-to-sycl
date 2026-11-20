@@ -388,7 +388,13 @@ template <class T> inline T vmin(T a, T b, bool nan_prop) {
   return fa < fb ? a : b;
 }
 enum cmp { eq, ne, lt, le, gt, ge, equ, neu, ltu, leu, gtu, geu };
+// The conversion to float is exact and keeps NaN, so each comparison is one
+// ordered (x < y is false for a NaN) or unordered (!(x >= y)) float compare
+// -- one setp, with no separate NaN tests on the 16-bit patterns.  Under
+// -ffast-math (no NaNs assumed) the patterns are tested, as nvcc's 16-bit
+// setp keeps NaN semantics with --use_fast_math.
 template <class T> inline bool compare(T a, T b, cmp c) {
+#ifdef __FAST_MATH__
   const bool un = isnan16(a) || isnan16(b);
   const float x = float(a), y = float(b);
   switch (c) {
@@ -405,6 +411,23 @@ template <class T> inline bool compare(T a, T b, cmp c) {
   case gtu: return un || x > y;
   default: return un || x >= y;
   }
+#else
+  const float x = float(a), y = float(b);
+  switch (c) {
+  case eq: return x == y;
+  case ne: return x < y || x > y;
+  case lt: return x < y;
+  case le: return x <= y;
+  case gt: return x > y;
+  case ge: return x >= y;
+  case equ: return !(x < y || x > y);
+  case neu: return x != y;
+  case ltu: return !(x >= y);
+  case leu: return !(x > y);
+  case gtu: return !(x <= y);
+  default: return !(x < y);
+  }
+#endif
 }
 }  // namespace fp16_detail
 
