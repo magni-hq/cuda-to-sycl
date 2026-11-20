@@ -2552,6 +2552,15 @@ inline T shfl(T v, int b, int c, unsigned m = 0xffffffffu) {
     return r;
   }
 }
+// every lane of a full warp gets the reduction: CUDA's 5-step xor butterfly.
+// (DPC++ lowers a floating-point sub-group reduction as a scan plus a
+// broadcast: 6 dependent shuffles.)
+template <class T, class Op>
+inline T allreduce32(T v, Op op) {
+#pragma unroll
+  for (int m = 16; m > 0; m >>= 1) v = op(v, shfl<bfly>(v, m, 0x1f));
+  return v;
+}
 }  // namespace warp_detail
 #endif
 template <class T>
@@ -2989,9 +2998,12 @@ template <class G> inline void sync(const G &g) { g.sync(); }
 /// cg::reduce over a tile (butterfly; every lane receives the result).  The
 /// SYCL group reduction takes scalar arithmetic types only; bf16, half/bf16
 /// pairs and user types go through the shuffle butterfly with the operator.
+/// So do floating-point values: DPC++ lowers a floating-point sub-group
+/// reduction on NVPTX as a scan plus a broadcast (6 dependent shuffles), CUDA
+/// as the 5-step butterfly; integers keep the group reduction (redux.sync).
 template <unsigned N, class T, class Op>
 inline T reduce(const thread_block_tile<N> &t, T v, Op op) {
-  if constexpr (N == 32 && (std::is_arithmetic_v<T> || std::is_same_v<T, sycl::half>)) {
+  if constexpr (N == 32 && std::is_integral_v<T>) {
     if constexpr (std::is_same_v<Op, plus<T>>) return sycl::reduce_over_group(t.sg, v, sycl::plus<T>());
     else if constexpr (std::is_same_v<Op, less<T>>) return sycl::reduce_over_group(t.sg, v, sycl::minimum<T>());
     else if constexpr (std::is_same_v<Op, greater<T>>) return sycl::reduce_over_group(t.sg, v, sycl::maximum<T>());
