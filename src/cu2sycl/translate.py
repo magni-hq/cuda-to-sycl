@@ -2243,7 +2243,7 @@ class FileTranslator:
                     tmpl = "sycl::rsqrt(static_cast<float>({0}))"
             rw.replace(p, rp + 1, lambda r, tmpl=tmpl: tmpl.format(*[r(a, b) for a, b in args]))
             return lp
-        if s in ("min", "max") and f.t(p - 1) != "::" and len(args) == 2 and s not in proj.user_macros                 and s not in proj.funcs:
+        if s in ("min", "max") and f.t(p - 1) != "::" and len(args) == 2 and not _macro_visible(proj, f, s)                 and not _free_function(proj, s, ctx.fn):
             rw.replace(p, p + 1, f"cu2sycl::{s}")
             return lp
         if s in ("pow", "powf") and len(args) == 2 and all(b - a == 1 and f.kind(a) is K.NUMBER for a, b in args):
@@ -2664,7 +2664,7 @@ class FileTranslator:
                 rw.replace(p, rp + 1, lambda r, tmpl=tmpl: tmpl.format(*[r(a, b) for a, b in args]))
                 return lp
             return p + 1
-        if s in ("min", "max") and f.t(p - 1) != "::" and f.t(p + 1) == "(" and s not in self.proj.user_macros                and s not in self.proj.funcs:
+        if s in ("min", "max") and f.t(p - 1) != "::" and f.t(p + 1) == "(" and not _macro_visible(self.proj, f, s)                and not _free_function(self.proj, s, ctx.fn):
             cp = call_parts(f, p)
             if cp and len(cp[2]) == 2:
                 rw.replace(p, p + 1, f"cu2sycl::{s}")
@@ -4743,6 +4743,31 @@ def _device_copyable(proj: Project) -> None:
                 del bodies[name]
                 changed = True
     proj.device_copyable = found
+
+
+def _macro_visible(proj: Project, f: SourceFile, name: str) -> bool:
+    """A project macro of this name is defined in f or a project file it includes (a vendored
+    header that defines min/max but is never included does not count)."""
+    if name not in proj.user_macros:
+        return False
+    cache = proj.__dict__.setdefault("_macro_vis", {})
+    key = (id(f), name)
+    if key not in cache:
+        pat = re.compile(r"^[ \t]*#[ \t]*define[ \t]+" + re.escape(name) + r"\b", re.M)
+        cache[key] = any(pat.search(g.text) for g in proj.includes_of(f) | {f})
+    return cache[key]
+
+
+def _free_function(proj: Project, name: str, within=None) -> bool:
+    """The project defines a free (non-member) function of this name: an unqualified call may
+    reach it ('min(a, b)' next to a member 'Point3::min' still means CUDA's ::min)."""
+    if any(not fn.in_class for fn in proj.funcs.get(name, [])):
+        return True
+    # inside a member function of a class with a member of that name, the call means the member
+    if within is not None and "::" in within.qualname:
+        cls = within.qualname.rsplit("::", 1)[0]
+        return any(fn.in_class and fn.qualname.rsplit("::", 1)[0] == cls for fn in proj.funcs.get(name, []))
+    return False
 
 
 def _template_head(f: SourceFile, gt: int) -> tuple[str, str] | None:

@@ -201,7 +201,7 @@ def _is_var_decl(f: SourceFile, p: int) -> bool:
         and f.t(p - 2) not in _NOT_DECL_PREV
 
 
-def _uses(u: Unit, kernels: set[str], name_pos: set[int]) -> list[int]:
+def _uses(u: Unit, kernels: set[str], name_pos: set[int], members: frozenset = frozenset()) -> list[int]:
     """Sig indices in u where a kernel name is used as a value."""
     f = u.file
     dev = sorted(fn.body for fn in u.functions if fn.body and fn.is_device_code)
@@ -227,9 +227,13 @@ def _uses(u: Unit, kernels: set[str], name_pos: set[int]) -> list[int]:
             nxt = f.skip_angles(nxt)
         if f.t(nxt) in ("(", "<<", "::"):                # declaration, call, launch, scope
             continue
+        if f.t(nxt) in ("->", ".", "[") or f.t(nxt) == "=" and f.t(nxt + 1) != "=":
+            continue                                       # an object ('filter->get_radius()'), not a kernel
         if any(a <= p <= b for a, b in dev):
             continue
         enclosing = next((fn for fn in host if fn.body[0] <= p <= fn.body[1]), None)
+        if enclosing is not None and s in members and (enclosing.in_class or "::" in enclosing.qualname):
+            continue                       # a data member of that name ('return filter;' in RGBFilm::...)
         if enclosing is not None:
             key = enclosing.body[0]
             if key not in locals_:
@@ -252,7 +256,12 @@ def lower_kernel_ptrs(units: list[Unit], diags: Diagnostics) -> dict[str, str]:
     if not decls:
         return {}
     kernels = set(decls)
-    uses = {id(u.file): _uses(u, kernels, name_pos.get(id(u.file), set())) for u in units}
+    # kernel names the project also declares as variables or data members (in any file: a class's
+    # members are declared in its header and used in its .cu)
+    members = frozenset(u.file.t(p) for u in units for p in range(len(u.file.sig))
+                        if u.file.t(p) in kernels and u.file.is_ident(p)
+                        and p not in name_pos.get(id(u.file), set()) and _is_var_decl(u.file, p))
+    uses = {id(u.file): _uses(u, kernels, name_pos.get(id(u.file), set()), members) for u in units}
     used = {u.file.t(p) for u in units for p in uses[id(u.file)]}
     if not used:
         return {}

@@ -2968,3 +2968,33 @@ def test_sycl_external_skips_host_functions_and_unnamed_namespaces():
     assert re.search(r"SYCL_EXTERNAL\s+float filter\(float x\);", by["f.h"])
     assert not re.search(r"SYCL_EXTERNAL\s+const float \*Prefilter::filter", by["f.cu"])
     assert "SYCL_EXTERNAL" not in by["stat.cu"]
+
+
+def test_unqualified_min_with_a_member_min_in_the_project():
+    # pbrt-minus: host code calls CUDA's global min(float, float); Point3 has a member 'min'
+    t = T("struct P3 {\n  float x;\n  __host__ __device__ P3 min(const P3 &o) const { return P3{x < o.x ? x : o.x}; }\n"
+          "  __host__ __device__ P3 lo(const P3 &a, const P3 &b) const { return min(b); }\n};\n"
+          "float eps(float r) { return min(r * 1e-5f, 0.01f); }\n"
+          "__global__ void k(float *o) { o[0] = max(o[0], 1.0f); }\n")
+    assert "return cu2sycl::min(r * 1e-5f, 0.01f);" in t.text
+    assert "return min(b);" in t.text                    # the member, inside its class
+    assert "cu2sycl::max(o[0], 1.0f)" in t.text
+
+
+def test_kernel_name_shared_with_a_data_member_in_another_file():
+    # pbrt-minus: kernel 'filter' (statistical_denoiser.cu) and RGBFilm's member 'filter' (declared
+    # in rgb_film.h, used in rgb_film.cu)
+    res, _ = translate_sources({
+        "a/film.h": "#pragma once\nstruct Filt { float r; };\nclass Film {\n  const Filt *filter;\n public:\n"
+                    "  Film(const Filt *f);\n  float radius() const;\n  const Filt *get() const;\n};\n",
+        "a/film.cu": '#include "film.h"\nFilm::Film(const Filt *f) : filter(f) {}\n'
+                     "float Film::radius() const { return filter->r; }\n"
+                     "const Filt *Film::get() const { return filter; }\n",
+        "a/den.cu": "__global__ void filter(float *o) { o[threadIdx.x] = 0; }\n"
+                    "void run(float *o) { filter<<<1, 32>>>(o); }\n"
+                    "void *addr() { return (void *)filter; }\n",
+    }, Options())
+    by = {Path(r.path).name: r.text for r in res}
+    assert "filter_ptr_" not in by["film.cu"]
+    assert "return filter->r;" in by["film.cu"] and "return filter;" in by["film.cu"]
+    assert "(void *)filter_ptr_" in by["den.cu"]                # the kernel's address: the launch stub

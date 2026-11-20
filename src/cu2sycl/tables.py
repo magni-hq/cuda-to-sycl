@@ -146,6 +146,7 @@ SHIM_HEADERS = {
     "cufft.h": "cufft.hpp",
     "cufftXt.h": "cufft.hpp",
     "cuda/barrier": "cuda_barrier.hpp", "cuda/pipeline": "cuda_pipeline_lib.hpp",
+    "cuda/atomic": "cuda_atomic.hpp", "cuda/std/atomic": "cuda_atomic.hpp",
     "cusolverDn.h": "cusolver.hpp",
     "cusolver_common.h": "cusolver.hpp",
     # the inline-definition halves of the fp16 / bf16 / fp8 headers
