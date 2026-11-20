@@ -4305,6 +4305,8 @@ def _translate_group(sources: dict[str, str], opts: Options, diags: Diagnostics,
         for r in results:
             if Path(r.path).suffix.lower() == ".c":
                 r.text = cast_enum_args(c_as_cpp(r.text, void_fns), enum_fns)
+    for r in results:
+        r.text = drop_extra_qualification(r.text)
     return results, diags
 
 
@@ -4343,6 +4345,63 @@ def enum_param_functions(sources: dict[str, str]) -> dict[str, dict[int, str]]:
             if idx:
                 out.setdefault(m.group(1), {}).update(idx)
     return out
+
+
+_CLASS_HEAD = re.compile(r"\b(?:class|struct)\s+(?:alignas\s*\([^)]*\)\s*)?([A-Za-z_]\w*)\b[^;{()]*\{")
+_NOT_DECL_WORDS = {"return", "case", "else", "throw", "new", "delete", "co_return", "goto", "sizeof"}
+
+
+def _blank_comments_strings(text: str) -> str:
+    """The text with comments and string / character literals replaced by
+    spaces (same length and line breaks): for brace matching."""
+    out = list(text)
+    for m in re.finditer(r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'', text, re.S):
+        for k in range(m.start(), m.end()):
+            if out[k] != "\n":
+                out[k] = " "
+    return "".join(out)
+
+
+def drop_extra_qualification(text: str) -> str:
+    """'class C { C::C(int); int C::f(); };': nvcc's front end accepts a member
+    declared with its own class as qualifier (pbrt-minus does this), clang
+    rejects it ('extra qualification on member'). Drop 'C::' from member
+    declarations directly in C's body (not from qualified calls inside member
+    function bodies, which are a brace level deeper)."""
+    if "::" not in text:
+        return text
+    blank = _blank_comments_strings(text)
+    cuts: list[tuple[int, int]] = []
+    for m in _CLASS_HEAD.finditer(blank):
+        name, open_b = m.group(1), m.end() - 1
+        if f"{name}::" not in blank[open_b:]:
+            continue
+        depth, k, n = 0, open_b, len(blank)
+        pat = re.compile(r"(?<![\w:])" + re.escape(name) + r"::(?=~?[A-Za-z_]\w*\s*\()")
+        while k < n:
+            c = blank[k]
+            if c == "{":
+                depth += 1
+            elif c == "}":
+                depth -= 1
+                if depth == 0:
+                    break
+            elif depth == 1 and c == name[0]:
+                q = pat.match(blank, k)
+                if q:
+                    j = k - 1
+                    while j >= 0 and blank[j] in " \t\r\n":
+                        j -= 1
+                    prev = blank[j] if j >= 0 else "\n"
+                    word = re.search(r"([A-Za-z_]\w*)$", blank[max(0, j - 40):j + 1])
+                    if prev in ";{}:*&>)" or (word and word.group(1) not in _NOT_DECL_WORDS) or j < 0:
+                        cuts.append((k, q.end()))
+                    k = q.end()
+                    continue
+            k += 1
+    for a, b in sorted(cuts, reverse=True):
+        text = text[:a] + text[b:]
+    return text
 
 
 def _split_args(text: str, lp: int) -> tuple[list[tuple[int, int]], int] | None:

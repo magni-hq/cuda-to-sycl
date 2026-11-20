@@ -2878,3 +2878,33 @@ def test_conditionally_declared_device_symbol_is_passed_under_its_condition():
     # unconditional symbols are unchanged
     plain = T("__device__ int g;\n__global__ void k(int *o) { o[0] = g; }\nvoid run(int *o) { k<<<1, 1>>>(o); }\n").text
     assert "auto* g_ptr = g.ptr();" in plain and "#if" not in plain[plain.find("void run"):]
+
+
+def test_member_call_is_not_a_call_through_a_same_named_function_pointer_member():
+    # pbrt-minus: 'mipmap->filter(...)' calls MIPMap::filter; a vendored library's struct has a
+    # function-pointer member 'filter'. Linking the call to that pointer type kept the __host__
+    # __device__ caller in the implicit-item graph, which then gave every 'evaluate' an item parameter.
+    t = T("typedef int (*plugin_filter)(const void *, int);\n"
+          "struct edit { plugin_filter filter; };\n"
+          "namespace stat { __device__ float filter(float v) { return v + threadIdx.x; } }\n"
+          "struct MIPMap { __host__ __device__ float filter(float u) const { return u * 2; } };\n"
+          "struct Tex { const MIPMap *m; __host__ __device__ float evaluate(float u) const "
+          "{ return m->filter(u); } };\n"
+          "__global__ void k(const Tex *t, float *o) { o[threadIdx.x] = t->evaluate(o[0]) + stat::filter(1); }\n"
+          "void h(const Tex *t, float *o) { k<<<1, 32>>>(t, o); }\n")
+    n = t.norm()
+    assert "float evaluate(float u) const" in n and "evaluate(float u, const sycl::nd_item" not in n
+    assert "t->evaluate(o[0])" in n
+
+
+def test_extra_qualification_on_members_is_dropped():
+    t = T("class Prim {\n public:\n  __host__ __device__ Prim::Prim(int v) : v(v) {}\n"
+          "  __host__ __device__ int Prim::get() const;\n"
+          "  __host__ __device__ int twice() const { return Prim::scale(v); }\n"
+          "  __host__ __device__ static int scale(int x) { return 2 * x; }\n  int v;\n};\n"
+          "__host__ __device__ int Prim::get() const { return v; }\n"
+          "__global__ void k(int *o) { Prim p(3); o[0] = p.get() + p.twice(); }\n")
+    assert "Prim::Prim(" not in t.text and "Prim(int v) : v(v)" in t.text
+    assert "int Prim::get() const;" not in t.text
+    assert "return Prim::scale(v);" in t.text           # a qualified call is kept
+    assert "int Prim::get() const {" in t.text          # the out-of-class definition keeps it

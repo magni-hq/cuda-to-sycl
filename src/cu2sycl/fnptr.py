@@ -346,7 +346,9 @@ def link(proj) -> None:
                 if f.t(p - 1) in (".", "->"):
                     t = members.get(nm)
                     kind = "member"
-                    if t is None:
+                    # a member function of that name: 'mipmap->filter(...)' calls MIPMap::filter, not
+                    # another struct's function-pointer member 'filter' (a vendored GUI library's)
+                    if t is None or any(d.in_class for d in proj.funcs.get(nm, [])):
                         continue
                 elif f.t(p - 1) == "::":
                     continue
