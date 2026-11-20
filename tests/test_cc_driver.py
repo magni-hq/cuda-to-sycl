@@ -268,8 +268,9 @@ def test_project_cache_key_follows_content(proj):
     _, p2 = cc.compile_steps(c, *c.sources[0], "b.o")
     assert p1.tree != p2.tree
     c = nv("--use_fast_math", "-I", str(proj / "include"), "-c", str(proj / "src" / "b.cu"))
-    _, p3 = cc.compile_steps(c, *c.sources[0], "b.o")
+    argv, p3 = cc.compile_steps(c, *c.sources[0], "b.o")
     assert p3.tree not in (p1.tree, p2.tree)
+    assert "-ffast-math" in argv and "-fno-finite-math-only" in argv     # isinf / isnan keep working
 
 
 def test_cpp_host_file(proj):
@@ -322,6 +323,7 @@ def test_c_calling_cuda_is_translated_as_cxx(proj):
     argv, prep = cc.compile_steps(c, *c.sources[0], c.out)
     assert prep is not None and prep.translated and argv[0] != "c-cc"
     assert argv[argv.index("-x") + 1] == "c++" and any(a.startswith("-std=c++") for a in argv)
+    assert "-fno-strict-return" in argv        # C allows falling off a non-void function
 
 
 def test_link(tmp_path, monkeypatch):

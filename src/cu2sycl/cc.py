@@ -554,6 +554,11 @@ def sycl_flags(cmd: Cmd | None) -> list[str]:
     return f
 
 
+# nvcc -use_fast_math: approximate division, square root and intrinsics, flush to zero, but
+# infinities and NaNs keep their meaning (mcx tests isinf() on a focal length of -inf)
+FAST_MATH = ["-Xarch_device", "-ffast-math", "-Xarch_device", "-fno-finite-math-only"]
+
+
 def translator_args(cmd: Cmd) -> list[str]:
     a = []
     if cmd.fast_math:
@@ -663,6 +668,7 @@ def compile_steps(cmd: Cmd, src: str, lang: str, out: str | None, mode: str = "c
     flag = {"compile": "-c", "E": "-E", "S": "-S", "M": "-M", "MM": "-MM"}.get(mode)
     outp = ["-o", out] if out else []
     from .cli import RUNTIME_DIR, _c_uses_cuda
+    from_c = lang == "c"
     if lang == "c" and _c_uses_cuda(Path(src)):
         lang = "cu"                  # calls the CUDA runtime: translated, compiled as C++ (like the CLI)
     elif lang == "c":
@@ -686,7 +692,9 @@ def compile_steps(cmd: Cmd, src: str, lang: str, out: str | None, mode: str = "c
         return [syclcxx(), *_std_flag(cmd, False, "c++"), *_cflags(cmd, incs, False, "c++"), *_dep(cmd, out),
                 *(["-x", "c++"] if Path(src).suffix not in CXX_EXT else []), flag, src, *outp], prep
     incs = _inc_flags(cmd, prep.inc_dirs, drop_stub=True)
-    fm = ["-Xarch_device", "-ffast-math"] if cmd.fast_math else []
+    fm = FAST_MATH if cmd.fast_math else []
+    if from_c:                       # C allows falling off the end of a non-void function
+        fm = fm + ["-fno-strict-return"]
     fc = ["-ffp-contract=off"] if cmd.no_fmad else []
     return [syclcxx(), *sycl_flags(cmd), *_std_flag(cmd, True, "c++"), *_cflags(cmd, incs, True, "c++"),
             "-isystem", str(RUNTIME_DIR), *fm, *fc, *_dep(cmd, out), "-x", "c++", flag, str(prep.src), *outp], prep
@@ -745,7 +753,7 @@ def link_argv(cmd: Cmd, items: list[str], out: str | None) -> list[str]:
     if dev:
         argv += sycl_flags(cmd)
         if cmd.fast_math:
-            argv += ["-Xarch_device", "-ffast-math"]
+            argv += FAST_MATH
     argv += both + keep
     if out:
         argv += ["-o", out]
