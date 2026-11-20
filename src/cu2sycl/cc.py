@@ -30,7 +30,7 @@ Configuration (environment):
   CU2SYCL_DRYRUN=1     print the commands instead of running them (translation still happens)
 Special options: --version (nvcc's banner), --cmake-toolchain (path of the CMake
 toolchain file), --print-toolkit (stub CUDA toolkit root, for CUDA_PATH),
---make-shims DIR (nvcc/g++/c++ shims for Makefiles that hard-code them).
+--make-shims DIR (nvcc/g++/c++/gcc/cc shims for Makefiles that hard-code them).
 """
 from __future__ import annotations
 
@@ -842,12 +842,12 @@ def _special(args: list[str]) -> int | None:
 
 
 def make_shims(d: Path) -> None:
-    """nvcc, g++, c++ -> cu2sycl drivers, for Makefiles that hard-code them
+    """nvcc, g++, c++, gcc, cc -> cu2sycl drivers, for Makefiles that hard-code them
     (put the directory first in PATH; cu2sycl-cc skips it when it looks for the
     real compilers)."""
     d.mkdir(parents=True, exist_ok=True)
     (d / ".cu2sycl-shims").write_text("cu2sycl compiler shims\n", encoding="utf-8")
-    for name, mode in (("nvcc", "nvcc"), ("g++", "c++"), ("c++", "c++")):
+    for name, mode in (("nvcc", "nvcc"), ("g++", "c++"), ("c++", "c++"), ("gcc", "c"), ("cc", "c")):
         p = d / name
         p.write_text("#!/bin/sh\n" + tk._exec_line(mode) + "\n", encoding="utf-8")
         p.chmod(0o755)
@@ -866,11 +866,11 @@ def main(argv: list[str] | None = None) -> int:
         args = expand_rsp(args)
     except Exception as e:  # noqa: BLE001 - never crash on a strange command line
         warn(f"response file: {e}")
-    if mode in ("c++", "cxx"):
+    if mode in ("c++", "cxx", "c"):          # 'c': gcc/cc shims (queries answered by the real C compiler)
         TOOL = "cu2sycl-cxx"
         cmd = parse_cxx(args)
         if cmd.action == "passthrough" or not args:
-            return run([syclcxx(), *args], False)
+            return run([c_compiler() if mode == "c" else syclcxx(), *args], False)
         return execute(cmd, nvcc=False)
     cmd = parse_nvcc(args)
     if cmd.action == "version":

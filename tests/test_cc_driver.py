@@ -198,15 +198,16 @@ def test_special_options(capsys, tmp_path):
     tc = Path(capsys.readouterr().out.strip())
     assert tc.name == "cu2sycl-toolchain.cmake" and tc.is_file()
     text = tc.read_text()
-    assert "CMAKE_CUDA_COMPILER" in text and "CMAKE_CXX_COMPILER" in text
+    assert "CMAKE_CUDA_COMPILER" in text and "CMAKE_CXX_COMPILER" in text and "CMAKE_C_COMPILER" in text
     assert cc.main(["--print-toolkit"]) == 0
     root = Path(capsys.readouterr().out.strip())
     assert (root / "include" / "cuda_runtime.h").is_file() and (root / "nvvm" / "libdevice").is_dir()
     assert (root / "lib64" / "libcudart.so").read_bytes() == b"!<arch>\n"
     assert cc.main(["--make-shims", str(tmp_path / "shims")]) == 0
-    for n in ("nvcc", "g++", "c++", ".cu2sycl-shims"):
+    for n in ("nvcc", "g++", "c++", "gcc", "cc", ".cu2sycl-shims"):
         assert (tmp_path / "shims" / n).is_file()
     assert "--cu2sycl-mode=c++" in (tmp_path / "shims" / "g++").read_text()
+    assert "--cu2sycl-mode=c " in (tmp_path / "shims" / "gcc").read_text()
 
 
 # ---------------------------------------------------------------------------
