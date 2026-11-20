@@ -477,13 +477,13 @@ inline unsigned int curand(curandStateXORWOW_t *state) {
   return state->v[4] + state->d;
 }
 inline unsigned int curand(curandStatePhilox4_32_10_t *state) {
-  unsigned int ret;
-  switch (state->STATE++) {
-    default: ret = state->output.x; break;
-    case 1: ret = state->output.y; break;
-    case 2: ret = state->output.z; break;
-    case 3: ret = state->output.w; break;
-  }
+  // selects on a copy of the buffered words: a switch over state->output's
+  // fields is merged by SimplifyCFG (before SROA) into one load at a
+  // computed offset, and the dynamically indexed state then lives in local
+  // memory (a 64-byte stack frame per thread on NVPTX)
+  const uint4 o = state->output;
+  const unsigned int s = state->STATE++;
+  const unsigned int ret = s == 1 ? o.y : s == 2 ? o.z : s == 3 ? o.w : o.x;
   if (state->STATE == 4) {
     cu2sycl::rand::philox_incr(state);
     state->output = cu2sycl::rand::philox4x32_10(state->ctr, state->key);
@@ -492,18 +492,15 @@ inline unsigned int curand(curandStatePhilox4_32_10_t *state) {
   return ret;
 }
 inline uint4 curand4(curandStatePhilox4_32_10_t *state) {
-  uint4 r;
-  uint4 tmp = state->output;
+  const uint4 tmp = state->output;
   cu2sycl::rand::philox_incr(state);
-  state->output = cu2sycl::rand::philox4x32_10(state->ctr, state->key);
-  switch (state->STATE) {
-    case 0: return tmp;
-    case 1: r = uint4{tmp.y, tmp.z, tmp.w, state->output.x}; break;
-    case 2: r = uint4{tmp.z, tmp.w, state->output.x, state->output.y}; break;
-    case 3: r = uint4{tmp.w, state->output.x, state->output.y, state->output.z}; break;
-    default: return tmp;
-  }
-  return r;
+  const uint4 n = cu2sycl::rand::philox4x32_10(state->ctr, state->key);
+  state->output = n;
+  const unsigned int s = state->STATE;   // selects on registers (see curand above)
+  if (s == 1) return uint4{tmp.y, tmp.z, tmp.w, n.x};
+  if (s == 2) return uint4{tmp.z, tmp.w, n.x, n.y};
+  if (s == 3) return uint4{tmp.w, n.x, n.y, n.z};
+  return tmp;
 }
 /// MRG32k3a raw value in [1, m1] (cuRAND's curand_MRG32k3a)
 inline unsigned int curand_MRG32k3a(curandStateMRG32k3a_t *state) { return cu2sycl::rand::mrg_next(state); }
