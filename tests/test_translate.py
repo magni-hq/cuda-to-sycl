@@ -2948,3 +2948,23 @@ def test_static_member_function_declaration_gets_sycl_external():
     assert re.search(r"SYCL_EXTERNAL\s+float li\(", by["integ.h"])
     assert re.search(r"static [^;]*float helper\(", by["local.cu"])
     assert "SYCL_EXTERNAL" not in by["local.cu"].split("float helper(")[0]   # file-local stays so
+
+
+def test_sycl_external_skips_host_functions_and_unnamed_namespaces():
+    # pbrt-minus: a device 'filter' declared in a header and defined elsewhere makes the name
+    # external; the host-only 'Prefilter::filter' and a kernel in an unnamed namespace share it
+    res, _ = translate_sources({
+        "a/f.h": "#pragma once\n__device__ float filter(float x);\n"
+                 "struct Prefilter { const float *filter(const float *in); };\n",
+        "a/f.cu": '#include "f.h"\n__device__ float filter(float x) { return x; }\n'
+                  "const float *Prefilter::filter(const float *in) { return in; }\n",
+        "a/use.cu": '#include "f.h"\n__global__ void k(float *o) { o[0] = filter(o[0]); }\n'
+                    "void h(float *o) { k<<<1, 1>>>(o); }\n",
+        "a/stat.cu": "namespace stat { namespace {\n__device__ float filter(float x) { return 2 * x; }\n"
+                     "} }\n__global__ void k2(float *o) { o[0] = stat::filter(o[0]); }\n"
+                     "void h2(float *o) { k2<<<1, 1>>>(o); }\n",
+    }, Options())
+    by = {Path(r.path).name: r.text for r in res}
+    assert re.search(r"SYCL_EXTERNAL\s+float filter\(float x\);", by["f.h"])
+    assert not re.search(r"SYCL_EXTERNAL\s+const float \*Prefilter::filter", by["f.cu"])
+    assert "SYCL_EXTERNAL" not in by["stat.cu"]

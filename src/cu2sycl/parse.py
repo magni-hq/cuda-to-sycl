@@ -53,6 +53,7 @@ class Function:
     qual_names: set[str]
     tparams: list[TemplateParam] = field(default_factory=list)
     in_class: bool = False
+    in_unnamed_ns: bool = False   # defined in 'namespace { ... }' (internal linkage)
 
     @property
     def is_kernel(self) -> bool:
@@ -576,7 +577,7 @@ def _decl(f: SourceFile, u: Unit, a: int, end: int, body, in_class: bool, qual: 
             qualname = f.t(q - 2) + "::" + qualname
             q -= 2
         u.functions.append(Function(f, name, qualname, a, spec_start, name_p, lp, rp, body,
-                                    qs, qnames, tparams, in_class))
+                                    qs, qnames, tparams, in_class, _UNNAMED_NS[0] > 0))
         return
     names = _names(f, spec_start, end)
     if "{" in names:
