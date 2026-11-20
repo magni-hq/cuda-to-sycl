@@ -213,8 +213,21 @@ def test_special_options(capsys, tmp_path):
 # ---------------------------------------------------------------------------
 # commands
 
+def test_openmp_is_dropped_when_the_sycl_compiler_has_none(proj, monkeypatch):
+    monkeypatch.setenv("CU2SYCL_OPENMP", "0")
+    c = nv("-Xcompiler", "-fopenmp", "-c", str(proj / "src" / "b.cu"), "-o", "b.o")
+    argv, _ = cc.compile_steps(c, *c.sources[0], c.out)
+    assert "-fopenmp" not in argv                     # host code serial (cu2sycl/omp_serial.hpp)
+    c = nv("-Xcompiler", "-fopenmp", "-c", str(proj / "src" / "c.c"), "-o", "c.o")
+    assert "-fopenmp" in cc.compile_steps(c, *c.sources[0], c.out)[0]   # the C compiler keeps it
+    c = cc.parse_cxx(["a.o", "-fopenmp", "-o", "app"])
+    argv = cc.link_argv(c, c.items, "app")
+    assert "-fopenmp=libgomp" in argv and "-fopenmp" not in argv
+
+
 def test_cu_compile_translates_the_project(proj, monkeypatch):
     monkeypatch.setenv("CU2SYCL_TARGET", "nvptx64-nvidia-cuda")
+    monkeypatch.setenv("CU2SYCL_OPENMP", "1")
     c = nv("-std=c++14", "-arch=sm_89", "-I", str(proj / "include"), "-isystem", str(cc_toolkit.toolkit_root() / "include"),
            "-Xcompiler", "-fopenmp,-Werror", "-MD", "-MF", "b.d", "-c", str(proj / "src" / "b.cu"), "-o", "b.o")
     argv, prep = cc.compile_steps(c, *c.sources[0], c.out)

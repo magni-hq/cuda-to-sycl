@@ -578,6 +578,33 @@ def _inc_flags(cmd: Cmd, mirror: list | None = None, drop_stub: bool = False) ->
     return out
 
 
+def _is_openmp(x: str) -> bool:
+    return x in ("-fopenmp", "-qopenmp") or x.startswith("-fopenmp=")
+
+
+_HAS_OMP: bool | None = None
+
+
+def sycl_has_openmp() -> bool:
+    """Whether the SYCL compiler has OpenMP (its own omp.h); DPC++'s open-source
+    clang has none. CU2SYCL_OPENMP=1/0 overrides."""
+    global _HAS_OMP
+    v = os.environ.get("CU2SYCL_OPENMP")
+    if v in ("0", "1"):
+        return v == "1"
+    if _HAS_OMP is None:
+        exe = shutil.which(syclcxx())
+        root = Path(exe).resolve().parent.parent if exe else None
+        _HAS_OMP = bool(root and any(root.glob("lib/clang/*/include/omp.h")))
+    return _HAS_OMP
+
+
+def _link_openmp(x: str) -> str:
+    """At the link: the objects the C compiler built with -fopenmp need gcc's
+    libgomp when the SYCL compiler has no OpenMP runtime of its own."""
+    return "-fopenmp=libgomp" if _is_openmp(x) and not sycl_has_openmp() else x
+
+
 def _cflags(cmd: Cmd, incs: dict, sycl: bool, lang: str) -> list[str]:
     out = []
     for x in cmd.cflags:
@@ -587,7 +614,9 @@ def _cflags(cmd: Cmd, incs: dict, sycl: bool, lang: str) -> list[str]:
         if sycl:
             if x.startswith("-Werror"):
                 continue
-            if x in ("-fopenmp", "-qopenmp") or x.startswith(("-march", "-mtune", "-mavx", "-msse", "-mfma")):
+            if _is_openmp(x) and not sycl_has_openmp():
+                continue        # no OpenMP in the SYCL compiler: serial host code (cu2sycl/omp_serial.hpp)
+            if _is_openmp(x) or x.startswith(("-march", "-mtune", "-mavx", "-msse", "-mfma")):
                 out += ["-Xarch_host", x]
                 continue
         if lang == "c" and (x.startswith("-std=") and "++" in x):
@@ -703,7 +732,8 @@ def link_argv(cmd: Cmd, items: list[str], out: str | None) -> list[str]:
         shared = [x for x in keep if not x.startswith("-") and re.search(r"\.so(\.\d+)*$", x)]
         shared += [str(Path(d) / f"lib{n}.so") for d in libdirs for n in libs if (Path(d) / f"lib{n}.so").exists()]
         dev = any(has_sycl(x) for x in shared)
-    both = [x for x in cmd.cflags if isinstance(x, str) and LINK_TOO.match(x)]
+    both = [_link_openmp(x) for x in cmd.cflags if isinstance(x, str) and LINK_TOO.match(x)]
+    keep = [_link_openmp(x) for x in keep]
     argv = [syclcxx()]
     if dev:
         argv += sycl_flags(cmd)
