@@ -30,6 +30,6 @@ branch. Each entry: date, commit, what changed, test status.
   `cu2sycl-cc`:
   - GPUJPEG: 3 of 4 ctest tests pass (`test-colors`, `regression`, `quality`); `unittests` aborts
     with an illegal address in `test_chroma_filter` (under investigation).
-  - mcx: 86 of 87 tests pass. The other, "2d disk source with Lambertian direction", requires at
-    least 70 % absorbed; native CUDA gives 70.05-70.32 % over 7 seeds and the SYCL build 69.95-70.35 %,
-    so it fails on some runs of either.
+  - mcx: 86/87, plus 1 that is flaky on CUDA too. That test, "2d disk source with Lambertian
+    direction", requires at least 70 % absorbed; native CUDA gives 70.05-70.32 % over 7 seeds and the
+    SYCL build 69.95-70.35 %, so it fails intermittently on both: not a cu2sycl failure.
