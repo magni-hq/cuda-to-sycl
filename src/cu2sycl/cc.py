@@ -602,7 +602,7 @@ def sycl_has_openmp() -> bool:
 def _link_openmp(x: str) -> str:
     """At the link: the objects the C compiler built with -fopenmp need gcc's
     libgomp when the SYCL compiler has no OpenMP runtime of its own."""
-    return "-fopenmp=libgomp" if _is_openmp(x) and not sycl_has_openmp() else x
+    return "-lgomp" if _is_openmp(x) and not sycl_has_openmp() else x   # not -fopenmp=libgomp: rejected with -fsycl
 
 
 def _cflags(cmd: Cmd, incs: dict, sycl: bool, lang: str) -> list[str]:

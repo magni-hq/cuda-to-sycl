@@ -222,7 +222,7 @@ def test_openmp_is_dropped_when_the_sycl_compiler_has_none(proj, monkeypatch):
     assert "-fopenmp" in cc.compile_steps(c, *c.sources[0], c.out)[0]   # the C compiler keeps it
     c = cc.parse_cxx(["a.o", "-fopenmp", "-o", "app"])
     argv = cc.link_argv(c, c.items, "app")
-    assert "-fopenmp=libgomp" in argv and "-fopenmp" not in argv
+    assert "-lgomp" in argv and not any(a.startswith("-fopenmp") for a in argv)
 
 
 def test_cu_compile_translates_the_project(proj, monkeypatch):
