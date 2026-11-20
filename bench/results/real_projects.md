@@ -76,3 +76,34 @@ Not done:
 - **No keep-going build:** a `make -k` build to count every compiling translation unit would have
   overrun the compute limit.
 - **No SYCLomatic comparison:** it was not part of this suite.
+
+## Development set, rerun after tuning
+
+Everything above is the pre-registered result and stays as it was. After it, these eight
+repositories were used as a **development set**: their failures were studied and the translator was
+tuned on them. The numbers below are therefore not a held-out result.
+
+- Translator: `nightly` at `a0bd885` (2026-11-20). Same toolchains, the same pinned commits and the
+  same test commands as above, on one L4.
+- Two build routes:
+  - **Harness:** the pre-registered shim (`bench/realproj/cxshim.py`), as in the result above.
+  - **cu2sycl-cc:** cu2sycl's own build integration (CMake toolchain file, or `nvcc`/`gcc` shims for
+    Make), which did not exist at pre-registration.
+- "Tests passed" counts the SYCL build's cases that pass, out of the CUDA reference cases in the
+  table above.
+
+| project | harness: SYCL build | harness: tests passed | cu2sycl-cc: SYCL build | cu2sycl-cc: tests passed |
+|---|---|---|---|---|
+| fixstars/libSGM | yes | 60 of 60 | yes | 60 of 60 |
+| CESNET/GPUJPEG | no: the shim links `gpujpegtool` without the SYCL runtime | not run | yes | 3 of 4 (`unittests` open: an out-of-bounds write in the preprocessor kernel) |
+| fangq/mcx | no: the translated `.cpp` beside each `.cu` makes `make` use its C++ rule, without the project's `-D` flags | not run | yes | 87 of 87 (one check, "2d disk source with Lambertian direction", is borderline on native CUDA too and fails on some runs of either build) |
+| flatironinstitute/finufft | no | not run | no | not run |
+| gunrock/gunrock | no | not run | no (build time limit) | not run |
+| w3ntao/pbrt-minus | no | not run | no | not run |
+| NVlabs/tiny-cuda-nn | no (its bundled `fmt` library) | not run | no (its bundled `fmt` library) | not run |
+| RaulPPelaez/UAMMD | no | not run | no | not run |
+
+Summary: through `cu2sycl-cc`, 3 of 8 build and run their tests. libSGM and mcx pass all their
+reference cases, and GPUJPEG passes 3 of 4. Through the pre-registered harness, 1 of 8 builds
+(libSGM, all 60 cases pass). The harness failures of GPUJPEG and mcx are in the shim, not in
+the translation; the same translations build and run through `cu2sycl-cc`.
