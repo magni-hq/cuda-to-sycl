@@ -58,3 +58,35 @@ Next step: a standalone reproducer of only that kernel and configuration (the ke
 37×21 padded interleaved input, each subsampling case), run with nvcc and with cu2sycl under
 `compute-sanitizer` with `-lineinfo`, comparing the launch geometry, dynamic shared-memory size and
 the component data passed in.
+
+## 2026-11-20 — pbrt-minus: translation errors fixed; blocked by device recursion
+
+pbrt-minus (development set) now gets through translation. The only compile errors left are
+DPC++'s "SYCL kernel cannot call a recursive function" (5 call sites). Fixed on the way, each with a
+unit test (13cab71 to 8acd18e):
+- A call `obj.f(...)` reaches a member function `f`, not a same-named function-pointer member of
+  another struct. A vendored GUI library's `filter` member gave every `evaluate` an `nd_item`
+  parameter that the call sites lacked.
+- `cuda::std::visit` over several variants, without exceptions.
+- `C::` dropped from member declarations inside class `C`: nvcc accepts that extra qualification,
+  clang does not.
+- `sycl::is_device_copyable` for class templates (`SquareMatrix<N>`, `Bounds3<T>`) and for classes
+  that hold them by value (`Transform`).
+- `SYCL_EXTERNAL`:
+  - added on `static` member function declarations;
+  - kept off host-only functions that share a device function's name;
+  - kept off functions in unnamed namespaces.
+- `<cuda/atomic>` maps to a new `cuda_atomic.hpp` (`cuda::atomic`, `cuda::atomic_ref` on SYCL
+  atomics). It used to reach the real CUDA headers, whose `cuda::std::pair` broke later uses.
+- A kernel's name used as a data member in another file (`filter->r`) is not the kernel's address.
+- Unqualified `min`/`max` in host code become `cu2sycl::min`/`max` unless a free function or a macro
+  visible in that file has the name.
+
+GPU programs added: `variant_visit_multi`, `cuda_atomic_counter` (both pass with nvcc and cu2sycl).
+
+What is left is the program itself. `MegakernelPathIntegrator::evaluate_Li_volume` traces both
+branches of a dielectric hit recursively, and `evaluate_specular_albedo_sample` (G-buffer)
+recurses as well. CUDA allows recursion in device code; SYCL does not. Making pbrt-minus build
+needs those two functions rewritten as loops with an explicit stack, which is beyond what the
+translator does automatically. The CUDA reference render (64 spp, bit-identical across two runs)
+is on the volume for when that is done.
