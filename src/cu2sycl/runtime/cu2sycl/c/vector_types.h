@@ -3,6 +3,7 @@
 
 #ifndef CU2SYCL_C_VECTOR_TYPES_H
 #define CU2SYCL_C_VECTOR_TYPES_H
+#include "host_defines.h"
 
 typedef struct { float x; } float1;
 typedef struct __attribute__((aligned(8))) { float x, y; } float2;

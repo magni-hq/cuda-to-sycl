@@ -3,6 +3,7 @@
 
 #ifndef CU2SYCL_C_DRIVER_TYPES_H
 #define CU2SYCL_C_DRIVER_TYPES_H
+#include "host_defines.h"
 #include <stddef.h>
 
 /* cudaError_t is an int in cu2sycl's C++ translation, as are these codes */
