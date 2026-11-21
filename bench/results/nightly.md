@@ -90,3 +90,24 @@ recurses as well. CUDA allows recursion in device code; SYCL does not. Making pb
 needs those two functions rewritten as loops with an explicit stack, which is beyond what the
 translator does automatically. The CUDA reference render (64 spp, bit-identical across two runs)
 is on the volume for when that is done.
+
+## 2026-11-20 — nightly build at d6e33c3
+
+Merged `nightly-llmk-curand` (7 commits):
+- Translation: implicit arguments for constructors of class templates; a header without CUDA
+  that includes `.cu`/`.cuh` files is now translated.
+- Runtime speed: half and bf16 comparisons as one float compare; floating-point warp reductions
+  as an xor butterfly; Philox (cuRAND) state stays in registers.
+- Docs: llmk results with the router fixes, open cases with Nsight Compute findings and a
+  Marlin repeat (bench/llmk/README.md).
+
+Skipped `nightly-llmk-router`: its five commits are the same patches as the first five of
+`nightly-llmk-curand` (now merged), but on an older base, and merging it conflicts in
+bench/llmk/README.md. Nothing in it is missing from nightly; left on origin for its owner to
+delete.
+
+Tests on d6e33c3:
+- pure-Python: 738 passed (152 WSL tests deselected)
+- CPU-device suite (Modal): 888 passed, 2 skipped
+- GPU programs on L4 (Modal): 151/151 translated programs OK
+- ggml-cuda build check: not run (Saturdays only)
