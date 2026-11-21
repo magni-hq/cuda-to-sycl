@@ -109,8 +109,9 @@ def run(tgz: bytes, names: list[str], projects: dict | None = None) -> dict:
 
 
 @app.local_entrypoint()
-def main(only: str = "", dir: str = ""):
-    """--dir runs every single-file *.cu program under DIR instead (OK or PASS = success)."""
+def main(only: str = "", dir: str = "", show: bool = False):
+    """--dir runs every single-file *.cu program under DIR instead (OK or PASS = success).
+    --show prints every run's output (for programs that report timings)."""
     import tempfile
     sys.path.insert(0, str(ROOT / "tools"))
     import projects as P
@@ -167,7 +168,7 @@ def main(only: str = "", dir: str = ""):
             if v == "cuda" and not ok and not dir:
                 st, _ = st + " NEW", new_ref.append(n)
             line.append(f"{v}={st}")
-            if not ok:
+            if not ok or show:
                 print(f"--- {n} [{v}]\n{x.get('log') or x.get('out')}")
         print(f"{n:28s} {' '.join(line)}")
     print(f"{len(res) - bad}/{len(res)} translated programs OK on {GPU}")

@@ -1503,6 +1503,16 @@ def test_typedef_alias_constructor_gets_implicit_args():
     assert "L4(2, item).t" in t.text
 
 
+def test_class_template_constructor_gets_implicit_args():
+    t = T("template <int K, typename V> struct Sel { int l; V f;\n"
+          "  __device__ Sel(V fill) : f(fill) { l = threadIdx.x % 32; } };\n"
+          "template <typename V> __global__ void k(int *o, V z) {\n"
+          "  Sel<8, V> s(z); Sel<4, V> u{z}; o[0] = s.l + u.l + Sel<2, V>(z).l; }\n"
+          "void h(int *o) { k<float><<<1, 32>>>(o, 0.f); }\n")
+    assert "Sel<8, V> s(z, item);" in t.text and "Sel<4, V> u{z, item};" in t.text
+    assert "Sel<2, V>(z, item).l" in t.text
+
+
 def test_commented_out_pragma_does_not_block_unrolling():
     t = T("#define V 8\n__global__ void k(const unsigned *a, unsigned *o) { unsigned e[V];\n"
           "  //#pragma unroll\n  for (unsigned i=0; i<V; i++) { e[i] = a[i]; }\n"

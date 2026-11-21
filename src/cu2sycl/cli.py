@@ -276,8 +276,13 @@ def _cuda_macros(sources: dict[str, str]) -> "__import__('re').Pattern | None":
 def _uses_cuda(text: str, macros=None) -> bool:
     """Does a source use any CUDA construct (directly, or through one of the
     project's macros for one)?  A header or C++ file without any (a vendored
-    library, a plain C/C++ utility) is left exactly as written."""
-    return _CUDA_MARK.search(text) is not None or (macros is not None and macros.search(text) is not None)
+    library, a plain C/C++ utility) is left exactly as written.  One that
+    includes a .cu / .cuh file is translated: that include is renamed."""
+    return _CUDA_MARK.search(text) is not None or _CUDA_INCLUDE.search(text) is not None or \
+        (macros is not None and macros.search(text) is not None)
+
+
+_CUDA_INCLUDE = __import__("re").compile(r'#\s*include\s*["<][^"<>\n]*\.cuh?[">]', __import__("re").IGNORECASE)
 
 
 def _c_compatible(translated: str, original: str) -> str:
