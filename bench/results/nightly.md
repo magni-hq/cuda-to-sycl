@@ -111,3 +111,23 @@ Tests on d6e33c3:
 - CPU-device suite (Modal): 888 passed, 2 skipped
 - GPU programs on L4 (Modal): 151/151 translated programs OK
 - ggml-cuda build check: not run (Saturdays only)
+
+## 2026-11-21 — nightly build at 1d45709
+
+No branches merged. The only `nightly-*` branch on origin is `nightly-llmk-router`. Its five
+commits are already on nightly as patch-identical commits (`git cherry` marks all five as
+upstream), and merging it conflicts in bench/llmk/README.md. It is left on origin for its owner
+to delete. No code changes since the 2026-11-20 build.
+
+Tests on 1d45709:
+- pure-Python: 738 passed (152 WSL tests deselected)
+- CPU-device suite (Modal): 887 passed, 1 failed, 2 skipped. The failure was
+  `test_program[no_exceptions_build]`, which hit the 180 s run timeout (rc=124) with no output.
+  Re-run alone, it passed. The same code passed in the 2026-11-20 build, so this looks like a
+  timeout under full-suite load, not a regression.
+- GPU programs on L4 (Modal): 151/151 translated programs OK
+- ggml-cuda build check (Saturday): translation OK. The DPC++ build of the translated backend
+  stopped at the 6600 s ninja timeout with 138 of 150 objects compiled and 0 compile errors.
+  The probe module built. The 12 remaining objects were not attempted, so this check is
+  incomplete, not failed. It needs a re-run with more time (or a warm ccache) before the weekly
+  main merge.
