@@ -131,3 +131,19 @@ Tests on 1d45709:
   The probe module built. The 12 remaining objects were not attempted, so this check is
   incomplete, not failed. It needs a re-run with more time (or a warm ccache) before the weekly
   main merge.
+
+## 2026-12-16 — nightly build at f23bb0f
+
+No branches merged. The only `nightly-*` branch on origin is still `nightly-llmk-router`. Its
+five commits are already on nightly as patch-identical commits (`git cherry` marks all five as
+upstream), and merging it conflicts in bench/llmk/README.md, so it was skipped again. It is left
+on origin for its owner to delete. No code changes on nightly since the 2026-11-21 build; this
+entry re-validates the same code.
+
+Tests on f23bb0f:
+- pure-Python: 738 passed (152 WSL tests deselected)
+- CPU-device suite (Modal): 888 passed, 2 skipped (the `no_exceptions_build` timeout seen on
+  2026-11-21 did not recur)
+- GPU programs on L4 (Modal): 151/151 translated programs OK
+- ggml-cuda build check: not run (Saturdays only). The last check (2026-11-21) was incomplete
+  at the ninja timeout and still needs a full re-run before the next main merge.
