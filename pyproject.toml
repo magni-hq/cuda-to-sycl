@@ -9,7 +9,20 @@ description = "A CUDA to SYCL 2020 source-to-source compiler"
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "Apache-2.0" }
+authors = [{ name = "Ahamed Mohamed Wajibu" }]
+keywords = ["cuda", "sycl", "dpcpp", "oneapi", "gpu", "source-to-source", "compiler"]
+classifiers = [
+    "Environment :: GPU",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: Apache Software License",
+    "Programming Language :: Python :: 3",
+    "Topic :: Software Development :: Code Generators",
+]
 dependencies = []
+
+[project.urls]
+Repository = "https://github.com/magni-hq/cuda-to-sycl"
+"MCP server" = "https://github.com/magni-hq/cu2sycl-mcp"
 
 [project.optional-dependencies]
 test = ["pytest>=7"]
