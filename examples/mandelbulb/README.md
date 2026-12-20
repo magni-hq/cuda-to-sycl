@@ -15,6 +15,6 @@ clang++ -fsycl -fsycl-targets=nvptx64-nvidia-cuda \
 ffmpeg -f rawvideo -pix_fmt rgba -s 1280x720 -r 30 -i frames.raw mandelbulb.mp4
 ```
 
-On an NVIDIA L4, the nvcc build and the translation each took about 1.1 s for all 240 frames, and 99.91% of the 221
-million pixels are identical. Of the rest, 1,188 differ by more than 8 of 255 levels in a color channel. We have only run
+On an NVIDIA L4, the nvcc build and the translation each took about a second for all 240 frames, and 99.93% of the 221
+million pixels are identical. Of the rest, 949 differ by more than 8 of 255 levels in a color channel. We have only run
 it on the NVIDIA card.

@@ -32,7 +32,7 @@ __global__ void render(uchar4 *out, Cam c) {
   int y = blockIdx.y * blockDim.y + threadIdx.y;
   if (x >= c.width || y >= c.height) return;
   float sx = (2.0f * x - c.width) / c.height, sy = (c.height - 2.0f * y) / c.height;
-  float3 dir = unit(add(add(mul(c.u, sx), mul(c.v, sy)), mul(c.w, 2.1f)));
+  float3 dir = unit(add(add(mul(c.u, sx), mul(c.v, sy)), mul(c.w, 1.85f)));
   float t = 0.0f, trap = 0.0f;
   int step = 0;
   bool hit = false;
@@ -41,7 +41,7 @@ __global__ void render(uchar4 *out, Cam c) {
     if (d < 0.0006f * t) { hit = true; break; }
     t += d * 0.8f;
   }
-  float3 col = mul(make_float3(0.035f, 0.04f, 0.055f), 1.0f - 0.35f * fabsf(sy));
+  float3 col = mul(make_float3(0.0016f, 0.0026f, 0.0045f), 1.0f - 0.35f * fabsf(sy));
   if (hit) {
     float3 p = add(c.eye, mul(dir, t));
     float e = 0.001f, q;
