@@ -6,11 +6,13 @@
 # Env: CU2SYCL_WSL_DISTRO (default Ubuntu-24.04), CU2SYCL_WSL_REPO (repo path inside WSL).
 set -euo pipefail
 DISTRO="${CU2SYCL_WSL_DISTRO:-Ubuntu-24.04}"
-REPO="${CU2SYCL_WSL_REPO:-/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl}"
+# the checkout this script is in, as WSL sees it (/c/x or /mnt/c/x -> /mnt/c/x)
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd | sed -E 's#^/([a-zA-Z])/#/mnt/\1/#')"
+REPO="${CU2SYCL_WSL_REPO:-$HERE}"
 
 if [[ "${CU2SYCL_LOCAL_BUILD:-}" != "1" ]]; then
-  echo "wsl_run.sh: local WSL builds are opt-in on this laptop (set CU2SYCL_LOCAL_BUILD=1, then use at most -j2)." >&2
-  echo "  NVIDIA/CPU: python -m modal run tools/modal_tests.py   Intel GPU: the Intel Developer Cloud machine" >&2
+  echo "wsl_run.sh: local WSL builds are opt-in (set CU2SYCL_LOCAL_BUILD=1, then use at most -j2)." >&2
+  echo "  NVIDIA/CPU: python -m modal run tools/modal_tests.py   Intel GPU: a Linux machine with an Intel GPU" >&2
   exit 3
 fi
 

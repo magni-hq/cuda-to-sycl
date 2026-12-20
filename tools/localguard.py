@@ -1,4 +1,4 @@
-"""Guard against heavy DPC++ builds on the development laptop.
+"""Guard against starting heavy DPC++ builds on a Windows or WSL machine by accident.
 
 Local builds (WSL on Windows, or WSL itself) are opt-in: set
 CU2SYCL_LOCAL_BUILD=1 to allow them.  Plain Linux machines that are not WSL
@@ -7,7 +7,7 @@ CU2SYCL_LOCAL_BUILD=1 to allow them.  Plain Linux machines that are not WSL
 Where to run instead:
   * NVIDIA / CPU-device test suite:  python -m modal run tools/modal_tests.py
   * NVIDIA GPU programs:             python -m modal run tools/modal_gpu_programs.py
-  * Intel GPU builds and runs:       the Intel Developer Cloud machine
+  * Intel GPU builds and runs:       a Linux machine with an Intel GPU
 """
 from __future__ import annotations
 
@@ -15,10 +15,10 @@ import os
 import platform
 import sys
 
-HINT = ("local DPC++ builds are opt-in on this machine (set CU2SYCL_LOCAL_BUILD=1, "
+HINT = ("local DPC++ builds are opt-in on Windows and WSL (set CU2SYCL_LOCAL_BUILD=1, "
         "and then use at most -j2). Run NVIDIA/CPU builds on Modal "
-        "(python -m modal run tools/modal_tests.py) and Intel GPU builds on the "
-        "Intel Developer Cloud machine.")
+        "(python -m modal run tools/modal_tests.py) and Intel GPU builds on "
+        "a Linux machine with an Intel GPU.")
 
 
 def _is_wsl() -> bool:
@@ -37,7 +37,7 @@ def local_build_problem() -> str | None:
 
 
 def local_jobs(requested: int) -> int:
-    """Cap parallel local builds at 2 on the laptop (WSL / Windows)."""
+    """Cap parallel local builds at 2 on Windows and WSL."""
     if sys.platform == "win32" or _is_wsl():
         return max(1, min(requested, 2))
     return requested

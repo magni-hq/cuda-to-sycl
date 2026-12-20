@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import re
 import statistics
 import sys
@@ -25,7 +26,7 @@ import wild  # noqa: E402
 
 WORK = HERE / "_work" / "broad"
 SCORE = WORK / "score"
-TRANSCRIPTS = Path.home() / ".claude/projects/C--Users-ahame-Documents-Projects-cuda-to-sycl--claude-worktrees-agent-port-bench-608f88/fdb249b1-2ce0-413c-a29f-dae4221453cf/subagents"
+TRANSCRIPTS = Path(os.environ.get("CU2SYCL_TRANSCRIPTS", WORK / "transcripts"))  # the agents' transcripts
 OUT = ROOT / "bench" / "results" / "agentport_broad"
 SYCL_VARIANTS = ["cu2sycl", "syclomatic", "agent"]
 # PREREG Amendment 5 D3 footnote: inputs that may carry a SYCL hint

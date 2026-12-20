@@ -49,7 +49,7 @@ def _untar(data: bytes, dst: pathlib.Path) -> None:
     with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as t:
         if hasattr(tarfile, "data_filter"):
             t.extractall(dst, filter="data")
-        else:  # Python < 3.10.12 (laptop): our own tarballs only
+        else:  # Python < 3.10.12: our own tarballs only
             t.extractall(dst)
 
 
@@ -147,7 +147,7 @@ def gpu_shell(src_tgz: bytes, cmd: str) -> str:
 @app.function(cpu=2.0, memory=16384, timeout=3600)
 def translate(src_tgz: bytes, k: dict) -> dict:
     """Run cu2sycl on one staged CUDA dir (./<name>-cuda, translator in ./src);
-    returns the translation as a tarball (the laptop only copies files)."""
+    returns the translation as a tarball (the local machine only copies files)."""
     import subprocess
     import time
     work = pathlib.Path("/work")

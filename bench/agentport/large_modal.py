@@ -35,8 +35,7 @@ APP = os.environ.get("CU2SYCL_LARGE_APP", "cu2sycl-large-score")
 VOLNAME = os.environ.get("CU2SYCL_LARGE_VOLUME", "cu2sycl-large-score-vol")
 DPCPP_URL = "https://github.com/intel/llvm/releases/download/v7.2.0/sycl_linux.tar.gz"
 PORTS = pathlib.Path(os.environ.get(
-    "CU2SYCL_LARGE_PORTS",
-    r"C:\Users\ahame\AppData\Local\Temp\claude\4b7aa3fb7aa6ac0a\fdb249b1-2ce0-413c-a29f-dae4221453cf\scratchpad\agentport_large"))
+    "CU2SYCL_LARGE_PORTS", str(HERE / "_work" / "agentport_large")))
 C2S = pathlib.Path(os.environ.get("CU2SYCL_LARGE_C2S", str(HERE.parents[2] / "c2s-514" / "src")
                                   if len(HERE.parents) > 2 else "/nonexistent"))
 ARMS = ("agent", "agentmcp", "agentmcpt")
