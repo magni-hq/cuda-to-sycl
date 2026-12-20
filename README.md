@@ -5,6 +5,11 @@ Translates CUDA C++ into SYCL 2020, so the same code runs on Intel, NVIDIA and o
 On fresh GitHub CUDA programs it was never tuned on, its output matches CUDA's on **77 to 81 of every 100**.
 Intel's SYCLomatic gets 49 to 61 of the same programs right.
 
+![The same turning fractal twice, the CUDA build on the left and cu2sycl's SYCL build on the right](docs/images/mandelbulb.webp)
+
+*Left: a CUDA renderer, built with nvcc. Right: the same file through cu2sycl. Both ran on one NVIDIA L4, and 99.9% of the
+pixels are identical ([source](examples/mandelbulb)).*
+
 It is pure Python with no dependencies, and it needs no CUDA headers and no Clang to translate. Formatting and
 comments survive, and the output is plain SYCL plus a small header-only runtime.
 
