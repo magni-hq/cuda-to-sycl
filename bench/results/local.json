@@ -103,7 +103,7 @@
     "wall_s": 11.696,
     "diagnostics": 7,
     "error": null,
-    "log_tail": "c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/atomics_misc/atomics_misc.cu:209:16: warning: DPCT1024:4: The original code returned the error code that was further consumed by the program logic. This original code was replaced with 0. You may need to rewrite the program logic consuming the error code.\n  209 |     CUDA_CHECK(cudaEventRecord(start));\n      |                ^\n/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/atomics_misc/atomics_misc.cu:211:16: warning: DPCT1024:5: The original code returned the error code that was further consumed by the program logic. This original code was replaced with 0. You may need to rewrite the program logic consuming the error code.\n  211 |     CUDA_CHECK(cudaEventRecord(stop));\n      |                ^\n/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/atomics_misc/atomics_misc.cu:217:14: warning: DPCT1010:6: SYCL uses exceptions to report errors and does not use the error codes. The cudaGetLastError function call was replaced with 0. You need to rewrite this code.\n  217 |   CUDA_CHECK(cudaGetLastError());\n      |              ^\n\nlomatic/atomics_misc/atomics_misc.cu\nProcessed 1 file(s) in -in-root folder \"/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/atomics_misc\"\n\nSee Diagnostics Reference to resolve warnings and complete the migration:\nhttps://oneapi-src.github.io/SYCLomatic/dev_guide/reference/diagnostics-reference.html\n"
+    "log_tail": "bench/out/local/syclomatic/atomics_misc/atomics_misc.cu:209:16: warning: DPCT1024:4: The original code returned the error code that was further consumed by the program logic. This original code was replaced with 0. You may need to rewrite the program logic consuming the error code.\n  209 |     CUDA_CHECK(cudaEventRecord(start));\n      |                ^\nbench/out/local/syclomatic/atomics_misc/atomics_misc.cu:211:16: warning: DPCT1024:5: The original code returned the error code that was further consumed by the program logic. This original code was replaced with 0. You may need to rewrite the program logic consuming the error code.\n  211 |     CUDA_CHECK(cudaEventRecord(stop));\n      |                ^\nbench/out/local/syclomatic/atomics_misc/atomics_misc.cu:217:14: warning: DPCT1010:6: SYCL uses exceptions to report errors and does not use the error codes. The cudaGetLastError function call was replaced with 0. You need to rewrite this code.\n  217 |   CUDA_CHECK(cudaGetLastError());\n      |              ^\n\nlomatic/atomics_misc/atomics_misc.cu\nProcessed 1 file(s) in -in-root folder \"bench/out/local/syclomatic/atomics_misc\"\n\nSee Diagnostics Reference to resolve warnings and complete the migration:\nhttps://oneapi-src.github.io/SYCLomatic/dev_guide/reference/diagnostics-reference.html\n"
    },
    "generated_file": "syclomatic/atomics_misc/c2s_out/atomics_misc.dp.cpp",
    "code": {
@@ -116,7 +116,7 @@
     "ok": true,
     "returncode": 0,
     "wall_s": 48.533,
-    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/home/ahame/toolchains/syclomatic/include -Wno-deprecated-declarations c2s_out/atomics_misc.dp.cpp -o prog",
+    "cmd": "$TOOLCHAINS/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I$TOOLCHAINS/syclomatic/include -Wno-deprecated-declarations c2s_out/atomics_misc.dp.cpp -o prog",
     "error": null,
     "log_tail": null
    },
@@ -174,7 +174,7 @@
     "wall_s": 11.647,
     "diagnostics": 8,
     "error": null,
-    "log_tail": "he error code.\n  105 |     CUDA_CHECK(cudaEventRecord(start));\n      |                ^\n/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/histogram/histogram.cu:107:16: warning: DPCT1024:5: The original code returned the error code that was further consumed by the program logic. This original code was replaced with 0. You may need to rewrite the program logic consuming the error code.\n  107 |     CUDA_CHECK(cudaEventRecord(stop));\n      |                ^\n/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/histogram/histogram.cu:113:14: warning: DPCT1010:6: SYCL uses exceptions to report errors and does not use the error codes. The cudaGetLastError function call was replaced with 0. You need to rewrite this code.\n  113 |   CUDA_CHECK(cudaGetLastError());\n      |              ^\n/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/histogram/histogram.cu:37:27: warning: DPCT1101:7: 'NUM_BINS' expression was replaced with a value. Modify the code to use the original expression, provided in comments, if it is correct.\n   37 |   __shared__ unsigned int sHist[NUM_BINS];\n      |                           ^\n\nhistogram.cu\nProcessed 1 file(s) in -in-root folder \"/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/histogram\"\n\nSee Diagnostics Reference to resolve warnings and complete the migration:\nhttps://oneapi-src.github.io/SYCLomatic/dev_guide/reference/diagnostics-reference.html\n"
+    "log_tail": "he error code.\n  105 |     CUDA_CHECK(cudaEventRecord(start));\n      |                ^\nbench/out/local/syclomatic/histogram/histogram.cu:107:16: warning: DPCT1024:5: The original code returned the error code that was further consumed by the program logic. This original code was replaced with 0. You may need to rewrite the program logic consuming the error code.\n  107 |     CUDA_CHECK(cudaEventRecord(stop));\n      |                ^\nbench/out/local/syclomatic/histogram/histogram.cu:113:14: warning: DPCT1010:6: SYCL uses exceptions to report errors and does not use the error codes. The cudaGetLastError function call was replaced with 0. You need to rewrite this code.\n  113 |   CUDA_CHECK(cudaGetLastError());\n      |              ^\nbench/out/local/syclomatic/histogram/histogram.cu:37:27: warning: DPCT1101:7: 'NUM_BINS' expression was replaced with a value. Modify the code to use the original expression, provided in comments, if it is correct.\n   37 |   __shared__ unsigned int sHist[NUM_BINS];\n      |                           ^\n\nhistogram.cu\nProcessed 1 file(s) in -in-root folder \"bench/out/local/syclomatic/histogram\"\n\nSee Diagnostics Reference to resolve warnings and complete the migration:\nhttps://oneapi-src.github.io/SYCLomatic/dev_guide/reference/diagnostics-reference.html\n"
    },
    "generated_file": "syclomatic/histogram/c2s_out/histogram.dp.cpp",
    "code": {
@@ -187,7 +187,7 @@
     "ok": true,
     "returncode": 0,
     "wall_s": 46.954,
-    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/home/ahame/toolchains/syclomatic/include -Wno-deprecated-declarations c2s_out/histogram.dp.cpp -o prog",
+    "cmd": "$TOOLCHAINS/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I$TOOLCHAINS/syclomatic/include -Wno-deprecated-declarations c2s_out/histogram.dp.cpp -o prog",
     "error": null,
     "log_tail": null
    },
@@ -245,7 +245,7 @@
     "wall_s": 11.452,
     "diagnostics": 17,
     "error": null,
-    "log_tail": "to rewrite the program logic consuming the error code.\n   96 |     CUDA_CHECK(cudaEventRecord(stop));\n      |                ^\n/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/matmul_tiled/matmul_tiled.cu:102:14: warning: DPCT1010:8: SYCL uses exceptions to report errors and does not use the error codes. The cudaGetLastError function call was replaced with 0. You need to rewrite this code.\n  102 |   CUDA_CHECK(cudaGetLastError());\n      |              ^\n/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/matmul_tiled/matmul_tiled.cu:38:20: warning: DPCT1101:9: 'TILE' expression was replaced with a value. Modify the code to use the original expression, provided in comments, if it is correct.\n   38 |   __shared__ float As[TILE][TILE];\n      |                    ^\n/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/matmul_tiled/matmul_tiled.cu:39:20: warning: DPCT1101:11: 'TILE' expression was replaced with a value. Modify the code to use the original expression, provided in comments, if it is correct.\n   39 |   __shared__ float Bs[TILE][TILE];\n      |                    ^\n\nlomatic/matmul_tiled/matmul_tiled.cu\nProcessed 1 file(s) in -in-root folder \"/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/matmul_tiled\"\n\nSee Diagnostics Reference to resolve warnings and complete the migration:\nhttps://oneapi-src.github.io/SYCLomatic/dev_guide/reference/diagnostics-reference.html\n"
+    "log_tail": "to rewrite the program logic consuming the error code.\n   96 |     CUDA_CHECK(cudaEventRecord(stop));\n      |                ^\nbench/out/local/syclomatic/matmul_tiled/matmul_tiled.cu:102:14: warning: DPCT1010:8: SYCL uses exceptions to report errors and does not use the error codes. The cudaGetLastError function call was replaced with 0. You need to rewrite this code.\n  102 |   CUDA_CHECK(cudaGetLastError());\n      |              ^\nbench/out/local/syclomatic/matmul_tiled/matmul_tiled.cu:38:20: warning: DPCT1101:9: 'TILE' expression was replaced with a value. Modify the code to use the original expression, provided in comments, if it is correct.\n   38 |   __shared__ float As[TILE][TILE];\n      |                    ^\nbench/out/local/syclomatic/matmul_tiled/matmul_tiled.cu:39:20: warning: DPCT1101:11: 'TILE' expression was replaced with a value. Modify the code to use the original expression, provided in comments, if it is correct.\n   39 |   __shared__ float Bs[TILE][TILE];\n      |                    ^\n\nlomatic/matmul_tiled/matmul_tiled.cu\nProcessed 1 file(s) in -in-root folder \"bench/out/local/syclomatic/matmul_tiled\"\n\nSee Diagnostics Reference to resolve warnings and complete the migration:\nhttps://oneapi-src.github.io/SYCLomatic/dev_guide/reference/diagnostics-reference.html\n"
    },
    "generated_file": "syclomatic/matmul_tiled/c2s_out/matmul_tiled.dp.cpp",
    "code": {
@@ -258,7 +258,7 @@
     "ok": true,
     "returncode": 0,
     "wall_s": 46.18,
-    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/home/ahame/toolchains/syclomatic/include -Wno-deprecated-declarations c2s_out/matmul_tiled.dp.cpp -o prog",
+    "cmd": "$TOOLCHAINS/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I$TOOLCHAINS/syclomatic/include -Wno-deprecated-declarations c2s_out/matmul_tiled.dp.cpp -o prog",
     "error": null,
     "log_tail": null
    },
@@ -316,7 +316,7 @@
     "wall_s": 10.526,
     "diagnostics": 10,
     "error": null,
-    "log_tail": "Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/nbody/nbody.cu:129:16: warning: DPCT1024:8: The original code returned the error code that was further consumed by the program logic. This original code was replaced with 0. You may need to rewrite the program logic consuming the error code.\n  129 |     CUDA_CHECK(cudaEventRecord(stop));\n      |                ^\n/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/nbody/nbody.cu:135:14: warning: DPCT1010:9: SYCL uses exceptions to report errors and does not use the error codes. The cudaGetLastError function call was replaced with 0. You need to rewrite this code.\n  135 |   CUDA_CHECK(cudaGetLastError());\n      |              ^\nNOTE: Could not auto-detect compilation database for file 'nbody.cu' in '/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/nbody' or any parent directory.\nParsing: /mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/nbody/nbody.cu\nAnalyzing: /mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/nbody/nbody.cu\nMigrating: /mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/nbody/nbody.cu\nProcessed 1 file(s)\n in -in-root folder \"/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/nbody\"\n\nSee Diagnostics Reference to resolve warnings and complete the migration:\nhttps://oneapi-src.github.io/SYCLomatic/dev_guide/reference/diagnostics-reference.html\n"
+    "log_tail": "Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/nbody/nbody.cu:129:16: warning: DPCT1024:8: The original code returned the error code that was further consumed by the program logic. This original code was replaced with 0. You may need to rewrite the program logic consuming the error code.\n  129 |     CUDA_CHECK(cudaEventRecord(stop));\n      |                ^\nbench/out/local/syclomatic/nbody/nbody.cu:135:14: warning: DPCT1010:9: SYCL uses exceptions to report errors and does not use the error codes. The cudaGetLastError function call was replaced with 0. You need to rewrite this code.\n  135 |   CUDA_CHECK(cudaGetLastError());\n      |              ^\nNOTE: Could not auto-detect compilation database for file 'nbody.cu' in 'bench/out/local/syclomatic/nbody' or any parent directory.\nParsing: bench/out/local/syclomatic/nbody/nbody.cu\nAnalyzing: bench/out/local/syclomatic/nbody/nbody.cu\nMigrating: bench/out/local/syclomatic/nbody/nbody.cu\nProcessed 1 file(s)\n in -in-root folder \"bench/out/local/syclomatic/nbody\"\n\nSee Diagnostics Reference to resolve warnings and complete the migration:\nhttps://oneapi-src.github.io/SYCLomatic/dev_guide/reference/diagnostics-reference.html\n"
    },
    "generated_file": "syclomatic/nbody/c2s_out/nbody.dp.cpp",
    "code": {
@@ -329,7 +329,7 @@
     "ok": true,
     "returncode": 0,
     "wall_s": 49.284,
-    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/home/ahame/toolchains/syclomatic/include -Wno-deprecated-declarations c2s_out/nbody.dp.cpp -o prog",
+    "cmd": "$TOOLCHAINS/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I$TOOLCHAINS/syclomatic/include -Wno-deprecated-declarations c2s_out/nbody.dp.cpp -o prog",
     "error": null,
     "log_tail": null
    },
@@ -387,7 +387,7 @@
     "wall_s": 7.195,
     "diagnostics": 6,
     "error": null,
-    "log_tail": "GetLastError());\n      |              ^\n/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/reduction/reduction.cu:108:16: warning: DPCT1024:3: The original code returned the error code that was further consumed by the program logic. This original code was replaced with 0. You may need to rewrite the program logic consuming the error code.\n  108 |     CUDA_CHECK(cudaEventRecord(start));\n      |                ^\n/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/reduction/reduction.cu:110:16: warning: DPCT1024:4: The original code returned the error code that was further consumed by the program logic. This original code was replaced with 0. You may need to rewrite the program logic consuming the error code.\n  110 |     CUDA_CHECK(cudaEventRecord(stop));\n      |                ^\n/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/reduction/reduction.cu:116:14: warning: DPCT1010:5: SYCL uses exceptions to report errors and does not use the error codes. The cudaGetLastError function call was replaced with 0. You need to rewrite this code.\n  116 |   CUDA_CHECK(cudaGetLastError());\n      |              ^\n\nreduction.cu\nProcessed 1 file(s) in -in-root folder \"/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/reduction\"\n\nSee Diagnostics Reference to resolve warnings and complete the migration:\nhttps://oneapi-src.github.io/SYCLomatic/dev_guide/reference/diagnostics-reference.html\n"
+    "log_tail": "GetLastError());\n      |              ^\nbench/out/local/syclomatic/reduction/reduction.cu:108:16: warning: DPCT1024:3: The original code returned the error code that was further consumed by the program logic. This original code was replaced with 0. You may need to rewrite the program logic consuming the error code.\n  108 |     CUDA_CHECK(cudaEventRecord(start));\n      |                ^\nbench/out/local/syclomatic/reduction/reduction.cu:110:16: warning: DPCT1024:4: The original code returned the error code that was further consumed by the program logic. This original code was replaced with 0. You may need to rewrite the program logic consuming the error code.\n  110 |     CUDA_CHECK(cudaEventRecord(stop));\n      |                ^\nbench/out/local/syclomatic/reduction/reduction.cu:116:14: warning: DPCT1010:5: SYCL uses exceptions to report errors and does not use the error codes. The cudaGetLastError function call was replaced with 0. You need to rewrite this code.\n  116 |   CUDA_CHECK(cudaGetLastError());\n      |              ^\n\nreduction.cu\nProcessed 1 file(s) in -in-root folder \"bench/out/local/syclomatic/reduction\"\n\nSee Diagnostics Reference to resolve warnings and complete the migration:\nhttps://oneapi-src.github.io/SYCLomatic/dev_guide/reference/diagnostics-reference.html\n"
    },
    "generated_file": "syclomatic/reduction/c2s_out/reduction.dp.cpp",
    "code": {
@@ -400,7 +400,7 @@
     "ok": true,
     "returncode": 0,
     "wall_s": 21.137,
-    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/home/ahame/toolchains/syclomatic/include -Wno-deprecated-declarations c2s_out/reduction.dp.cpp -o prog",
+    "cmd": "$TOOLCHAINS/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I$TOOLCHAINS/syclomatic/include -Wno-deprecated-declarations c2s_out/reduction.dp.cpp -o prog",
     "error": null,
     "log_tail": null
    },
@@ -458,7 +458,7 @@
     "wall_s": 6.835,
     "diagnostics": 7,
     "error": null,
-    "log_tail": "migrated to asynchronous memcpy API. While the origin API might be synchronous, it depends on the type of operand memory, so you may need to call wait() on event return by memcpy API to ensure synchronization behavior.\n   92 |       CUDA_CHECK(cudaMemcpyAsync(h_out + off, d_out + off, cb, cudaMemcpyDeviceToHost, st));\n      |       ^\n/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/saxpy_streams/saxpy_streams.cu:104:16: warning: DPCT1024:5: The original code returned the error code that was further consumed by the program logic. This original code was replaced with 0. You may need to rewrite the program logic consuming the error code.\n  104 |     CUDA_CHECK(cudaEventRecord(start, 0));\n      |                ^\n/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/saxpy_streams/saxpy_streams.cu:106:16: warning: DPCT1024:6: The original code returned the error code that was further consumed by the program logic. This original code was replaced with 0. You may need to rewrite the program logic consuming the error code.\n  106 |     CUDA_CHECK(cudaEventRecord(stop, 0));\n      |                ^\n\nal/syclomatic/saxpy_streams/saxpy_streams.cu\nProcessed 1 file(s) in -in-root folder \"/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/saxpy_streams\"\n\nSee Diagnostics Reference to resolve warnings and complete the migration:\nhttps://oneapi-src.github.io/SYCLomatic/dev_guide/reference/diagnostics-reference.html\n"
+    "log_tail": "migrated to asynchronous memcpy API. While the origin API might be synchronous, it depends on the type of operand memory, so you may need to call wait() on event return by memcpy API to ensure synchronization behavior.\n   92 |       CUDA_CHECK(cudaMemcpyAsync(h_out + off, d_out + off, cb, cudaMemcpyDeviceToHost, st));\n      |       ^\nbench/out/local/syclomatic/saxpy_streams/saxpy_streams.cu:104:16: warning: DPCT1024:5: The original code returned the error code that was further consumed by the program logic. This original code was replaced with 0. You may need to rewrite the program logic consuming the error code.\n  104 |     CUDA_CHECK(cudaEventRecord(start, 0));\n      |                ^\nbench/out/local/syclomatic/saxpy_streams/saxpy_streams.cu:106:16: warning: DPCT1024:6: The original code returned the error code that was further consumed by the program logic. This original code was replaced with 0. You may need to rewrite the program logic consuming the error code.\n  106 |     CUDA_CHECK(cudaEventRecord(stop, 0));\n      |                ^\n\nal/syclomatic/saxpy_streams/saxpy_streams.cu\nProcessed 1 file(s) in -in-root folder \"bench/out/local/syclomatic/saxpy_streams\"\n\nSee Diagnostics Reference to resolve warnings and complete the migration:\nhttps://oneapi-src.github.io/SYCLomatic/dev_guide/reference/diagnostics-reference.html\n"
    },
    "generated_file": "syclomatic/saxpy_streams/c2s_out/saxpy_streams.dp.cpp",
    "code": {
@@ -471,7 +471,7 @@
     "ok": true,
     "returncode": 0,
     "wall_s": 21.168,
-    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/home/ahame/toolchains/syclomatic/include -Wno-deprecated-declarations c2s_out/saxpy_streams.dp.cpp -o prog",
+    "cmd": "$TOOLCHAINS/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I$TOOLCHAINS/syclomatic/include -Wno-deprecated-declarations c2s_out/saxpy_streams.dp.cpp -o prog",
     "error": null,
     "log_tail": null
    },
@@ -529,7 +529,7 @@
     "wall_s": 6.424,
     "diagnostics": 11,
     "error": null,
-    "log_tail": "aEventRecord(stop));\n      |                ^\n/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/scan/scan.cu:185:14: warning: DPCT1010:8: SYCL uses exceptions to report errors and does not use the error codes. The cudaGetLastError function call was replaced with 0. You need to rewrite this code.\n  185 |   CUDA_CHECK(cudaGetLastError());\n      |              ^\n/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/scan/scan.cu:76:23: warning: DPCT1101:9: 'TILE_ELEMS' expression was replaced with a value. Modify the code to use the original expression, provided in comments, if it is correct.\n   76 |   __shared__ unsigned tile[TILE_ELEMS];\n      |                       ^\nNOTE: Could not auto-detect compilation database for file 'scan.cu' in '/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/scan' or any parent directory.\nParsing: /mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/scan/scan.cu\nAnalyzing: /mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/scan/scan.cu\nMigrating: /mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/scan/scan.cu\nProcessed 1 file(s) in -in-\nroot folder \"/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/scan\"\n\nSee Diagnostics Reference to resolve warnings and complete the migration:\nhttps://oneapi-src.github.io/SYCLomatic/dev_guide/reference/diagnostics-reference.html\n"
+    "log_tail": "aEventRecord(stop));\n      |                ^\nbench/out/local/syclomatic/scan/scan.cu:185:14: warning: DPCT1010:8: SYCL uses exceptions to report errors and does not use the error codes. The cudaGetLastError function call was replaced with 0. You need to rewrite this code.\n  185 |   CUDA_CHECK(cudaGetLastError());\n      |              ^\nbench/out/local/syclomatic/scan/scan.cu:76:23: warning: DPCT1101:9: 'TILE_ELEMS' expression was replaced with a value. Modify the code to use the original expression, provided in comments, if it is correct.\n   76 |   __shared__ unsigned tile[TILE_ELEMS];\n      |                       ^\nNOTE: Could not auto-detect compilation database for file 'scan.cu' in 'bench/out/local/syclomatic/scan' or any parent directory.\nParsing: bench/out/local/syclomatic/scan/scan.cu\nAnalyzing: bench/out/local/syclomatic/scan/scan.cu\nMigrating: bench/out/local/syclomatic/scan/scan.cu\nProcessed 1 file(s) in -in-\nroot folder \"bench/out/local/syclomatic/scan\"\n\nSee Diagnostics Reference to resolve warnings and complete the migration:\nhttps://oneapi-src.github.io/SYCLomatic/dev_guide/reference/diagnostics-reference.html\n"
    },
    "generated_file": "syclomatic/scan/c2s_out/scan.dp.cpp",
    "code": {
@@ -542,7 +542,7 @@
     "ok": true,
     "returncode": 0,
     "wall_s": 21.586,
-    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/home/ahame/toolchains/syclomatic/include -Wno-deprecated-declarations c2s_out/scan.dp.cpp -o prog",
+    "cmd": "$TOOLCHAINS/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I$TOOLCHAINS/syclomatic/include -Wno-deprecated-declarations c2s_out/scan.dp.cpp -o prog",
     "error": null,
     "log_tail": null
    },
@@ -600,7 +600,7 @@
     "wall_s": 5.517,
     "diagnostics": 5,
     "error": null,
-    "log_tail": "c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/softmax_rows/softmax_rows.cu:105:16: warning: DPCT1024:2: The original code returned the error code that was further consumed by the program logic. This original code was replaced with 0. You may need to rewrite the program logic consuming the error code.\n  105 |     CUDA_CHECK(cudaEventRecord(start));\n      |                ^\n/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/softmax_rows/softmax_rows.cu:107:16: warning: DPCT1024:3: The original code returned the error code that was further consumed by the program logic. This original code was replaced with 0. You may need to rewrite the program logic consuming the error code.\n  107 |     CUDA_CHECK(cudaEventRecord(stop));\n      |                ^\n/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/softmax_rows/softmax_rows.cu:113:14: warning: DPCT1010:4: SYCL uses exceptions to report errors and does not use the error codes. The cudaGetLastError function call was replaced with 0. You need to rewrite this code.\n  113 |   CUDA_CHECK(cudaGetLastError());\n      |              ^\n\nlomatic/softmax_rows/softmax_rows.cu\nProcessed 1 file(s) in -in-root folder \"/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/softmax_rows\"\n\nSee Diagnostics Reference to resolve warnings and complete the migration:\nhttps://oneapi-src.github.io/SYCLomatic/dev_guide/reference/diagnostics-reference.html\n"
+    "log_tail": "bench/out/local/syclomatic/softmax_rows/softmax_rows.cu:105:16: warning: DPCT1024:2: The original code returned the error code that was further consumed by the program logic. This original code was replaced with 0. You may need to rewrite the program logic consuming the error code.\n  105 |     CUDA_CHECK(cudaEventRecord(start));\n      |                ^\nbench/out/local/syclomatic/softmax_rows/softmax_rows.cu:107:16: warning: DPCT1024:3: The original code returned the error code that was further consumed by the program logic. This original code was replaced with 0. You may need to rewrite the program logic consuming the error code.\n  107 |     CUDA_CHECK(cudaEventRecord(stop));\n      |                ^\nbench/out/local/syclomatic/softmax_rows/softmax_rows.cu:113:14: warning: DPCT1010:4: SYCL uses exceptions to report errors and does not use the error codes. The cudaGetLastError function call was replaced with 0. You need to rewrite this code.\n  113 |   CUDA_CHECK(cudaGetLastError());\n      |              ^\n\nlomatic/softmax_rows/softmax_rows.cu\nProcessed 1 file(s) in -in-root folder \"bench/out/local/syclomatic/softmax_rows\"\n\nSee Diagnostics Reference to resolve warnings and complete the migration:\nhttps://oneapi-src.github.io/SYCLomatic/dev_guide/reference/diagnostics-reference.html\n"
    },
    "generated_file": "syclomatic/softmax_rows/c2s_out/softmax_rows.dp.cpp",
    "code": {
@@ -613,7 +613,7 @@
     "ok": true,
     "returncode": 0,
     "wall_s": 21.276,
-    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/home/ahame/toolchains/syclomatic/include -Wno-deprecated-declarations c2s_out/softmax_rows.dp.cpp -o prog",
+    "cmd": "$TOOLCHAINS/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I$TOOLCHAINS/syclomatic/include -Wno-deprecated-declarations c2s_out/softmax_rows.dp.cpp -o prog",
     "error": null,
     "log_tail": null
    },
@@ -651,7 +651,7 @@
     "wall_s": 5.428,
     "diagnostics": 8,
     "error": null,
-    "log_tail": "CUDA_CHECK(cudaGetLastError());\n      |              ^\n/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/spmv_csr/spmv_csr.cu:106:16: warning: DPCT1024:5: The original code returned the error code that was further consumed by the program logic. This original code was replaced with 0. You may need to rewrite the program logic consuming the error code.\n  106 |     CUDA_CHECK(cudaEventRecord(start));\n      |                ^\n/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/spmv_csr/spmv_csr.cu:108:16: warning: DPCT1024:6: The original code returned the error code that was further consumed by the program logic. This original code was replaced with 0. You may need to rewrite the program logic consuming the error code.\n  108 |     CUDA_CHECK(cudaEventRecord(stop));\n      |                ^\n/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/spmv_csr/spmv_csr.cu:114:14: warning: DPCT1010:7: SYCL uses exceptions to report errors and does not use the error codes. The cudaGetLastError function call was replaced with 0. You need to rewrite this code.\n  114 |   CUDA_CHECK(cudaGetLastError());\n      |              ^\n\nr.cu\nProcessed 1 file(s) in -in-root folder \"/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/spmv_csr\"\n\nSee Diagnostics Reference to resolve warnings and complete the migration:\nhttps://oneapi-src.github.io/SYCLomatic/dev_guide/reference/diagnostics-reference.html\n"
+    "log_tail": "CUDA_CHECK(cudaGetLastError());\n      |              ^\nbench/out/local/syclomatic/spmv_csr/spmv_csr.cu:106:16: warning: DPCT1024:5: The original code returned the error code that was further consumed by the program logic. This original code was replaced with 0. You may need to rewrite the program logic consuming the error code.\n  106 |     CUDA_CHECK(cudaEventRecord(start));\n      |                ^\nbench/out/local/syclomatic/spmv_csr/spmv_csr.cu:108:16: warning: DPCT1024:6: The original code returned the error code that was further consumed by the program logic. This original code was replaced with 0. You may need to rewrite the program logic consuming the error code.\n  108 |     CUDA_CHECK(cudaEventRecord(stop));\n      |                ^\nbench/out/local/syclomatic/spmv_csr/spmv_csr.cu:114:14: warning: DPCT1010:7: SYCL uses exceptions to report errors and does not use the error codes. The cudaGetLastError function call was replaced with 0. You need to rewrite this code.\n  114 |   CUDA_CHECK(cudaGetLastError());\n      |              ^\n\nr.cu\nProcessed 1 file(s) in -in-root folder \"bench/out/local/syclomatic/spmv_csr\"\n\nSee Diagnostics Reference to resolve warnings and complete the migration:\nhttps://oneapi-src.github.io/SYCLomatic/dev_guide/reference/diagnostics-reference.html\n"
    },
    "generated_file": "syclomatic/spmv_csr/c2s_out/spmv_csr.dp.cpp",
    "code": {
@@ -664,7 +664,7 @@
     "ok": true,
     "returncode": 0,
     "wall_s": 17.906,
-    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/home/ahame/toolchains/syclomatic/include -Wno-deprecated-declarations c2s_out/spmv_csr.dp.cpp -o prog",
+    "cmd": "$TOOLCHAINS/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I$TOOLCHAINS/syclomatic/include -Wno-deprecated-declarations c2s_out/spmv_csr.dp.cpp -o prog",
     "error": null,
     "log_tail": null
    },
@@ -722,7 +722,7 @@
     "wall_s": 5.236,
     "diagnostics": 6,
     "error": null,
-    "log_tail": "GetLastError());\n      |              ^\n/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/stencil2d/stencil2d.cu:109:16: warning: DPCT1024:3: The original code returned the error code that was further consumed by the program logic. This original code was replaced with 0. You may need to rewrite the program logic consuming the error code.\n  109 |     CUDA_CHECK(cudaEventRecord(start));\n      |                ^\n/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/stencil2d/stencil2d.cu:111:16: warning: DPCT1024:4: The original code returned the error code that was further consumed by the program logic. This original code was replaced with 0. You may need to rewrite the program logic consuming the error code.\n  111 |     CUDA_CHECK(cudaEventRecord(stop));\n      |                ^\n/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/stencil2d/stencil2d.cu:117:14: warning: DPCT1010:5: SYCL uses exceptions to report errors and does not use the error codes. The cudaGetLastError function call was replaced with 0. You need to rewrite this code.\n  117 |   CUDA_CHECK(cudaGetLastError());\n      |              ^\n\nstencil2d.cu\nProcessed 1 file(s) in -in-root folder \"/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/stencil2d\"\n\nSee Diagnostics Reference to resolve warnings and complete the migration:\nhttps://oneapi-src.github.io/SYCLomatic/dev_guide/reference/diagnostics-reference.html\n"
+    "log_tail": "GetLastError());\n      |              ^\nbench/out/local/syclomatic/stencil2d/stencil2d.cu:109:16: warning: DPCT1024:3: The original code returned the error code that was further consumed by the program logic. This original code was replaced with 0. You may need to rewrite the program logic consuming the error code.\n  109 |     CUDA_CHECK(cudaEventRecord(start));\n      |                ^\nbench/out/local/syclomatic/stencil2d/stencil2d.cu:111:16: warning: DPCT1024:4: The original code returned the error code that was further consumed by the program logic. This original code was replaced with 0. You may need to rewrite the program logic consuming the error code.\n  111 |     CUDA_CHECK(cudaEventRecord(stop));\n      |                ^\nbench/out/local/syclomatic/stencil2d/stencil2d.cu:117:14: warning: DPCT1010:5: SYCL uses exceptions to report errors and does not use the error codes. The cudaGetLastError function call was replaced with 0. You need to rewrite this code.\n  117 |   CUDA_CHECK(cudaGetLastError());\n      |              ^\n\nstencil2d.cu\nProcessed 1 file(s) in -in-root folder \"bench/out/local/syclomatic/stencil2d\"\n\nSee Diagnostics Reference to resolve warnings and complete the migration:\nhttps://oneapi-src.github.io/SYCLomatic/dev_guide/reference/diagnostics-reference.html\n"
    },
    "generated_file": "syclomatic/stencil2d/c2s_out/stencil2d.dp.cpp",
    "code": {
@@ -735,7 +735,7 @@
     "ok": true,
     "returncode": 0,
     "wall_s": 18.003,
-    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/home/ahame/toolchains/syclomatic/include -Wno-deprecated-declarations c2s_out/stencil2d.dp.cpp -o prog",
+    "cmd": "$TOOLCHAINS/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I$TOOLCHAINS/syclomatic/include -Wno-deprecated-declarations c2s_out/stencil2d.dp.cpp -o prog",
     "error": null,
     "log_tail": null
    },
@@ -793,7 +793,7 @@
     "wall_s": 5.367,
     "diagnostics": 11,
     "error": null,
-    "log_tail": "or code that was further consumed by the program logic. This original code was replaced with 0. You may need to rewrite the program logic consuming the error code.\n   93 |     CUDA_CHECK(cudaEventRecord(stop));\n      |                ^\n/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/transpose/transpose.cu:99:14: warning: DPCT1010:6: SYCL uses exceptions to report errors and does not use the error codes. The cudaGetLastError function call was replaced with 0. You need to rewrite this code.\n   99 |   CUDA_CHECK(cudaGetLastError());\n      |              ^\n/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/transpose/transpose.cu:40:20: warning: DPCT1101:7: 'TILE' expression was replaced with a value. Modify the code to use the original expression, provided in comments, if it is correct.\n   40 |   __shared__ float tile[TILE][TILE + 1];\n      |                    ^\n/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/transpose/transpose.cu:40:20: warning: DPCT1101:8: 'TILE + 1' expression was replaced with a value. Modify the code to use the original expression, provided in comments, if it is correct.\n\ntranspose.cu\nProcessed 1 file(s) in -in-root folder \"/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/transpose\"\n\nSee Diagnostics Reference to resolve warnings and complete the migration:\nhttps://oneapi-src.github.io/SYCLomatic/dev_guide/reference/diagnostics-reference.html\n"
+    "log_tail": "or code that was further consumed by the program logic. This original code was replaced with 0. You may need to rewrite the program logic consuming the error code.\n   93 |     CUDA_CHECK(cudaEventRecord(stop));\n      |                ^\nbench/out/local/syclomatic/transpose/transpose.cu:99:14: warning: DPCT1010:6: SYCL uses exceptions to report errors and does not use the error codes. The cudaGetLastError function call was replaced with 0. You need to rewrite this code.\n   99 |   CUDA_CHECK(cudaGetLastError());\n      |              ^\nbench/out/local/syclomatic/transpose/transpose.cu:40:20: warning: DPCT1101:7: 'TILE' expression was replaced with a value. Modify the code to use the original expression, provided in comments, if it is correct.\n   40 |   __shared__ float tile[TILE][TILE + 1];\n      |                    ^\nbench/out/local/syclomatic/transpose/transpose.cu:40:20: warning: DPCT1101:8: 'TILE + 1' expression was replaced with a value. Modify the code to use the original expression, provided in comments, if it is correct.\n\ntranspose.cu\nProcessed 1 file(s) in -in-root folder \"bench/out/local/syclomatic/transpose\"\n\nSee Diagnostics Reference to resolve warnings and complete the migration:\nhttps://oneapi-src.github.io/SYCLomatic/dev_guide/reference/diagnostics-reference.html\n"
    },
    "generated_file": "syclomatic/transpose/c2s_out/transpose.dp.cpp",
    "code": {
@@ -806,7 +806,7 @@
     "ok": true,
     "returncode": 0,
     "wall_s": 17.615,
-    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/home/ahame/toolchains/syclomatic/include -Wno-deprecated-declarations c2s_out/transpose.dp.cpp -o prog",
+    "cmd": "$TOOLCHAINS/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I$TOOLCHAINS/syclomatic/include -Wno-deprecated-declarations c2s_out/transpose.dp.cpp -o prog",
     "error": null,
     "log_tail": null
    },
@@ -864,7 +864,7 @@
     "wall_s": 4.78,
     "diagnostics": 5,
     "error": null,
-    "log_tail": "     |                ^\n/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/vector_add/vector_add.cu:86:16: warning: DPCT1024:2: The original code returned the error code that was further consumed by the program logic. This original code was replaced with 0. You may need to rewrite the program logic consuming the error code.\n   86 |     CUDA_CHECK(cudaEventRecord(start));\n      |                ^\n/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/vector_add/vector_add.cu:88:16: warning: DPCT1024:3: The original code returned the error code that was further consumed by the program logic. This original code was replaced with 0. You may need to rewrite the program logic consuming the error code.\n   88 |     CUDA_CHECK(cudaEventRecord(stop));\n      |                ^\n/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/vector_add/vector_add.cu:90:16: warning: DPCT1010:4: SYCL uses exceptions to report errors and does not use the error codes. The cudaGetLastError function call was replaced with 0. You need to rewrite this code.\n   90 |     CUDA_CHECK(cudaGetLastError());\n      |                ^\n\nor_add/vector_add.cu\nProcessed 1 file(s) in -in-root folder \"/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/syclomatic/vector_add\"\n\nSee Diagnostics Reference to resolve warnings and complete the migration:\nhttps://oneapi-src.github.io/SYCLomatic/dev_guide/reference/diagnostics-reference.html\n"
+    "log_tail": "     |                ^\nbench/out/local/syclomatic/vector_add/vector_add.cu:86:16: warning: DPCT1024:2: The original code returned the error code that was further consumed by the program logic. This original code was replaced with 0. You may need to rewrite the program logic consuming the error code.\n   86 |     CUDA_CHECK(cudaEventRecord(start));\n      |                ^\nbench/out/local/syclomatic/vector_add/vector_add.cu:88:16: warning: DPCT1024:3: The original code returned the error code that was further consumed by the program logic. This original code was replaced with 0. You may need to rewrite the program logic consuming the error code.\n   88 |     CUDA_CHECK(cudaEventRecord(stop));\n      |                ^\nbench/out/local/syclomatic/vector_add/vector_add.cu:90:16: warning: DPCT1010:4: SYCL uses exceptions to report errors and does not use the error codes. The cudaGetLastError function call was replaced with 0. You need to rewrite this code.\n   90 |     CUDA_CHECK(cudaGetLastError());\n      |                ^\n\nor_add/vector_add.cu\nProcessed 1 file(s) in -in-root folder \"bench/out/local/syclomatic/vector_add\"\n\nSee Diagnostics Reference to resolve warnings and complete the migration:\nhttps://oneapi-src.github.io/SYCLomatic/dev_guide/reference/diagnostics-reference.html\n"
    },
    "generated_file": "syclomatic/vector_add/c2s_out/vector_add.dp.cpp",
    "code": {
@@ -877,7 +877,7 @@
     "ok": true,
     "returncode": 0,
     "wall_s": 17.719,
-    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/home/ahame/toolchains/syclomatic/include -Wno-deprecated-declarations c2s_out/vector_add.dp.cpp -o prog",
+    "cmd": "$TOOLCHAINS/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I$TOOLCHAINS/syclomatic/include -Wno-deprecated-declarations c2s_out/vector_add.dp.cpp -o prog",
     "error": null,
     "log_tail": null
    },
@@ -934,7 +934,7 @@
     "returncode": 0,
     "wall_s": 0.6706,
     "flags": [],
-    "cmd": "python -m cu2sycl C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\kernels\\atomics_misc\\atomics_misc.cu -o C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl\\atomics_misc -q --no-runtime --report C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl\\atomics_misc\\cu2sycl_report.json",
+    "cmd": "python -m cu2sycl bench\\kernels\\atomics_misc\\atomics_misc.cu -o bench\\out\\local\\cu2sycl\\atomics_misc -q --no-runtime --report bench\\out\\local\\cu2sycl\\atomics_misc\\cu2sycl_report.json",
     "internal_s": 0.11957279999842285,
     "diagnostics": 1,
     "diagnostics_by_level": {
@@ -955,7 +955,7 @@
     "ok": true,
     "returncode": 0,
     "wall_s": 14.596,
-    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/_runtime atomics_misc.cpp -o prog",
+    "cmd": "$TOOLCHAINS/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -Ibench/out/local/_runtime atomics_misc.cpp -o prog",
     "error": null,
     "log_tail": null
    },
@@ -1012,7 +1012,7 @@
     "returncode": 0,
     "wall_s": 0.6114,
     "flags": [],
-    "cmd": "python -m cu2sycl C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\kernels\\histogram\\histogram.cu -o C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl\\histogram -q --no-runtime --report C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl\\histogram\\cu2sycl_report.json",
+    "cmd": "python -m cu2sycl bench\\kernels\\histogram\\histogram.cu -o bench\\out\\local\\cu2sycl\\histogram -q --no-runtime --report bench\\out\\local\\cu2sycl\\histogram\\cu2sycl_report.json",
     "internal_s": 0.08428210000056424,
     "diagnostics": 0,
     "diagnostics_by_level": {},
@@ -1029,7 +1029,7 @@
     "ok": true,
     "returncode": 0,
     "wall_s": 13.297,
-    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/_runtime histogram.cpp -o prog",
+    "cmd": "$TOOLCHAINS/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -Ibench/out/local/_runtime histogram.cpp -o prog",
     "error": null,
     "log_tail": null
    },
@@ -1086,7 +1086,7 @@
     "returncode": 0,
     "wall_s": 0.5505,
     "flags": [],
-    "cmd": "python -m cu2sycl C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\kernels\\matmul_tiled\\matmul_tiled.cu -o C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl\\matmul_tiled -q --no-runtime --report C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl\\matmul_tiled\\cu2sycl_report.json",
+    "cmd": "python -m cu2sycl bench\\kernels\\matmul_tiled\\matmul_tiled.cu -o bench\\out\\local\\cu2sycl\\matmul_tiled -q --no-runtime --report bench\\out\\local\\cu2sycl\\matmul_tiled\\cu2sycl_report.json",
     "internal_s": 0.06101649999982328,
     "diagnostics": 0,
     "diagnostics_by_level": {},
@@ -1103,7 +1103,7 @@
     "ok": true,
     "returncode": 0,
     "wall_s": 14.097,
-    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/_runtime matmul_tiled.cpp -o prog",
+    "cmd": "$TOOLCHAINS/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -Ibench/out/local/_runtime matmul_tiled.cpp -o prog",
     "error": null,
     "log_tail": null
    },
@@ -1160,7 +1160,7 @@
     "returncode": 0,
     "wall_s": 1.381,
     "flags": [],
-    "cmd": "python -m cu2sycl C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\kernels\\nbody\\nbody.cu -o C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl\\nbody -q --no-runtime --report C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl\\nbody\\cu2sycl_report.json",
+    "cmd": "python -m cu2sycl bench\\kernels\\nbody\\nbody.cu -o bench\\out\\local\\cu2sycl\\nbody -q --no-runtime --report bench\\out\\local\\cu2sycl\\nbody\\cu2sycl_report.json",
     "internal_s": 0.11125879999963217,
     "diagnostics": 0,
     "diagnostics_by_level": {},
@@ -1177,7 +1177,7 @@
     "ok": true,
     "returncode": 0,
     "wall_s": 14.293,
-    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/_runtime nbody.cpp -o prog",
+    "cmd": "$TOOLCHAINS/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -Ibench/out/local/_runtime nbody.cpp -o prog",
     "error": null,
     "log_tail": null
    },
@@ -1234,7 +1234,7 @@
     "returncode": 0,
     "wall_s": 0.4061,
     "flags": [],
-    "cmd": "python -m cu2sycl C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\kernels\\reduction\\reduction.cu -o C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl\\reduction -q --no-runtime --report C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl\\reduction\\cu2sycl_report.json",
+    "cmd": "python -m cu2sycl bench\\kernels\\reduction\\reduction.cu -o bench\\out\\local\\cu2sycl\\reduction -q --no-runtime --report bench\\out\\local\\cu2sycl\\reduction\\cu2sycl_report.json",
     "internal_s": 0.021809899997606408,
     "diagnostics": 0,
     "diagnostics_by_level": {},
@@ -1251,7 +1251,7 @@
     "ok": true,
     "returncode": 0,
     "wall_s": 14.851,
-    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/_runtime reduction.cpp -o prog",
+    "cmd": "$TOOLCHAINS/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -Ibench/out/local/_runtime reduction.cpp -o prog",
     "error": null,
     "log_tail": null
    },
@@ -1308,7 +1308,7 @@
     "returncode": 0,
     "wall_s": 0.4043,
     "flags": [],
-    "cmd": "python -m cu2sycl C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\kernels\\saxpy_streams\\saxpy_streams.cu -o C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl\\saxpy_streams -q --no-runtime --report C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl\\saxpy_streams\\cu2sycl_report.json",
+    "cmd": "python -m cu2sycl bench\\kernels\\saxpy_streams\\saxpy_streams.cu -o bench\\out\\local\\cu2sycl\\saxpy_streams -q --no-runtime --report bench\\out\\local\\cu2sycl\\saxpy_streams\\cu2sycl_report.json",
     "internal_s": 0.021677599997929065,
     "diagnostics": 0,
     "diagnostics_by_level": {},
@@ -1325,7 +1325,7 @@
     "ok": true,
     "returncode": 0,
     "wall_s": 14.105,
-    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/_runtime saxpy_streams.cpp -o prog",
+    "cmd": "$TOOLCHAINS/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -Ibench/out/local/_runtime saxpy_streams.cpp -o prog",
     "error": null,
     "log_tail": null
    },
@@ -1382,7 +1382,7 @@
     "returncode": 0,
     "wall_s": 1.1501,
     "flags": [],
-    "cmd": "python -m cu2sycl C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\kernels\\scan\\scan.cu -o C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl\\scan -q --no-runtime --report C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl\\scan\\cu2sycl_report.json",
+    "cmd": "python -m cu2sycl bench\\kernels\\scan\\scan.cu -o bench\\out\\local\\cu2sycl\\scan -q --no-runtime --report bench\\out\\local\\cu2sycl\\scan\\cu2sycl_report.json",
     "internal_s": 0.1276350000007369,
     "diagnostics": 0,
     "diagnostics_by_level": {},
@@ -1399,7 +1399,7 @@
     "ok": true,
     "returncode": 0,
     "wall_s": 14.461,
-    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/_runtime scan.cpp -o prog",
+    "cmd": "$TOOLCHAINS/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -Ibench/out/local/_runtime scan.cpp -o prog",
     "error": null,
     "log_tail": null
    },
@@ -1456,7 +1456,7 @@
     "returncode": 0,
     "wall_s": 1.0486,
     "flags": [],
-    "cmd": "python -m cu2sycl C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\kernels\\softmax_rows\\softmax_rows.cu -o C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl\\softmax_rows -q --no-runtime --report C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl\\softmax_rows\\cu2sycl_report.json",
+    "cmd": "python -m cu2sycl bench\\kernels\\softmax_rows\\softmax_rows.cu -o bench\\out\\local\\cu2sycl\\softmax_rows -q --no-runtime --report bench\\out\\local\\cu2sycl\\softmax_rows\\cu2sycl_report.json",
     "internal_s": 0.0374615000000631,
     "diagnostics": 0,
     "diagnostics_by_level": {},
@@ -1473,7 +1473,7 @@
     "ok": true,
     "returncode": 0,
     "wall_s": 14.332,
-    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/_runtime softmax_rows.cpp -o prog",
+    "cmd": "$TOOLCHAINS/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -Ibench/out/local/_runtime softmax_rows.cpp -o prog",
     "error": null,
     "log_tail": null
    },
@@ -1530,7 +1530,7 @@
     "returncode": 0,
     "wall_s": 1.8952,
     "flags": [],
-    "cmd": "python -m cu2sycl C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\kernels\\spmv_csr\\spmv_csr.cu -o C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl\\spmv_csr -q --no-runtime --report C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl\\spmv_csr\\cu2sycl_report.json",
+    "cmd": "python -m cu2sycl bench\\kernels\\spmv_csr\\spmv_csr.cu -o bench\\out\\local\\cu2sycl\\spmv_csr -q --no-runtime --report bench\\out\\local\\cu2sycl\\spmv_csr\\cu2sycl_report.json",
     "internal_s": 0.08734320000075968,
     "diagnostics": 0,
     "diagnostics_by_level": {},
@@ -1547,7 +1547,7 @@
     "ok": true,
     "returncode": 0,
     "wall_s": 12.435,
-    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/_runtime spmv_csr.cpp -o prog",
+    "cmd": "$TOOLCHAINS/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -Ibench/out/local/_runtime spmv_csr.cpp -o prog",
     "error": null,
     "log_tail": null
    },
@@ -1604,7 +1604,7 @@
     "returncode": 0,
     "wall_s": 1.0142,
     "flags": [],
-    "cmd": "python -m cu2sycl C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\kernels\\stencil2d\\stencil2d.cu -o C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl\\stencil2d -q --no-runtime --report C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl\\stencil2d\\cu2sycl_report.json",
+    "cmd": "python -m cu2sycl bench\\kernels\\stencil2d\\stencil2d.cu -o bench\\out\\local\\cu2sycl\\stencil2d -q --no-runtime --report bench\\out\\local\\cu2sycl\\stencil2d\\cu2sycl_report.json",
     "internal_s": 0.05371680000098422,
     "diagnostics": 0,
     "diagnostics_by_level": {},
@@ -1621,7 +1621,7 @@
     "ok": true,
     "returncode": 0,
     "wall_s": 12.109,
-    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/_runtime stencil2d.cpp -o prog",
+    "cmd": "$TOOLCHAINS/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -Ibench/out/local/_runtime stencil2d.cpp -o prog",
     "error": null,
     "log_tail": null
    },
@@ -1678,7 +1678,7 @@
     "returncode": 0,
     "wall_s": 0.3698,
     "flags": [],
-    "cmd": "python -m cu2sycl C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\kernels\\transpose\\transpose.cu -o C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl\\transpose -q --no-runtime --report C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl\\transpose\\cu2sycl_report.json",
+    "cmd": "python -m cu2sycl bench\\kernels\\transpose\\transpose.cu -o bench\\out\\local\\cu2sycl\\transpose -q --no-runtime --report bench\\out\\local\\cu2sycl\\transpose\\cu2sycl_report.json",
     "internal_s": 0.02022709999801009,
     "diagnostics": 0,
     "diagnostics_by_level": {},
@@ -1695,7 +1695,7 @@
     "ok": true,
     "returncode": 0,
     "wall_s": 12.525,
-    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/_runtime transpose.cpp -o prog",
+    "cmd": "$TOOLCHAINS/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -Ibench/out/local/_runtime transpose.cpp -o prog",
     "error": null,
     "log_tail": null
    },
@@ -1752,7 +1752,7 @@
     "returncode": 0,
     "wall_s": 0.682,
     "flags": [],
-    "cmd": "python -m cu2sycl C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\kernels\\vector_add\\vector_add.cu -o C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl\\vector_add -q --no-runtime --report C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl\\vector_add\\cu2sycl_report.json",
+    "cmd": "python -m cu2sycl bench\\kernels\\vector_add\\vector_add.cu -o bench\\out\\local\\cu2sycl\\vector_add -q --no-runtime --report bench\\out\\local\\cu2sycl\\vector_add\\cu2sycl_report.json",
     "internal_s": 0.030264999997598352,
     "diagnostics": 0,
     "diagnostics_by_level": {},
@@ -1769,7 +1769,7 @@
     "ok": true,
     "returncode": 0,
     "wall_s": 12.371,
-    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/_runtime vector_add.cpp -o prog",
+    "cmd": "$TOOLCHAINS/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -Ibench/out/local/_runtime vector_add.cpp -o prog",
     "error": null,
     "log_tail": null
    },
@@ -1831,7 +1831,7 @@
      "--index-type",
      "native"
     ],
-    "cmd": "python -m cu2sycl C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\kernels\\atomics_misc\\atomics_misc.cu -o C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl-fast\\atomics_misc -q --no-runtime --report C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl-fast\\atomics_misc\\cu2sycl_report.json --warp fast --index-type native",
+    "cmd": "python -m cu2sycl bench\\kernels\\atomics_misc\\atomics_misc.cu -o bench\\out\\local\\cu2sycl-fast\\atomics_misc -q --no-runtime --report bench\\out\\local\\cu2sycl-fast\\atomics_misc\\cu2sycl_report.json --warp fast --index-type native",
     "internal_s": 0.10255150000011781,
     "diagnostics": 1,
     "diagnostics_by_level": {
@@ -1852,7 +1852,7 @@
     "ok": true,
     "returncode": 0,
     "wall_s": 13.541,
-    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/_runtime atomics_misc.cpp -o prog",
+    "cmd": "$TOOLCHAINS/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -Ibench/out/local/_runtime atomics_misc.cpp -o prog",
     "error": null,
     "log_tail": null
    },
@@ -1914,7 +1914,7 @@
      "--index-type",
      "native"
     ],
-    "cmd": "python -m cu2sycl C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\kernels\\histogram\\histogram.cu -o C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl-fast\\histogram -q --no-runtime --report C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl-fast\\histogram\\cu2sycl_report.json --warp fast --index-type native",
+    "cmd": "python -m cu2sycl bench\\kernels\\histogram\\histogram.cu -o bench\\out\\local\\cu2sycl-fast\\histogram -q --no-runtime --report bench\\out\\local\\cu2sycl-fast\\histogram\\cu2sycl_report.json --warp fast --index-type native",
     "internal_s": 0.053028700000140816,
     "diagnostics": 0,
     "diagnostics_by_level": {},
@@ -1931,7 +1931,7 @@
     "ok": true,
     "returncode": 0,
     "wall_s": 12.247,
-    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/_runtime histogram.cpp -o prog",
+    "cmd": "$TOOLCHAINS/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -Ibench/out/local/_runtime histogram.cpp -o prog",
     "error": null,
     "log_tail": null
    },
@@ -1993,7 +1993,7 @@
      "--index-type",
      "native"
     ],
-    "cmd": "python -m cu2sycl C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\kernels\\matmul_tiled\\matmul_tiled.cu -o C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl-fast\\matmul_tiled -q --no-runtime --report C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl-fast\\matmul_tiled\\cu2sycl_report.json --warp fast --index-type native",
+    "cmd": "python -m cu2sycl bench\\kernels\\matmul_tiled\\matmul_tiled.cu -o bench\\out\\local\\cu2sycl-fast\\matmul_tiled -q --no-runtime --report bench\\out\\local\\cu2sycl-fast\\matmul_tiled\\cu2sycl_report.json --warp fast --index-type native",
     "internal_s": 0.06841499999791267,
     "diagnostics": 0,
     "diagnostics_by_level": {},
@@ -2010,7 +2010,7 @@
     "ok": true,
     "returncode": 0,
     "wall_s": 13.247,
-    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/_runtime matmul_tiled.cpp -o prog",
+    "cmd": "$TOOLCHAINS/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -Ibench/out/local/_runtime matmul_tiled.cpp -o prog",
     "error": null,
     "log_tail": null
    },
@@ -2072,7 +2072,7 @@
      "--index-type",
      "native"
     ],
-    "cmd": "python -m cu2sycl C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\kernels\\nbody\\nbody.cu -o C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl-fast\\nbody -q --no-runtime --report C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl-fast\\nbody\\cu2sycl_report.json --warp fast --index-type native",
+    "cmd": "python -m cu2sycl bench\\kernels\\nbody\\nbody.cu -o bench\\out\\local\\cu2sycl-fast\\nbody -q --no-runtime --report bench\\out\\local\\cu2sycl-fast\\nbody\\cu2sycl_report.json --warp fast --index-type native",
     "internal_s": 0.07265199999892502,
     "diagnostics": 0,
     "diagnostics_by_level": {},
@@ -2089,7 +2089,7 @@
     "ok": true,
     "returncode": 0,
     "wall_s": 13.475,
-    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/_runtime nbody.cpp -o prog",
+    "cmd": "$TOOLCHAINS/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -Ibench/out/local/_runtime nbody.cpp -o prog",
     "error": null,
     "log_tail": null
    },
@@ -2151,7 +2151,7 @@
      "--index-type",
      "native"
     ],
-    "cmd": "python -m cu2sycl C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\kernels\\reduction\\reduction.cu -o C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl-fast\\reduction -q --no-runtime --report C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl-fast\\reduction\\cu2sycl_report.json --warp fast --index-type native",
+    "cmd": "python -m cu2sycl bench\\kernels\\reduction\\reduction.cu -o bench\\out\\local\\cu2sycl-fast\\reduction -q --no-runtime --report bench\\out\\local\\cu2sycl-fast\\reduction\\cu2sycl_report.json --warp fast --index-type native",
     "internal_s": 0.019067599998379592,
     "diagnostics": 0,
     "diagnostics_by_level": {},
@@ -2168,7 +2168,7 @@
     "ok": true,
     "returncode": 0,
     "wall_s": 11.802,
-    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/_runtime reduction.cpp -o prog",
+    "cmd": "$TOOLCHAINS/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -Ibench/out/local/_runtime reduction.cpp -o prog",
     "error": null,
     "log_tail": null
    },
@@ -2230,7 +2230,7 @@
      "--index-type",
      "native"
     ],
-    "cmd": "python -m cu2sycl C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\kernels\\saxpy_streams\\saxpy_streams.cu -o C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl-fast\\saxpy_streams -q --no-runtime --report C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl-fast\\saxpy_streams\\cu2sycl_report.json --warp fast --index-type native",
+    "cmd": "python -m cu2sycl bench\\kernels\\saxpy_streams\\saxpy_streams.cu -o bench\\out\\local\\cu2sycl-fast\\saxpy_streams -q --no-runtime --report bench\\out\\local\\cu2sycl-fast\\saxpy_streams\\cu2sycl_report.json --warp fast --index-type native",
     "internal_s": 0.027442999999038875,
     "diagnostics": 0,
     "diagnostics_by_level": {},
@@ -2247,7 +2247,7 @@
     "ok": true,
     "returncode": 0,
     "wall_s": 11.641,
-    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/_runtime saxpy_streams.cpp -o prog",
+    "cmd": "$TOOLCHAINS/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -Ibench/out/local/_runtime saxpy_streams.cpp -o prog",
     "error": null,
     "log_tail": null
    },
@@ -2309,7 +2309,7 @@
      "--index-type",
      "native"
     ],
-    "cmd": "python -m cu2sycl C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\kernels\\scan\\scan.cu -o C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl-fast\\scan -q --no-runtime --report C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl-fast\\scan\\cu2sycl_report.json --warp fast --index-type native",
+    "cmd": "python -m cu2sycl bench\\kernels\\scan\\scan.cu -o bench\\out\\local\\cu2sycl-fast\\scan -q --no-runtime --report bench\\out\\local\\cu2sycl-fast\\scan\\cu2sycl_report.json --warp fast --index-type native",
     "internal_s": 0.07312860000092769,
     "diagnostics": 0,
     "diagnostics_by_level": {},
@@ -2326,7 +2326,7 @@
     "ok": true,
     "returncode": 0,
     "wall_s": 11.705,
-    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/_runtime scan.cpp -o prog",
+    "cmd": "$TOOLCHAINS/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -Ibench/out/local/_runtime scan.cpp -o prog",
     "error": null,
     "log_tail": null
    },
@@ -2388,7 +2388,7 @@
      "--index-type",
      "native"
     ],
-    "cmd": "python -m cu2sycl C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\kernels\\softmax_rows\\softmax_rows.cu -o C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl-fast\\softmax_rows -q --no-runtime --report C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl-fast\\softmax_rows\\cu2sycl_report.json --warp fast --index-type native",
+    "cmd": "python -m cu2sycl bench\\kernels\\softmax_rows\\softmax_rows.cu -o bench\\out\\local\\cu2sycl-fast\\softmax_rows -q --no-runtime --report bench\\out\\local\\cu2sycl-fast\\softmax_rows\\cu2sycl_report.json --warp fast --index-type native",
     "internal_s": 0.08204740000292077,
     "diagnostics": 0,
     "diagnostics_by_level": {},
@@ -2405,7 +2405,7 @@
     "ok": true,
     "returncode": 0,
     "wall_s": 11.664,
-    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/_runtime softmax_rows.cpp -o prog",
+    "cmd": "$TOOLCHAINS/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -Ibench/out/local/_runtime softmax_rows.cpp -o prog",
     "error": null,
     "log_tail": null
    },
@@ -2467,7 +2467,7 @@
      "--index-type",
      "native"
     ],
-    "cmd": "python -m cu2sycl C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\kernels\\spmv_csr\\spmv_csr.cu -o C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl-fast\\spmv_csr -q --no-runtime --report C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl-fast\\spmv_csr\\cu2sycl_report.json --warp fast --index-type native",
+    "cmd": "python -m cu2sycl bench\\kernels\\spmv_csr\\spmv_csr.cu -o bench\\out\\local\\cu2sycl-fast\\spmv_csr -q --no-runtime --report bench\\out\\local\\cu2sycl-fast\\spmv_csr\\cu2sycl_report.json --warp fast --index-type native",
     "internal_s": 0.050028599998768186,
     "diagnostics": 0,
     "diagnostics_by_level": {},
@@ -2484,7 +2484,7 @@
     "ok": true,
     "returncode": 0,
     "wall_s": 12.874,
-    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/_runtime spmv_csr.cpp -o prog",
+    "cmd": "$TOOLCHAINS/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -Ibench/out/local/_runtime spmv_csr.cpp -o prog",
     "error": null,
     "log_tail": null
    },
@@ -2546,7 +2546,7 @@
      "--index-type",
      "native"
     ],
-    "cmd": "python -m cu2sycl C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\kernels\\stencil2d\\stencil2d.cu -o C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl-fast\\stencil2d -q --no-runtime --report C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl-fast\\stencil2d\\cu2sycl_report.json --warp fast --index-type native",
+    "cmd": "python -m cu2sycl bench\\kernels\\stencil2d\\stencil2d.cu -o bench\\out\\local\\cu2sycl-fast\\stencil2d -q --no-runtime --report bench\\out\\local\\cu2sycl-fast\\stencil2d\\cu2sycl_report.json --warp fast --index-type native",
     "internal_s": 0.059026700000686105,
     "diagnostics": 0,
     "diagnostics_by_level": {},
@@ -2563,7 +2563,7 @@
     "ok": true,
     "returncode": 0,
     "wall_s": 13.134,
-    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/_runtime stencil2d.cpp -o prog",
+    "cmd": "$TOOLCHAINS/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -Ibench/out/local/_runtime stencil2d.cpp -o prog",
     "error": null,
     "log_tail": null
    },
@@ -2625,7 +2625,7 @@
      "--index-type",
      "native"
     ],
-    "cmd": "python -m cu2sycl C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\kernels\\transpose\\transpose.cu -o C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl-fast\\transpose -q --no-runtime --report C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl-fast\\transpose\\cu2sycl_report.json --warp fast --index-type native",
+    "cmd": "python -m cu2sycl bench\\kernels\\transpose\\transpose.cu -o bench\\out\\local\\cu2sycl-fast\\transpose -q --no-runtime --report bench\\out\\local\\cu2sycl-fast\\transpose\\cu2sycl_report.json --warp fast --index-type native",
     "internal_s": 0.027029499997297535,
     "diagnostics": 0,
     "diagnostics_by_level": {},
@@ -2642,7 +2642,7 @@
     "ok": true,
     "returncode": 0,
     "wall_s": 13.336,
-    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/_runtime transpose.cpp -o prog",
+    "cmd": "$TOOLCHAINS/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -Ibench/out/local/_runtime transpose.cpp -o prog",
     "error": null,
     "log_tail": null
    },
@@ -2704,7 +2704,7 @@
      "--index-type",
      "native"
     ],
-    "cmd": "python -m cu2sycl C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\kernels\\vector_add\\vector_add.cu -o C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl-fast\\vector_add -q --no-runtime --report C:\\Users\\ahame\\Documents\\Projects\\cuda-to-sycl\\bench\\out\\local\\cu2sycl-fast\\vector_add\\cu2sycl_report.json --warp fast --index-type native",
+    "cmd": "python -m cu2sycl bench\\kernels\\vector_add\\vector_add.cu -o bench\\out\\local\\cu2sycl-fast\\vector_add -q --no-runtime --report bench\\out\\local\\cu2sycl-fast\\vector_add\\cu2sycl_report.json --warp fast --index-type native",
     "internal_s": 0.020024800000101095,
     "diagnostics": 0,
     "diagnostics_by_level": {},
@@ -2721,7 +2721,7 @@
     "ok": true,
     "returncode": 0,
     "wall_s": 12.838,
-    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/_runtime vector_add.cpp -o prog",
+    "cmd": "$TOOLCHAINS/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -Ibench/out/local/_runtime vector_add.cpp -o prog",
     "error": null,
     "log_tail": null
    },
@@ -2784,7 +2784,7 @@
     "ok": true,
     "returncode": 0,
     "wall_s": 12.916,
-    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/_runtime atomics_misc.sycl.cpp -o prog",
+    "cmd": "$TOOLCHAINS/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -Ibench/out/local/_runtime atomics_misc.sycl.cpp -o prog",
     "error": null,
     "log_tail": null
    },
@@ -2847,7 +2847,7 @@
     "ok": true,
     "returncode": 0,
     "wall_s": 12.539,
-    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/_runtime histogram.sycl.cpp -o prog",
+    "cmd": "$TOOLCHAINS/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -Ibench/out/local/_runtime histogram.sycl.cpp -o prog",
     "error": null,
     "log_tail": null
    },
@@ -2910,7 +2910,7 @@
     "ok": true,
     "returncode": 0,
     "wall_s": 12.433,
-    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/_runtime matmul_tiled.sycl.cpp -o prog",
+    "cmd": "$TOOLCHAINS/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -Ibench/out/local/_runtime matmul_tiled.sycl.cpp -o prog",
     "error": null,
     "log_tail": null
    },
@@ -2973,7 +2973,7 @@
     "ok": true,
     "returncode": 0,
     "wall_s": 12.62,
-    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/_runtime nbody.sycl.cpp -o prog",
+    "cmd": "$TOOLCHAINS/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -Ibench/out/local/_runtime nbody.sycl.cpp -o prog",
     "error": null,
     "log_tail": null
    },
@@ -3036,7 +3036,7 @@
     "ok": true,
     "returncode": 0,
     "wall_s": 11.19,
-    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/_runtime reduction.sycl.cpp -o prog",
+    "cmd": "$TOOLCHAINS/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -Ibench/out/local/_runtime reduction.sycl.cpp -o prog",
     "error": null,
     "log_tail": null
    },
@@ -3099,7 +3099,7 @@
     "ok": true,
     "returncode": 0,
     "wall_s": 11.432,
-    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/_runtime saxpy_streams.sycl.cpp -o prog",
+    "cmd": "$TOOLCHAINS/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -Ibench/out/local/_runtime saxpy_streams.sycl.cpp -o prog",
     "error": null,
     "log_tail": null
    },
@@ -3162,7 +3162,7 @@
     "ok": true,
     "returncode": 0,
     "wall_s": 11.931,
-    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/_runtime scan.sycl.cpp -o prog",
+    "cmd": "$TOOLCHAINS/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -Ibench/out/local/_runtime scan.sycl.cpp -o prog",
     "error": null,
     "log_tail": null
    },
@@ -3225,7 +3225,7 @@
     "ok": true,
     "returncode": 0,
     "wall_s": 12.303,
-    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/_runtime softmax_rows.sycl.cpp -o prog",
+    "cmd": "$TOOLCHAINS/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -Ibench/out/local/_runtime softmax_rows.sycl.cpp -o prog",
     "error": null,
     "log_tail": null
    },
@@ -3288,7 +3288,7 @@
     "ok": true,
     "returncode": 0,
     "wall_s": 12.984,
-    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/_runtime spmv_csr.sycl.cpp -o prog",
+    "cmd": "$TOOLCHAINS/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -Ibench/out/local/_runtime spmv_csr.sycl.cpp -o prog",
     "error": null,
     "log_tail": null
    },
@@ -3351,7 +3351,7 @@
     "ok": true,
     "returncode": 0,
     "wall_s": 13.029,
-    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/_runtime stencil2d.sycl.cpp -o prog",
+    "cmd": "$TOOLCHAINS/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -Ibench/out/local/_runtime stencil2d.sycl.cpp -o prog",
     "error": null,
     "log_tail": null
    },
@@ -3414,7 +3414,7 @@
     "ok": true,
     "returncode": 0,
     "wall_s": 12.755,
-    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/_runtime transpose.sycl.cpp -o prog",
+    "cmd": "$TOOLCHAINS/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -Ibench/out/local/_runtime transpose.sycl.cpp -o prog",
     "error": null,
     "log_tail": null
    },
@@ -3477,7 +3477,7 @@
     "ok": true,
     "returncode": 0,
     "wall_s": 12.467,
-    "cmd": "/home/ahame/toolchains/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -I/mnt/c/Users/ahame/Documents/Projects/cuda-to-sycl/bench/out/local/_runtime vector_add.sycl.cpp -o prog",
+    "cmd": "$TOOLCHAINS/dpcpp/bin/clang++ -fsycl -O3 -std=c++17 -Ibench/out/local/_runtime vector_add.sycl.cpp -o prog",
     "error": null,
     "log_tail": null
    },

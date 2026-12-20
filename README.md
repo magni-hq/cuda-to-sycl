@@ -1,106 +1,99 @@
-# cu2sycl: a CUDA to SYCL translator that gets more programs right than SYCLomatic
+# cu2sycl
 
-`cu2sycl` translates CUDA C++ (runtime API) into standard SYCL 2020 source, so CUDA code
-can run on Intel, NVIDIA and other SYCL devices. On recent GitHub CUDA programs it was
-never tuned on, its output matches CUDA's on more programs than Intel's SYCLomatic
-(`c2s`, the open-source dpct) in every batch measured so far, and it runs those programs
-at about CUDA speed (median).
+Translates CUDA C++ into SYCL 2020, so the same code runs on Intel, NVIDIA and other SYCL devices.
 
-It is pure Python with no dependencies, needs no CUDA headers or Clang to translate, and
-keeps your code readable: formatting and comments survive, and the output is plain SYCL
-plus a small header-only runtime for what SYCL has no spelling for.
+On fresh GitHub CUDA programs it was never tuned on, its output matches CUDA's on **77 to 81 of every 100**.
+Intel's SYCLomatic gets 49 to 61 of the same programs right.
 
-## cu2sycl vs SYCLomatic
+It is pure Python with no dependencies, and it needs no CUDA headers and no Clang to translate. Formatting and
+comments survive, and the output is plain SYCL plus a small header-only runtime.
 
-Held-out programs: fresh batches of 100 public GitHub CUDA programs, sealed before
-translation and never used for tuning. Both tools' output is built unedited with the same
-DPC++ and run next to CUDA on one NVIDIA L4. A program counts only if every stable result
-line matches CUDA's.
+```cpp
+// CUDA
+__global__ void saxpy(int n, float a, const float *x, float *y) {
+  int i = blockIdx.x * blockDim.x + threadIdx.x;
+  if (i < n) y[i] = a * x[i] + y[i];
+}
 
-| measure | cu2sycl | SYCLomatic | source |
-|---|---|---|---|
-| Held-out programs whose output matches CUDA (batches 1 / 2 / 3, of 100 each) | **77 / 81 / 80** | 59 / 49 / 61 | [audit](bench/results/holdout_audit.md), [rolling](bench/results/holdout_rolling.md) |
-| ... that build at all | 86 / 91 / 92 | 71 / 63 / 77 | same |
-| Multi-file held-out programs that match (of 35 per batch) | 22 / 23 / 21 | 15 / 11 / 15 | same |
-| Held-out programs only this tool gets right (batches 1 / 2 / 3) | 18 / 32 / 24 | 0 / 0 / 5 | same |
-| Speed vs CUDA on its own matches, geomean (median) | 0.87x / 0.91x / 0.84x (median 0.96-1.00x) | 0.71x / 0.77x / 0.82x (median 0.98-0.99x) | same |
-| Speed vs CUDA on programs both match, geomean | 0.86x / 0.85x / 0.80x | 0.71x / 0.77x / 0.80x | same |
-| HeCBench, 183 programs: pass / only this tool passes | 167 / 21 | 147 / 1 | [hecbench_syclomatic.md](bench/results/hecbench_syclomatic.md) |
-| HeCBench speed vs CUDA, 141 programs all variants pass, geomean (median) | 1.005x (0.997x) | 0.871x (0.998x) | same |
+saxpy<<<(n + 255) / 256, 256>>>(n, 2.0f, x, y);
+```
 
-Each batch is scored once, on the translator of the day, before any work that could have seen it.
-Re-scores after one more development round each: batch 2 gave 79 vs 47 matches (geomean
-0.95x), batch 3 gave 81 vs 63, both within run-to-run noise on matches; see
-[rolling](bench/results/holdout_rolling.md).
+```cpp
+// cu2sycl output
+__attribute__((always_inline)) void saxpy(int n, float a, const float *x, float *y, const sycl::nd_item<1>& item) {
+  int i = unsigned(item.get_global_id(0));
+  if (i < n) y[i] = a * x[i] + y[i];
+}
 
-**Against native CUDA:** median speed on matching held-out programs is 0.96-1.00x, the geomean
-0.84-0.91x per batch ([rolling](bench/results/holdout_rolling.md)). On the 158 HeCBench
-programs where CUDA, HeCBench's hand-written SYCL port and cu2sycl all pass, cu2sycl runs
-at 1.004x of CUDA and the hand-written port at 0.902x ([hecbench.md](bench/results/hecbench.md)).
-llama.cpp's CUDA backend, translated, reaches 0.95x of nvcc's prompt throughput on
-Qwen2.5-0.5B and Llama-3.1-8B, with perplexity within 0.04% of nvcc's and all 20,539
-backend op tests passing ([ggml_gap.md](bench/results/ggml_gap.md), third-round table).
+cu2sycl::launch(q,
+    sycl::nd_range<1>(sycl::range<1>((n + 255) / 256) * 256, sycl::range<1>(256)),
+    [=](sycl::nd_item<1> item) {
+        [[clang::always_inline]] saxpy(n, 2.0f, x, y, item);
+    });
+```
 
-**Caveats, read these too:**
-- **Tuned vs held-out.** HeCBench was used to develop cu2sycl, so its numbers are
-  optimistic. An independent audit found the headline numbers "partly overfit": cu2sycl
-  matches 94.8% of runnable programs on its tuned corpus but 77-81% on held-out batches
-  ([holdout_audit.md](bench/results/holdout_audit.md)).
-- **Small programs.** Held-out programs are mostly small (median about 150 lines). Most
-  speeds are wall time, which includes SYCL start-up and JIT time, so short programs pull
-  the geomean down.
-- **Whole projects mostly don't build yet.** In a pre-registered test on 8 real
-  open-source CUDA repositories (libSGM, GPUJPEG, mcx, finufft, gunrock, pbrt-minus,
-  tiny-cuda-nn, UAMMD), none produced a working SYCL build
-  ([real_projects.md](bench/results/real_projects.md)). Later translator changes target
-  those failure classes, but the suite has not been rerun.
-- **Not an Intel-tuned backend.** On an Intel Arc B390, llama.cpp's hand-written SYCL
-  backend is faster than cu2sycl's translation of its CUDA backend (cu2sycl at 0.79-0.90x)
-  ([intel_arc.md](bench/results/intel_arc.md)).
+It comes with an [MCP server](#port-with-an-ai-agent), so an AI coding agent can do the port and fix what is left.
 
-### Porting with an AI agent
+## Results
 
-cu2sycl also ships as an MCP server (`cu2sycl-mcp`) that an AI coding agent can call. Its
-latest pre-registered evaluation used fresh, sealed sets: 10 projects of 1k–22k lines and 15
-programs of 275–1.6k lines. Each was ported by an agent working alone ("raw"), by an agent
-with optional MCP tools, and by an agent told to translate first. Every port was built and
-run next to CUDA on an NVIDIA L4
-([agentport.md](bench/results/agentport.md), "Final evaluation 4"):
+Three batches of 100 public GitHub CUDA programs, sealed before translation. Both tools' output is built unedited with
+the same DPC++ and run next to CUDA on one NVIDIA L4. A program counts only if every stable result line matches CUDA's.
 
-| set | arm | ports that match CUDA | speed vs CUDA (geomean) | agent minutes (median) | tokens (median) |
-|---|---|---|---|---|---|
-| large (10) | raw agent | 8 | 0.89x | 7.3 | 176k |
-| large (10) | agent + optional MCP | **10** | 1.13x | 7.2 | 129k |
-| large (10) | agent, translate first | 9 | 1.10x | **4.8** | **127k** |
-| small (15) | raw agent | 15 | 0.96x | 3.3 | 95k |
-| small (15) | agent + optional MCP | 15 | **1.01x** | 3.3 | 98k |
-| small (15) | agent, translate first | 15 | 0.95x | **2.3** | 102k |
+| Batch 1 / 2 / 3 | cu2sycl | SYCLomatic |
+|---|---:|---:|
+| Output matches CUDA, of 100 | **77 / 81 / 80** | 59 / 49 / 61 |
+| Builds at all, of 100 | **86 / 91 / 92** | 71 / 63 / 77 |
+| Only this tool gets it right | **18 / 32 / 24** | 0 / 0 / 5 |
+| Speed against CUDA on its own matches, geomean | **0.87x / 0.91x / 0.84x** | 0.71x / 0.77x / 0.82x |
 
-With cu2sycl, agents got more large projects right, produced faster code, and used about
-27% fewer tokens. On small programs all three arms were correct. The previous evaluation
-showed the same pattern (large projects: raw 6, MCP 7, translate-first 9 of 10 passing).
-The sets are small (10 and 15), so treat the differences as indicative, not conclusive.
+The median speed is 0.96x to 1.00x of CUDA for cu2sycl and 0.98x to 0.99x for SYCLomatic. Each batch is shown at its
+first score, before any development that could have seen it
+([batch 1](bench/results/holdout_audit.md), [batches 2 and 3](bench/results/holdout_rolling.md)).
 
-All result docs, and a glossary of their terms, are indexed in
-[bench/results/README.md](bench/results/README.md).
+Code it was developed against, so read these as its best case:
+
+| On one NVIDIA L4 | Correct | Speed against CUDA, geomean |
+|---|---:|---:|
+| LLM inference kernels from vLLM, FlashInfer, FlashAttention and others, in 23 test programs ([llmk](bench/results/llmk.md)) | 185 of 185 cases | 0.99x device time |
+| HeCBench ([hecbench](bench/results/hecbench.md)) | 169 of 183 programs, the same count as CUDA | 1.00x on the 158 that every version passes |
+| llama.cpp's CUDA backend ([ggml](bench/results/ggml_gap.md)) | 20,539 of 20,539 backend op tests | 0.95x prompt processing |
+
+On those 158 HeCBench programs, HeCBench's own hand-written SYCL runs at 0.90x.
+
+## Where it falls short
+
+- **Whole projects are hit and miss.** In a pre-registered test on 8 open-source CUDA repositories, none built. After
+  we tuned on those same 8, 3 build and run their tests: libSGM and mcx pass all of them, and GPUJPEG passes 3 of 4
+  ([real projects](bench/results/real_projects.md)).
+- **Held-out programs are mostly small,** about 150 lines at the median. Their speed is mostly wall time, which includes
+  SYCL start-up, and that pulls the geomean down.
+- **It is not tuned for Intel GPUs.** On an Intel Arc B390, llama.cpp's hand-written SYCL backend is faster than our
+  translation of its CUDA backend, which reaches 0.79x to 0.90x of it ([Intel Arc](bench/results/intel_arc.md)).
+- **Not supported:** launching kernels from device code, recursion in device code, grid-wide cooperative-group sync,
+  the CUDA driver API, surfaces, CUDA graphs that edit nodes, and cuDNN, NCCL, cuTENSOR, NVRTC, NPP, nvJPEG, cuFile,
+  NVML and sparse cuSOLVER.
+- **CUDA libraries are covered in part.** A missing function shows up as a compile error.
+- **Inline PTX builds only for NVIDIA.**
 
 ## Install
 
-Requires Python 3.10+. To build the output you need a SYCL compiler: Intel oneAPI DPC++
-(`icpx`) for Intel GPUs and CPUs, or open-source DPC++ with its CUDA backend (and a CUDA
-toolkit) for NVIDIA GPUs. oneMKL is optional (faster cuBLAS GEMMs on Intel).
+Needs Python 3.10 or newer.
 
 ```bash
-pip install -e .        # from a checkout; installs cu2sycl, cu2sycl-cc, cu2sycl-cxx
+pip install git+https://github.com/magni-hq/cuda-to-sycl
 ```
 
-## Quick start
+To build the output you also need a SYCL compiler: Intel oneAPI DPC++ (`icpx`) for Intel GPUs and CPUs, or open-source
+[DPC++](https://github.com/intel/llvm) with its CUDA backend, plus a CUDA toolkit, for NVIDIA GPUs.
+
+## Translate and build
 
 ```bash
-cu2sycl my_cuda_project/ -o sycl_out --report report.json   # translate all .cu/.cuh together
+cu2sycl my_cuda_project/ -o sycl_out --report report.json
 ```
 
-Then build:
+Give it the whole project in one call, so it can follow code across files. Anything it can't translate is printed, left
+as a comment in the code and written to `report.json`. Then build:
 
 ```bash
 # Intel GPU or CPU
@@ -112,86 +105,71 @@ clang++ -fsycl -fsycl-targets=nvptx64-nvidia-cuda \
         -O3 -I sycl_out/include sycl_out/*.cpp -o app
 ```
 
-Diagnostics are printed, left as comments in the code and written to `report.json`; an
-error marks a construct cu2sycl cannot translate. `cu2sycl kernel.cu --stdout` prints one
-file's translation. Flags, target notes and cuBLAS on oneMKL: [docs/usage.md](docs/usage.md).
+### Projects with CMake or Make
 
-## Build integration
-
-For a project with a CMake or Make build, leave the build files alone and swap the
-compilers. `cu2sycl-cc` accepts nvcc command lines and `cu2sycl-cxx` g++ command lines;
-they translate the whole project once (cached) and compile with the SYCL compiler.
+Leave the build files alone and swap the compilers. `cu2sycl-cc` takes nvcc command lines and `cu2sycl-cxx` takes g++
+command lines. They translate the project once, cache it, and compile with the SYCL compiler. Tested on Linux.
 
 ```bash
 cmake -S . -B build -DCMAKE_TOOLCHAIN_FILE=$(cu2sycl-cc --cmake-toolchain) \
-      -DCU2SYCL_TARGET=nvptx64-nvidia-cuda -DCU2SYCL_OFFLOAD_ARCH=sm_89   # omit both for Intel
+      -DCU2SYCL_TARGET=nvptx64-nvidia-cuda -DCU2SYCL_OFFLOAD_ARCH=sm_89   # leave both out for Intel
 cmake --build build
 
 make NVCC=cu2sycl-cc CXX=cu2sycl-cxx CUDA_PATH=$(cu2sycl-cc --print-toolkit)
 ```
 
-Details, environment variables and the supported nvcc flags: [docs/usage.md](docs/usage.md#build-integration-cu2sycl-cc-cu2sycl-cxx-cmake-make).
+All flags, environment variables and notes per target are in [docs/usage.md](docs/usage.md).
 
-## What it supports
+## Port with an AI agent
 
-- **Kernels:** thread indexing (with CUDA's 32-bit unsigned wraparound), `__shared__` and
-  dynamic shared memory, `__constant__`/`__device__` globals, templates and helper chains
-  across files, atomics, warp shuffles/vote/ballot with exact CUDA semantics, cooperative
-  groups (block, tiles, reductions), `__launch_bounds__`, inline PTX (NVIDIA only).
-- **Host:** streams, events and timing, device/host/managed memory, 2-D copies, symbols,
-  device queries, error-check macros, stream-capture CUDA graphs.
-- **Libraries**, through header-only replacements in plain SYCL: cuBLAS (and cuBLASLt),
-  cuFFT, cuRAND, cuSPARSE and dense cuSOLVER (subsets), Thrust, CUB, libcu++, texture
-  objects, fp16/bf16/fp8 types, WMMA, cuComplex, NVTX. The full table is in
-  [docs/DESIGN.md](docs/DESIGN.md#the-runtime-headers).
-- **Performance:** cu2sycl applies what nvcc does implicitly (inlining, FMA contraction,
-  unrolling, read-only loads, event-free launches) so translated code keeps CUDA speed.
+[cu2sycl-mcp](https://github.com/magni-hq/cu2sycl-mcp) gives an AI coding agent cu2sycl as a tool. For Claude Code:
 
-## How it differs from SYCLomatic
+```bash
+pip install git+https://github.com/magni-hq/cuda-to-sycl git+https://github.com/magni-hq/cu2sycl-mcp
+claude mcp add cu2sycl -- cu2sycl-mcp
+```
 
-- Output that builds and matches without edits more often (table above). On HeCBench,
-  SYCLomatic left 4,926 `DPCT1xxx` review warnings in 150 of 183 programs, and 15 of its
-  migrations did not compile ([hecbench_syclomatic.md](bench/results/hecbench_syclomatic.md)).
-- Plain SYCL 2020 with a small runtime, instead of code written against the dpct helper
-  library.
-- Faithful CUDA semantics by default (shuffle edge cases, warp lane order in 2-D/3-D blocks,
-  unsigned indices, correctly rounded `sqrtf`), with switches for faster raw SYCL.
-- A drop-in nvcc driver for CMake and Make builds.
+We had agents (Claude Code with Opus 5.5) port 10 sealed projects of 1,000 to 22,000 lines, then built every port and
+ran it next to CUDA:
 
-## Limitations
+| 10 large projects | Agent alone | With cu2sycl-mcp | Told to translate first |
+|---|---:|---:|---:|
+| Ports that match CUDA | 8 | **10** | 9 |
+| Speed against CUDA, geomean of its passes | 0.89x | **1.13x** | 1.10x |
+| Agent time, median | 7.3 min | 7.2 min | **4.8 min** |
+| Tokens, median | 176k | 129k | **127k** |
 
-- **Real projects:** whole repositories mostly don't build yet (see the caveats above).
-  Mixed C/C++ projects, vendored dependencies and very large header-only template code are
-  the known trouble spots.
-- **Not supported:** dynamic parallelism, grid-wide cooperative-group sync, the CUDA driver
-  API, surfaces, CUDA graphs that edit nodes, and cuDNN, NCCL, cuTENSOR, NVRTC, NPP, nvJPEG,
-  cuFile, NVML and sparse cuSOLVER. These are reported at translation time.
-- Library replacements are subsets; a missing function shows up as a compile error.
-- Inline PTX builds only for NVIDIA. Warp masks are assumed full (a partial mask warns).
-- Intel GPUs run CUDA's 32-lane warp code as 32-lane sub-groups, which is not their
-  fastest shape.
+On 15 smaller programs all three got everything right. Ten projects is a small set, so take this as a sign, not proof
+([agent porting](bench/results/agentport.md), "Final evaluation 4").
 
-## Documentation
+## What it covers
 
-- [docs/usage.md](docs/usage.md): command-line flags, environment variables, build
-  drivers, CMake/Make, target notes.
-- [docs/DESIGN.md](docs/DESIGN.md): architecture, semantic choices, runtime headers,
-  known limitations.
-- [bench/results/README.md](bench/results/README.md): index of every result and a glossary.
-- [bench/README.md](bench/README.md): how to rerun the benchmarks.
+- **Kernels:** thread indexing with CUDA's 32-bit wraparound, static and dynamic `__shared__` memory, `__constant__` and
+  `__device__` globals, templates and helpers across files, atomics, warp shuffles and votes, cooperative groups,
+  `__launch_bounds__` and inline PTX.
+- **Host:** streams, events, device, host and managed memory, 2-D copies, symbols, device queries and captured CUDA
+  graphs.
+- **Libraries,** as header-only replacements in plain SYCL: cuBLAS and cuBLASLt, cuFFT, cuRAND, cuSPARSE, dense
+  cuSOLVER, Thrust, CUB, libcu++, texture objects, fp16, bf16 and fp8 types, WMMA, cuComplex and NVTX.
 
-## Tests
+By default it keeps CUDA's exact behaviour in corner cases, and flags switch to faster raw SYCL. The design and the full
+library table are in [docs/DESIGN.md](docs/DESIGN.md).
+
+## Tests and benchmarks
 
 ```bash
 pip install -e .[test]
-CU2SYCL_SKIP_WSL=1 python -m pytest -q tests -k "not wsl"   # pure-Python tests, a few seconds
-python -m pytest -q                                          # everything, if DPC++ is set up
+CU2SYCL_SKIP_WSL=1 python -m pytest -q tests -k "not wsl"
 ```
 
-The full suite also compiles and runs the 135 CUDA programs in `tests/programs/` on the
-SYCL CPU device (toolchain: `tools/setup_wsl.sh`; skipped when missing).
-`tools/modal_tests.py` and `tools/modal_gpu_programs.py` run them remotely (CPU, NVIDIA GPU).
+That runs the pure-Python tests. The full suite also compiles and runs the CUDA programs in `tests/programs/`. Run it on
+[Modal](https://modal.com) with `python -m modal run tools/modal_tests.py` for CPU and
+`python -m modal run tools/modal_gpu_programs.py` for an NVIDIA GPU.
+
+Every result, with a glossary, is indexed in [bench/results](bench/results/README.md), and
+[bench/README.md](bench/README.md) shows how to rerun the benchmarks.
 
 ## License
 
-Apache License 2.0. See [LICENSE](LICENSE).
+[Apache-2.0](LICENSE). Some benchmark ports derive from other projects and keep their licenses, listed in
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Not affiliated with NVIDIA or Intel.

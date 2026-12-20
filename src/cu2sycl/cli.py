@@ -199,6 +199,46 @@ def _c_visible_headers(inputs: list[str], files: list[Path], inc_dirs: list[Path
     return {r for r in seen if r in translated}
 
 
+# the return type may be on the line before the name ('int\nf(void)\n{', GNU style)
+_C_DEF = __import__("re").compile(r"^(?:[A-Za-z_][\w \t*]*?[ \t*])?([A-Za-z_]\w*)\s*\([^;{}()]*\)\s*\{",
+                                  __import__("re").M)
+
+
+def _c_defined_functions(inputs: list[str], files: list[Path]) -> set[str]:
+    """Functions defined in the project's C sources that stay C (compiled by the
+    C compiler, so with C linkage)."""
+    translated = {f.resolve() for f in files}
+    out: set[str] = set()
+    for s in inputs:
+        p = Path(s)
+        if p.is_dir():
+            for x in p.rglob("*.c"):
+                if x.resolve() in translated:
+                    continue
+                try:
+                    out.update(_C_DEF.findall(x.read_text(encoding="utf-8-sig", errors="surrogateescape")))
+                except OSError:
+                    pass
+    return out - {"if", "while", "for", "switch", "return", "sizeof"}
+
+
+def _c_linkage(text: str, names: set[str]) -> str:
+    """Prototypes of functions defined in C sources get 'extern "C"' in a C++
+    translation: a C source that calls CUDA is translated as C++, and its calls
+    into the project's C files must keep C linkage."""
+    import re
+    if not names:
+        return text
+    alt = "|".join(sorted(map(re.escape, names), key=len, reverse=True))
+    rx = re.compile(r"^([ \t]*)(?!extern\b|return\b|typedef\b)((?:[A-Za-z_][\w]*[ \t*&]+)+?)(" + alt
+                    + r")(\s*\([^;{}]*\)\s*;)", re.M)
+    text = rx.sub(lambda m: f'{m.group(1)}extern "C" {m.group(2)}{m.group(3)}{m.group(4)}', text)
+    # GNU style: the return type alone on the line before, the name at column 0
+    rx2 = re.compile(r"^([ \t]*)(?!extern\b|return\b|typedef\b|else\b|do\b|case\b|goto\b)"
+                     r"((?:[A-Za-z_]\w*[ \t*&]+)*[A-Za-z_]\w*[ \t*&]*\n)(" + alt + r")(\s*\([^;{}]*\)\s*;)", re.M)
+    return rx2.sub(lambda m: f'{m.group(1)}extern "C" {m.group(2)}{m.group(3)}{m.group(4)}', text)
+
+
 _CUDA_MARK = __import__("re").compile(
     r"__global__|__device__|__host__|__constant__|__shared__|__managed__|__forceinline__|__launch_bounds__|<<<"
     r"|\bcuda[A-Z_]\w*|\bcu[A-Z]\w*\s*\(|__CUDA|__NVCC__|\b(?:threadIdx|blockIdx|blockDim|gridDim|warpSize)\b"
@@ -236,8 +276,13 @@ def _cuda_macros(sources: dict[str, str]) -> "__import__('re').Pattern | None":
 def _uses_cuda(text: str, macros=None) -> bool:
     """Does a source use any CUDA construct (directly, or through one of the
     project's macros for one)?  A header or C++ file without any (a vendored
-    library, a plain C/C++ utility) is left exactly as written."""
-    return _CUDA_MARK.search(text) is not None or (macros is not None and macros.search(text) is not None)
+    library, a plain C/C++ utility) is left exactly as written.  One that
+    includes a .cu / .cuh file is translated: that include is renamed."""
+    return _CUDA_MARK.search(text) is not None or _CUDA_INCLUDE.search(text) is not None or \
+        (macros is not None and macros.search(text) is not None)
+
+
+_CUDA_INCLUDE = __import__("re").compile(r'#\s*include\s*["<][^"<>\n]*\.cuh?[">]', __import__("re").IGNORECASE)
 
 
 def _c_compatible(translated: str, original: str) -> str:
@@ -339,6 +384,7 @@ def translate_files(files: list[Path], root: Path, opts: Options, include_dirs: 
     dt = time.perf_counter() - t0
     # c_scan: the project's directories, whose C sources may include translated headers
     c_visible = _c_visible_headers(c_scan, files, include_dirs or []) if c_scan else set()
+    c_funcs = _c_defined_functions(c_scan, files) if c_scan else set()
     cmac = _cuda_macros(sources)
     out = []
     for r in results:
@@ -351,9 +397,15 @@ def translate_files(files: list[Path], root: Path, opts: Options, include_dirs: 
         orig = sources.get(str(r.path))
         if orig is not None and src.suffix.lower() not in CUDA_EXTS and not _uses_cuda(orig, cmac):
             text = orig   # no CUDA in it: the project's own text, untouched
+            if src in c_visible and src.suffix.lower() != ".c":
+                linked = _c_linkage(orig, c_funcs)
+                if linked != orig:                # C++ includers need the C functions' C linkage
+                    text = _c_compatible(linked, orig)
         elif src in c_visible:
-            text = _c_compatible(text, orig if orig is not None else src.read_text(
+            text = _c_compatible(_c_linkage(text, c_funcs), orig if orig is not None else src.read_text(
                 encoding="utf-8-sig", errors="surrogateescape"))
+        elif src.suffix.lower() == ".c":
+            text = _c_linkage(text, c_funcs)   # a C source translated as C++: its own prototypes
         out.append((Written(src, rel, orig is None or orig != text or Path(r.path).name != rel.name), text))
     return out, diags, dt
 

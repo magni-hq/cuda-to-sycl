@@ -835,8 +835,18 @@ def test_votes():
     assert "ACTIVEMASK" not in t.codes                      # the hardware mask on NVIDIA
 
 
-def test_partial_mask_warns():
-    t = T("__global__ void k(int *o) { o[0] = __shfl_sync(0x0000ffff, o[0], 0); }\nvoid h(int *o) { k<<<1, 32>>>(o); }\n")
+def test_partial_mask_is_honoured():
+    t = T("__global__ void k(int *o, unsigned m) { o[0] = __shfl_sync(0x0000ffff, o[0], 0);\n"
+          " if (threadIdx.x < 16) { __syncwarp(m); o[1] = __ballot_sync(m, o[1] > 0) + __shfl_up_sync(m, o[2], 1, 16); } }\n"
+          "void h(int *o) { k<<<1, 32>>>(o, 0xffffu); }\n")
+    assert "PARTIAL-MASK" not in t.codes
+    assert t.has("cu2sycl::shfl_m(item.get_sub_group(), 0x0000ffff, o[0], 0)",
+                 "cu2sycl::syncwarp_m(item.get_sub_group(), m)", "cu2sycl::ballot_m(item.get_sub_group(), m, o[1] > 0)",
+                 "cu2sycl::shfl_up_m(item.get_sub_group(), m, o[2], 1, 16)")
+
+
+def test_partial_mask_reduction_still_warns():
+    t = T("__global__ void k(int *o) { o[0] = __reduce_add_sync(0x0000ffff, o[0]); }\nvoid h(int *o) { k<<<1, 32>>>(o); }\n")
     assert "PARTIAL-MASK" in t.codes
 
 
@@ -1491,6 +1501,16 @@ def test_typedef_alias_constructor_gets_implicit_args():
     t = T("template <int N> struct Load { int t; __device__ Load(int s) { t = threadIdx.x + s; } };\n"
           "__global__ void k(int *o) { typedef Load<4> L4; o[0] = L4(2).t; }\n")
     assert "L4(2, item).t" in t.text
+
+
+def test_class_template_constructor_gets_implicit_args():
+    t = T("template <int K, typename V> struct Sel { int l; V f;\n"
+          "  __device__ Sel(V fill) : f(fill) { l = threadIdx.x % 32; } };\n"
+          "template <typename V> __global__ void k(int *o, V z) {\n"
+          "  Sel<8, V> s(z); Sel<4, V> u{z}; o[0] = s.l + u.l + Sel<2, V>(z).l; }\n"
+          "void h(int *o) { k<float><<<1, 32>>>(o, 0.f); }\n")
+    assert "Sel<8, V> s(z, item);" in t.text and "Sel<4, V> u{z, item};" in t.text
+    assert "Sel<2, V>(z, item).l" in t.text
 
 
 def test_commented_out_pragma_does_not_block_unrolling():
@@ -2868,3 +2888,123 @@ def test_conditionally_declared_device_symbol_is_passed_under_its_condition():
     # unconditional symbols are unchanged
     plain = T("__device__ int g;\n__global__ void k(int *o) { o[0] = g; }\nvoid run(int *o) { k<<<1, 1>>>(o); }\n").text
     assert "auto* g_ptr = g.ptr();" in plain and "#if" not in plain[plain.find("void run"):]
+
+
+def test_member_call_is_not_a_call_through_a_same_named_function_pointer_member():
+    # pbrt-minus: 'mipmap->filter(...)' calls MIPMap::filter; a vendored library's struct has a
+    # function-pointer member 'filter'. Linking the call to that pointer type kept the __host__
+    # __device__ caller in the implicit-item graph, which then gave every 'evaluate' an item parameter.
+    t = T("typedef int (*plugin_filter)(const void *, int);\n"
+          "struct edit { plugin_filter filter; };\n"
+          "namespace stat { __device__ float filter(float v) { return v + threadIdx.x; } }\n"
+          "struct MIPMap { __host__ __device__ float filter(float u) const { return u * 2; } };\n"
+          "struct Tex { const MIPMap *m; __host__ __device__ float evaluate(float u) const "
+          "{ return m->filter(u); } };\n"
+          "__global__ void k(const Tex *t, float *o) { o[threadIdx.x] = t->evaluate(o[0]) + stat::filter(1); }\n"
+          "void h(const Tex *t, float *o) { k<<<1, 32>>>(t, o); }\n")
+    n = t.norm()
+    assert "float evaluate(float u) const" in n and "evaluate(float u, const sycl::nd_item" not in n
+    assert "t->evaluate(o[0])" in n
+
+
+def test_extra_qualification_on_members_is_dropped():
+    t = T("class Prim {\n public:\n  __host__ __device__ Prim::Prim(int v) : v(v) {}\n"
+          "  __host__ __device__ int Prim::get() const;\n"
+          "  __host__ __device__ int twice() const { return Prim::scale(v); }\n"
+          "  __host__ __device__ static int scale(int x) { return 2 * x; }\n  int v;\n};\n"
+          "__host__ __device__ int Prim::get() const { return v; }\n"
+          "__global__ void k(int *o) { Prim p(3); o[0] = p.get() + p.twice(); }\n")
+    assert "Prim::Prim(" not in t.text and "Prim(int v) : v(v)" in t.text
+    assert "int Prim::get() const;" not in t.text
+    assert "return Prim::scale(v);" in t.text           # a qualified call is kept
+    assert "int Prim::get() const {" in t.text          # the out-of-class definition keeps it
+
+
+def test_device_copyable_class_templates_and_members():
+    # pbrt-minus: SquareMatrix<N> and Bounds3<T> declare copy constructors; Transform holds
+    # SquareMatrix<4> by value; all three reach kernels by value
+    t = T("template <int N> class SquareMatrix {\n public:\n"
+          "  __host__ __device__ SquareMatrix() {}\n"
+          "  __host__ __device__ SquareMatrix(const SquareMatrix &o) { for (int i = 0; i < N; ++i) d[i] = o.d[i]; }\n"
+          "  float d[N];\n};\n"
+          "template <typename T> class Bounds3 {\n public:\n  __host__ __device__ Bounds3() {}\n"
+          "  __host__ __device__ Bounds3(const Bounds3 &b) : lo(b.lo) {}\n  T lo;\n};\n"
+          "class Transform {\n  SquareMatrix<4> m;\n public:\n  __host__ __device__ float get() const { return m.d[0]; }\n};\n"
+          "class Plain {\n public:\n  __host__ __device__ int get() const { return v; }\n  int v;\n};\n"
+          "__global__ void k(const Transform t, Bounds3<float> b, Plain p, float *o) { o[0] = t.get() + b.lo + p.get(); }\n"
+          "void h(const Transform &t, Bounds3<float> b, Plain p, float *o) { k<<<1, 1>>>(t, b, p, o); }\n")
+    n = t.norm()
+    assert "template <int N> struct sycl::is_device_copyable<SquareMatrix<N>> : std::true_type {};" in n
+    assert "template <typename T> struct sycl::is_device_copyable<Bounds3<T>> : std::true_type {};" in n
+    assert "template <> struct sycl::is_device_copyable<Transform> : std::true_type {};" in n
+    assert "is_device_copyable<Plain>" not in n          # trivially copyable: nothing to add
+
+
+def test_static_member_function_declaration_gets_sycl_external():
+    # pbrt-minus: 'static SampledSpectrum sample_Ld_volume(...)' declared in a class in a header,
+    # defined in one .cu file and called from a kernel in another
+    res, _ = translate_sources({
+        "a/integ.h": "#pragma once\nstruct Integ {\n  __host__ __device__ static float ld(float x);\n"
+                     "  __host__ __device__ float li(float x) const;\n};\n",
+        "a/integ.cu": '#include "integ.h"\n__host__ __device__ float Integ::ld(float x) { return 2 * x; }\n'
+                      "__host__ __device__ float Integ::li(float x) const { return ld(x); }\n",
+        "a/wave.cu": '#include "integ.h"\n__global__ void k(float *o) { o[0] = Integ::ld(o[0]); }\n'
+                     "void h(float *o) { k<<<1, 1>>>(o); }\n",
+        "a/local.cu": "static __device__ float helper(float x) { return x; }\n"
+                      "__global__ void k2(float *o) { o[0] = helper(o[0]); }\nvoid h2(float *o) { k2<<<1, 1>>>(o); }\n",
+    }, Options())
+    by = {Path(r.path).name: r.text for r in res}
+    assert re.search(r"SYCL_EXTERNAL\s+static float ld\(", by["integ.h"])
+    assert re.search(r"SYCL_EXTERNAL\s+float li\(", by["integ.h"])
+    assert re.search(r"static [^;]*float helper\(", by["local.cu"])
+    assert "SYCL_EXTERNAL" not in by["local.cu"].split("float helper(")[0]   # file-local stays so
+
+
+def test_sycl_external_skips_host_functions_and_unnamed_namespaces():
+    # pbrt-minus: a device 'filter' declared in a header and defined elsewhere makes the name
+    # external; the host-only 'Prefilter::filter' and a kernel in an unnamed namespace share it
+    res, _ = translate_sources({
+        "a/f.h": "#pragma once\n__device__ float filter(float x);\n"
+                 "struct Prefilter { const float *filter(const float *in); };\n",
+        "a/f.cu": '#include "f.h"\n__device__ float filter(float x) { return x; }\n'
+                  "const float *Prefilter::filter(const float *in) { return in; }\n",
+        "a/use.cu": '#include "f.h"\n__global__ void k(float *o) { o[0] = filter(o[0]); }\n'
+                    "void h(float *o) { k<<<1, 1>>>(o); }\n",
+        "a/stat.cu": "namespace stat { namespace {\n__device__ float filter(float x) { return 2 * x; }\n"
+                     "} }\n__global__ void k2(float *o) { o[0] = stat::filter(o[0]); }\n"
+                     "void h2(float *o) { k2<<<1, 1>>>(o); }\n",
+    }, Options())
+    by = {Path(r.path).name: r.text for r in res}
+    assert re.search(r"SYCL_EXTERNAL\s+float filter\(float x\);", by["f.h"])
+    assert not re.search(r"SYCL_EXTERNAL\s+const float \*Prefilter::filter", by["f.cu"])
+    assert "SYCL_EXTERNAL" not in by["stat.cu"]
+
+
+def test_unqualified_min_with_a_member_min_in_the_project():
+    # pbrt-minus: host code calls CUDA's global min(float, float); Point3 has a member 'min'
+    t = T("struct P3 {\n  float x;\n  __host__ __device__ P3 min(const P3 &o) const { return P3{x < o.x ? x : o.x}; }\n"
+          "  __host__ __device__ P3 lo(const P3 &a, const P3 &b) const { return min(b); }\n};\n"
+          "float eps(float r) { return min(r * 1e-5f, 0.01f); }\n"
+          "__global__ void k(float *o) { o[0] = max(o[0], 1.0f); }\n")
+    assert "return cu2sycl::min(r * 1e-5f, 0.01f);" in t.text
+    assert "return min(b);" in t.text                    # the member, inside its class
+    assert "cu2sycl::max(o[0], 1.0f)" in t.text
+
+
+def test_kernel_name_shared_with_a_data_member_in_another_file():
+    # pbrt-minus: kernel 'filter' (statistical_denoiser.cu) and RGBFilm's member 'filter' (declared
+    # in rgb_film.h, used in rgb_film.cu)
+    res, _ = translate_sources({
+        "a/film.h": "#pragma once\nstruct Filt { float r; };\nclass Film {\n  const Filt *filter;\n public:\n"
+                    "  Film(const Filt *f);\n  float radius() const;\n  const Filt *get() const;\n};\n",
+        "a/film.cu": '#include "film.h"\nFilm::Film(const Filt *f) : filter(f) {}\n'
+                     "float Film::radius() const { return filter->r; }\n"
+                     "const Filt *Film::get() const { return filter; }\n",
+        "a/den.cu": "__global__ void filter(float *o) { o[threadIdx.x] = 0; }\n"
+                    "void run(float *o) { filter<<<1, 32>>>(o); }\n"
+                    "void *addr() { return (void *)filter; }\n",
+    }, Options())
+    by = {Path(r.path).name: r.text for r in res}
+    assert "filter_ptr_" not in by["film.cu"]
+    assert "return filter->r;" in by["film.cu"] and "return filter;" in by["film.cu"]
+    assert "(void *)filter_ptr_" in by["den.cu"]                # the kernel's address: the launch stub

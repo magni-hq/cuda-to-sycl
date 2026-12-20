@@ -67,9 +67,11 @@ EXPLICIT_GRAPH_APIS = {"cudaGraphAddKernelNode", "cudaGraphAddDependencies", "cu
 _GRAPH_NODE_API = re.compile(r"\bcuda(Graph(ExecUpdate|GetNodes|NodeGetType|KernelNode\w*|Add\w*|Clone|"
                              r"Exec\w*NodeSetParams|Node\w*|Upload|DebugDotPrint)|StreamGetCaptureInfo\w*)\b")
 
+# literal full warp masks; any other mask expression (a variable named 'mask' is
+# often a per-group mask) takes the masked forms, which are the same operation
+# when the value is in fact the full mask
 FULL_MASKS = {"0xffffffff", "0xFFFFFFFF", "0xffffffffu", "0xFFFFFFFFu", "0xffffffffU",
-              "0xFFFFFFFFU", "~0", "~0u", "-1", "0xffffffffUL", "FULL_MASK", "__activemask()",
-              "FULLMASK", "MASK", "WARP_MASK", "FULL_WARP_MASK", "full_mask", "mask"}
+              "0xFFFFFFFFU", "~0", "~0u", "~0U", "-1", "0xffffffffUL", "__activemask()"}
 EXT_LOCAL = "sycl::ext::oneapi::group_local_memory_for_overwrite"
 # CUDA vector types (cu2sycl/runtime.hpp, 16- / 8-byte aligned) read with one vector load
 VLOAD_TYPES = {"int4", "uint4", "float4", "double2", "longlong2", "ulonglong2",
@@ -529,7 +531,12 @@ class FileTranslator:
             elif t == "}":
                 depth -= 1
             elif t in ("struct", "class") and depth == 0 and f.t(p + 1) in self.proj.device_copyable \
-                    and f.t(p - 1) != "template" and f.t(p - 1) != ">":
+                    and f.t(p - 1) != "template":
+                tparams = None
+                if f.t(p - 1) == ">":                      # 'template <int N> class SquareMatrix {'
+                    tparams = _template_head(f, p - 1)
+                    if tparams is None:
+                        continue
                 q = p + 2
                 while q < len(f.sig) and f.t(q) not in ("{", ";"):
                     q += 1
@@ -537,8 +544,14 @@ class FileTranslator:
                     close = f.close_of(q)
                     if f.t(close + 1) == ";":
                         name = f.t(p + 1)
-                        self.rw.insert_after(close + 1, "\n// CUDA copies kernel arguments bytewise; so does SYCL for this type\n"
-                                                        f"template <> struct sycl::is_device_copyable<{name}> : std::true_type {{}};")
+                        if tparams is None:
+                            spec = f"template <> struct sycl::is_device_copyable<{name}> : std::true_type {{}};"
+                        else:
+                            params, args = tparams
+                            spec = (f"template <{params}> struct sycl::is_device_copyable<{name}<{args}>> "
+                                    ": std::true_type {};")
+                        self.rw.insert_after(close + 1, "\n// CUDA copies kernel arguments bytewise; so does SYCL for "
+                                                        "this type\n" + spec)
 
     def _sycl_external(self, p: int) -> None:
         self._decl_prefix(p, "SYCL_EXTERNAL")
@@ -650,8 +663,11 @@ class FileTranslator:
         # (templates too: 'template __global__ void k<int>(int*);' in the defining
         # file is then emitted for the device, for launches in other files; an
         # explicit instantiation itself takes no attribute)
-        if fn.name in getattr(self.proj, "externals", ()) and \
-                "static" not in {self.f.t(x) for x in range(fn.spec_start, fn.name_p)} and \
+        # ('static' at namespace scope is file-local; a static member function is not. Device code
+        # only: a host function sharing the name, 'Prefilter::filter', stays host code; nor a
+        # function in an unnamed namespace, which has internal linkage)
+        if fn.name in getattr(self.proj, "externals", ()) and fn.is_device_code and not fn.in_unnamed_ns and \
+                (fn.in_class or "static" not in {self.f.t(x) for x in range(fn.spec_start, fn.name_p)}) and \
                 not (self.f.t(fn.decl_start) == "template" and self.f.t(fn.decl_start + 1) != "<"):
             self._sycl_external(fn.spec_start)      # (not a file-local overload of the name)
         force = self.opts.inline and self._inline_device(fn)
@@ -2135,6 +2151,20 @@ class FileTranslator:
             extra = ", ".join(self._imp_arg(ctx.fn, i) for i in proj.implicit_of(s))
             rw.insert_before(close, (", " if close > p + 3 else "") + extra)
             return p + 1
+        if s in proj.ctor_names and f.t(p + 1) == "<" and ctx.fn is not None and proj.implicit_of(s) \
+                and f.t(p - 1) not in (".", "->", "::"):
+            q = f.skip_angles(p + 1)                                    # class template: 'L<T> l(p);'
+            if f.t(q - 1) in (">", ">>"):
+                extra = ", ".join(self._imp_arg(ctx.fn, i) for i in proj.implicit_of(s))
+                if f.is_ident(q) and f.t(q + 1) in ("(", "{"):
+                    close = f.close_of(q + 1)
+                    rw.insert_before(close, (", " if close > q + 2 else "") + extra)
+                elif f.is_ident(q) and f.t(q + 1) == ";":
+                    rw.insert_after(q, f"({extra})")
+                elif f.t(q) == "(":                                     # temporary 'L<T>(p)'
+                    close = f.close_of(q)
+                    rw.insert_before(close, (", " if close > q + 1 else "") + extra)
+            return p + 1
         if f.t(p + 1) == "(" and ctx.fn is not None and s in ctx.fn.param_names() \
                 and "operator()" in proj.device_names and proj.implicit_of("operator()"):
             close = f.close_of(p + 1)                                   # functor parameter call
@@ -2227,7 +2257,7 @@ class FileTranslator:
                     tmpl = "sycl::rsqrt(static_cast<float>({0}))"
             rw.replace(p, rp + 1, lambda r, tmpl=tmpl: tmpl.format(*[r(a, b) for a, b in args]))
             return lp
-        if s in ("min", "max") and f.t(p - 1) != "::" and len(args) == 2 and s not in proj.user_macros                 and s not in proj.funcs:
+        if s in ("min", "max") and f.t(p - 1) != "::" and len(args) == 2 and not _macro_visible(proj, f, s)                 and not _free_function(proj, s, ctx.fn):
             rw.replace(p, p + 1, f"cu2sycl::{s}")
             return lp
         if s in ("pow", "powf") and len(args) == 2 and all(b - a == 1 and f.kind(a) is K.NUMBER for a, b in args):
@@ -2456,14 +2486,33 @@ class FileTranslator:
             s = s + "_sync"
         else:
             margs = list(args)
-        if s not in ("__syncwarp", "__activemask") and margs and margs[0] is not None:
+        partial = False
+        if s != "__activemask" and margs and margs[0] is not None:
             mask = f.compact(*margs[0])
-            if mask not in FULL_MASKS:
+            partial = mask not in FULL_MASKS
+            if partial and not (s in SHUFFLES or s in ("__ballot_sync", "__any_sync", "__all_sync", "__syncwarp")):
                 self.diags.warn(f, p, "PARTIAL-MASK",
                                 f"warp mask '{mask}' is treated as a full sub-group; verify convergence assumptions")
 
         def R(r, i):
             return r(*margs[i])
+
+        if partial:
+            # the program's member mask: NVIDIA executes the operation with it (lanes of
+            # other groups may be elsewhere in the code); other devices use the sub-group
+            if s in SHUFFLES:
+                width = margs[3] if len(margs) > 3 else None
+                fn_ = SHUFFLES[s][1] + "_m"
+                rw.replace(p, rp + 1, lambda r: f"{fn_}({sg}, {R(r, 0)}, {R(r, 1)}, {R(r, 2)}"
+                           + (f", {r(*width)}" if width else "") + ")")
+                return
+            masked = {"__ballot_sync": "ballot_m", "__any_sync": "any_m", "__all_sync": "all_m"}
+            if s in masked:
+                rw.replace(p, rp + 1, lambda r, n=masked[s]: f"cu2sycl::{n}({sg}, {R(r, 0)}, {R(r, 1)})")
+                return
+            if s == "__syncwarp":
+                rw.replace(p, rp + 1, lambda r: f"cu2sycl::syncwarp_m({sg}, {R(r, 0)})")
+                return
 
         if s in SHUFFLES:
             fast, faithful = SHUFFLES[s]
@@ -2629,7 +2678,7 @@ class FileTranslator:
                 rw.replace(p, rp + 1, lambda r, tmpl=tmpl: tmpl.format(*[r(a, b) for a, b in args]))
                 return lp
             return p + 1
-        if s in ("min", "max") and f.t(p - 1) != "::" and f.t(p + 1) == "(" and s not in self.proj.user_macros                and s not in self.proj.funcs:
+        if s in ("min", "max") and f.t(p - 1) != "::" and f.t(p + 1) == "(" and not _macro_visible(self.proj, f, s)                and not _free_function(self.proj, s, ctx.fn):
             cp = call_parts(f, p)
             if cp and len(cp[2]) == 2:
                 rw.replace(p, p + 1, f"cu2sycl::{s}")
@@ -4280,9 +4329,12 @@ def _translate_group(sources: dict[str, str], opts: Options, diags: Diagnostics,
     _propagate_preamble(results)
     if any(Path(r.path).suffix.lower() == ".c" for r in results):
         void_fns = _void_ptr_functions(sources)
+        enum_fns = enum_param_functions(sources)
         for r in results:
             if Path(r.path).suffix.lower() == ".c":
-                r.text = c_as_cpp(r.text, void_fns)
+                r.text = cast_enum_args(c_as_cpp(r.text, void_fns), enum_fns)
+    for r in results:
+        r.text = drop_extra_qualification(r.text)
     return results, diags
 
 
@@ -4297,6 +4349,144 @@ def _void_ptr_functions(sources: dict[str, str]) -> set[str]:
         if "void" in t:
             out.update(_VOID_PTR_FN.findall(t))
     return out
+
+
+_ENUM_PARAM_FN = re.compile(r"\b([A-Za-z_]\w*)\s*\(([^;{}()]*\benum\s+[A-Za-z_]\w*[^;{}()]*)\)\s*[;{]")
+
+
+def enum_param_functions(sources: dict[str, str]) -> dict[str, dict[int, str]]:
+    """Program functions with enum-typed parameters: name -> {index: 'enum X'}
+    (a C caller may pass an int there; C++ needs the cast)."""
+    out: dict[str, dict[int, str]] = {}
+    for t in sources.values():
+        if "enum" not in t:
+            continue
+        for m in _ENUM_PARAM_FN.finditer(t):
+            if m.group(1) in ("if", "while", "for", "switch", "return", "sizeof"):
+                continue
+            params = [x.strip() for x in m.group(2).split(",")]
+            idx = {}
+            for i, prm in enumerate(params):
+                e = re.match(r"(?:const\s+)?enum\s+([A-Za-z_]\w*)\b(?!\s*\*)", prm)
+                if e:
+                    idx[i] = f"enum {e.group(1)}"
+            if idx:
+                out.setdefault(m.group(1), {}).update(idx)
+    return out
+
+
+_CLASS_HEAD = re.compile(r"\b(?:class|struct)\s+(?:alignas\s*\([^)]*\)\s*)?([A-Za-z_]\w*)\b[^;{()]*\{")
+_NOT_DECL_WORDS = {"return", "case", "else", "throw", "new", "delete", "co_return", "goto", "sizeof"}
+
+
+def _blank_comments_strings(text: str) -> str:
+    """The text with comments and string / character literals replaced by
+    spaces (same length and line breaks): for brace matching."""
+    out = list(text)
+    for m in re.finditer(r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'', text, re.S):
+        for k in range(m.start(), m.end()):
+            if out[k] != "\n":
+                out[k] = " "
+    return "".join(out)
+
+
+def drop_extra_qualification(text: str) -> str:
+    """'class C { C::C(int); int C::f(); };': nvcc's front end accepts a member
+    declared with its own class as qualifier (pbrt-minus does this), clang
+    rejects it ('extra qualification on member'). Drop 'C::' from member
+    declarations directly in C's body (not from qualified calls inside member
+    function bodies, which are a brace level deeper)."""
+    if "::" not in text:
+        return text
+    blank = _blank_comments_strings(text)
+    cuts: list[tuple[int, int]] = []
+    for m in _CLASS_HEAD.finditer(blank):
+        name, open_b = m.group(1), m.end() - 1
+        if f"{name}::" not in blank[open_b:]:
+            continue
+        depth, k, n = 0, open_b, len(blank)
+        pat = re.compile(r"(?<![\w:])" + re.escape(name) + r"::(?=~?[A-Za-z_]\w*\s*\()")
+        while k < n:
+            c = blank[k]
+            if c == "{":
+                depth += 1
+            elif c == "}":
+                depth -= 1
+                if depth == 0:
+                    break
+            elif depth == 1 and c == name[0]:
+                q = pat.match(blank, k)
+                if q:
+                    j = k - 1
+                    while j >= 0 and blank[j] in " \t\r\n":
+                        j -= 1
+                    prev = blank[j] if j >= 0 else "\n"
+                    word = re.search(r"([A-Za-z_]\w*)$", blank[max(0, j - 40):j + 1])
+                    if prev in ";{}:*&>)" or (word and word.group(1) not in _NOT_DECL_WORDS) or j < 0:
+                        cuts.append((k, q.end()))
+                    k = q.end()
+                    continue
+            k += 1
+    for a, b in sorted(cuts, reverse=True):
+        text = text[:a] + text[b:]
+    return text
+
+
+def _split_args(text: str, lp: int) -> tuple[list[tuple[int, int]], int] | None:
+    """Top-level argument spans of the call whose '(' is at lp, and its ')'."""
+    depth, start, spans = 0, lp + 1, []
+    j = lp
+    while j < len(text):
+        c = text[j]
+        if c in "([{":
+            depth += 1
+        elif c in ")]}":
+            depth -= 1
+            if depth == 0:
+                spans.append((start, j))
+                return spans, j
+        elif c == "," and depth == 1:
+            spans.append((start, j))
+            start = j + 1
+        elif c in "\"'":
+            q = c
+            j += 1
+            while j < len(text) and text[j] != q:
+                j += 2 if text[j] == "\\" else 1
+        j += 1
+    return None
+
+
+def cast_enum_args(text: str, enum_fns: dict[str, dict[int, str]]) -> str:
+    """'gpujpeg_marker_name(marker)' with an int 'marker' and an enum parameter:
+    C converts implicitly, C++ needs '(enum X)(marker)'."""
+    if not enum_fns:
+        return text
+    rx = re.compile(r"(?<![\w.>])(" + "|".join(map(re.escape, sorted(enum_fns, key=len, reverse=True))) + r")\s*\(")
+    out, pos = [], 0
+    for m in rx.finditer(text):
+        if m.start() < pos:
+            continue
+        before = text[max(0, m.start() - 40):m.start()].rstrip()
+        if re.search(r"(?:\w|\*)\s*$", before) and not re.search(r"(?:return|=|,|\(|;|\{|\}|&&|\|\||!|\?|:)\s*$", before):
+            continue                                  # a declaration or definition, not a call
+        lp = m.end() - 1
+        r = _split_args(text, lp)
+        if r is None:
+            continue
+        spans, rp = r
+        parts, last = [], lp + 1
+        for i, (a, b) in enumerate(spans):
+            ty = enum_fns[m.group(1)].get(i)
+            arg = text[a:b]
+            if ty and arg.strip() and not arg.strip().startswith("("):
+                parts.append(text[last:a] + f"({ty})({arg.strip()})")
+                last = b
+        if not parts:
+            continue
+        out.append(text[pos:lp + 1] + "".join(parts) + text[last:rp])
+        pos = rp
+    return "".join(out) + text[pos:]
 
 
 _C_TYPE = r"((?:(?:const|volatile|unsigned|signed|struct|enum|union)\s+)*[A-Za-z_]\w*(?:\s+(?:const|volatile))?\s*\*+)"
@@ -4317,6 +4507,13 @@ def c_as_cpp(text: str, void_fns: set[str] = frozenset()) -> str:
     text = re.sub(r"^([ \t]*)((?:static\s+|inline\s+)*)enum\s*\{([^{}]*)\}\s*([A-Za-z_]\w*)\s*\(",
                   lambda m: f"{m.group(1)}enum {m.group(4)}_result_t {{{m.group(3)}}};\n"
                             f"{m.group(1)}{m.group(2)}enum {m.group(4)}_result_t {m.group(4)}(", text, flags=re.M)
+    # 'T *x = *pp;' with 'void **pp' declared in this file: the void * it reads
+    vpp = set(re.findall(r"\bvoid\s*\*\s*\*\s*(?:const\s+)?([A-Za-z_]\w*)", text))
+    if vpp:
+        alt_v = "|".join(map(re.escape, sorted(vpp, key=len, reverse=True)))
+        text = re.sub(_C_TYPE + r"\s*([A-Za-z_]\w*)\s*=\s*\*\s*(" + alt_v + r")\s*;",
+                      lambda m: (m.group(0) if m.group(1).strip().startswith("void") else
+                                 f"{m.group(1)}{m.group(2)} = ({m.group(1).strip()})*{m.group(3)};"), text)
     callees = set(_C_ALLOCS) | set(void_fns)
     if not any(c + "(" in text or c + " (" in text for c in callees):
         return text
@@ -4507,7 +4704,7 @@ def _device_copyable(proj: Project) -> None:
             f = k.file
             for a, b in k.param_ranges():
                 toks = [f.t(x) for x in range(a, b)]
-                if any(t in ("*", "&", "<", "[") for t in toks):
+                if any(t in ("*", "&", "[") for t in toks):
                     continue
                 name_p = _param_name_pos(f, a, b)
                 if name_p is None or name_p == a:
@@ -4515,6 +4712,8 @@ def _device_copyable(proj: Project) -> None:
                 ty = [f.t(x) for x in range(a, name_p) if f.t(x) not in ("const", "struct", "class")]
                 if len(ty) == 1:
                     need.add(ty[0])
+                elif len(ty) > 2 and ty[1] == "<" and ty[-1] in (">", ">>") and _PLAIN_IDENT.fullmatch(ty[0]):
+                    need.add(ty[0])                 # 'Bounds3<float> b': the class template
     # classes with __device__ member functions are meant to travel to the device
     for fns in proj.funcs.values():
         for fn in fns:
@@ -4534,7 +4733,124 @@ def _device_copyable(proj: Project) -> None:
         for n in need - plain:
             if re.search(rf"~\s*{n}\s*\(|\b{n}\s*&\s*operator\s*=|\b{n}\s*\(\s*const\s+{n}\s*&", t):
                 found.add(n)
+    # a class holding such a class by value ('class Transform { SquareMatrix<4> m; ... }') is not
+    # trivially copyable either: it is specialized too (until nothing changes)
+    bodies: dict[str, list[str]] = {}
+    for u in proj.units:
+        blank = _blank_comments_strings(u.file.text)
+        for m in _CLASS_HEAD.finditer(blank):
+            if m.group(1) in plain and m.group(1) not in found:
+                close = _close_brace(blank, m.end() - 1)
+                if close is not None:
+                    bodies.setdefault(m.group(1), []).append(_depth1(blank[m.end():close]))
+    changed = True
+    while changed and bodies:
+        changed = False
+        alt = "|".join(sorted(map(re.escape, found), key=len, reverse=True))
+        if not alt:
+            break
+        member = re.compile(rf"(?:^|[;{{}}:])\s*(?:mutable\s+|const\s+)*(?:{alt})\b\s*(?:<[^;{{}}()]*>)?\s+[A-Za-z_]\w*"
+                            rf"\s*(?:\[[^\]]*\]\s*)*(?:=[^;]*|\{{[^;]*\}})?;")
+        for name in list(bodies):
+            if any(member.search(b) for b in bodies[name]):
+                found.add(name)
+                del bodies[name]
+                changed = True
     proj.device_copyable = found
+
+
+def _macro_visible(proj: Project, f: SourceFile, name: str) -> bool:
+    """A project macro of this name is defined in f or a project file it includes (a vendored
+    header that defines min/max but is never included does not count)."""
+    if name not in proj.user_macros:
+        return False
+    cache = proj.__dict__.setdefault("_macro_vis", {})
+    key = (id(f), name)
+    if key not in cache:
+        pat = re.compile(r"^[ \t]*#[ \t]*define[ \t]+" + re.escape(name) + r"\b", re.M)
+        cache[key] = any(pat.search(g.text) for g in proj.includes_of(f) | {f})
+    return cache[key]
+
+
+def _free_function(proj: Project, name: str, within=None) -> bool:
+    """The project defines a free (non-member) function of this name: an unqualified call may
+    reach it ('min(a, b)' next to a member 'Point3::min' still means CUDA's ::min)."""
+    if any(not fn.in_class for fn in proj.funcs.get(name, [])):
+        return True
+    # inside a member function of a class with a member of that name, the call means the member
+    if within is not None and "::" in within.qualname:
+        cls = within.qualname.rsplit("::", 1)[0]
+        return any(fn.in_class and fn.qualname.rsplit("::", 1)[0] == cls for fn in proj.funcs.get(name, []))
+    return False
+
+
+def _template_head(f: SourceFile, gt: int) -> tuple[str, str] | None:
+    """For 'template <typename T, int N = 3, class... R>' ending at token gt:
+    (parameters without defaults, arguments 'T, N, R...'); None for a
+    specialization ('template <>') or anything it cannot read."""
+    depth, lt = 0, None
+    for k in range(gt, -1, -1):
+        if f.t(k) in (">", ">>"):
+            depth += 2 if f.t(k) == ">>" else 1
+        elif f.t(k) == "<":
+            depth -= 1
+            if depth == 0:
+                lt = k
+                break
+    if lt is None or lt == 0 or f.t(lt - 1) != "template" or lt + 1 == gt:
+        return None
+    params, args, cur = [], [], []
+    depth = 0
+    for k in range(lt + 1, gt + 1):
+        t = f.t(k)
+        if k == gt or (t == "," and depth == 0):
+            if "=" in cur:
+                cur = cur[:cur.index("=")]
+            names = [x for x in cur if _PLAIN_IDENT.fullmatch(x) and x not in ("typename", "class", "int",
+                                                                                 "unsigned", "bool", "size_t",
+                                                                                 "long", "short", "char", "auto")]
+            if not cur or not names:
+                return None
+            params.append(" ".join(cur).replace(" ...", "...").replace("... ", "... "))
+            args.append(names[-1] + ("..." if "..." in cur else ""))
+            cur = []
+            continue
+        if t in ("<", "(", "["):
+            depth += 1
+        elif t in (">", ")", "]"):
+            depth -= 1
+        cur.append(t)
+    return ", ".join(params), ", ".join(args)
+
+
+def _close_brace(blank: str, open_b: int) -> int | None:
+    depth = 0
+    for k in range(open_b, len(blank)):
+        if blank[k] == "{":
+            depth += 1
+        elif blank[k] == "}":
+            depth -= 1
+            if depth == 0:
+                return k
+    return None
+
+
+def _depth1(body: str) -> str:
+    """The parts of a class body at its own brace level (member function bodies
+    and nested classes replaced by '{}')."""
+    out, depth = [], 0
+    for c in body:
+        if c == "{":
+            if depth == 0:
+                out.append("{")
+            depth += 1
+        elif c == "}":
+            depth -= 1
+            if depth == 0:
+                out.append("}")
+        elif depth == 0:
+            out.append(c)
+    return "".join(out)
 
 
 _PLAIN_IDENT = re.compile(r"[A-Za-z_]\w*")

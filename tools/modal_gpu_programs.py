@@ -43,6 +43,21 @@ SYCL_FLAGS = (f"-fsycl -fsycl-targets=nvptx64-nvidia-cuda --cuda-path=/usr/local
               f"-Xsycl-target-backend --offload-arch=sm_{SM} -O2 -std=c++17 -w")
 
 
+# Programs whose native CUDA reference build is expected to fail on the L4 (the translation is what
+# is tested; these check cu2sycl's documented behaviour or use what nvcc sm_89 does not accept).
+# Shown as cuda=EXPECTED; a reference failure not listed here is shown as cuda=FAIL-NEW.
+KNOWN_CUDA_REF = {
+    "device_info": "expects cudaDevAttrCooperativeLaunch == 0, as cu2sycl reports; the L4 reports 1",
+    "unsupported_paths": "expects cudaDevAttrCooperativeLaunch == 0, as cu2sycl reports; the L4 reports 1",
+    "fast_mod_div_bounds": "cuda::fast_mod_div needs a newer CUDA (libcu++) than the image's nvcc",
+    "raw_funnel_fastdiv": "cuda::fast_mod_div needs a newer CUDA (libcu++) than the image's nvcc",
+    "launch_ex_pdl": "griddepcontrol (programmatic dependent launch) needs sm_90; the L4 is sm_89",
+    "launch_forms": "static-member __global__ kernels: accepted by cu2sycl, rejected by nvcc",
+    "minmax_adl": "ambiguous min/max overloads under nvcc's own device overloads; cu2sycl resolves them",
+    "vector_ops_lookup": "includes helper_math.h from cuda-samples, not in the CUDA image",
+}
+
+
 @app.function(gpu=GPU, cpu=8.0, memory=16384, timeout=3600)
 def run(tgz: bytes, names: list[str], projects: dict | None = None) -> dict:
     """projects: name -> {"sycl": cmd, "cuda": cmd}, built in projects/<name>
@@ -94,8 +109,9 @@ def run(tgz: bytes, names: list[str], projects: dict | None = None) -> dict:
 
 
 @app.local_entrypoint()
-def main(only: str = "", dir: str = ""):
-    """--dir runs every single-file *.cu program under DIR instead (OK or PASS = success)."""
+def main(only: str = "", dir: str = "", show: bool = False):
+    """--dir runs every single-file *.cu program under DIR instead (OK or PASS = success).
+    --show prints every run's output (for programs that report timings)."""
     import tempfile
     sys.path.insert(0, str(ROOT / "tools"))
     import projects as P
@@ -136,16 +152,29 @@ def main(only: str = "", dir: str = ""):
         shutil.rmtree(tmp, ignore_errors=True)
     res = run.remote(buf.getvalue(), progs, projects)
     bad = 0
+    new_ref, fixed_ref = [], []
     for n, r in res.items():
         line = []
         for v in ("cuda", "sycl"):
             x = r[v]
             ok = x.get("rc") == 0 and ("OK" in x.get("out", "") or "PASS" in x.get("out", ""))
             bad += v == "sycl" and not ok
-            line.append(f"{v}={'OK' if ok else ('BUILD-FAIL' if 'build_rc' in x else 'FAIL rc=%s' % x.get('rc'))}")
-            if not ok:
+            if v == "cuda" and n in KNOWN_CUDA_REF and not dir:
+                line.append("cuda=OK (listed as expected to fail)" if ok else "cuda=EXPECTED")
+                if ok:
+                    fixed_ref.append(n)
+                continue
+            st = 'OK' if ok else ('BUILD-FAIL' if 'build_rc' in x else 'FAIL rc=%s' % x.get('rc'))
+            if v == "cuda" and not ok and not dir:
+                st, _ = st + " NEW", new_ref.append(n)
+            line.append(f"{v}={st}")
+            if not ok or show:
                 print(f"--- {n} [{v}]\n{x.get('log') or x.get('out')}")
         print(f"{n:28s} {' '.join(line)}")
     print(f"{len(res) - bad}/{len(res)} translated programs OK on {GPU}")
+    if new_ref:
+        print(f"CUDA reference failures not in KNOWN_CUDA_REF: {', '.join(new_ref)}")
+    if fixed_ref:
+        print(f"CUDA references now passing (remove from KNOWN_CUDA_REF): {', '.join(fixed_ref)}")
     if bad:
         raise SystemExit(1)

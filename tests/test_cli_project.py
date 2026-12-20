@@ -64,6 +64,21 @@ def test_header_with_cuda_is_still_translated(tmp_path):
     assert "__device__" not in hdr.read_text(encoding="utf-8")
 
 
+def test_plain_header_including_cuda_headers_gets_renamed_includes(tmp_path):
+    # an umbrella '.h' with no CUDA of its own that includes '.cuh' files
+    src = _project(tmp_path, {
+        "types/all.h": '#pragma once\n#include "a.cuh"\n#include "b.cuh"\n',
+        "types/a.cuh": "#pragma once\n__device__ inline int one() { return 1; }\n",
+        "types/b.cuh": "#pragma once\n__device__ inline int two() { return 2; }\n",
+        "kern.cu": '#include "types/all.h"\n__global__ void k(int *x) { x[0] = one() + two(); }\n',
+    })
+    out = tmp_path / "out"
+    assert main([str(src), "-o", str(out), "-q", "--no-runtime"]) == 0
+    text = (out / "types" / "all.h").read_text(encoding="utf-8")
+    assert '"a.cuh"' not in text and '"b.cuh"' not in text
+    assert (out / "types" / "a.hpp").exists() and '"a.hpp"' in text
+
+
 def test_header_using_a_project_macro_for_cuda_is_translated(tmp_path):
     src = _project(tmp_path, {
         "defs.h": "#pragma once\n#define CPU_GPU __host__ __device__\n",
@@ -165,3 +180,43 @@ def test_c_source_void_pointer_into_a_member_and_volatile_shared_pointers():
     from cu2sycl.translate import c_as_cpp
     t = c_as_cpp("void f(struct s *c, int n) { c->buf = malloc(n); unsigned char *q = memchr(c->buf, 1, n); }")
     assert "c->buf = cu2sycl::c_void_ptr{malloc(n)}" in t and "(unsigned char *)memchr" in t
+
+
+def test_c_source_int_to_enum_argument_and_void_pointer_dereference():
+    from cu2sycl.translate import c_as_cpp, cast_enum_args, enum_param_functions
+    fns = enum_param_functions({"h.h": "enum code { A = 1 };\nconst char *name_of(enum code c);\n"})
+    t = cast_enum_args(c_as_cpp("void f(int m, void **img) { name_of(m); unsigned char *d = *img; }\n"
+                                "const char *name_of(enum code c) { return 0; }\n"), fns)
+    assert "name_of((enum code)(m))" in t
+    assert "const char *name_of(enum code c)" in t           # the definition is left alone
+    assert "= (unsigned char *)*img;" in t.replace("char*", "char *")
+
+
+def test_c_function_prototypes_keep_c_linkage_in_cpp_translations(tmp_path):
+    src = _project(tmp_path, {
+        "exif.h": "#pragma once\nstruct tags;\nvoid exif_destroy(struct tags *t);\nint exif_add(struct tags **t, const char *s);\n",
+        "exif.c": '#include "exif.h"\nvoid exif_destroy(struct tags *t) { (void)t; }\n'
+                  "int exif_add(struct tags **t, const char *s) { (void)t; (void)s; return 0; }\n",
+        "enc.c": '#include "exif.h"\n#include <cuda_runtime.h>\n'
+                 "void enc(void) { void *p; cudaMalloc(&p, 4); exif_destroy(0); }\n",
+    })
+    out = tmp_path / "out"
+    assert main([str(src), "-o", str(out), "-q", "--no-runtime"]) == 0
+    t = (out / "exif.h").read_text(encoding="utf-8")
+    cpp = t.split("#else /* C */")[0]
+    assert 'extern "C" void exif_destroy(struct tags *t);' in cpp and 'extern "C" int exif_add(' in cpp
+    assert 'extern "C"' not in t.split("#else /* C */")[1]          # the C branch is the original text
+
+
+def test_c_definitions_with_the_return_type_on_its_own_line_are_found(tmp_path):
+    src = _project(tmp_path, {
+        "huff.h": "#pragma once\nstruct enc;\nint\nhuff_encode(struct enc* e);\n",
+        "huff.c": '#include "huff.h"\n/* Documented at declaration */\nint\nhuff_encode(struct enc* e)\n'
+                  "{\n    (void)e;\n    return 0;\n}\n",
+        "enc.c": '#include "huff.h"\n#include <cuda_runtime.h>\n'
+                 "int enc(void) { void *p; cudaMalloc(&p, 4); return huff_encode(0); }\n",
+    })
+    out = tmp_path / "out"
+    assert main([str(src), "-o", str(out), "-q", "--no-runtime"]) == 0
+    cpp = (out / "huff.h").read_text(encoding="utf-8").split("#else /* C */")[0]
+    assert 'extern "C"' in cpp and "huff_encode" in cpp

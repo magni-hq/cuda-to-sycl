@@ -58,7 +58,10 @@ else()
   file(WRITE "${_cu2sycl_bin}/c++"
        "#!/bin/sh\n# cu2sycl-cxx (written by cu2sycl-toolchain.cmake)\n${_env}"
        "CU2SYCL_SELF=\"${_cu2sycl_bin}/nvcc\"; export CU2SYCL_SELF\n${_run} --cu2sycl-mode=c++ \"\$@\"\n")
-  file(CHMOD "${_cu2sycl_bin}/nvcc" "${_cu2sycl_bin}/c++"
+  file(WRITE "${_cu2sycl_bin}/cc"
+       "#!/bin/sh\n# cu2sycl-cc for C sources (written by cu2sycl-toolchain.cmake)\n${_env}"
+       "CU2SYCL_SELF=\"${_cu2sycl_bin}/nvcc\"; export CU2SYCL_SELF\n${_run} --cu2sycl-mode=c \"\$@\"\n")
+  file(CHMOD "${_cu2sycl_bin}/nvcc" "${_cu2sycl_bin}/c++" "${_cu2sycl_bin}/cc"
        PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
   set(ENV{_CU2SYCL_TC_BIN} "${_cu2sycl_bin}")
   unset(_env)
@@ -67,3 +70,4 @@ endif()
 
 set(CMAKE_CUDA_COMPILER "${_cu2sycl_bin}/nvcc")
 set(CMAKE_CXX_COMPILER "${_cu2sycl_bin}/c++")
+set(CMAKE_C_COMPILER "${_cu2sycl_bin}/cc")    # C sources that call CUDA are translated

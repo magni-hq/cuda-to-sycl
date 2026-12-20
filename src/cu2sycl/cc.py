@@ -30,7 +30,7 @@ Configuration (environment):
   CU2SYCL_DRYRUN=1     print the commands instead of running them (translation still happens)
 Special options: --version (nvcc's banner), --cmake-toolchain (path of the CMake
 toolchain file), --print-toolkit (stub CUDA toolkit root, for CUDA_PATH),
---make-shims DIR (nvcc/g++/c++ shims for Makefiles that hard-code them).
+--make-shims DIR (nvcc/g++/c++/gcc/cc shims for Makefiles that hard-code them).
 """
 from __future__ import annotations
 
@@ -554,6 +554,11 @@ def sycl_flags(cmd: Cmd | None) -> list[str]:
     return f
 
 
+# nvcc -use_fast_math: approximate division, square root and intrinsics, flush to zero, but
+# infinities and NaNs keep their meaning (mcx tests isinf() on a focal length of -inf)
+FAST_MATH = ["-Xarch_device", "-ffast-math", "-Xarch_device", "-fno-finite-math-only"]
+
+
 def translator_args(cmd: Cmd) -> list[str]:
     a = []
     if cmd.fast_math:
@@ -578,6 +583,40 @@ def _inc_flags(cmd: Cmd, mirror: list | None = None, drop_stub: bool = False) ->
     return out
 
 
+_DEBUG_RE = re.compile(r"^-g(?:[0-3]|gdb[0-3]?|dwarf(?:-\d)?|line-tables-only|line-directives-only)?$")
+
+
+def _is_debug(x: str) -> bool:
+    return _DEBUG_RE.match(x) is not None and x != "-g0"
+
+
+def _is_openmp(x: str) -> bool:
+    return x in ("-fopenmp", "-qopenmp") or x.startswith("-fopenmp=")
+
+
+_HAS_OMP: bool | None = None
+
+
+def sycl_has_openmp() -> bool:
+    """Whether the SYCL compiler has OpenMP (its own omp.h); DPC++'s open-source
+    clang has none. CU2SYCL_OPENMP=1/0 overrides."""
+    global _HAS_OMP
+    v = os.environ.get("CU2SYCL_OPENMP")
+    if v in ("0", "1"):
+        return v == "1"
+    if _HAS_OMP is None:
+        exe = shutil.which(syclcxx())
+        root = Path(exe).resolve().parent.parent if exe else None
+        _HAS_OMP = bool(root and any(root.glob("lib/clang/*/include/omp.h")))
+    return _HAS_OMP
+
+
+def _link_openmp(x: str) -> str:
+    """At the link: the objects the C compiler built with -fopenmp need gcc's
+    libgomp when the SYCL compiler has no OpenMP runtime of its own."""
+    return "-lgomp" if _is_openmp(x) and not sycl_has_openmp() else x   # not -fopenmp=libgomp: rejected with -fsycl
+
+
 def _cflags(cmd: Cmd, incs: dict, sycl: bool, lang: str) -> list[str]:
     out = []
     for x in cmd.cflags:
@@ -587,8 +626,10 @@ def _cflags(cmd: Cmd, incs: dict, sycl: bool, lang: str) -> list[str]:
         if sycl:
             if x.startswith("-Werror"):
                 continue
-            if x in ("-fopenmp", "-qopenmp") or x.startswith(("-march", "-mtune", "-mavx", "-msse", "-mfma")):
-                out += ["-Xarch_host", x]
+            if _is_openmp(x) and not sycl_has_openmp():
+                continue        # no OpenMP in the SYCL compiler: serial host code (cu2sycl/omp_serial.hpp)
+            if _is_openmp(x) or _is_debug(x) or x.startswith(("-march", "-mtune", "-mavx", "-msse", "-mfma")):
+                out += ["-Xarch_host", x]       # debug info: ptxas rejects optimized device code with it
                 continue
         if lang == "c" and (x.startswith("-std=") and "++" in x):
             continue
@@ -626,10 +667,15 @@ def compile_steps(cmd: Cmd, src: str, lang: str, out: str | None, mode: str = "c
     """-> (argv, Prepared | None) for one source."""
     flag = {"compile": "-c", "E": "-E", "S": "-S", "M": "-M", "MM": "-MM"}.get(mode)
     outp = ["-o", out] if out else []
-    if lang == "c":
+    from .cli import RUNTIME_DIR, _c_uses_cuda
+    from_c = lang == "c"
+    if lang == "c" and _c_uses_cuda(Path(src)):
+        lang = "cu"                  # calls the CUDA runtime: translated, compiled as C++ (like the CLI)
+    elif lang == "c":
+        # plain C: CUDA's type headers (vector_types.h, driver_types.h, ...) from C stand-ins
         incs = _inc_flags(cmd, drop_stub=True)
         return [c_compiler(), *_std_flag(cmd, False, "c"), *_cflags(cmd, incs, False, "c"), *_dep(cmd, out),
-                flag, src, *outp], None
+                "-idirafter", str(RUNTIME_DIR / "cu2sycl" / "c"), flag, src, *outp], None
     if tk.is_probe(src):
         incs = _inc_flags(cmd, drop_stub=True)
         return [syclcxx(), "-x", "c++", *tk.NVCC_MACROS, "-I", str(tk.PROBE_DIR), *_std_flag(cmd, False, "c++"),
@@ -646,9 +692,10 @@ def compile_steps(cmd: Cmd, src: str, lang: str, out: str | None, mode: str = "c
         return [syclcxx(), *_std_flag(cmd, False, "c++"), *_cflags(cmd, incs, False, "c++"), *_dep(cmd, out),
                 *(["-x", "c++"] if Path(src).suffix not in CXX_EXT else []), flag, src, *outp], prep
     incs = _inc_flags(cmd, prep.inc_dirs, drop_stub=True)
-    fm = ["-Xarch_device", "-ffast-math"] if cmd.fast_math else []
+    fm = FAST_MATH if cmd.fast_math else []
+    if from_c:                       # C allows falling off the end of a non-void function
+        fm = fm + ["-fno-strict-return"]
     fc = ["-ffp-contract=off"] if cmd.no_fmad else []
-    from .cli import RUNTIME_DIR
     return [syclcxx(), *sycl_flags(cmd), *_std_flag(cmd, True, "c++"), *_cflags(cmd, incs, True, "c++"),
             "-isystem", str(RUNTIME_DIR), *fm, *fc, *_dep(cmd, out), "-x", "c++", flag, str(prep.src), *outp], prep
 
@@ -690,12 +737,23 @@ def link_argv(cmd: Cmd, items: list[str], out: str | None) -> list[str]:
         keep.append(x)
     dev = os.environ.get("CU2SYCL_LINK_SYCL") == "1" or any(
         not x.startswith("-") and Path(x).suffix.lower() in {".o", ".obj", ".a", ".lo"} and has_sycl(x) for x in keep)
-    both = [x for x in cmd.cflags if isinstance(x, str) and LINK_TOO.match(x)]
+    if not dev:
+        # an executable linked against a shared library built from translated
+        # code needs the SYCL runtime too ('app.o -L. -lgpujpeg')
+        libdirs = [keep[i + 1] for i, x in enumerate(keep[:-1]) if x == "-L"] + \
+                  [x[2:] for x in keep if x.startswith("-L") and len(x) > 2]
+        libs = [keep[i + 1] for i, x in enumerate(keep[:-1]) if x == "-l"] + \
+               [x[2:] for x in keep if x.startswith("-l") and len(x) > 2]
+        shared = [x for x in keep if not x.startswith("-") and re.search(r"\.so(\.\d+)*$", x)]
+        shared += [str(Path(d) / f"lib{n}.so") for d in libdirs for n in libs if (Path(d) / f"lib{n}.so").exists()]
+        dev = any(has_sycl(x) for x in shared)
+    both = [_link_openmp(x) for x in cmd.cflags if isinstance(x, str) and LINK_TOO.match(x)]
+    keep = [_link_openmp(x) for x in keep if not (dev and _is_debug(x))]   # device code built at the link
     argv = [syclcxx()]
     if dev:
         argv += sycl_flags(cmd)
         if cmd.fast_math:
-            argv += ["-Xarch_device", "-ffast-math"]
+            argv += FAST_MATH
     argv += both + keep
     if out:
         argv += ["-o", out]
@@ -829,12 +887,12 @@ def _special(args: list[str]) -> int | None:
 
 
 def make_shims(d: Path) -> None:
-    """nvcc, g++, c++ -> cu2sycl drivers, for Makefiles that hard-code them
+    """nvcc, g++, c++, gcc, cc -> cu2sycl drivers, for Makefiles that hard-code them
     (put the directory first in PATH; cu2sycl-cc skips it when it looks for the
     real compilers)."""
     d.mkdir(parents=True, exist_ok=True)
     (d / ".cu2sycl-shims").write_text("cu2sycl compiler shims\n", encoding="utf-8")
-    for name, mode in (("nvcc", "nvcc"), ("g++", "c++"), ("c++", "c++")):
+    for name, mode in (("nvcc", "nvcc"), ("g++", "c++"), ("c++", "c++"), ("gcc", "c"), ("cc", "c")):
         p = d / name
         p.write_text("#!/bin/sh\n" + tk._exec_line(mode) + "\n", encoding="utf-8")
         p.chmod(0o755)
@@ -853,11 +911,11 @@ def main(argv: list[str] | None = None) -> int:
         args = expand_rsp(args)
     except Exception as e:  # noqa: BLE001 - never crash on a strange command line
         warn(f"response file: {e}")
-    if mode in ("c++", "cxx"):
+    if mode in ("c++", "cxx", "c"):          # 'c': gcc/cc shims (queries answered by the real C compiler)
         TOOL = "cu2sycl-cxx"
         cmd = parse_cxx(args)
         if cmd.action == "passthrough" or not args:
-            return run([syclcxx(), *args], False)
+            return run([c_compiler() if mode == "c" else syclcxx(), *args], False)
         return execute(cmd, nvcc=False)
     cmd = parse_nvcc(args)
     if cmd.action == "version":

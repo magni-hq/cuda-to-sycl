@@ -18,6 +18,7 @@
 #include <tuple>
 #include <type_traits>
 #include <utility>
+#include <utility>
 #include <variant>
 
 #include "cuda_std.hpp"
@@ -46,6 +47,15 @@ inline decltype(auto) visit(F &&f, V &&v) {
   auto &var = visit_detail::as_variant(v);   // also a class derived from a variant
   using R = decltype(f(*::std::get_if<0>(&var)));
   return visit_detail::at<0, R>(f, var, var.index());
+}
+// several variants ('visit([](auto &x, const auto &y) {...}, a, b)'): one level per variant
+template <class F, class V1, class V2, class... Vs>
+inline decltype(auto) visit(F &&f, V1 &&v1, V2 &&v2, Vs &&...vs) {
+  return cuda::std::visit(
+      [&](auto &x) -> decltype(auto) {
+        return cuda::std::visit([&](auto &...ys) -> decltype(auto) { return f(x, ys...); }, v2, vs...);
+      },
+      v1);
 }
 }  // namespace std
 

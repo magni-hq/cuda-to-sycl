@@ -198,22 +198,45 @@ def test_special_options(capsys, tmp_path):
     tc = Path(capsys.readouterr().out.strip())
     assert tc.name == "cu2sycl-toolchain.cmake" and tc.is_file()
     text = tc.read_text()
-    assert "CMAKE_CUDA_COMPILER" in text and "CMAKE_CXX_COMPILER" in text
+    assert "CMAKE_CUDA_COMPILER" in text and "CMAKE_CXX_COMPILER" in text and "CMAKE_C_COMPILER" in text
     assert cc.main(["--print-toolkit"]) == 0
     root = Path(capsys.readouterr().out.strip())
     assert (root / "include" / "cuda_runtime.h").is_file() and (root / "nvvm" / "libdevice").is_dir()
     assert (root / "lib64" / "libcudart.so").read_bytes() == b"!<arch>\n"
     assert cc.main(["--make-shims", str(tmp_path / "shims")]) == 0
-    for n in ("nvcc", "g++", "c++", ".cu2sycl-shims"):
+    for n in ("nvcc", "g++", "c++", "gcc", "cc", ".cu2sycl-shims"):
         assert (tmp_path / "shims" / n).is_file()
     assert "--cu2sycl-mode=c++" in (tmp_path / "shims" / "g++").read_text()
+    assert "--cu2sycl-mode=c " in (tmp_path / "shims" / "gcc").read_text()
 
 
 # ---------------------------------------------------------------------------
 # commands
 
+def test_openmp_is_dropped_when_the_sycl_compiler_has_none(proj, monkeypatch):
+    monkeypatch.setenv("CU2SYCL_OPENMP", "0")
+    c = nv("-Xcompiler", "-fopenmp", "-c", str(proj / "src" / "b.cu"), "-o", "b.o")
+    argv, _ = cc.compile_steps(c, *c.sources[0], c.out)
+    assert "-fopenmp" not in argv                     # host code serial (cu2sycl/omp_serial.hpp)
+    c = nv("-Xcompiler", "-fopenmp", "-c", str(proj / "src" / "c.c"), "-o", "c.o")
+    assert "-fopenmp" in cc.compile_steps(c, *c.sources[0], c.out)[0]   # the C compiler keeps it
+    c = cc.parse_cxx(["a.o", "-fopenmp", "-o", "app"])
+    argv = cc.link_argv(c, c.items, "app")
+    assert "-lgomp" in argv and not any(a.startswith("-fopenmp") for a in argv)
+
+
+def test_debug_info_is_host_only_in_sycl_compiles(proj):
+    c = nv("-g", "-lineinfo", "-O2", "-c", str(proj / "src" / "b.cu"), "-o", "b.o")
+    argv, _ = cc.compile_steps(c, *c.sources[0], c.out)
+    assert argv[argv.index("-g") - 1] == "-Xarch_host"      # ptxas: "Optimized debugging not supported"
+    c = nv("-g", "-c", str(proj / "src" / "c.c"), "-o", "c.o")
+    argv, _ = cc.compile_steps(c, *c.sources[0], c.out)
+    assert "-g" in argv and "-Xarch_host" not in argv        # the C compiler keeps it as it is
+
+
 def test_cu_compile_translates_the_project(proj, monkeypatch):
     monkeypatch.setenv("CU2SYCL_TARGET", "nvptx64-nvidia-cuda")
+    monkeypatch.setenv("CU2SYCL_OPENMP", "1")
     c = nv("-std=c++14", "-arch=sm_89", "-I", str(proj / "include"), "-isystem", str(cc_toolkit.toolkit_root() / "include"),
            "-Xcompiler", "-fopenmp,-Werror", "-MD", "-MF", "b.d", "-c", str(proj / "src" / "b.cu"), "-o", "b.o")
     argv, prep = cc.compile_steps(c, *c.sources[0], c.out)
@@ -245,8 +268,9 @@ def test_project_cache_key_follows_content(proj):
     _, p2 = cc.compile_steps(c, *c.sources[0], "b.o")
     assert p1.tree != p2.tree
     c = nv("--use_fast_math", "-I", str(proj / "include"), "-c", str(proj / "src" / "b.cu"))
-    _, p3 = cc.compile_steps(c, *c.sources[0], "b.o")
+    argv, p3 = cc.compile_steps(c, *c.sources[0], "b.o")
     assert p3.tree not in (p1.tree, p2.tree)
+    assert "-ffast-math" in argv and "-fno-finite-math-only" in argv     # isinf / isnan keep working
 
 
 def test_cpp_host_file(proj):
@@ -281,6 +305,25 @@ def test_c_goes_to_the_c_compiler(proj):
     assert argv[-4:] == ["-c", str(proj / "src" / "c.c"), "-o", "c.o"]
     c = cc.parse_cxx(["-std=c99", "-c", "x.c"])
     assert cc.compile_steps(c, *c.sources[0], "x.o")[0][:2] == ["c-cc", "-std=c99"]
+
+
+def test_plain_c_sees_c_stand_ins_for_cuda_type_headers(proj):
+    c = nv("-c", str(proj / "src" / "c.c"), "-o", "c.o")
+    argv, _ = cc.compile_steps(c, *c.sources[0], c.out)
+    d = argv[argv.index("-idirafter") + 1]
+    for h in ("vector_types.h", "driver_types.h", "cuda_runtime.h", "vector_functions.h"):
+        assert (Path(d) / h).is_file()
+    assert "dim3;" in (Path(d) / "vector_types.h").read_text()
+
+
+def test_c_calling_cuda_is_translated_as_cxx(proj):
+    (proj / "src" / "host.c").write_text('#include <cuda_runtime.h>\n#include <stdlib.h>\n'
+                                         "int alloc(float **d) { return cudaMalloc((void **)d, 4); }\n")
+    c = nv("-c", str(proj / "src" / "host.c"), "-o", "host.o")
+    argv, prep = cc.compile_steps(c, *c.sources[0], c.out)
+    assert prep is not None and prep.translated and argv[0] != "c-cc"
+    assert argv[argv.index("-x") + 1] == "c++" and any(a.startswith("-std=c++") for a in argv)
+    assert "-fno-strict-return" in argv        # C allows falling off a non-void function
 
 
 def test_link(tmp_path, monkeypatch):
@@ -398,3 +441,18 @@ def test_cxx_mode_passthrough(monkeypatch):
     c = cc.parse_cxx(["-Wall", "-x", "c++", "-fsanitize=address", "-MD", "-c", "y.cxx", "-o", "y.o"])
     assert c.action == "compile" and c.sources == [("y.cxx", "c++")]
     assert c.cflags == ["-Wall", "-fsanitize=address"] and c.dep_flags == ["-MD"]
+
+
+def test_link_against_a_shared_library_built_from_translated_code(tmp_path, monkeypatch):
+    monkeypatch.delenv("CU2SYCL_TARGET", raising=False)
+    host = tmp_path / "app.o"
+    host.write_bytes(b"\x7fELF plain host object")
+    lib = tmp_path / "libgpujpeg.so"
+    lib.write_bytes(b"\x7fELF ... _ZN4sycl3_V15queue6memcpyEPvPKvm ...")
+    c = cc.parse_cxx([str(host), "-o", "app", f"-L{tmp_path}", "-lgpujpeg"])
+    argv = cc.link_argv(c, [x for x in c.items if isinstance(x, str)], c.out)
+    assert "-fsycl" in argv                                   # the SYCL runtime comes with the link
+    plain = tmp_path / "libplain.so"
+    plain.write_bytes(b"\x7fELF plain shared library")
+    c = cc.parse_cxx([str(host), "-o", "app2", f"-L{tmp_path}", "-lplain"])
+    assert "-fsycl" not in cc.link_argv(c, [x for x in c.items if isinstance(x, str)], c.out)

@@ -2525,18 +2525,18 @@ template <class T>
 inline constexpr bool shfl_words = std::is_trivially_copyable_v<T> && sizeof(T) <= 32;
 enum kind { idx, down, up, bfly };
 template <kind K>
-inline int shfl1(int v, int b, int c) {
-  if constexpr (K == idx) return __nvvm_shfl_sync_idx_i32(0xffffffffu, v, b, c);
-  else if constexpr (K == down) return __nvvm_shfl_sync_down_i32(0xffffffffu, v, b, c);
-  else if constexpr (K == up) return __nvvm_shfl_sync_up_i32(0xffffffffu, v, b, c);
-  else return __nvvm_shfl_sync_bfly_i32(0xffffffffu, v, b, c);
+inline int shfl1(int v, int b, int c, unsigned m = 0xffffffffu) {
+  if constexpr (K == idx) return __nvvm_shfl_sync_idx_i32(m, v, b, c);
+  else if constexpr (K == down) return __nvvm_shfl_sync_down_i32(m, v, b, c);
+  else if constexpr (K == up) return __nvvm_shfl_sync_up_i32(m, v, b, c);
+  else return __nvvm_shfl_sync_bfly_i32(m, v, b, c);
 }
 template <kind K, class T>
-inline T shfl(T v, int b, int c) {
+inline T shfl(T v, int b, int c, unsigned m = 0xffffffffu) {
   if constexpr (sizeof(T) < 4) {
     int w = 0;
     __builtin_memcpy(&w, &v, sizeof(T));
-    w = shfl1<K>(w, b, c);
+    w = shfl1<K>(w, b, c, m);
     T r;
     __builtin_memcpy(&r, &w, sizeof(T));
     return r;
@@ -2546,11 +2546,20 @@ inline T shfl(T v, int b, int c) {
     int w[n] = {};
     __builtin_memcpy(w, &v, sizeof(T));
 #pragma unroll
-    for (int i = 0; i < n; ++i) w[i] = shfl1<K>(w[i], b, c);
+    for (int i = 0; i < n; ++i) w[i] = shfl1<K>(w[i], b, c, m);
     T r;
     __builtin_memcpy(&r, w, sizeof(T));
     return r;
   }
+}
+// every lane of a full warp gets the reduction: CUDA's 5-step xor butterfly.
+// (DPC++ lowers a floating-point sub-group reduction as a scan plus a
+// broadcast: 6 dependent shuffles.)
+template <class T, class Op>
+inline T allreduce32(T v, Op op) {
+#pragma unroll
+  for (int m = 16; m > 0; m >>= 1) v = op(v, shfl<bfly>(v, m, 0x1f));
+  return v;
 }
 }  // namespace warp_detail
 #endif
@@ -2609,6 +2618,76 @@ inline unsigned int ballot(sycl::sub_group sg, bool p) {
 #endif
   unsigned lane = sg.get_local_linear_id();
   return sycl::reduce_over_group(sg, p ? (1u << lane) : 0u, sycl::bit_or<unsigned int>());
+}
+
+// Warp operations with a partial member mask ('__shfl_up_sync(mask, v, 1)' where
+// mask names the lanes of a 16-lane group): on NVIDIA they execute with that
+// mask, as in CUDA, so lanes of other groups may be elsewhere in the code (a
+// full-mask shfl.sync would wait for them); other devices run them over the
+// whole sub-group.
+template <class T>
+inline T shfl_m(sycl::sub_group sg, unsigned mask, T v, int src, int width = 32) {
+#if defined(__SYCL_DEVICE_ONLY__) && defined(__NVPTX__)
+  if constexpr (warp_detail::shfl_words<T>)
+    return warp_detail::shfl<warp_detail::idx>(v, src, ((32 - width) << 8) | 0x1f, mask);
+#endif
+  (void)mask;
+  return shfl(sg, v, src, width);
+}
+template <class T>
+inline T shfl_up_m(sycl::sub_group sg, unsigned mask, T v, unsigned d, int width = 32) {
+#if defined(__SYCL_DEVICE_ONLY__) && defined(__NVPTX__)
+  if constexpr (warp_detail::shfl_words<T>)
+    return warp_detail::shfl<warp_detail::up>(v, (int)d, (32 - width) << 8, mask);
+#endif
+  (void)mask;
+  return shfl_up(sg, v, d, width);
+}
+template <class T>
+inline T shfl_down_m(sycl::sub_group sg, unsigned mask, T v, unsigned d, int width = 32) {
+#if defined(__SYCL_DEVICE_ONLY__) && defined(__NVPTX__)
+  if constexpr (warp_detail::shfl_words<T>)
+    return warp_detail::shfl<warp_detail::down>(v, (int)d, ((32 - width) << 8) | 0x1f, mask);
+#endif
+  (void)mask;
+  return shfl_down(sg, v, d, width);
+}
+template <class T>
+inline T shfl_xor_m(sycl::sub_group sg, unsigned mask, T v, unsigned m, int width = 32) {
+#if defined(__SYCL_DEVICE_ONLY__) && defined(__NVPTX__)
+  if constexpr (warp_detail::shfl_words<T>)
+    return warp_detail::shfl<warp_detail::bfly>(v, (int)m, ((32 - width) << 8) | 0x1f, mask);
+#endif
+  (void)mask;
+  return shfl_xor(sg, v, m, width);
+}
+inline unsigned int ballot_m(sycl::sub_group sg, unsigned mask, bool p) {
+#if defined(__SYCL_DEVICE_ONLY__) && defined(__NVPTX__)
+  return __nvvm_vote_ballot_sync(mask, p);
+#endif
+  return ballot(sg, p) & mask;
+}
+inline bool any_m(sycl::sub_group sg, unsigned mask, bool p) {
+#if defined(__SYCL_DEVICE_ONLY__) && defined(__NVPTX__)
+  return __nvvm_vote_any_sync(mask, p);
+#endif
+  (void)mask;
+  return sycl::any_of_group(sg, p);
+}
+inline bool all_m(sycl::sub_group sg, unsigned mask, bool p) {
+#if defined(__SYCL_DEVICE_ONLY__) && defined(__NVPTX__)
+  return __nvvm_vote_all_sync(mask, p);
+#endif
+  (void)mask;
+  return sycl::all_of_group(sg, p);
+}
+inline void syncwarp_m(sycl::sub_group sg, unsigned mask) {
+#if defined(__SYCL_DEVICE_ONLY__) && defined(__NVPTX__)
+  __nvvm_bar_warp_sync(mask);
+  return;
+#endif
+  (void)mask;
+  sycl::group_barrier(sg);
 }
 
 // --- warp_item: CUDA warp layout for multi-dimensional blocks ---------------
@@ -2919,9 +2998,12 @@ template <class G> inline void sync(const G &g) { g.sync(); }
 /// cg::reduce over a tile (butterfly; every lane receives the result).  The
 /// SYCL group reduction takes scalar arithmetic types only; bf16, half/bf16
 /// pairs and user types go through the shuffle butterfly with the operator.
+/// So do floating-point values: DPC++ lowers a floating-point sub-group
+/// reduction on NVPTX as a scan plus a broadcast (6 dependent shuffles), CUDA
+/// as the 5-step butterfly; integers keep the group reduction (redux.sync).
 template <unsigned N, class T, class Op>
 inline T reduce(const thread_block_tile<N> &t, T v, Op op) {
-  if constexpr (N == 32 && (std::is_arithmetic_v<T> || std::is_same_v<T, sycl::half>)) {
+  if constexpr (N == 32 && std::is_integral_v<T>) {
     if constexpr (std::is_same_v<Op, plus<T>>) return sycl::reduce_over_group(t.sg, v, sycl::plus<T>());
     else if constexpr (std::is_same_v<Op, less<T>>) return sycl::reduce_over_group(t.sg, v, sycl::minimum<T>());
     else if constexpr (std::is_same_v<Op, greater<T>>) return sycl::reduce_over_group(t.sg, v, sycl::maximum<T>());

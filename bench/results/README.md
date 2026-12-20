@@ -15,7 +15,7 @@ Start with the held-out results: they measure code the translator was never tune
 | [holdout_rolling.md](holdout_rolling.md) | The headline. Fresh batches of about 100 recent public GitHub CUDA programs, each scored before and after a development step: output match with CUDA and speed, cu2sycl vs SYCLomatic. Aggregates only. |
 | [holdout_audit.md](holdout_audit.md) | Independent audit: the first fresh 100-program batch, how much each scoring rule moved each tool, and 4 held-out LLM kernels. Verdict: the tuned-suite numbers are partly overfit. |
 | [holdout.md](holdout.md) | 47 sealed HeCBench programs outside the tuning suite: CUDA vs HeCBench's hand-written SYCL vs cu2sycl. Raw data: `holdout.json`. |
-| [real_projects.md](real_projects.md) | Eight whole open-source CUDA repositories built and tested through cu2sycl: none built in the pre-registered run. |
+| [real_projects.md](real_projects.md) | Eight whole open-source CUDA repositories built and tested through cu2sycl: none built in the pre-registered run; 3 of 8 build and run their tests after tuning on them. |
 | [agentport.md](agentport.md) | LLM agents porting CUDA to SYCL with and without cu2sycl (through its MCP server), on sealed small programs and large projects. |
 
 **Tuning suites (cu2sycl was developed against these, so the numbers are optimistic)**
@@ -55,8 +55,7 @@ The result docs use some internal terms:
   [holdout_audit.md](holdout_audit.md), section 2.
 - **Phase C:** an earlier published evaluation of cu2sycl, SYCLomatic and a raw LLM agent on 458
   HeCBench programs (183 tuning-suite plus 275 others, the "wild" set), scored with rules D1-D4.
-  Its report and the D1-D8 scoring harness (`4e93c99`) were on the `test/corpus-sweep` branch,
-  which is now archived as the git tag `archive/agentport-phase-c`.
+  Its report and the D1-D8 scoring harness are not part of this repository.
 - **Tuned / wild / held-out:** tuned programs were used while developing the translator; the wild
   set is the other HeCBench programs; held-out programs were sealed and never used for tuning.
 - **Burned:** a held-out program whose failure led to a translator change. Clean-set figures leave

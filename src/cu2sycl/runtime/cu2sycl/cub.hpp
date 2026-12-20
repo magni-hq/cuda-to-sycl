@@ -586,7 +586,16 @@ class BlockReduce {
           }
         }
 #endif
-        const T w = sycl::reduce_over_group(sg, v, op_);
+        // a full warp of floating-point values: the butterfly (see allreduce32)
+        auto warp_reduce = [&](T x) CU2SYCL_CUB_INLINE {
+#if defined(__SYCL_DEVICE_ONLY__) && defined(__NVPTX__)
+          if constexpr ((std::is_floating_point_v<T> || std::is_same_v<T, sycl::half>) &&
+                        cu2sycl::warp_detail::shfl_words<T>)
+            if (sg.get_local_linear_range() == 32) return cu2sycl::warp_detail::allreduce32(x, op_);
+#endif
+          return sycl::reduce_over_group(sg, x, op_);
+        };
+        const T w = warp_reduce(v);
         const int nw = (int)sg.get_group_linear_range();
         const int lane = (int)sg.get_local_linear_id();
         if (lane == 0) ts_->buf[sg.get_group_linear_id()] = w;
@@ -594,7 +603,7 @@ class BlockReduce {
         const int width = (int)sg.get_local_linear_range();
         T p = lane < nw ? ts_->buf[lane] : detail::identity<T, K>();
         for (int i = lane + width; i < nw; i += width) p = op_(p, ts_->buf[i]);
-        return sycl::reduce_over_group(sg, p, op_);
+        return warp_reduce(p);
       });
     } else {
       // any type / operator: a sub-group scan gives each warp's partial over

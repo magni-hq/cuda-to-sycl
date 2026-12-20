@@ -97,10 +97,10 @@ def _exec_line(mode: str) -> str:
     import shlex
     exe = self_exe()
     if exe:
-        return f'exec {shlex.quote(exe)} ' + ('--cu2sycl-mode=c++ ' if mode == "c++" else "") + '"$@"'
+        return f'exec {shlex.quote(exe)} ' + (f'--cu2sycl-mode={mode} ' if mode in ("c++", "c") else "") + '"$@"'
     pkg_parent = str(Path(__file__).resolve().parent.parent)
     return (f'PYTHONPATH={shlex.quote(pkg_parent)}${{PYTHONPATH:+:$PYTHONPATH}} exec {shlex.quote(sys.executable)} '
-            f'-m cu2sycl.cc ' + ('--cu2sycl-mode=c++ ' if mode == "c++" else "") + '"$@"')
+            f'-m cu2sycl.cc ' + (f'--cu2sycl-mode={mode} ' if mode in ("c++", "c") else "") + '"$@"')
 
 
 def self_exe() -> str | None:

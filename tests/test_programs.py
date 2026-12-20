@@ -6,7 +6,7 @@ compiled and run in parallel inside a single WSL invocation.  The multi-file
 projects under tests/projects/ (tools/projects.py) are translated together and
 built unit by unit, then linked.
 
-On the development laptop (Windows or WSL) these builds are OPT-IN: they run
+On Windows and WSL these builds are OPT-IN: they run
 only with CU2SYCL_LOCAL_BUILD=1 (and then with at most 2 parallel compiles).
 The normal path is Modal: ``python -m modal run tools/modal_tests.py``.
 Also skipped when WSL / tools/wsl_run.sh / the DPC++ toolchain is

@@ -62,12 +62,12 @@ All in-scope kernels have a driver in `bench/llmk/` and pass on both builds, wit
 
 Per-case results and the cases still below 0.95× CUDA are in [`bench/results/llmk.md`](../results/llmk.md).
 
-## Covered by other sessions (results by reference)
+## Covered elsewhere
 
 | kernels | where |
 |---|---|
-| llama.cpp **ggml-cuda** (166 kernels: mmq, mmvq, fattn tile/vec/mma, rms_norm, rope, softmax, ...) | `bench/ggml`, `bench/results/ggml*.json`: full `test-backend-ops` 20,485/20,485 on L4; llama-bench tg128 0.89×, pp512 0.55× CUDA (tensor-core prefill gap owned by the llama.cpp session) |
-| **llm.c** (`llmc/*.cuh`, `dev/cuda/*.cu`: layernorm, attention, matmul, adamw, gelu, fused classifier) | owned by the llm.c bug-hunt session (`cu2sycl-ext-llmc`); not duplicated here |
+| llama.cpp **ggml-cuda** (166 kernels: mmq, mmvq, fattn tile/vec/mma, rms_norm, rope, softmax, ...) | `bench/ggml`, `bench/results/ggml*.json`: full `test-backend-ops` 20,485/20,485 on L4; llama-bench tg128 0.89×, pp512 0.55× CUDA on the first translation; current numbers are in [`ggml_gap.md`](../results/ggml_gap.md) |
+| **llm.c** (`llmc/*.cuh`, `dev/cuda/*.cu`: layernorm, attention, matmul, adamw, gelu, fused classifier) | tested separately; not duplicated here |
 
 ## Out of scope on an L4 (Hopper/Blackwell only) or no CUDA kernels
 
