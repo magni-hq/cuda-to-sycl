@@ -54,7 +54,7 @@ Code it was developed against, so read these as its best case:
 
 | On one NVIDIA L4 | Correct | Speed against CUDA, geomean |
 |---|---:|---:|
-| 23 LLM inference kernels from vLLM, FlashInfer, FlashAttention and others ([llmk](bench/results/llmk.md)) | 185 of 185 cases | 0.99x device time |
+| LLM inference kernels from vLLM, FlashInfer, FlashAttention and others, in 23 test programs ([llmk](bench/results/llmk.md)) | 185 of 185 cases | 0.99x device time |
 | HeCBench ([hecbench](bench/results/hecbench.md)) | 169 of 183 programs, the same count as CUDA | 1.00x on the 158 that every version passes |
 | llama.cpp's CUDA backend ([ggml](bench/results/ggml_gap.md)) | 20,539 of 20,539 backend op tests | 0.95x prompt processing |
 
