@@ -175,6 +175,7 @@ implicitly:
 * Not supported:
   * dynamic parallelism (kernel launches from device code; an error at
     translation time);
+  * recursion in device code (SYCL does not allow it);
   * grid-wide `cooperative_groups` synchronization (`this_grid().sync()`
     has no SYCL 2020 equivalent: a warning, and it traps at run time);
   * cooperative launches and CUDA graphs that edit or inspect graph nodes
@@ -195,4 +196,5 @@ implicitly:
   named with a device function's own template parameters (`v<T>` inside
   `f<T>`) is resolved at the launch assuming the kernel uses the same names
   (a warning says so).
-* Warp masks are assumed to be full. A partial mask produces a warning.
+* Shuffles, votes and `__syncwarp` with a partial member mask run with that mask on
+  NVIDIA. On other devices, and for other warp operations, masks are assumed to be full.
